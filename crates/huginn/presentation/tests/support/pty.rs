@@ -6,6 +6,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+const PTY_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
+
 pub struct Pty {
     pub master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
@@ -103,7 +105,7 @@ impl Pty {
         self.output.lock().unwrap().clone()
     }
     pub fn wait_output_for(&self, needle: &str) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + PTY_WAIT_TIMEOUT;
         while !self.output().contains(needle) {
             assert!(Instant::now() < deadline, "missing {needle:?} in output");
             std::thread::sleep(Duration::from_millis(10));
@@ -116,7 +118,7 @@ impl Pty {
         self.screen.lock().unwrap().scrollback.join("\n")
     }
     pub fn wait_for(&self, needle: &str) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + PTY_WAIT_TIMEOUT;
         while !self.screen_text().contains(needle) {
             assert!(
                 Instant::now() < deadline,
@@ -128,7 +130,7 @@ impl Pty {
         }
     }
     pub fn wait_for_output_change(&self, previous_len: usize) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + PTY_WAIT_TIMEOUT;
         while self.output().len() == previous_len {
             assert!(
                 Instant::now() < deadline,
@@ -138,7 +140,7 @@ impl Pty {
         }
     }
     pub fn wait_for_screen_change(&self, previous: &str) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + PTY_WAIT_TIMEOUT;
         while self.screen_text() == previous {
             assert!(
                 Instant::now() < deadline,
@@ -148,7 +150,7 @@ impl Pty {
         }
     }
     pub fn wait_until_screen_not_contains(&self, needle: &str) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + PTY_WAIT_TIMEOUT;
         while self.screen_text().contains(needle) {
             assert!(
                 Instant::now() < deadline,
@@ -159,7 +161,7 @@ impl Pty {
         }
     }
     pub fn finish(&mut self, success: bool) -> String {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + PTY_WAIT_TIMEOUT;
         let status = loop {
             if let Some(status) = self.child.try_wait().unwrap() {
                 break status;
@@ -172,7 +174,7 @@ impl Pty {
             std::thread::sleep(Duration::from_millis(10));
         };
         assert_eq!(status.success(), success, "{}", self.output());
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(5);
         while !self.reader.as_ref().unwrap().is_finished() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }

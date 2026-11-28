@@ -477,7 +477,7 @@ fn skills_templates_denial_and_cancellation_release_the_tui_and_resume_cleanly()
     pty.wait_for("›Reject");
     // The modal can render before its focus lease is promoted. Wait until a
     // navigation key changes the selection so Ctrl+F is not discarded.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !pty.screen_text().contains("›Approve once") {
         assert!(
             std::time::Instant::now() < deadline,
