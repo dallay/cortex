@@ -62,4 +62,4 @@ jobs:
           git diff --exit-code -- MODULE.bazel.lock
       - name: Run Bazel test suite
         if: steps.affected.outputs.mode != 'docs-only'
-        run: bazel test //... --lockfile_mode=error --test_output=summary
+        run: bazel test //... --lockfile_mode=error --test_output=errors
