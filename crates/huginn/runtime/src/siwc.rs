@@ -114,7 +114,13 @@ impl SiwcOAuthClient {
         }
         let host_id = if let Some(path) = &self.host_id_storage {
             match std::fs::read_to_string(path) {
-                Ok(content) => parse_persisted_host_id(&content)?,
+                Ok(content) => {
+                    let (parsed, migrated) = parse_persisted_host_id(&content)?;
+                    if migrated {
+                        persist_migrated_host_id(path, &parsed)?;
+                    }
+                    parsed
+                }
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                     if let Some(parent) = path
                         .parent()
@@ -126,7 +132,7 @@ impl SiwcOAuthClient {
                             )
                         })?;
                     }
-                    let fresh = format!("huginn-{}", uuid::Uuid::new_v4());
+                    let fresh = fresh_host_id();
                     match std::fs::OpenOptions::new()
                         .write(true)
                         .create_new(true)
@@ -152,7 +158,11 @@ impl SiwcOAuthClient {
                                     "could not read SIWC host ID storage".into(),
                                 )
                             })?;
-                            parse_persisted_host_id(&content)?
+                            let (parsed, migrated) = parse_persisted_host_id(&content)?;
+                            if migrated {
+                                persist_migrated_host_id(path, &parsed)?;
+                            }
+                            parsed
                         }
                         Err(err) => {
                             return Err(AgentError::Configuration(format!(
@@ -168,7 +178,7 @@ impl SiwcOAuthClient {
                 }
             }
         } else {
-            format!("huginn-{}", uuid::Uuid::new_v4())
+            fresh_host_id()
         };
         *in_mem = Some(host_id.clone());
         Ok(host_id)
@@ -425,18 +435,55 @@ impl SiwcOAuthClient {
     }
 }
 
-fn parse_persisted_host_id(raw: &str) -> Result<String> {
+fn fresh_host_id() -> String {
+    format!("urn:uuid:{}", uuid::Uuid::new_v4())
+}
+
+fn parse_persisted_host_id(raw: &str) -> Result<(String, bool)> {
     let host_id = raw.trim();
-    if host_id
+    // Uuid::parse_str also accepts URNs; the payload must be a bare UUID.
+    let is_bare_uuid = |id: &str| !id.contains(':') && uuid::Uuid::parse_str(id).is_ok();
+    if host_id.strip_prefix("urn:uuid:").is_some_and(is_bare_uuid) {
+        Ok((host_id.to_owned(), false))
+    } else if let Some(legacy_uuid) = host_id
         .strip_prefix("huginn-")
-        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+        .filter(|id| is_bare_uuid(id))
     {
-        Ok(host_id.to_owned())
+        Ok((format!("urn:uuid:{legacy_uuid}"), true))
     } else {
         Err(AgentError::Configuration(
             "stored SIWC host ID is invalid".into(),
         ))
     }
+}
+
+fn persist_migrated_host_id(path: &std::path::Path, host_id: &str) -> Result<()> {
+    use std::io::Write;
+    let migrate = || -> std::io::Result<()> {
+        let temp = path.with_file_name(format!(".siwc-host-id-{}.tmp", uuid::Uuid::new_v4()));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temp)?;
+        let written = (|| {
+            file.write_all(host_id.as_bytes())?;
+            #[cfg(unix)]
+            file.set_permissions(std::fs::metadata(path)?.permissions())?;
+            file.sync_all()
+        })();
+        drop(file);
+        let result = written.and_then(|()| std::fs::rename(&temp, path));
+        if result.is_err() {
+            let _ = std::fs::remove_file(&temp);
+        }
+        result
+    };
+    migrate()
+        .map_err(|err| AgentError::Configuration(format!("could not migrate SIWC host ID: {err}")))
 }
 
 #[async_trait]
