@@ -635,9 +635,12 @@ jobs:
             --output reports/semgrep/semgrep-pr.sarif
       - name: Fail on findings
         run: |
+          set -e
+          mkdir -p reports/semgrep
           FINDINGS_COUNT=$(jq '[.runs[].results[] | select((.suppressions // []) | length == 0)] | length' reports/semgrep/semgrep-pr.sarif)
           # Filter out suppressed in-source exceptions before uploading SARIF to GitHub Code Scanning
-          jq '.runs[].results |= map(select((.suppressions // []) | length == 0))' reports/semgrep/semgrep-pr.sarif > reports/semgrep/filtered.sarif && mv reports/semgrep/filtered.sarif reports/semgrep/semgrep-pr.sarif
+          jq '.runs[].results |= map(select((.suppressions // []) | length == 0))' reports/semgrep/semgrep-pr.sarif > reports/semgrep/filtered.sarif
+          mv reports/semgrep/filtered.sarif reports/semgrep/semgrep-pr-filtered.sarif
           if [ "$FINDINGS_COUNT" -eq 0 ]; then
             echo "No high-severity findings"
           else
@@ -645,10 +648,10 @@ jobs:
             exit 1
           fi
       - name: Upload Semgrep SARIF
-        if: ${{ always() && hashFiles('reports/semgrep/semgrep-pr.sarif') != '' }}
+        if: ${{ always() && hashFiles('reports/semgrep/semgrep-pr-filtered.sarif') != '' }}
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e
         with:
-          sarif_file: reports/semgrep/semgrep-pr.sarif
+          sarif_file: reports/semgrep/semgrep-pr-filtered.sarif
           category: semgrep-pr
 
   # === Coverage reports (required when matching source paths change) ===

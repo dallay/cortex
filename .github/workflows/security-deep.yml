@@ -97,12 +97,14 @@ jobs:
             --sarif \
             --output reports/semgrep/semgrep-full.sarif
           # Filter out suppressed in-source exceptions so GitHub Code Scanning does not track them as open alerts
-          jq '.runs[].results |= map(select((.suppressions // []) | length == 0))' reports/semgrep/semgrep-full.sarif > reports/semgrep/filtered.sarif && mv reports/semgrep/filtered.sarif reports/semgrep/semgrep-full.sarif
+          set -e
+          jq '.runs[].results |= map(select((.suppressions // []) | length == 0))' reports/semgrep/semgrep-full.sarif > reports/semgrep/filtered.sarif
+          mv reports/semgrep/filtered.sarif reports/semgrep/semgrep-full-filtered.sarif
       - name: Upload Semgrep SARIF
-        if: ${{ always() && hashFiles('reports/semgrep/semgrep-full.sarif') != '' }}
+        if: ${{ always() && hashFiles('reports/semgrep/semgrep-full-filtered.sarif') != '' }}
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e
         with:
-          sarif_file: reports/semgrep/semgrep-full.sarif
+          sarif_file: reports/semgrep/semgrep-full-filtered.sarif
           category: semgrep-full
       - name: Upload Semgrep artifact
         if: always()

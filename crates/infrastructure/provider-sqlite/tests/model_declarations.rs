@@ -182,3 +182,39 @@ async fn corrupt_model_or_format_columns_return_errors_instead_of_silent_default
         );
     }
 }
+
+#[tokio::test]
+async fn create_and_update_reject_oversized_supported_models() {
+    let repo = SqliteProviderRepository::new(":memory:").unwrap();
+    let mut original = connection();
+    let mut oversized = Vec::new();
+    for i in 0..25_000 {
+        oversized.push(ModelId::new(format!(
+            "model-{:08}-excessive-payload-padding",
+            i
+        )));
+    }
+    original.config.supported_models = oversized.clone();
+
+    let err = repo
+        .create(&original)
+        .await
+        .expect_err("create should reject oversized supported_models");
+    assert!(
+        matches!(err, RepositoryError::Database(ref msg) if msg.contains("exceeds size limit"))
+    );
+
+    original.config.supported_models = vec![ModelId::new("gpt-4o")];
+    repo.create(&original).await.unwrap();
+
+    let expected_updated_at = original.updated_at;
+    original.updated_at += Duration::seconds(1);
+    original.config.supported_models = oversized;
+    let err = repo
+        .update(&original, expected_updated_at)
+        .await
+        .expect_err("update should reject oversized supported_models");
+    assert!(
+        matches!(err, RepositoryError::Database(ref msg) if msg.contains("exceeds size limit"))
+    );
+}

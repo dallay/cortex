@@ -137,7 +137,7 @@ impl ProviderRepositoryPort for SqliteProviderRepository {
     }
 
     async fn create(&self, conn_model: &ProviderConnection) -> Result<(), RepositoryError> {
-        validate_credential_shape(conn_model)?;
+        validate_connection_payload(conn_model)?;
 
         let mut conn = self.lock()?;
         let tx = conn.transaction().map_err(db_error)?;
@@ -169,7 +169,7 @@ impl ProviderRepositoryPort for SqliteProviderRepository {
         conn_model: &ProviderConnection,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<(), RepositoryError> {
-        validate_credential_shape(conn_model)?;
+        validate_connection_payload(conn_model)?;
 
         let mut conn = self.lock()?;
         let tx = conn.transaction().map_err(db_error)?;
@@ -387,6 +387,19 @@ fn common_values(conn: &ProviderConnection) -> Vec<rusqlite::types::Value> {
 
 fn optional_string(value: Option<String>) -> rusqlite::types::Value {
     value.map_or(rusqlite::types::Value::Null, Into::into)
+}
+
+fn validate_connection_payload(conn: &ProviderConnection) -> Result<(), RepositoryError> {
+    validate_credential_shape(conn)?;
+    const MAX_MODELS_JSON_BYTES: usize = 1024 * 1024;
+    let serialized = serde_json::to_string(&conn.config.supported_models)
+        .map_err(|e| RepositoryError::Database(e.to_string()))?;
+    if serialized.len() > MAX_MODELS_JSON_BYTES {
+        return Err(RepositoryError::Database(
+            "supported_models JSON exceeds size limit".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 fn validate_credential_shape(conn: &ProviderConnection) -> Result<(), RepositoryError> {

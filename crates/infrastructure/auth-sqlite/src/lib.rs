@@ -657,9 +657,16 @@ fn scopes_from_json(value: &str) -> Result<Vec<ApiKeyScope>, String> {
 }
 
 fn scopes_to_json(scopes: &[ApiKeyScope]) -> Result<String, ApiKeyRepositoryError> {
+    const MAX_JSON_BYTES: usize = 1024 * 1024;
     let values = scopes.iter().map(ApiKeyScope::as_str).collect::<Vec<_>>();
-    serde_json::to_string(&values)
-        .map_err(|error| ApiKeyRepositoryError::Database(error.to_string()))
+    let serialized = serde_json::to_string(&values)
+        .map_err(|error| ApiKeyRepositoryError::Database(error.to_string()))?;
+    if serialized.len() > MAX_JSON_BYTES {
+        return Err(ApiKeyRepositoryError::Database(
+            "scopes JSON exceeds maximum allowed size".to_string(),
+        ));
+    }
+    Ok(serialized)
 }
 
 fn models_from_json(value: &str) -> Result<Vec<ModelId>, String> {
@@ -672,8 +679,16 @@ fn models_from_json(value: &str) -> Result<Vec<ModelId>, String> {
 }
 
 fn models_to_json(models: &[ModelId]) -> Result<String, ApiKeyRepositoryError> {
+    const MAX_JSON_BYTES: usize = 1024 * 1024;
     let values: Vec<&str> = models.iter().map(|m| m.as_str()).collect();
-    serde_json::to_string(&values).map_err(|e| ApiKeyRepositoryError::Database(e.to_string()))
+    let serialized = serde_json::to_string(&values)
+        .map_err(|e| ApiKeyRepositoryError::Database(e.to_string()))?;
+    if serialized.len() > MAX_JSON_BYTES {
+        return Err(ApiKeyRepositoryError::Database(
+            "models JSON exceeds maximum allowed size".to_string(),
+        ));
+    }
+    Ok(serialized)
 }
 
 fn providers_from_json(value: &str) -> Result<Vec<ProviderId>, String> {
@@ -686,8 +701,16 @@ fn providers_from_json(value: &str) -> Result<Vec<ProviderId>, String> {
 }
 
 fn providers_to_json(providers: &[ProviderId]) -> Result<String, ApiKeyRepositoryError> {
+    const MAX_JSON_BYTES: usize = 1024 * 1024;
     let values: Vec<&str> = providers.iter().map(|p| p.as_str()).collect();
-    serde_json::to_string(&values).map_err(|e| ApiKeyRepositoryError::Database(e.to_string()))
+    let serialized = serde_json::to_string(&values)
+        .map_err(|e| ApiKeyRepositoryError::Database(e.to_string()))?;
+    if serialized.len() > MAX_JSON_BYTES {
+        return Err(ApiKeyRepositoryError::Database(
+            "providers JSON exceeds maximum allowed size".to_string(),
+        ));
+    }
+    Ok(serialized)
 }
 
 fn bool_to_i64(value: bool) -> i64 {
@@ -1940,6 +1963,49 @@ mod tests {
                 .expect("some");
             assert!(refound.allowed_models.is_empty(), "should be cleared");
             assert!(refound.allowed_providers.is_empty(), "should be cleared");
+        });
+    }
+
+    #[test]
+    fn create_and_update_reject_oversized_models_and_providers() {
+        use rook_core::{ApiKeyRepositoryError, ModelId};
+        runtime().block_on(async {
+            let repo = SqliteApiKeyRepository::new(":memory:").expect("repo");
+            let mut oversized_models = Vec::new();
+            for i in 0..25_000 {
+                oversized_models.push(ModelId::new(format!("model-{:08}-excessive-payload-name-padding", i)));
+            }
+
+            let record = rook_core::ApiKeyRecord {
+                id: ApiKeyId::new("key-oversized"),
+                label: "Oversized".to_string(),
+                key_hash: "hash-oversized".to_string(),
+                key_prefix: "rk-over".to_string(),
+                scopes: vec![rook_core::ApiKeyScope::parse("chat:read").unwrap()],
+                tier: ApiKeyTier::Free,
+                is_active: true,
+                revoked_at: None,
+                expires_at: None,
+                created_at: Utc::now(),
+                last_used_at: None,
+                allowed_models: oversized_models.clone(),
+                allowed_providers: vec![],
+                spending_budget: None,
+            };
+
+            let err = repo.create(&record).await.expect_err("create should reject oversized models");
+            assert!(matches!(err, ApiKeyRepositoryError::Database(ref msg) if msg.contains("exceeds maximum allowed size")));
+
+            let valid_record = rook_core::ApiKeyRecord {
+                allowed_models: vec![],
+                ..record.clone()
+            };
+            repo.create(&valid_record).await.expect("valid create");
+
+            let mut updated = valid_record;
+            updated.allowed_models = oversized_models;
+            let err = repo.update(&updated).await.expect_err("update should reject oversized models");
+            assert!(matches!(err, ApiKeyRepositoryError::Database(ref msg) if msg.contains("exceeds maximum allowed size")));
         });
     }
 

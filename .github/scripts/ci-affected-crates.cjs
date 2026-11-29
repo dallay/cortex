@@ -258,7 +258,13 @@ function safePath(raw) {
   if (typeof raw !== 'string' || !raw.trim() || raw.includes('\0')) {
     return null;
   }
-  return path.resolve(raw.trim());
+  const resolved = path.resolve(raw.trim());
+  const basename = path.basename(resolved);
+  // Match standard GitHub runner files (e.g. runner-file-*, workflow-file-*, or alphanumeric names)
+  if (!/^[-a-zA-Z0-9_.]+$/.test(basename)) {
+    return null;
+  }
+  return resolved;
 }
 
 function main() {
