@@ -185,7 +185,7 @@ def initialize_fixture_repository(fixtures, target):
     )
     subprocess.run(
         ["git", "-C", str(fixtures), "-c", "user.name=CI", "-c", "user.email=ci@example.invalid",
-         "commit", "--quiet", "-m", "Add Semgrep control fixture"],
+         "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "Add Semgrep control fixture"],
         check=True,
         stdout=subprocess.DEVNULL,
     )

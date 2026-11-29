@@ -247,6 +247,10 @@ fn push_replayed_call(
     calls: &mut HashSet<String>,
 ) -> Result<(), String> {
     validate_replay(&call.id, &call.status)?;
+    const MAX_ARGUMENTS_SIZE_BYTES: usize = 4 * 1024 * 1024; // 4 MiB limit
+    if call.arguments.len() > MAX_ARGUMENTS_SIZE_BYTES {
+        return Err("Function arguments exceed maximum allowed size".to_string());
+    }
     let arguments: Value = serde_json::from_str(&call.arguments)
         .map_err(|_| "Function arguments must be a JSON object".to_string())?;
     if call.kind != "function_call"

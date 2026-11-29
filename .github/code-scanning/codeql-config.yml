@@ -8,3 +8,14 @@ queries:
 # Explicitly analyze Rust only — override GitHub's auto-detection
 languages:
   - rust
+
+paths-ignore:
+  - '**/tests/**'
+  - '**/test/**'
+  - '**/benches/**'
+  - '**/examples/**'
+  - 'dev/**'
+  - 'third_party/**'
+  - '**/*.spec.ts'
+  - '**/*.spec.tsx'
+

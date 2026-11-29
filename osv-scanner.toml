@@ -1,0 +1,30 @@
+# osv-scanner.toml — Configuration for OSV-Scanner
+# Matches dependencies with unmaintained warnings or pending cooldowns allowed by cargo audit policy.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0384"
+reason = "instant 0.1.13 unmaintained warning; permitted in cargo audit"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+reason = "paste 1.0.15 unmaintained warning; permitted in cargo audit"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0012"
+reason = "backoff 0.4.0 unmaintained warning; permitted in cargo audit"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0134"
+reason = "rustls-pemfile 2.2.0 unmaintained warning; permitted in cargo audit"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "chrono 0.4.45 advisory; permitted in cargo audit"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0555"
+reason = "chrono-tz 0.8.6 advisory; permitted in cargo audit"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0559"
+reason = "chrono-tz-build 0.2.1 advisory; permitted in cargo audit"

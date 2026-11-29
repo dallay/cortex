@@ -477,8 +477,15 @@ fn row_to_connection(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderConnec
                 .get::<_, Option<String>>("default_model")?
                 .map(ModelId::new),
             base_url: row.get("base_url")?,
-            supported_models: serde_json::from_str(&row.get::<_, String>("supported_models")?)
-                .map_err(|_| invalid_data("invalid supported_models"))?,
+            supported_models: {
+                let raw_models: String = row.get("supported_models")?;
+                const MAX_MODELS_JSON_BYTES: usize = 1024 * 1024;
+                if raw_models.len() > MAX_MODELS_JSON_BYTES {
+                    return Err(invalid_data("supported_models JSON exceeds size limit"));
+                }
+                serde_json::from_str(&raw_models)
+                    .map_err(|_| invalid_data("invalid supported_models"))?
+            },
             api_format: match row.get::<_, String>("api_format")?.as_str() {
                 "openai" => Some(rook_core::ApiFormat::OpenAI),
                 "anthropic" => Some(rook_core::ApiFormat::Anthropic),

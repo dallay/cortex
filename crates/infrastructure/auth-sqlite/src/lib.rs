@@ -645,6 +645,10 @@ fn row_to_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ApiKeyRecord> {
 }
 
 fn scopes_from_json(value: &str) -> Result<Vec<ApiKeyScope>, String> {
+    const MAX_JSON_BYTES: usize = 1024 * 1024;
+    if value.len() > MAX_JSON_BYTES {
+        return Err("scopes JSON exceeds maximum allowed size".to_string());
+    }
     let values = serde_json::from_str::<Vec<String>>(value).map_err(|error| error.to_string())?;
     Ok(values
         .iter()
@@ -659,6 +663,10 @@ fn scopes_to_json(scopes: &[ApiKeyScope]) -> Result<String, ApiKeyRepositoryErro
 }
 
 fn models_from_json(value: &str) -> Result<Vec<ModelId>, String> {
+    const MAX_JSON_BYTES: usize = 1024 * 1024;
+    if value.len() > MAX_JSON_BYTES {
+        return Err("models JSON exceeds maximum allowed size".to_string());
+    }
     let values = serde_json::from_str::<Vec<String>>(value).map_err(|e| e.to_string())?;
     Ok(values.into_iter().map(ModelId::new).collect())
 }
@@ -669,6 +677,10 @@ fn models_to_json(models: &[ModelId]) -> Result<String, ApiKeyRepositoryError> {
 }
 
 fn providers_from_json(value: &str) -> Result<Vec<ProviderId>, String> {
+    const MAX_JSON_BYTES: usize = 1024 * 1024;
+    if value.len() > MAX_JSON_BYTES {
+        return Err("providers JSON exceeds maximum allowed size".to_string());
+    }
     let values = serde_json::from_str::<Vec<String>>(value).map_err(|e| e.to_string())?;
     Ok(values.into_iter().map(ProviderId::new).collect())
 }

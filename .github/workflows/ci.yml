@@ -636,6 +636,8 @@ jobs:
       - name: Fail on findings
         run: |
           FINDINGS_COUNT=$(jq '[.runs[].results[] | select((.suppressions // []) | length == 0)] | length' reports/semgrep/semgrep-pr.sarif)
+          # Filter out suppressed in-source exceptions before uploading SARIF to GitHub Code Scanning
+          jq '.runs[].results |= map(select((.suppressions // []) | length == 0))' reports/semgrep/semgrep-pr.sarif > reports/semgrep/filtered.sarif && mv reports/semgrep/filtered.sarif reports/semgrep/semgrep-pr.sarif
           if [ "$FINDINGS_COUNT" -eq 0 ]; then
             echo "No high-severity findings"
           else
