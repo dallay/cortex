@@ -64,8 +64,28 @@ fn siwc_host_id_is_reused_across_client_instances() {
     let first_id = first.get_or_create_host_id().unwrap();
     let second = huginn_runtime::siwc::SiwcOAuthClient::with_storage(5, Some(path.clone()));
 
+    assert!(
+        first_id
+            .strip_prefix("urn:uuid:")
+            .is_some_and(|raw| uuid::Uuid::parse_str(raw).is_ok()),
+        "SIWC ext_agent_host_id must use urn:uuid:<uuid>, got {first_id}"
+    );
     assert_eq!(second.get_or_create_host_id().unwrap(), first_id);
     assert_eq!(std::fs::read_to_string(path).unwrap(), first_id);
+}
+
+#[test]
+fn siwc_host_id_migrates_legacy_huginn_prefix_to_urn_uuid() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("siwc-host-id");
+    let raw_uuid = "550e8400-e29b-41d4-a716-446655440000";
+    std::fs::write(&path, format!("huginn-{raw_uuid}")).unwrap();
+
+    let client = huginn_runtime::siwc::SiwcOAuthClient::with_storage(5, Some(path.clone()));
+    let migrated = client.get_or_create_host_id().unwrap();
+
+    assert_eq!(migrated, format!("urn:uuid:{raw_uuid}"));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), migrated);
 }
 
 #[test]
@@ -1345,7 +1365,7 @@ async fn siwc_full_vertical_slice_oauth_id_token_refresh_persistence_responses_a
     let storage_path = temp_dir.path().join("siwc_host_id");
     let client1 = SiwcOAuthClient::with_storage(5, Some(storage_path.clone()));
     let host_id1 = client1.get_or_create_host_id().unwrap();
-    assert!(host_id1.starts_with("huginn-"));
+    assert!(host_id1.starts_with("urn:uuid:"));
     assert_eq!(client1.get_or_create_host_id().unwrap(), host_id1);
     let client2 = SiwcOAuthClient::with_storage(5, Some(storage_path));
     assert_eq!(client2.get_or_create_host_id().unwrap(), host_id1);
