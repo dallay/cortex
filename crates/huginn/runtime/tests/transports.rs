@@ -99,7 +99,10 @@ fn siwc_host_id_rejects_nested_uuid_prefixes() {
         std::fs::write(&path, &stored).unwrap();
         let client = huginn_runtime::siwc::SiwcOAuthClient::with_storage(5, Some(path.clone()));
 
-        assert!(client.get_or_create_host_id().is_err(), "accepted {stored}");
+        assert!(
+            client.get_or_create_host_id().is_err(),
+            "accepted nested host ID prefix {prefix}"
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), stored);
     }
 }
