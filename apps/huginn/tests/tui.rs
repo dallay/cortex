@@ -461,8 +461,10 @@ fn skills_templates_denial_and_cancellation_release_the_tui_and_resume_cleanly()
     pty.wait_for("Huginn");
     pty.send("\x1b[200~/prompts:audit lint src/lib.rs\x1b[201~\r");
     pty.wait_for("Workspace result");
+    pty.wait_for(TUI_READY_FOOTER);
     pty.send("\x1b[200~/skill:review direct\x1b[201~\r");
     pty.wait_for(r#""task":"direct""#);
+    pty.wait_for(TUI_READY_FOOTER);
     // The inline selector defaults to Reject; Esc denies the write requested
     // by lazily loaded skill Markdown.
     pty.send("\x1b[200~huginn-mock: load_skill evil\x1b[201~\r");
@@ -471,6 +473,7 @@ fn skills_templates_denial_and_cancellation_release_the_tui_and_resume_cleanly()
     pty.wait_for("action denied");
     // The denied modal is gone, so the next wait cannot match its stale text.
     pty.wait_until_screen_not_contains("›Reject");
+    pty.wait_for(TUI_READY_FOOTER);
     // Ctrl+C cancels the turn while the shell approval is pending. The modal
     // starts collapsed, so expand it before waiting for the command preview.
     pty.send("\x1b[200~huginn-mock: load_skill shellout\x1b[201~\r");
@@ -500,6 +503,7 @@ fn skills_templates_denial_and_cancellation_release_the_tui_and_resume_cleanly()
     pty.wait_for(TUI_READY_FOOTER);
     pty.send("\x1b[200~after cancel\x1b[201~\r");
     pty.wait_for("Offline mock: after cancel");
+    pty.wait_for(TUI_READY_FOOTER);
     pty.send("/quit\r");
     pty.finish(true);
     assert!(!workspace.path().join("pwned.txt").exists());

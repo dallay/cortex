@@ -68,7 +68,7 @@ fn siwc_host_id_is_reused_across_client_instances() {
         first_id
             .strip_prefix("urn:uuid:")
             .is_some_and(|raw| uuid::Uuid::parse_str(raw).is_ok()),
-        "SIWC ext_agent_host_id must use urn:uuid:<uuid>, got {first_id}"
+        "SIWC ext_agent_host_id must use urn:uuid:<uuid>"
     );
     assert_eq!(second.get_or_create_host_id().unwrap(), first_id);
     assert_eq!(std::fs::read_to_string(path).unwrap(), first_id);
