@@ -441,14 +441,13 @@ fn fresh_host_id() -> String {
 
 fn parse_persisted_host_id(raw: &str) -> Result<(String, bool)> {
     let host_id = raw.trim();
-    if host_id
-        .strip_prefix("urn:uuid:")
-        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
-    {
+    // Uuid::parse_str also accepts URNs; the payload must be a bare UUID.
+    let is_bare_uuid = |id: &str| !id.contains(':') && uuid::Uuid::parse_str(id).is_ok();
+    if host_id.strip_prefix("urn:uuid:").is_some_and(is_bare_uuid) {
         Ok((host_id.to_owned(), false))
     } else if let Some(legacy_uuid) = host_id
         .strip_prefix("huginn-")
-        .filter(|id| uuid::Uuid::parse_str(id).is_ok())
+        .filter(|id| is_bare_uuid(id))
     {
         Ok((format!("urn:uuid:{legacy_uuid}"), true))
     } else {
@@ -460,15 +459,30 @@ fn parse_persisted_host_id(raw: &str) -> Result<(String, bool)> {
 
 fn persist_migrated_host_id(path: &std::path::Path, host_id: &str) -> Result<()> {
     use std::io::Write;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .truncate(true)
-        .open(path)
-        .map_err(|err| {
-            AgentError::Configuration(format!("could not migrate SIWC host ID: {err}"))
-        })?;
-    file.write_all(host_id.as_bytes())
-        .and_then(|()| file.sync_all())
+    let migrate = || -> std::io::Result<()> {
+        let temp = path.with_file_name(format!(".siwc-host-id-{}.tmp", uuid::Uuid::new_v4()));
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temp)?;
+        let written = (|| {
+            file.write_all(host_id.as_bytes())?;
+            #[cfg(unix)]
+            file.set_permissions(std::fs::metadata(path)?.permissions())?;
+            file.sync_all()
+        })();
+        drop(file);
+        let result = written.and_then(|()| std::fs::rename(&temp, path));
+        if result.is_err() {
+            let _ = std::fs::remove_file(&temp);
+        }
+        result
+    };
+    migrate()
         .map_err(|err| AgentError::Configuration(format!("could not migrate SIWC host ID: {err}")))
 }
 

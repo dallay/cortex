@@ -89,6 +89,41 @@ fn siwc_host_id_migrates_legacy_huginn_prefix_to_urn_uuid() {
 }
 
 #[test]
+fn siwc_host_id_rejects_nested_uuid_prefixes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("siwc-host-id");
+    let raw_uuid = "550e8400-e29b-41d4-a716-446655440000";
+
+    for prefix in ["urn:uuid:urn:uuid:", "huginn-urn:uuid:", "huginn-URN:UUID:"] {
+        let stored = format!("{prefix}{raw_uuid}");
+        std::fs::write(&path, &stored).unwrap();
+        let client = huginn_runtime::siwc::SiwcOAuthClient::with_storage(5, Some(path.clone()));
+
+        assert!(client.get_or_create_host_id().is_err(), "accepted {stored}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), stored);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn siwc_host_id_preserves_legacy_value_when_migration_fails() {
+    use std::os::fd::AsRawFd;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("siwc-host-id");
+    let legacy = "huginn-550e8400-e29b-41d4-a716-446655440000";
+    std::fs::write(&path, legacy).unwrap();
+    let file = std::fs::File::open(&path).unwrap();
+    // The descriptor path resolves to the stored file, but procfs cannot host a sibling file.
+    let storage = format!("/proc/self/fd/{}", file.as_raw_fd()).into();
+    let client = huginn_runtime::siwc::SiwcOAuthClient::with_storage(5, Some(storage));
+
+    let error = client.get_or_create_host_id().unwrap_err();
+    assert!(error.to_string().contains("could not migrate SIWC host ID"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), legacy);
+}
+
+#[test]
 fn siwc_host_id_rejects_unwritable_or_malformed_storage() {
     let dir = tempfile::tempdir().unwrap();
     let not_a_directory = dir.path().join("file");
