@@ -137,7 +137,7 @@ impl ProviderRepositoryPort for SqliteProviderRepository {
     }
 
     async fn create(&self, conn_model: &ProviderConnection) -> Result<(), RepositoryError> {
-        validate_credential_shape(conn_model)?;
+        validate_connection_payload(conn_model)?;
 
         let mut conn = self.lock()?;
         let tx = conn.transaction().map_err(db_error)?;
@@ -169,7 +169,7 @@ impl ProviderRepositoryPort for SqliteProviderRepository {
         conn_model: &ProviderConnection,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<(), RepositoryError> {
-        validate_credential_shape(conn_model)?;
+        validate_connection_payload(conn_model)?;
 
         let mut conn = self.lock()?;
         let tx = conn.transaction().map_err(db_error)?;
@@ -389,6 +389,19 @@ fn optional_string(value: Option<String>) -> rusqlite::types::Value {
     value.map_or(rusqlite::types::Value::Null, Into::into)
 }
 
+fn validate_connection_payload(conn: &ProviderConnection) -> Result<(), RepositoryError> {
+    validate_credential_shape(conn)?;
+    const MAX_MODELS_JSON_BYTES: usize = 1024 * 1024;
+    let serialized = serde_json::to_string(&conn.config.supported_models)
+        .map_err(|e| RepositoryError::Database(e.to_string()))?;
+    if serialized.len() > MAX_MODELS_JSON_BYTES {
+        return Err(RepositoryError::Database(
+            "supported_models JSON exceeds size limit".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 fn validate_credential_shape(conn: &ProviderConnection) -> Result<(), RepositoryError> {
     match (&conn.auth_type, &conn.credentials) {
         (AuthType::ApiKey, Credentials::ApiKey { api_key }) if !api_key.as_str().is_empty() => {
@@ -477,8 +490,15 @@ fn row_to_connection(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderConnec
                 .get::<_, Option<String>>("default_model")?
                 .map(ModelId::new),
             base_url: row.get("base_url")?,
-            supported_models: serde_json::from_str(&row.get::<_, String>("supported_models")?)
-                .map_err(|_| invalid_data("invalid supported_models"))?,
+            supported_models: {
+                let raw_models: String = row.get("supported_models")?;
+                const MAX_MODELS_JSON_BYTES: usize = 1024 * 1024;
+                if raw_models.len() > MAX_MODELS_JSON_BYTES {
+                    return Err(invalid_data("supported_models JSON exceeds size limit"));
+                }
+                serde_json::from_str(&raw_models)
+                    .map_err(|_| invalid_data("invalid supported_models"))?
+            },
             api_format: match row.get::<_, String>("api_format")?.as_str() {
                 "openai" => Some(rook_core::ApiFormat::OpenAI),
                 "anthropic" => Some(rook_core::ApiFormat::Anthropic),

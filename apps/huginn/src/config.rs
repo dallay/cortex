@@ -233,6 +233,11 @@ impl Config {
     }
 
     fn parse(text: &str) -> anyhow::Result<Self> {
+        const MAX_CONFIG_SIZE_BYTES: usize = 10 * 1024 * 1024; // 10 MiB limit
+        anyhow::ensure!(
+            text.len() <= MAX_CONFIG_SIZE_BYTES,
+            "configuration file exceeds maximum allowed size of 10 MiB"
+        );
         let provider_explicit = toml::from_str::<toml::Value>(text)
             .ok()
             .and_then(|value| value.as_table().map(|table| table.contains_key("provider")))

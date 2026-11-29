@@ -538,6 +538,11 @@ impl RookConfig {
     /// Load config from a TOML file, expanding ~ in paths.
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         let content = std::fs::read_to_string(path)?; // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
+        const MAX_CONFIG_SIZE_BYTES: usize = 10 * 1024 * 1024; // 10 MiB limit
+        anyhow::ensure!(
+            content.len() <= MAX_CONFIG_SIZE_BYTES,
+            "configuration file exceeds maximum allowed size of 10 MiB"
+        );
         let value: toml::Value = toml::from_str(&content)?;
         let unsupported_token_cache_keys = ["mode", "providers"].map(|key| {
             value

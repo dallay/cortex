@@ -254,6 +254,19 @@ function changedPathsFromDiff(base, head, cwd) {
   return parseNameStatusDiff(output);
 }
 
+function safePath(raw) {
+  if (typeof raw !== 'string' || !raw.trim() || raw.includes('\0')) {
+    return null;
+  }
+  const resolved = path.resolve(raw.trim());
+  const basename = path.basename(resolved);
+  // Match standard GitHub runner files (e.g. runner-file-*, workflow-file-*, or alphanumeric names)
+  if (!/^[-a-zA-Z0-9_.]+$/.test(basename)) {
+    return null;
+  }
+  return resolved;
+}
+
 function main() {
   const cwd = process.cwd();
   let plan;
@@ -271,7 +284,7 @@ function main() {
         `resolver error: ${error instanceof Error ? error.message : String(
             error)}`);
   }
-  const output = process.env.GITHUB_OUTPUT;
+  const output = safePath(process.env.GITHUB_OUTPUT);
   if (output) {
     try {
       fs.appendFileSync(output, `mode=${plan.mode}\n`);
@@ -280,7 +293,7 @@ function main() {
           `Could not append affected-crate mode to job outputs: ${error.message}\n`);
     }
   }
-  const summary = process.env.GITHUB_STEP_SUMMARY;
+  const summary = safePath(process.env.GITHUB_STEP_SUMMARY);
   const markdown = `## Affected crates (shadow mode)\n\n- **Plan:** ${plan.packages.join(
       ', ')}\n- **Mode:** ${plan.mode}\n- **Reason:** ${plan.reason.replace(
       /[\r\n]/g,
