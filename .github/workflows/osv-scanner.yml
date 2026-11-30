@@ -43,6 +43,7 @@ jobs:
       # OSV-Scanner natively detects Cargo.lock, pnpm-lock.yaml, and other
       # lockfiles in a Rust/Node.js monorepo.
       scan-args: |-
+        --config=osv-scanner.toml
         -r
         ./
   scan-pull-request:
@@ -50,6 +51,7 @@ jobs:
     uses: "google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932" # v2.7.1
     with:
       scan-args: |-
+        --config=osv-scanner.toml
         -r
         ./
 
@@ -69,6 +71,7 @@ jobs:
           scan-args: |-
             --format=json
             --output=old-results.json
+            --config=source/osv-scanner.toml
             -r
             ./source
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,6 +86,7 @@ jobs:
           scan-args: |-
             --format=json
             --output=new-results.json
+            --config=source/osv-scanner.toml
             -r
             ./source
       # Scanner failures and vulnerability findings both return nonzero.

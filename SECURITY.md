@@ -178,7 +178,7 @@ whether the control **blocks** on a finding or only **reports** one.
 | Semgrep       | Job `semgrep-pr` scans Rust, Dockerfile, and GitHub Actions rules at `--severity ERROR` when backend, Docker, or GitHub files change. **Blocking**: an explicit step fails the job on unsuppressed findings. This is not a general TypeScript/Vue SAST guarantee.                                                                                                                                                                                      |
 | Gitleaks      | Job `gitleaks-pr` scans the pull-request commit range, or the full history on a push, with `--exit-code 1`. **Blocking**. The separate history scans in `security-deep.yml` are reporting-only.                                                                                                                                                                                                                                                        |
 | Trivy         | Job `trivy-fs` scans filesystem dependencies and misconfigurations at `HIGH,CRITICAL` severity with `ignore-unfixed: true` when backend, frontend, Docker, or GitHub files change. **Reporting-only**: the action runs with `exit-code: '0'`, so findings are published as SARIF and do not fail the job.                                                                                                                                              |
-| OSV-Scanner   | A separate workflow ([`osv-scanner.yml`](.github/workflows/osv-scanner.yml)) scans `Cargo.lock`, `pnpm-lock.yaml`, and other lockfiles on pull requests, pushes, merge queues, and a weekly Tuesday 03:17 UTC schedule. Its pull-request job is designed to fail on newly introduced vulnerabilities, but it is **not** part of the `CI / Required` aggregate in `ci.yml`; whether it blocks a merge depends on repository branch-protection settings. |
+| OSV-Scanner   | A separate workflow ([`osv-scanner.yml`](.github/workflows/osv-scanner.yml)) scans `Cargo.lock`, `pnpm-lock.yaml`, and other lockfiles on pull requests, pushes, merge queues, and a weekly Tuesday 03:17 UTC schedule. Temporary exceptions for unmaintained dependencies are listed in [`osv-scanner.toml`](osv-scanner.toml). Its pull-request job is designed to fail on newly introduced vulnerabilities, but it is **not** part of the `CI / Required` aggregate in `ci.yml`; whether it blocks a merge depends on repository branch-protection settings. |
 | GitGuardian   | A separate reusable workflow runs for push and eligible PRs, but excludes fork PRs and Dependabot PRs; effectiveness depends on the configured secret and on the shared workflow `dallay/common-actions`.                                                                                                                                                                                                                                              |
 | SonarCloud    | Job `sonar` fails when `SONAR_TOKEN` is missing, so the analysis is a **blocking** step for pull requests and for backend, frontend, or GitHub changes. The quality-gate wait is deliberately disabled in CI, so the project quality gate does **not** block a merge and SonarCloud is not evidence of a completed security audit.                                                                                                                     |
 | Renovate      | Dependency PRs, vulnerability-update PRs, and lockfile maintenance; review and merge are separate human or repository-policy decisions. It is not a scanner and not a release gate.                                                                                                                                                                                                                                                                    |
@@ -196,9 +196,32 @@ succeed. `trivy-fs` and `sonar` satisfy that requirement without turning their
 findings into a blocked merge.
 
 The `security-deep.yml` workflow is scheduled **Monday–Friday at 03:17 UTC**
-(not every night of the week). Its full-history Gitleaks, broader Semgrep,
-and Trivy scans publish reports/SARIF but do **not** block merges. The current
-CI workflow does **not** define a dedicated `pnpm audit` merge gate;
+(not every night of the week). Its full-history Gitleaks, Semgrep, and Trivy
+scans publish reports but do **not** block merges. Nightly Semgrep reports all
+severities from the configured Rust, Dockerfile, and GitHub Actions rule sets;
+`semgrep-pr` still blocks on unsuppressed `ERROR` findings. Both jobs retain
+the original SARIF as a workflow artifact when available and send only the
+filtered copy to GitHub Code Scanning.
+
+The [CodeQL configuration](.github/code-scanning/codeql-config.yml) targets
+Rust. It excludes `test` and `tests` directories (test harnesses and fixtures),
+`benches` (performance harnesses), `examples` (sample programs), and `dev/`
+(local tooling and unpublished experiments outside the product workspace).
+There is no blanket `third_party/` exclusion: that directory contains Rust
+code used by the workspace through `[patch.crates-io]`, including
+`candle-core` and `dbus-secret-service`.
+
+All OSV-Scanner jobs pass the checkout's root
+[`osv-scanner.toml`](osv-scanner.toml) explicitly. This applies the same
+root-based policy to nested lockfiles instead of requiring a configuration
+in each directory. On comparison runs, the base and head scans each use the
+root configuration from their own revision. The seven time-limited exceptions
+cover RustSec unmaintained warnings, not a blanket suppression of dependency
+vulnerabilities. They expire on **2027-02-28**. Review the affected dependencies
+before that date and remove exceptions once they are no longer needed. These
+exceptions apply to OSV-Scanner only; they do not change the `cargo audit` gate.
+
+The current CI workflow does **not** define a dedicated `pnpm audit` merge gate;
 frontend dependency risk should not be described as covered by such a job.
 
 The [release workflow](.github/workflows/release.yml) defines tagged source

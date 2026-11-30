@@ -14,10 +14,10 @@ ROOT = Path(__file__).resolve().parents[2]
 DOC = "docs/security/semgrep-path-exceptions.md"
 # File, enclosing function, exact sink line, evidence anchor, specific reason.
 NEW = (
-    ("apps/huginn/src/config.rs", "load", "match std::fs::read_to_string(&resolved) {",
+    ("apps/huginn/src/config.rs", "load", "match File::open(&resolved) {",
      "huginn-config", "Operator --config or fixed host config; intentionally outside workspace."),
     ("apps/huginn/src/ui_settings.rs", "load_or_init",
-     'fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;',
+     'fs::File::open(path).with_context(|| format!("cannot read {}", path.display()))?;',
      "huginn-ui-settings", "Host config/save path or migration seed; no model/UI filepath."),
     ("apps/rook/src/di.rs", "build",
      "SqliteUsageRepository::new(Path::new(&config.database.db_path))",
@@ -89,7 +89,7 @@ CANDLE = (
      ("Explicit caller-selected input file, not a root-confined API. Callers must authorize untrusted paths.",
       "Cortex MiniLM uses verified byte buffers instead of this path-based loader.")),
 )
-# Historical annotations: frozen inventory, NOT a new approval of their rationale.
+# Historical annotations: exact inventory, NOT a new approval of their rationale.
 OLD = (
     ("apps/rook/src/di.rs", "is_in_memory_sqlite_target",
      f"// nosemgrep: {RULE}", "fn is_in_memory_sqlite_target(path: &str) -> bool {"),
@@ -98,9 +98,9 @@ OLD = (
     ("apps/rook/src/di.rs", "resolve_api_key_secret",
      f"std::path::PathBuf::from(db_path) // nosemgrep: {RULE}", ""),
     ("apps/rook/src/di.rs", "load_or_create_persisted_secret",
-     f"let s = std::fs::read_to_string(secret_path) // nosemgrep: {RULE}", ""),
+     f"let file = std::fs::File::open(secret_path).map_err(read_error)?; // nosemgrep: {RULE}", ""),
     ("apps/rook/src/config.rs", "load",
-     f"let content = std::fs::read_to_string(path)?; // nosemgrep: {RULE}", ""),
+     f"let file = std::fs::File::open(path)?; // nosemgrep: {RULE}", ""),
     ("apps/rook/src/main.rs", "load_config",
      f"// nosemgrep: {RULE}", "config::RookConfig::load(&config_path)"),
     ("apps/rook/src/main.rs", "load_config_with_path",
@@ -115,12 +115,23 @@ def require(condition, details):
 
 def check_inventory(root=ROOT):
     files = subprocess.check_output(
-        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.rs"],
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=root,
     ).decode().split("\0")
     actual_old, actual_new, actual_candle = [], [], []
     for filename in sorted(set(files) - {""}):
         if {"target", "node_modules"}.intersection(Path(filename).parts):
+            continue
+        path = Path(filename)
+        is_rust = path.suffix == ".rs"
+        name = path.name.lower()
+        is_scanned_source = (
+            is_rust or path.suffix.lower() in {".yaml", ".yml"}
+            or name in {"dockerfile", "containerfile"}
+            or name.startswith(("dockerfile.", "containerfile."))
+            or name.endswith(".dockerfile")
+        )
+        if not is_scanned_source:
             continue
         lines = (root / filename).read_text().splitlines()
         function = ""
@@ -128,11 +139,16 @@ def check_inventory(root=ROOT):
             match = re.search(r"\bfn\s+(\w+)\s*(?:<|\()", line)
             if match:
                 function = match[1]
-            annotation = re.search(r"//\s*no(?:semgrep|sem)\b(.*)", line)
+            comment = r"//" if is_rust else r"#"
+            annotation = re.search(rf"{comment}\s*no(?:semgrep|sem)\b(.*)", line)
             if not annotation:
                 continue
+            require(is_rust,
+                    ("non-Rust suppression is not authorized", filename, index + 1))
             require(annotation[1].strip().startswith(":") and annotation[1].strip()[1:].strip(),
                     ("unscoped suppression is not authorized", filename, index + 1))
+            require(RULE in annotation[1],
+                    ("unapproved rule suppression", filename, index + 1))
             candle_file = any(row[0] == filename for row in CANDLE)
             if candle_file:
                 require(line.strip() == f"// nosemgrep: {RULE}",
@@ -147,8 +163,6 @@ def check_inventory(root=ROOT):
                 require(index + 1 < len(lines) and lines[index + 1].strip() == sink,
                         ("Candle annotation detached from sink", filename, function))
                 actual_candle.append(candidates[0])
-                continue
-            if RULE not in line:
                 continue
             following = next((s.strip() for s in lines[index + 1:]
                               if s.strip() and not s.lstrip().startswith("//")), "")
@@ -171,7 +185,7 @@ def check_inventory(root=ROOT):
     for _, _, _, anchor, _ in NEW:
         require(f"## {anchor}\n" in evidence, ("missing evidence anchor", anchor))
     print("Inventory: 15 new exact exceptions; 7 Candle exact exceptions; "
-          "7 historical annotations unchanged", flush=True)
+          "7 exact historical annotations", flush=True)
 
 
 def initialize_fixture_repository(fixtures, target):

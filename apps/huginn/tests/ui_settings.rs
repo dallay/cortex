@@ -10,6 +10,77 @@ fn write_file(path: &Path, body: &str) {
     f.write_all(body.as_bytes()).unwrap();
 }
 
+#[test]
+fn config_file_limit_rejects_oversized_ui_target_or_seed_without_writing() {
+    const LIMIT: usize = 10 * 1024 * 1024;
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("existing.toml");
+    let new_target = dir.path().join("new.toml");
+    let mut text = String::from("#");
+    text.extend(std::iter::repeat_n(' ', LIMIT));
+    fs::write(&source, &text).unwrap();
+
+    for (target, seed) in [(&source, None), (&new_target, Some(source.as_path()))] {
+        let error = persist_seeded(&UiConfig::default(), target, seed)
+            .expect_err("oversized UI input must fail");
+        assert!(
+            format!("{error:#}").contains("maximum allowed size of 10 MiB"),
+            "{error:#}"
+        );
+    }
+    assert_eq!(fs::read_to_string(&source).unwrap(), text);
+    assert!(!new_target.exists());
+}
+
+#[test]
+fn config_file_limit_rejects_ui_output_growth_without_replacing_target() {
+    use huginn::config::Config;
+
+    const LIMIT: usize = 10 * 1024 * 1024;
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("config.toml");
+    let new_target = dir.path().join("new.toml");
+    let mut text = String::from("provider = 'mock'\n#");
+    text.extend(std::iter::repeat_n(' ', LIMIT - text.len() - 1));
+    text.push('\n');
+    fs::write(&source, &text).unwrap();
+    let config = Config::load(Some(&source)).expect("original configuration must load");
+
+    for (target, seed) in [(&source, None), (&new_target, Some(source.as_path()))] {
+        let result = persist_seeded(&config.ui, target, seed);
+        if result.is_ok() {
+            let size = fs::metadata(target).unwrap().len();
+            let rejected_at_load = Config::load(Some(target)).is_err();
+            panic!("oversized UI save succeeded: {size} bytes, load rejected: {rejected_at_load}");
+        }
+        let error = result.unwrap_err();
+        assert!(
+            format!("{error:#}").contains("maximum allowed size of 10 MiB"),
+            "{error:#}"
+        );
+    }
+    assert_eq!(fs::read_to_string(&source).unwrap(), text);
+    assert!(!new_target.exists());
+    Config::load(Some(&source)).expect("original configuration must still load");
+}
+
+#[test]
+fn config_file_limit_accepts_exact_size_ui_target() {
+    const LIMIT: usize = 10 * 1024 * 1024;
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("config.toml");
+    let ui = UiConfig::default();
+    persist_seeded(&ui, &target, None).unwrap();
+    let mut text = fs::read_to_string(&target).unwrap();
+    text.push('#');
+    text.extend(std::iter::repeat_n(' ', LIMIT - text.len() - 1));
+    text.push('\n');
+    fs::write(&target, &text).unwrap();
+
+    persist_seeded(&ui, &target, None).expect("10 MiB UI settings input must load");
+    assert_eq!(fs::read_to_string(&target).unwrap(), text);
+}
+
 #[cfg(unix)]
 #[test]
 fn settings_save_writes_the_default_cortex_home_config() {

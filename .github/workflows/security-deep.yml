@@ -88,18 +88,17 @@ jobs:
         run: python -m pip install semgrep==1.126.0 'setuptools<81'
       - name: Run full Semgrep scan
         run: |
+          set -euo pipefail
           mkdir -p reports/semgrep
           semgrep scan \
             --config p/rust \
             --config p/dockerfile \
             --config p/github-actions \
-            --severity ERROR \
             --sarif \
             --output reports/semgrep/semgrep-full.sarif
-          # Filter out suppressed in-source exceptions so GitHub Code Scanning does not track them as open alerts
-          set -e
-          jq '.runs[].results |= map(select((.suppressions // []) | length == 0))' reports/semgrep/semgrep-full.sarif > reports/semgrep/filtered.sarif
-          mv reports/semgrep/filtered.sarif reports/semgrep/semgrep-full-filtered.sarif
+          jq -es -f .github/scripts/filter-semgrep-sarif.jq \
+            reports/semgrep/semgrep-full.sarif > reports/semgrep/semgrep-full-filtered.tmp
+          mv reports/semgrep/semgrep-full-filtered.tmp reports/semgrep/semgrep-full-filtered.sarif
       - name: Upload Semgrep SARIF
         if: ${{ always() && hashFiles('reports/semgrep/semgrep-full-filtered.sarif') != '' }}
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e
@@ -111,7 +110,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: security-deep-semgrep-full
-          path: reports/semgrep/
+          path: reports/semgrep/semgrep-full.sarif
           retention-days: 21
       - name: Summarize Semgrep reporting channel
         if: always()

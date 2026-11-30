@@ -3,7 +3,7 @@
 const {describe, it} = require('node:test');
 const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
-const {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} = require(
+const {existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} = require(
     'node:fs');
 const {join} = require('node:path');
 const {tmpdir} = require('node:os');
@@ -100,13 +100,20 @@ function resolve(paths, fixture = metadata) {
   return resolveAffected(paths, fixture, repo);
 }
 
-function runScript({base, head, git, cargo} = {}) {
+function runScript({base, head, git, cargo, outputKind = 'valid'} = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'ci-affected-crates-'));
   try {
     const bin = join(dir, 'bin');
     mkdirSync(bin);
-    const output = join(dir, 'github-output');
-    writeFileSync(output, '');
+    const runner = join(dir, 'runner');
+    const commands = join(runner, '_runner_file_commands');
+    mkdirSync(commands, {recursive: true});
+    const output = join(outputKind === 'outside' ? dir : commands, 'set_output_fixture');
+    const destination = outputKind === 'link' ? join(dir, 'link-target') : output;
+    const summary = join(commands, 'step_summary_fixture');
+    if (outputKind !== 'missing') writeFileSync(destination, '');
+    if (outputKind === 'link') symlinkSync(destination, output);
+    writeFileSync(summary, '');
     if (git !== undefined) {
       writeFileSync(join(bin, 'git'),
           `#!/bin/sh\n${git}\n`, {mode: 0o755});
@@ -122,17 +129,28 @@ function runScript({base, head, git, cargo} = {}) {
           env: {
             ...process.env,
             PATH: `${bin}:${process.env.PATH}`,
+            RUNNER_TEMP: runner,
             GITHUB_OUTPUT: output,
-            GITHUB_STEP_SUMMARY: join(dir, 'summary'),
+            GITHUB_STEP_SUMMARY: summary,
             BASE: base ?? '',
             HEAD: head ?? '',
           },
         });
-    assert.equal(result.status, 0, result.stderr);
-    return {output: readFileSync(output, 'utf8'), stdout: result.stdout};
+    if (outputKind === 'valid') assert.equal(result.status, 0, result.stderr);
+    return {output: (outputKind === 'missing' && !existsSync(destination) ? null : readFileSync(destination, 'utf8')), stdout: result.stdout,
+      stderr: result.stderr, status: result.status};
   } finally {
     rmSync(dir, {recursive: true, force: true});
   }
+}
+
+for (const outputKind of ['outside', 'link', 'missing']) {
+  it(`refuses to write an invalid runner output (${outputKind})`, () => {
+    const result = runScript({outputKind});
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /GITHUB_OUTPUT/);
+    assert.equal(result.output, outputKind === 'missing' ? null : '');
+  });
 }
 
 describe('git name-status diff parser', () => {

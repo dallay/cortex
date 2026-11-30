@@ -4,6 +4,7 @@ use rook_core::ApiKeyTier;
 use rook_usecases::PricingConfig;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -537,12 +538,15 @@ const fn default_ip_requests_per_minute() -> u32 {
 impl RookConfig {
     /// Load config from a TOML file, expanding ~ in paths.
     pub fn load(path: &Path) -> anyhow::Result<Self> {
-        let content = std::fs::read_to_string(path)?; // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-        const MAX_CONFIG_SIZE_BYTES: usize = 10 * 1024 * 1024; // 10 MiB limit
-        anyhow::ensure!(
-            content.len() <= MAX_CONFIG_SIZE_BYTES,
-            "configuration file exceeds maximum allowed size of 10 MiB"
-        );
+        const MAX_CONFIG_SIZE_BYTES: u64 = 10 * 1024 * 1024;
+        const SIZE_ERROR: &str = "configuration file exceeds maximum allowed size of 10 MiB";
+        let file = std::fs::File::open(path)?; // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
+        anyhow::ensure!(file.metadata()?.len() <= MAX_CONFIG_SIZE_BYTES, SIZE_ERROR);
+        let mut bytes = Vec::new();
+        file.take(MAX_CONFIG_SIZE_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        anyhow::ensure!(bytes.len() as u64 <= MAX_CONFIG_SIZE_BYTES, SIZE_ERROR);
+        let content = String::from_utf8(bytes).map_err(|error| error.utf8_error())?;
         let value: toml::Value = toml::from_str(&content)?;
         let unsupported_token_cache_keys = ["mode", "providers"].map(|key| {
             value
@@ -715,6 +719,33 @@ mod tests {
         let path = dir.path().join("config.toml");
         std::fs::write(&path, toml).expect("write config");
         RookConfig::load(&path)
+    }
+
+    #[test]
+    fn config_file_limit_accepts_exact_size() {
+        const LIMIT: usize = 10 * 1024 * 1024;
+        let mut text = ROUTING_WEIGHT_CONFIG.to_owned();
+        text.push('\n');
+        text.push('#');
+        text.extend(std::iter::repeat_n(' ', LIMIT - text.len()));
+        let config = load_config(&text).expect("10 MiB configuration must load");
+        assert_eq!(config.routing.weights.get("openai-primary"), Some(&7.0));
+    }
+
+    #[test]
+    fn config_file_limit_rejects_oversize_before_utf8_decoding() {
+        const LIMIT: usize = 10 * 1024 * 1024;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let mut bytes = vec![b' '; LIMIT + 1];
+        bytes[LIMIT] = 0xff;
+        std::fs::write(&path, bytes).unwrap();
+
+        let error = RookConfig::load(&path).expect_err("oversized configuration must fail");
+        assert!(
+            error.to_string().contains("maximum allowed size of 10 MiB"),
+            "{error:#}"
+        );
     }
 
     #[test]

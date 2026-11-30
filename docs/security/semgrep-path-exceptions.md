@@ -41,7 +41,7 @@ that race. The exceptions do not claim otherwise.
 ## huginn-config
 
 - File: `apps/huginn/src/config.rs`; function `Config::load`.
-- Expression: `match std::fs::read_to_string(&resolved)`.
+- Expression: `match File::open(&resolved)`.
 - Origin: operator's `--config` option or fixed host configuration paths.
   Reading outside the workspace is intentional. It is not a tool/model-supplied path.
 - `PathBuf` represents a path; it does not sanitize it or grant authorization by itself.
@@ -49,7 +49,7 @@ that race. The exceptions do not claim otherwise.
 ## huginn-ui-settings
 
 - File: `apps/huginn/src/ui_settings.rs`; private function `load_or_init`.
-- Expression: `fs::read_to_string(path)`.
+- Expression: `fs::File::open(path)`.
 - `persist_seeded` receives from the host the configuration save path or the
   previous configuration as a migration seed. The UI changes `[ui]` values;
   it does not supply a filepath. No access to model-supplied paths is granted.
@@ -139,14 +139,19 @@ that race. The exceptions do not claim otherwise.
 
 ## Separate historical inventory
 
-Seven previous annotations of the same rule remain unchanged. They are not
-approved or reinterpreted in this resolution. Lines prior to the change:
+Seven historical annotations of the same rule retain their original scope.
+RPI-002 changes two exact expressions from full reads to `File::open` before a
+bounded read: `RookConfig::load` opens the operator's configuration file, and
+`load_or_create_persisted_secret` opens `api_key_secret.key` beside the operator's
+SQLite database. The directory check and initializer lock remain in place. The
+same change updates the two Huginn expressions above. No file or rule exclusions
+are added. Lines prior to the original review:
 
 - `apps/rook/src/di.rs:495`: `is_in_memory_sqlite_target` (function annotation).
 - `apps/rook/src/di.rs:529`: `resolve_api_key_secret`, conversion with `replacen`.
 - `apps/rook/src/di.rs:531`: `resolve_api_key_secret`, direct conversion.
-- `apps/rook/src/di.rs:582`: `resolve_api_key_secret`, secret reading.
-- `apps/rook/src/config.rs:453`: `RookConfig::load`, configuration reading.
+- `apps/rook/src/di.rs:582`: `load_or_create_persisted_secret`, secret file open.
+- `apps/rook/src/config.rs:453`: `RookConfig::load`, configuration file open.
 - `apps/rook/src/main.rs:328`: `load_config`, configuration loading.
 - `apps/rook/src/main.rs:343`: `load_config_with_path`, configuration loading.
 
