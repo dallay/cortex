@@ -121,12 +121,15 @@ huginn-wasm-build:
     cargo build --locked -p huginn-rust-outline-component --target wasm32-unknown-unknown --release
     wasm-tools component new target/wasm32-unknown-unknown/release/huginn_rust_outline_component.wasm -o target/rust-file-outline.component.wasm
 
-# Verify the experimental adapter and real headless path with independently built components
+# Verify experimental WASM outline, tools, hooks, and provider integrations
 huginn-wasm-test:
     cargo test --locked -p huginn-rust-outline-component
     cargo test --locked -p huginn-runtime --features experimental-wasm --test wasm_outline
     cargo test --locked -p huginn-runtime --features experimental-wasm --test wasm_output_validation
+    cargo test --locked -p huginn-runtime --features experimental-wasm --test wasm_providers
     cargo test --locked -p huginn --features experimental-wasm --test wasm_outline
+    cargo test --locked -p huginn --features experimental-wasm --test wasm_providers
+    cargo test --locked -p huginn --test wasm_providers
     just huginn-architecture
 
 # Run library unit tests across the workspace
@@ -742,7 +745,7 @@ help:
     @echo "  {{ GREEN }}just huginn-architecture{{ RESET }} - Validate layered architecture boundaries"
     @echo "  {{ GREEN }}just build-huginn{{ RESET }}    - Build huginn binary in release mode"
     @echo "  {{ GREEN }}just huginn-wasm-build{{ RESET }} - Build independent Rust outline WASM component"
-    @echo "  {{ GREEN }}just huginn-wasm-test{{ RESET }} - Run WASM outline tests"
+    @echo "  {{ GREEN }}just huginn-wasm-test{{ RESET }} - Run WASM integration tests (outline, tools, hooks, providers)"
     @echo ""
     @echo "{{ BOLD }}{{ YELLOW }}Build & Workspace:{{ RESET }}"
     @echo "  {{ GREEN }}just build{{ RESET }}           - Build release binaries across the entire workspace"

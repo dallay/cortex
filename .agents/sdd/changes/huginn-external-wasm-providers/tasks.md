@@ -43,13 +43,19 @@
 
 ## Slice 3: CLI, lifecycle y guía de uso
 
-- [ ] 3.1 RED: en `apps/huginn/tests/wasm_providers.rs`, probar `chat`/`run`/`resume`, feature deshabilitada, selección persistida sin carga explícita y precedencia estática.
-- [ ] 3.2 GREEN: integrar flag en `apps/huginn/src/main.rs`; cargar preinteracción; sin login/OAuth/discovery.
-- [ ] 3.3 REFACTOR: preservar composición/precedencia estática.
-- [ ] 3.4 RED: en `crates/huginn/runtime/tests/wasm_providers.rs`, probar revocación/cancelación HTTP/guest sin deltas tardíos, nueva generación ni fallback.
-- [ ] 3.5 GREEN: conectar lifecycle en `crates/huginn/runtime/src/wasm/provider.rs`.
-- [ ] 3.6 REFACTOR: consolidar cancelación local; no afirmar cancelación remota.
-- [ ] 3.7 Actualizar `docs/huginn/authoring.md`, `docs/huginn/inference-adapters.md`, `justfile`: datos visibles al guest, límites de confianza, validación.
-- [ ] 3.8 VERIFY: `cargo test --locked -p huginn --features experimental-wasm --test wasm_providers`, `cargo test --locked -p huginn --test wasm_providers`, `just huginn-architecture` y `pnpm exec markdownlint-cli2 "docs/huginn/authoring.md" "docs/huginn/inference-adapters.md" "docs/huginn/adr/README.md" "docs/huginn/adr/0021-*.md"`.
+> **Estado:** implementación completada. Los tests CLI cubren carga previa a interacción, feature deshabilitada, selección persistida sin auto-carga, restauración explícita y precedencia estática. Los tests runtime cubren revocación por generación y cancelación guest no cooperativa. El lifecycle existente ya cumplía estos casos, por lo que `provider.rs` no requirió cambios.
+>
+> **TDD y trazabilidad actualizada:** las pruebas de ayuda CLI y provider persistido se ejecutaron RED antes de volver a aplicar sus correcciones; los comandos y salidas resumidas están en `apply-progress.md`. Las pruebas de memoria exacta, streams intercalados, amplificación agregada y ausencia de fallback son caracterizaciones del runtime existente; pasan sin cambios de lógica del runtime. Se registra también que la primera aplicación de las correcciones CLI ocurrió antes del primer RED; se retiró esa implementación propia y se repitió el ciclo desde RED. Las desviaciones históricas de Slice 1/2 siguen abiertas.
+>
+> **Verificación:** `just huginn-wasm-test` pasó con la prueba de adapter alternativo; provider runtime 33/33, CLI con `experimental-wasm` 7/7, CLI sin feature 2/2, outline y arquitectura pasaron. También pasaron formato, Clippy, Markdownlint y `git diff --check`.
+
+- [x] 3.1 RED/VERIFY: cubrir `chat`/`run`/`resume`, feature deshabilitada, selección persistida sin carga explícita, precedencia estática y divulgación de datos visibles/no visibles para guest en `apps/huginn/tests/wasm_providers.rs`; RED→GREEN está registrado en `apply-progress.md`.
+- [x] 3.2 GREEN: integrar flag en `apps/huginn/src/main.rs`; cargar preinteracción; sin login/OAuth/discovery.
+- [x] 3.3 REFACTOR/VERIFY: preservar composición y precedencia estática; pruebas CLI de restauración y selección estática pasan.
+- [x] 3.4 CHARACTERIZATION: en `crates/huginn/runtime/tests/wasm_providers.rs`, cubrir revocación/cancelación HTTP/guest, memoria exacta/+1, estado entre streams intercalados y overflow agregado con un segundo adapter conectado, sin deltas tardíos, fallback ni cambio de selección; el lifecycle y los límites preexistentes satisfacen los casos.
+- [x] 3.5 VERIFY: confirmar el lifecycle existente en `crates/huginn/runtime/src/wasm/provider.rs`; no se necesitó cambiar lógica de producción.
+- [x] 3.6 REFACTOR/VERIFY: preservar cancelación local sin afirmar cancelación remota; se documentó y probó el límite.
+- [x] 3.7 Actualizar `docs/huginn/authoring.md`, `docs/huginn/inference-adapters.md`, `justfile`: datos visibles al guest, límites de confianza, validación.
+- [x] 3.8 VERIFY: `just huginn-wasm-test` (runtime provider 33/33, CLI con feature 7/7, sin feature 2/2, outline y arquitectura); también formato, Clippy, Markdownlint y `git diff --check`.
 
 **Detener tras cada slice para revisión del orquestador antes de continuar.**

@@ -589,6 +589,7 @@ impl ModelProvider for WasmProviderModel {
                 tool_calls: BTreeMap::new(),
                 queue: VecDeque::new(),
                 finished: false,
+                done_seen: false,
                 ended: false,
             },
             |mut state| async move { state.next_delta().await.map(|delta| (delta, state)) },
@@ -754,6 +755,7 @@ struct WasmStreamState {
     tool_calls: BTreeMap<u64, ToolCallAccumulator>,
     queue: VecDeque<Result<ModelDelta>>,
     finished: bool,
+    done_seen: bool,
     ended: bool,
 }
 
@@ -870,12 +872,20 @@ impl WasmStreamState {
                 "external provider sent data after stream termination",
             ));
         }
+        if self.done_seen {
+            return Err(error(
+                "external provider sent data after stream termination",
+            ));
+        }
         if event == "[DONE]" {
             if !self.finished {
                 return Err(error("external provider stream ended without finish"));
             }
-            return self.complete();
+            self.done_seen = true;
+            return Ok(());
         }
+        serde_json::from_str::<Value>(event)
+            .map_err(|_| error("external provider sent invalid SSE JSON"))?;
         let output = tokio::select! {
             biased;
             _ = self.cancellation.cancelled() => return Err(AgentError::Cancelled),
@@ -1075,6 +1085,35 @@ mod tests {
                 .is_err(),
             "too many SSE data events were accepted"
         );
+    }
+
+    #[test]
+    fn http_body_and_sse_event_limits_accept_their_exact_combined_boundary() {
+        let mut body = "data: x\n\n".repeat(MAX_SSE_DATA_EVENTS);
+        let padding_bytes = MAX_HTTP_RESPONSE_BYTES - body.len();
+        let comment = format!(":{}\n", "x".repeat(4094));
+        assert_eq!(padding_bytes % comment.len(), 0);
+        for _ in 0..padding_bytes / comment.len() {
+            body.push_str(&comment);
+        }
+        assert_eq!(body.len(), MAX_HTTP_RESPONSE_BYTES);
+
+        let mut received = 0;
+        let mut framer = SseFramer::default();
+        let mut events = Vec::new();
+        for chunk in body.as_bytes().chunks(8192) {
+            record_http_bytes(&mut received, chunk.len()).unwrap();
+            events.extend(framer.push(chunk).unwrap());
+        }
+        framer.finish().unwrap();
+
+        assert_eq!(received, MAX_HTTP_RESPONSE_BYTES);
+        assert_eq!(events.len(), MAX_SSE_DATA_EVENTS);
+        assert!(events.iter().all(|event| event.as_deref() == Some("x")));
+
+        let mut over_limit_received = 0;
+        assert!(record_http_bytes(&mut over_limit_received, MAX_HTTP_RESPONSE_BYTES).is_ok());
+        assert!(record_http_bytes(&mut over_limit_received, 1).is_err());
     }
 
     #[test]

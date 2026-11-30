@@ -9,6 +9,7 @@ mod binary_path;
 #[path = "../../../crates/huginn/runtime/tests/support/wasm_component.rs"]
 mod wasm_component;
 
+use huginn_core::connections::{ConnectionRecord, ConnectionSettings, ConnectionStore, SecretMode};
 use portable_pty::CommandBuilder;
 use std::{
     io::Write,
@@ -19,6 +20,77 @@ use support::Pty;
 
 const TUI_READY_FOOTER: &str =
     "Huginn — Enter sends / Alt+Enter follow-up / Shift+Enter newline / /help";
+
+#[tokio::test]
+async fn unavailable_persisted_provider_shows_explicit_component_loading_guidance() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let db = data.path().join("sessions.db");
+    let provider_db = db.with_extension("providers.db");
+    {
+        let store = huginn_runtime::connections::SqliteConnections::open(&provider_db).unwrap();
+        let mut metadata = store.load().await.unwrap();
+        let id = uuid::Uuid::new_v4();
+        metadata.version = 1;
+        metadata.selected = Some(id);
+        metadata.connections.insert(
+            id,
+            ConnectionRecord {
+                id,
+                revision: uuid::Uuid::new_v4(),
+                settings: ConnectionSettings {
+                    provider: "fixture-provider".into(),
+                    endpoint: None,
+                    model: "fixture-model".into(),
+                    requires_secret: false,
+                    allow_loopback_http: false,
+                    reasoning_effort: None,
+                },
+                mode: SecretMode::Secure,
+                secret: None,
+            },
+        );
+        store.save(0, &metadata).await.unwrap();
+    }
+
+    let mut command = CommandBuilder::new(binary_path::huginn());
+    command.args(["--workspace"]);
+    command.arg(workspace.path());
+    command.args(["--db"]);
+    command.arg(&db);
+    command.env("HOME", home.path());
+    command.env("XDG_CONFIG_HOME", home.path());
+    for name in [
+        "HUGINN_BASE_URL",
+        "HUGINN_MODEL",
+        "HUGINN_API_KEY",
+        "AGENT_BASE_URL",
+        "AGENT_MODEL",
+        "AGENT_API_KEY",
+    ] {
+        command.env_remove(name);
+    }
+
+    let mut pty = Pty::start_sized(command, true, 30, 260);
+    pty.wait_for("Huginn");
+    pty.wait_for("No model configured");
+    pty.send("\x1b[200~hello\x1b[201~\r");
+    pty.wait_for("The persisted provider component is not loaded");
+    pty.wait_for("--experimental-wasm-provider <path>");
+
+    let screen = pty.screen_text();
+    assert!(
+        !screen.contains("No model configured. Use /login"),
+        "the TUI showed generic login recovery instead of component-loading guidance: {screen}"
+    );
+    pty.send("/quit\r");
+    let output = pty.finish(true);
+    assert!(
+        !output.contains("Offline mock:"),
+        "an unavailable persisted provider must not fall back to mock inference: {output}"
+    );
+}
 
 fn command(workspace: &Path, db: &Path) -> CommandBuilder {
     let mut command = CommandBuilder::new(binary_path::huginn());

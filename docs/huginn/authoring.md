@@ -278,6 +278,26 @@ cargo run -p huginn --features experimental-wasm -- \
 This is a narrow experimental pre-tool hook contract. It does not provide
 general plugin parity or a stable SDK.
 
+## Experimental external WASM inference providers
+
+Build Huginn with `experimental-wasm` and pass a trusted local component with
+`--experimental-wasm-provider PATH` for `chat`, `run`, or `resume`. Huginn loads
+the component only when explicitly selected and does so before session startup.
+It does not install packages or discover components. The guest codec receives
+conversation context, tool definitions/results, images, and response event
+contents; prompts and responses can contain sensitive data. It does not receive
+the endpoint, credentials, workspace path, authorization state, or host imports.
+
+The provider uses the versioned
+[`huginn:external-providers/provider@0.1.0` contract](../../crates/huginn/plugin-api/wit/experimental-providers/provider.wit).
+The host retains endpoint validation, HTTPS/TLS, authentication, HTTP transport,
+connection selection, and revocation. Guest calls and payloads are bounded, but
+the synchronous component compilation has no hard CPU/time limit. Cancellation
+only stops local work; it does not prove that the remote service stopped.
+The full trust boundary, quotas, CLI lifecycle, and known residual risk are in
+[the inference adapter guide](inference-adapters.md#experimental-external-wasm-provider)
+and [ADR-0021](adr/0021-external-wasm-provider-adapters.md).
+
 ## Conflicts and dependencies
 
 `huginn-guards` offers [path and shell protections](guardrails.md) active in
@@ -296,11 +316,11 @@ extension blocked and does not affect headless operation.
 
 Native Rust extensions are trusted code in this release. The API boundary
 reduces coupling and preserves host authority; it is **not** a sandbox. The
-experimental external WASM tool and pre-tool hook slices have separate,
-import-free WIT boundaries with bounded memory and execution. They do not add
-WASI, process/IPC isolation, a stable SDK, or general WASM plugin loading. There
-is no automatic runtime loader, native hot reload, or component discovery/install
-flow.
+experimental external WASM tool, pre-tool hook, and inference-provider slices
+have separate, import-free WIT boundaries with bounded memory and execution.
+They do not add WASI, process/IPC isolation, a stable SDK, generic WASM plugin
+loading, native hot reload, or component discovery/install flow. The provider
+loader is explicit and limited to the selected inference component.
 
 The compatibility, discovery, lifecycle, sandbox, and versioning analysis for
 WASM, IPC/process, and native-loader options is recorded in

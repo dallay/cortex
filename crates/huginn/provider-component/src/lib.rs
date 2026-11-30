@@ -2,6 +2,17 @@
 mod component {
     struct Component;
 
+    fn memory_boundary() -> bool {
+        const MAX_PAGES: usize = 64 * 1024 * 1024 / 65_536;
+        let current_pages = core::arch::wasm32::memory_size(0);
+        if current_pages > MAX_PAGES
+            || core::arch::wasm32::memory_grow(0, MAX_PAGES - current_pages) == usize::MAX
+        {
+            return false;
+        }
+        core::arch::wasm32::memory_size(0) == MAX_PAGES
+    }
+
     impl huginn_provider_bindings::exports::huginn::external_providers::provider::Guest for Component {
         fn descriptor() -> String {
             #[cfg(feature = "component-import")]
@@ -16,13 +27,14 @@ mod component {
                 let memory = Vec::<u8>::with_capacity(80 * 1024 * 1024);
                 std::hint::black_box(memory);
             }
-
             let id = if cfg!(feature = "overlong-provider-id") {
                 "p".repeat(257)
             } else if cfg!(feature = "max-identifiers") {
                 "p".repeat(256)
             } else if cfg!(feature = "openai-id") {
                 "openai".into()
+            } else if cfg!(feature = "secondary-provider-id") {
+                "secondary-provider".into()
             } else {
                 "fixture-provider".into()
             };
@@ -120,6 +132,12 @@ mod component {
             } else if cfg!(feature = "descriptor-oversized") {
                 descriptor.push_str(&" ".repeat(64 * 1024 + 1 - descriptor.len()));
             }
+            if cfg!(feature = "memory-boundary") && !memory_boundary() {
+                return String::new();
+            }
+            if cfg!(feature = "memory-over-limit") && memory_boundary() {
+                let _ = core::arch::wasm32::memory_grow(0, 1);
+            }
             descriptor
         }
 
@@ -137,12 +155,57 @@ mod component {
         }
 
         fn decode_event(
-            _event_json: String,
+            event_json: String,
         ) -> Result<
             String,
             huginn_provider_bindings::exports::huginn::external_providers::provider::CodecError,
         > {
-            if cfg!(feature = "stream-tool-fragments") {
+            if cfg!(feature = "spin-decode") {
+                loop {
+                    std::hint::spin_loop();
+                }
+            } else if cfg!(feature = "stream-amplify") {
+                if event_json == "\"overflow\"" {
+                    Ok("[]".into())
+                } else {
+                    let target_bytes = if event_json == "\"penultimate\"" {
+                        1024 * 1024 - 1
+                    } else {
+                        1024 * 1024
+                    };
+                    let prefix = r#"[{"type":"text","text":""#;
+                    let suffix = r#""}]"#;
+                    let text = "x".repeat(target_bytes - prefix.len() - suffix.len());
+                    Ok(format!("{prefix}{text}{suffix}"))
+                }
+            } else if cfg!(feature = "stream-interleave") {
+                match event_json.as_str() {
+                    "\"left-start\"" => Ok(r#"[{"type":"text","text":"left-text"},{"type":"tool_call_fragment","index":0,"id":"left-call"}]"#.into()),
+                    "\"left-finish\"" => Ok(r#"[{"type":"tool_call_fragment","index":0,"name":"left-tool","arguments":"{\"side\":\"left\"}"},{"type":"finish","reason":"tool_calls"}]"#.into()),
+                    "\"right-start\"" => Ok(r#"[{"type":"text","text":"right-text"},{"type":"tool_call_fragment","index":0,"id":"right-call"}]"#.into()),
+                    "\"right-finish\"" => Ok(r#"[{"type":"tool_call_fragment","index":0,"name":"right-tool","arguments":"{\"side\":\"right\"}"},{"type":"finish","reason":"tool_calls"}]"#.into()),
+                    _ => Ok("[]".into()),
+                }
+            } else if cfg!(feature = "stream-validation") {
+                match event_json.as_str() {
+                    "\"valid-finish\"" => {
+                        Ok(r#"[{"type":"finish","reason":"stop"}]"#.into())
+                    }
+                    "\"missing-finish\"" => {
+                        Ok(r#"[{"type":"text","text":"uncompleted"}]"#.into())
+                    }
+                    "\"unknown-finish\"" => {
+                        Ok(r#"[{"type":"finish","reason":"unknown"}]"#.into())
+                    }
+                    "\"post-finish\"" => Ok(
+                        r#"[{"type":"finish","reason":"stop"},{"type":"text","text":"late"}]"#.into(),
+                    ),
+                    "\"incomplete-tool\"" => Ok(
+                        r#"[{"type":"tool_call_fragment","index":0,"id":"call-1"},{"type":"finish","reason":"tool_calls"}]"#.into(),
+                    ),
+                    _ => Ok("[]".into()),
+                }
+            } else if cfg!(feature = "stream-tool-fragments") {
                 Ok(r#"[{"type":"tool_call_fragment","index":0,"id":"call-1"},{"type":"tool_call_fragment","index":0,"name":"lookup"},{"type":"tool_call_fragment","index":0,"arguments":"{\"q\":"},{"type":"tool_call_fragment","index":0,"arguments":"\"x\"}"},{"type":"finish","reason":"tool_calls"}]"#.into())
             } else if cfg!(feature = "stream-unknown-delta-field") {
                 Ok(r#"[{"type":"text","text":"secret-text","extra":true}]"#.into())

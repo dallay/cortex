@@ -23,6 +23,55 @@ See [OAuth support decisions and official evidence](oauth.md) for the per-target
 authorization matrix and current interactive OAuth blocker. API-key and local
 no-auth connection forms remain available; OAuth is unsupported in Huginn.
 
+## Experimental external WASM provider
+
+Build Huginn with `experimental-wasm` and explicitly pass one local component
+with `--experimental-wasm-provider PATH` for `chat`, `run`, or `resume`. Huginn
+loads and validates the component before it opens a session or starts
+interaction. It does not load a saved component path, discover components, or
+install/update packages. To use a persisted provider connection, pass the
+component path again on each invocation. An explicitly configured static model
+keeps precedence over a persisted dynamic selection. Create and select a
+connection through the existing provider UI before using it from a headless
+`run` or `resume` invocation.
+
+The contract is
+[`huginn:external-providers/provider@0.1.0`](../../crates/huginn/plugin-api/wit/experimental-providers/provider.wit).
+The component exports provider metadata and codecs that translate the
+canonical Huginn request to JSON and each SSE event to bounded model deltas.
+It has no host imports, filesystem, process, network, environment, or secret
+access. The guest receives the conversation context, tool definitions/results,
+images, and response event contents needed by the codec. Treat the component as
+trusted with that data: prompts and responses can contain sensitive content.
+The endpoint, API key, host authorization state, and workspace path are not
+passed to the guest.
+
+Huginn owns the HTTP client, endpoint validation, TLS, redirects, Bearer API-key
+header, timeout, cancellation, and connection lifecycle. HTTPS is supported;
+plain HTTP requires explicit opt-in and a literal loopback address.
+Authentication is limited to `none` or a host-supplied Bearer API key. The
+component cannot make network requests or change the configured origin. No
+OAuth, arbitrary auth headers, non-SSE transport, model discovery, or generic
+egress is provided. An unavailable persisted connection is not loaded or used
+unless its component is explicitly selected; Huginn does not fall back to
+another provider.
+
+The host limits the component to 16 MiB, metadata to 64 KiB and 1,024 models,
+canonical and encoded requests to 24 MiB each, HTTP response data to 16 MiB,
+each SSE event and decoded event to 1 MiB, 16,384 SSE data events, and decoded
+stream output to 16 MiB. Guest memory is limited to 64 MiB and execution to 100
+million fuel units, with cooperative yields every 10,000 units. Guest calls
+have a five-second deadline and one concurrent invocation per component.
+`timeout_secs` controls host HTTP work (default 120 seconds, range `1..=3600`).
+Compilation runs on a blocking worker but has no hard CPU or time limit.
+Explicit selection and the 16 MiB file limit do not make compilation
+cancellable or make the component an OS process sandbox.
+
+Revocation and cancellation stop local work and prevent later deltas from an
+invalidated generation. They do not confirm that the remote server stopped
+processing or billing. See [ADR-0021](adr/0021-external-wasm-provider-adapters.md)
+for the trust boundary and accepted compilation risk.
+
 ## Discovery, capabilities, and failures
 
 OpenAI-compatible discovery uses `GET /models`; Ollama discovery uses
@@ -155,11 +204,13 @@ untrusted TLS, and trusted-fixture HTTPS downgrade rejection. Fixtures are not
 evidence of compatibility with any actual Ollama model.
 
 The headless registration API is available; the existing CLI factory remains a
-legacy compatibility path rather than a second model publisher. See
+legacy compatibility path rather than a second model publisher. Generic package
+discovery and installation remain outside this delivery; the explicit WASM
+provider adapter above is the bounded exception. See
 [Providers integration and safe recovery](providers-integration.md) for P0.5
 automated composition paths and their verification boundaries. OAuth, ChatGPT
-credentials, Rook, dynamic loading, and the separate onboarding QA issues are
-outside this delivery. This document does not close those QA gates.
+credentials, Rook, and the separate onboarding QA issues are outside this
+delivery. This document does not close those QA gates.
 
 Protocol references:
 

@@ -1,10 +1,11 @@
 change: huginn-external-wasm-providers
-current_phase: tasks
+current_phase: apply
 completed:
   - explore
   - propose
   - spec
   - design
   - tasks
-next: apply
-updated: 2026-11-29
+  - apply
+next: verify
+updated: 2026-11-30

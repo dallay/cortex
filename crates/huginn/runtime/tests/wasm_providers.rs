@@ -10,7 +10,7 @@ use huginn_core::{
     connections::{
         ConnectionCredentials, ConnectionMaterial, ConnectionResult, ConnectionSettings, Secret,
     },
-    kernel::Supervisor,
+    kernel::{Plugin, Supervisor},
     providers::{
         ModelSelection, ProviderAction, ProviderActionOutput, ProviderCatalogService,
         ProvidersService,
@@ -39,19 +39,12 @@ use tokio::net::TcpListener;
 mod wasm_component;
 
 #[tokio::test]
-async fn selected_component_publishes_its_static_provider_models() {
-    let loaded = WasmProviderPlugin::load(&wasm_component::provider_component()).await;
-    assert!(
-        loaded.is_ok(),
-        "a valid local provider component should load and publish its static models"
-    );
-    let plugin = loaded.unwrap();
-    let mut supervisor = Supervisor::default();
-    supervisor
-        .register(Box::new(ProvidersPlugin::default()))
-        .unwrap();
-    supervisor.register(Box::new(plugin)).unwrap();
-    supervisor.start().await.unwrap();
+async fn selected_component_publishes_static_models_without_http_requests() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let component = wasm_component::provider_component();
+    let (mut supervisor, _model) =
+        selected_model(&component, "fixture-provider", &endpoint, false, None, true).await;
 
     let catalog = supervisor
         .resolve::<ProviderCatalogService>(&catalog_id())
@@ -66,6 +59,11 @@ async fn selected_component_publishes_its_static_provider_models() {
     assert_eq!(adapters[0].1.models[0].id, "fixture-model");
     assert!(adapters[0].1.models[0].supports_tools);
 
+    assert_no_connection(
+        &listener,
+        "selected provider component load and publication",
+    )
+    .await;
     supervisor.shutdown().await;
 }
 
@@ -322,13 +320,32 @@ async fn guest_load_enforces_confirmed_memory_fuel_yield_and_call_limits() {
 
     let allocating = wasm_component::provider_component_variant("allocate-memory");
     assert!(WasmProviderPlugin::load(&allocating).await.is_err());
+
+    let exact_memory = wasm_component::provider_component_variant("memory-boundary");
+    assert!(WasmProviderPlugin::load(&exact_memory).await.is_ok());
+
+    let over_limit = wasm_component::provider_component_variant("memory-over-limit");
+    assert!(WasmProviderPlugin::load(&over_limit).await.is_err());
 }
 
 #[tokio::test]
 async fn provider_catalog_collision_does_not_replace_the_existing_adapter() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let credentials = Arc::new(TestCredentials {
+        settings: ConnectionSettings {
+            provider: "openai".into(),
+            endpoint: Some(endpoint),
+            model: "fixture-model".into(),
+            requires_secret: false,
+            allow_loopback_http: true,
+            reasoning_effort: None,
+        },
+        secret: None,
+    });
     let mut supervisor = Supervisor::default();
     supervisor
-        .register(Box::new(ProvidersPlugin::default()))
+        .register(Box::new(ProvidersPlugin::with_credentials(credentials)))
         .unwrap();
     supervisor
         .register(Box::new(CustomProviderPlugin { timeout_secs: 5 }))
@@ -361,6 +378,7 @@ async fn provider_catalog_collision_does_not_replace_the_existing_adapter() {
         .1;
     assert_eq!(after.id, prior.id);
     assert_eq!(after.display_name, prior.display_name);
+    assert_no_connection(&listener, "provider catalog collision").await;
     supervisor.shutdown().await;
 }
 
@@ -723,7 +741,423 @@ async fn wasm_provider_assembles_tool_call_fragments_before_emitting_calls() {
 }
 
 #[tokio::test]
+async fn wasm_provider_keeps_tool_fragments_isolated_between_interleaved_streams() {
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let captured_count = request_count.clone();
+    let (body_senders, mut body_receivers) = tokio::sync::mpsc::unbounded_channel();
+    let captured_senders = body_senders.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move || {
+            let captured_count = captured_count.clone();
+            let captured_senders = captured_senders.clone();
+            async move {
+                let request = captured_count.fetch_add(1, Ordering::SeqCst);
+                let label = if request == 0 { "left" } else { "right" };
+                let (sender, receiver) = tokio::sync::mpsc::channel::<bytes::Bytes>(8);
+                captured_senders.send((label, sender)).unwrap();
+                let chunks = futures::stream::unfold(receiver, |mut receiver| async move {
+                    receiver
+                        .recv()
+                        .await
+                        .map(|chunk| (Ok::<_, std::convert::Infallible>(chunk), receiver))
+                });
+                axum::http::Response::builder()
+                    .header(axum::http::header::CONTENT_TYPE, "text/event-stream")
+                    .body(axum::body::Body::from_stream(chunks))
+                    .unwrap()
+            }
+        }),
+    );
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let component = wasm_component::provider_component_variant("stream-interleave");
+    let (mut supervisor, model) =
+        selected_model(&component, "fixture-provider", &endpoint, false, None, true).await;
+
+    let mut left = model
+        .stream(simple_model_request(), CancellationToken::new())
+        .await
+        .unwrap();
+    let (left_label, left_body) = body_receivers.recv().await.unwrap();
+    assert_eq!(left_label, "left");
+    let mut right = model
+        .stream(simple_model_request(), CancellationToken::new())
+        .await
+        .unwrap();
+    let (right_label, right_body) = body_receivers.recv().await.unwrap();
+    assert_eq!(right_label, "right");
+
+    left_body
+        .send(bytes::Bytes::from_static(b"data: \"left-start\"\n\n"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(2), left.next())
+            .await
+            .unwrap(),
+        Some(Ok(ModelDelta::Text(text))) if text == "left-text"
+    ));
+    right_body
+        .send(bytes::Bytes::from_static(b"data: \"right-start\"\n\n"))
+        .await
+        .unwrap();
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(2), right.next())
+            .await
+            .unwrap(),
+        Some(Ok(ModelDelta::Text(text))) if text == "right-text"
+    ));
+
+    left_body
+        .send(bytes::Bytes::from_static(
+            b"data: \"left-finish\"\n\ndata: [DONE]\n\n",
+        ))
+        .await
+        .unwrap();
+    drop(left_body);
+    let Some(Ok(ModelDelta::ToolCall(left_call))) =
+        tokio::time::timeout(Duration::from_secs(2), left.next())
+            .await
+            .unwrap()
+    else {
+        panic!("left stream did not produce its isolated tool call");
+    };
+    assert_eq!(left_call.id, "left-call");
+    assert_eq!(left_call.name, "left-tool");
+    assert_eq!(left_call.arguments, json!({"side": "left"}));
+    assert!(matches!(left.next().await, Some(Ok(ModelDelta::Finished))));
+
+    right_body
+        .send(bytes::Bytes::from_static(
+            b"data: \"right-finish\"\n\ndata: [DONE]\n\n",
+        ))
+        .await
+        .unwrap();
+    drop(right_body);
+    let Some(Ok(ModelDelta::ToolCall(right_call))) =
+        tokio::time::timeout(Duration::from_secs(2), right.next())
+            .await
+            .unwrap()
+    else {
+        panic!("right stream did not produce its isolated tool call");
+    };
+    assert_eq!(right_call.id, "right-call");
+    assert_eq!(right_call.name, "right-tool");
+    assert_eq!(right_call.arguments, json!({"side": "right"}));
+    assert!(matches!(right.next().await, Some(Ok(ModelDelta::Finished))));
+    assert_eq!(request_count.load(Ordering::SeqCst), 2);
+
+    server.abort();
+    supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn wasm_provider_stops_after_aggregate_decoder_output_limit() {
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let captured_count = request_count.clone();
+    let fallback_request_count = Arc::new(AtomicUsize::new(0));
+    let captured_fallback_count = fallback_request_count.clone();
+    let (body_senders, mut body_receivers) = tokio::sync::mpsc::unbounded_channel();
+    let captured_senders = body_senders.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move || {
+            let captured_count = captured_count.clone();
+            let captured_senders = captured_senders.clone();
+            async move {
+                captured_count.fetch_add(1, Ordering::SeqCst);
+                let (sender, receiver) = tokio::sync::mpsc::channel::<bytes::Bytes>(32);
+                captured_senders.send(sender).unwrap();
+                let chunks = futures::stream::unfold(receiver, |mut receiver| async move {
+                    receiver
+                        .recv()
+                        .await
+                        .map(|chunk| (Ok::<_, std::convert::Infallible>(chunk), receiver))
+                });
+                axum::http::Response::builder()
+                    .header(axum::http::header::CONTENT_TYPE, "text/event-stream")
+                    .body(axum::body::Body::from_stream(chunks))
+                    .unwrap()
+            }
+        }),
+    );
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let fallback_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let fallback_endpoint = format!("http://{}/v1", fallback_listener.local_addr().unwrap());
+    let fallback_app = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move || {
+            let captured_fallback_count = captured_fallback_count.clone();
+            async move {
+                captured_fallback_count.fetch_add(1, Ordering::SeqCst);
+                (
+                    [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+                    "data: [DONE]\n\n",
+                )
+            }
+        }),
+    );
+    let fallback_server = tokio::spawn(async move {
+        axum::serve(fallback_listener, fallback_app).await.unwrap();
+    });
+    let component = wasm_component::provider_component_variant("stream-amplify");
+    let secondary_component = wasm_component::provider_component_variant("secondary-provider-id");
+    let credentials = Arc::new(MultiProviderCredentials {
+        settings: [
+            (
+                "fixture-provider".into(),
+                ConnectionSettings {
+                    provider: "fixture-provider".into(),
+                    endpoint: Some(endpoint.clone()),
+                    model: "fixture-model".into(),
+                    requires_secret: false,
+                    allow_loopback_http: true,
+                    reasoning_effort: None,
+                },
+            ),
+            (
+                "secondary-provider".into(),
+                ConnectionSettings {
+                    provider: "secondary-provider".into(),
+                    endpoint: Some(fallback_endpoint),
+                    model: "fixture-model".into(),
+                    requires_secret: false,
+                    allow_loopback_http: true,
+                    reasoning_effort: None,
+                },
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    });
+    let mut supervisor = Supervisor::default();
+    supervisor
+        .register(Box::new(ProvidersPlugin::with_credentials(credentials)))
+        .unwrap();
+    supervisor
+        .register(Box::new(
+            WasmProviderPlugin::load(&component).await.unwrap(),
+        ))
+        .unwrap();
+    supervisor
+        .register(Box::new(
+            WasmProviderPlugin::load(&secondary_component)
+                .await
+                .unwrap(),
+        ))
+        .unwrap();
+    supervisor.start().await.unwrap();
+    let catalog = supervisor
+        .resolve::<ProviderCatalogService>(&catalog_id())
+        .unwrap()
+        .0
+        .clone();
+    let adapters = catalog.adapters();
+    let primary_adapter = adapters
+        .iter()
+        .find(|(_, descriptor)| descriptor.id == "fixture-provider")
+        .unwrap()
+        .0
+        .clone();
+    let fallback_adapter = adapters
+        .iter()
+        .find(|(_, descriptor)| descriptor.id == "secondary-provider")
+        .unwrap()
+        .0
+        .clone();
+    let providers = supervisor
+        .resolve::<ProvidersService>(&providers_id())
+        .unwrap()
+        .0
+        .clone();
+    let ProviderActionOutput::Connected(primary_connection) = providers
+        .execute(
+            ProviderAction::Connect {
+                id: "primary-connection".into(),
+                adapter: primary_adapter,
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("primary provider was not connected");
+    };
+    assert!(matches!(
+        providers
+            .execute(
+                ProviderAction::Connect {
+                    id: "fallback-connection".into(),
+                    adapter: fallback_adapter,
+                },
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap(),
+        ProviderActionOutput::Connected(_)
+    ));
+    providers
+        .execute(
+            ProviderAction::Select(ModelSelection {
+                connection: primary_connection,
+                model: "fixture-model".into(),
+                reasoning_effort: None,
+            }),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    let model = supervisor
+        .resolve::<ModelService>(&model_id())
+        .unwrap()
+        .0
+        .clone();
+    let mut stream = model
+        .stream(simple_model_request(), CancellationToken::new())
+        .await
+        .unwrap();
+    let body = body_receivers.recv().await.unwrap();
+    for index in 0..17 {
+        let event = match index {
+            15 => "penultimate",
+            16 => "overflow",
+            _ => "amplify",
+        };
+        body.send(bytes::Bytes::from(format!("data: \"{event}\"\n\n")))
+            .await
+            .unwrap();
+    }
+
+    for _ in 0..16 {
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(2), stream.next())
+                .await
+                .unwrap(),
+            Some(Ok(ModelDelta::Text(text))) if text.len() < 1024 * 1024
+        ));
+    }
+    let overflow = tokio::time::timeout(Duration::from_secs(2), stream.next())
+        .await
+        .unwrap()
+        .expect("the aggregate limit must terminate the stream")
+        .expect_err("the over-limit decoder output must fail closed");
+    assert!(
+        format!("{overflow:?}").contains("decoded stream exceeds 16 MiB"),
+        "unexpected aggregate-limit error: {overflow:?}"
+    );
+    assert!(
+        stream.next().await.is_none(),
+        "no later delta may be emitted"
+    );
+    tokio::time::timeout(Duration::from_secs(2), body.closed())
+        .await
+        .expect("the local HTTP body must close after the quota failure");
+    assert!(
+        body.send(bytes::Bytes::from_static(b"data: late\n\n"))
+            .await
+            .is_err(),
+        "the local HTTP body must be dropped after the quota failure"
+    );
+    assert_eq!(request_count.load(Ordering::SeqCst), 1);
+    assert_eq!(fallback_request_count.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        providers
+            .diagnostic()
+            .unwrap()
+            .selection
+            .unwrap()
+            .connection
+            .adapter
+            .provider,
+        "fixture-provider"
+    );
+
+    server.abort();
+    fallback_server.abort();
+    supervisor.shutdown().await;
+}
+
+#[tokio::test]
 async fn wasm_provider_rejects_duplicate_stream_terminators() {
+    let (body_senders, mut body_receivers) = tokio::sync::mpsc::unbounded_channel();
+    let captured_senders = body_senders.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move || {
+            let captured_senders = captured_senders.clone();
+            async move {
+                let (sender, receiver) = tokio::sync::mpsc::channel::<bytes::Bytes>(1);
+                captured_senders.send(sender).unwrap();
+                let chunks = futures::stream::unfold(receiver, |mut receiver| async move {
+                    receiver
+                        .recv()
+                        .await
+                        .map(|chunk| (Ok::<_, std::convert::Infallible>(chunk), receiver))
+                });
+                axum::http::Response::builder()
+                    .header(axum::http::header::CONTENT_TYPE, "text/event-stream")
+                    .body(axum::body::Body::from_stream(chunks))
+                    .unwrap()
+            }
+        }),
+    );
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let (mut supervisor, model) = selected_model(
+        &wasm_component::provider_component_variant("stream-validation"),
+        "fixture-provider",
+        &endpoint,
+        false,
+        None,
+        true,
+    )
+    .await;
+
+    let stream = model
+        .stream(simple_model_request(), CancellationToken::new())
+        .await
+        .unwrap();
+    let body = body_receivers.recv().await.unwrap();
+    for chunk in [
+        &b"data: \"valid-finish\"\n\n"[..],
+        &b"data: [DONE]\n\n"[..],
+        &b"data: [DONE]\n\n"[..],
+    ] {
+        body.send(bytes::Bytes::copy_from_slice(chunk))
+            .await
+            .unwrap();
+    }
+    drop(body);
+
+    let deltas = stream.collect::<Vec<_>>().await;
+    assert!(
+        deltas.iter().any(|delta| delta.is_err()),
+        "the duplicate terminator in a later body chunk must fail: {deltas:?}"
+    );
+    assert!(
+        !deltas
+            .iter()
+            .any(|delta| matches!(delta, Ok(ModelDelta::Finished))),
+        "the stream must not complete before validating the full body: {deltas:?}"
+    );
+
+    server.abort();
+    supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn wasm_provider_rejects_invalid_sse_json_before_decoding() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
     let app = axum::Router::new().route(
@@ -731,7 +1165,7 @@ async fn wasm_provider_rejects_duplicate_stream_terminators() {
         axum::routing::post(|| async {
             (
                 [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
-                "data: {}\n\ndata: [DONE]\n\ndata: [DONE]\n\n",
+                "data: not-json\n\n",
             )
         }),
     );
@@ -754,7 +1188,79 @@ async fn wasm_provider_rejects_duplicate_stream_terminators() {
         .unwrap()
         .collect::<Vec<_>>()
         .await;
-    assert!(matches!(deltas.as_slice(), [Err(_)]));
+    assert!(
+        matches!(deltas.as_slice(), [Err(_)]),
+        "malformed SSE JSON must fail before guest deltas can be exposed: {deltas:?}"
+    );
+
+    server.abort();
+    supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn wasm_provider_requires_a_valid_finish_and_complete_tool_calls_before_finishing() {
+    const RESPONSES: [&str; 6] = [
+        "data: \"valid-finish\"\n\n",
+        "data: \"missing-finish\"\n\n",
+        "data: \"unknown-finish\"\n\n",
+        "data: \"post-finish\"\n\n",
+        "data: \"incomplete-tool\"\n\n",
+        "data: \"valid-finish\"\n\ndata: \"missing-finish\"\n\n",
+    ];
+    let response_index = Arc::new(AtomicUsize::new(0));
+    let captured_index = response_index.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move || {
+            let response_index = captured_index.fetch_add(1, Ordering::SeqCst);
+            async move {
+                (
+                    [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+                    RESPONSES[response_index],
+                )
+            }
+        }),
+    );
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let (mut supervisor, model) = selected_model(
+        &wasm_component::provider_component_variant("stream-validation"),
+        "fixture-provider",
+        &endpoint,
+        false,
+        None,
+        true,
+    )
+    .await;
+
+    for (index, _) in RESPONSES.iter().enumerate() {
+        let deltas = model
+            .stream(simple_model_request(), CancellationToken::new())
+            .await
+            .unwrap()
+            .collect::<Vec<_>>()
+            .await;
+        if index == 0 {
+            assert_eq!(deltas.len(), 1);
+            assert!(matches!(deltas.as_slice(), [Ok(ModelDelta::Finished)]));
+        } else {
+            assert!(
+                deltas.iter().any(|delta| delta.is_err()),
+                "invalid completion case {index} did not fail: {deltas:?}"
+            );
+            assert!(
+                !deltas.iter().any(|delta| matches!(
+                    delta,
+                    Ok(ModelDelta::Finished | ModelDelta::ToolCall(_))
+                )),
+                "invalid completion case {index} exposed a completed response or tool call: {deltas:?}"
+            );
+        }
+    }
+    assert_eq!(response_index.load(Ordering::SeqCst), RESPONSES.len());
 
     server.abort();
     supervisor.shutdown().await;
@@ -851,6 +1357,58 @@ async fn wasm_provider_sends_api_key_as_bearer_auth_from_the_host() {
         authorization.lock().unwrap().as_deref(),
         Some("Bearer host-secret")
     );
+
+    server.abort();
+    supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn wasm_provider_omits_authorization_when_auth_is_none_with_optional_secret() {
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let captured_count = request_count.clone();
+    let authorization = Arc::new(Mutex::new(None));
+    let captured_authorization = authorization.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move |headers: axum::http::HeaderMap| {
+            let captured_count = captured_count.clone();
+            let captured_authorization = captured_authorization.clone();
+            async move {
+                captured_count.fetch_add(1, Ordering::SeqCst);
+                *captured_authorization.lock().unwrap() = headers
+                    .get(axum::http::header::AUTHORIZATION)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned);
+                (
+                    [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+                    "",
+                )
+            }
+        }),
+    );
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let (mut supervisor, model) = selected_model(
+        &wasm_component::provider_component_variant("none-only"),
+        "fixture-provider",
+        &endpoint,
+        false,
+        Some("optional-secret"),
+        true,
+    )
+    .await;
+
+    let stream = model
+        .stream(simple_model_request(), CancellationToken::new())
+        .await
+        .unwrap();
+    drop(stream);
+
+    assert_eq!(request_count.load(Ordering::SeqCst), 1);
+    assert_eq!(authorization.lock().unwrap().as_deref(), None);
 
     server.abort();
     supervisor.shutdown().await;
@@ -1215,6 +1773,356 @@ async fn wasm_provider_response_error(
     format!("{error:?}")
 }
 
+#[tokio::test]
+async fn unloading_wasm_provider_cancels_stream_and_does_not_adopt_reloaded_generation() {
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let captured_count = request_count.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move || {
+            let captured_count = captured_count.clone();
+            async move {
+                captured_count.fetch_add(1, Ordering::SeqCst);
+                let chunks = futures::stream::once(async {
+                    Ok::<_, std::convert::Infallible>(bytes::Bytes::from_static(
+                        b"data: {\"chunk\":true}\n\n",
+                    ))
+                })
+                .chain(futures::stream::pending::<
+                    Result<bytes::Bytes, std::convert::Infallible>,
+                >());
+                let body = axum::body::Body::from_stream(chunks);
+                axum::http::Response::builder()
+                    .header(axum::http::header::CONTENT_TYPE, "text/event-stream")
+                    .body(body)
+                    .unwrap()
+            }
+        }),
+    );
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let component = wasm_component::provider_component_variant("stream-basic");
+    let plugin_id = WasmProviderPlugin::load(&component)
+        .await
+        .unwrap()
+        .manifest()
+        .id;
+    let (mut supervisor, model) =
+        selected_model(&component, "fixture-provider", &endpoint, false, None, true).await;
+    let providers = supervisor
+        .resolve::<ProvidersService>(&providers_id())
+        .unwrap()
+        .0
+        .clone();
+    let catalog = supervisor
+        .resolve::<ProviderCatalogService>(&catalog_id())
+        .unwrap()
+        .0
+        .clone();
+    let initial_selection = providers.diagnostic().unwrap().selection.unwrap();
+    let initial_generation = initial_selection.connection.adapter.generation;
+    let mut stream = model
+        .stream(simple_model_request(), CancellationToken::new())
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        stream.next().await,
+        Some(Ok(ModelDelta::Text(text))) if text == "fixture response"
+    ));
+    supervisor.remove(&plugin_id).await.unwrap();
+    let revoked = tokio::time::timeout(Duration::from_secs(2), stream.next())
+        .await
+        .expect("unloading the adapter must interrupt the local SSE stream");
+    assert!(matches!(
+        revoked,
+        Some(Err(huginn_core::AgentError::Provider(
+            huginn_core::providers::ProviderError::Revoked
+        )))
+    ));
+    assert!(
+        stream.next().await.is_none(),
+        "revocation must end the stream"
+    );
+
+    let replacement = WasmProviderPlugin::load(&component).await.unwrap();
+    assert_eq!(replacement.manifest().id, plugin_id);
+    supervisor.register(Box::new(replacement)).unwrap();
+    supervisor.start().await.unwrap();
+    let replacement_generation = catalog
+        .adapters()
+        .into_iter()
+        .find(|(_, descriptor)| descriptor.id == "fixture-provider")
+        .unwrap()
+        .0
+        .generation;
+    assert_ne!(replacement_generation, initial_generation);
+    assert!(providers.diagnostic().unwrap().selection.is_none());
+    assert!(matches!(
+        model
+            .stream(simple_model_request(), CancellationToken::new())
+            .await,
+        Err(huginn_core::AgentError::Provider(
+            huginn_core::providers::ProviderError::Unconfigured
+        ))
+    ));
+    assert_eq!(request_count.load(Ordering::SeqCst), 1);
+
+    server.abort();
+    supervisor.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wasm_provider_cancellation_interrupts_non_cooperative_guest_decode() {
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let captured_count = request_count.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move || {
+            let captured_count = captured_count.clone();
+            async move {
+                captured_count.fetch_add(1, Ordering::SeqCst);
+                (
+                    [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+                    "data: {\"chunk\":true}\n\ndata: [DONE]\n\n",
+                )
+            }
+        }),
+    );
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let plugin =
+        WasmProviderPlugin::load(&wasm_component::provider_component_variant("spin-decode"))
+            .await
+            .unwrap();
+    let activity = plugin.activity();
+    let credentials = Arc::new(TestCredentials {
+        settings: ConnectionSettings {
+            provider: "fixture-provider".into(),
+            endpoint: Some(endpoint),
+            model: "fixture-model".into(),
+            requires_secret: false,
+            allow_loopback_http: true,
+            reasoning_effort: None,
+        },
+        secret: None,
+    });
+    let mut supervisor = Supervisor::default();
+    supervisor
+        .register(Box::new(ProvidersPlugin::with_credentials(credentials)))
+        .unwrap();
+    supervisor.register(Box::new(plugin)).unwrap();
+    supervisor.start().await.unwrap();
+    let catalog = supervisor
+        .resolve::<ProviderCatalogService>(&catalog_id())
+        .unwrap()
+        .0
+        .clone();
+    let (adapter, _) = catalog
+        .adapters()
+        .into_iter()
+        .find(|(_, descriptor)| descriptor.id == "fixture-provider")
+        .unwrap();
+    let providers = supervisor
+        .resolve::<ProvidersService>(&providers_id())
+        .unwrap()
+        .0
+        .clone();
+    let ProviderActionOutput::Connected(connection) = providers
+        .execute(
+            ProviderAction::Connect {
+                id: "fixture-connection".into(),
+                adapter,
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("provider adapter did not connect");
+    };
+    providers
+        .execute(
+            ProviderAction::Select(ModelSelection {
+                connection,
+                model: "fixture-model".into(),
+                reasoning_effort: None,
+            }),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    let model = supervisor
+        .resolve::<ModelService>(&model_id())
+        .unwrap()
+        .0
+        .clone();
+    let cancellation = CancellationToken::new();
+    let mut stream = model
+        .stream(simple_model_request(), cancellation.clone())
+        .await
+        .unwrap();
+    let task = tokio::spawn(async move { stream.next().await });
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while request_count.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+        while activity.active_invocations() == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the test must reach the non-cooperative guest decoder");
+    assert!(!task.is_finished(), "the guest fixture must stay active");
+
+    cancellation.cancel();
+    let result = tokio::time::timeout(Duration::from_secs(2), task)
+        .await
+        .expect("cancellation must interrupt the guest call")
+        .unwrap();
+    assert!(matches!(
+        result,
+        Some(Err(huginn_core::AgentError::Cancelled))
+    ));
+    assert_eq!(activity.active_invocations(), 0);
+    assert_eq!(request_count.load(Ordering::SeqCst), 1);
+
+    server.abort();
+    supervisor.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wasm_provider_rejects_concurrent_calls_to_the_same_guest() {
+    let request_count = Arc::new(AtomicUsize::new(0));
+    let captured_count = request_count.clone();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move || {
+            let captured_count = captured_count.clone();
+            async move {
+                captured_count.fetch_add(1, Ordering::SeqCst);
+                (
+                    [(axum::http::header::CONTENT_TYPE, "text/event-stream")],
+                    "data: {\"chunk\":true}\n\n",
+                )
+            }
+        }),
+    );
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let plugin =
+        WasmProviderPlugin::load(&wasm_component::provider_component_variant("spin-decode"))
+            .await
+            .unwrap();
+    let activity = plugin.activity();
+    let credentials = Arc::new(TestCredentials {
+        settings: ConnectionSettings {
+            provider: "fixture-provider".into(),
+            endpoint: Some(endpoint),
+            model: "fixture-model".into(),
+            requires_secret: false,
+            allow_loopback_http: true,
+            reasoning_effort: None,
+        },
+        secret: None,
+    });
+    let mut supervisor = Supervisor::default();
+    supervisor
+        .register(Box::new(ProvidersPlugin::with_credentials(credentials)))
+        .unwrap();
+    supervisor.register(Box::new(plugin)).unwrap();
+    supervisor.start().await.unwrap();
+    let catalog = supervisor
+        .resolve::<ProviderCatalogService>(&catalog_id())
+        .unwrap()
+        .0
+        .clone();
+    let (adapter, _) = catalog
+        .adapters()
+        .into_iter()
+        .find(|(_, descriptor)| descriptor.id == "fixture-provider")
+        .unwrap();
+    let providers = supervisor
+        .resolve::<ProvidersService>(&providers_id())
+        .unwrap()
+        .0
+        .clone();
+    let ProviderActionOutput::Connected(connection) = providers
+        .execute(
+            ProviderAction::Connect {
+                id: "fixture-connection".into(),
+                adapter,
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("provider adapter did not connect");
+    };
+    providers
+        .execute(
+            ProviderAction::Select(ModelSelection {
+                connection,
+                model: "fixture-model".into(),
+                reasoning_effort: None,
+            }),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    let model = supervisor
+        .resolve::<ModelService>(&model_id())
+        .unwrap()
+        .0
+        .clone();
+    let cancellation = CancellationToken::new();
+    let mut first_stream = model
+        .stream(simple_model_request(), cancellation.clone())
+        .await
+        .unwrap();
+    let first_task = tokio::spawn(async move { first_stream.next().await });
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while activity.active_invocations() == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the first stream must enter the non-cooperative guest decoder");
+    let second_call = model
+        .stream(simple_model_request(), CancellationToken::new())
+        .await;
+    let Err(error) = second_call else {
+        panic!("a concurrent call must fail while the guest is active");
+    };
+    assert!(error.to_string().contains("component is busy"), "{error}");
+    assert_eq!(request_count.load(Ordering::SeqCst), 1);
+
+    cancellation.cancel();
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(2), first_task)
+            .await
+            .expect("cancellation must interrupt the first guest call")
+            .unwrap(),
+        Some(Err(huginn_core::AgentError::Cancelled))
+    ));
+    assert_eq!(activity.active_invocations(), 0);
+
+    server.abort();
+    supervisor.shutdown().await;
+}
+
 fn simple_model_request() -> ModelRequest {
     ModelRequest {
         messages: vec![Message::text(Role::User, "hello")],
@@ -1244,6 +2152,30 @@ fn model_request_with_canonical_size(size: usize) -> ModelRequest {
 struct TestCredentials {
     settings: ConnectionSettings,
     secret: Option<String>,
+}
+
+struct MultiProviderCredentials {
+    settings: std::collections::BTreeMap<String, ConnectionSettings>,
+}
+
+#[async_trait]
+impl ConnectionCredentials for MultiProviderCredentials {
+    async fn resolve(
+        &self,
+        identity: &huginn_core::providers::ConnectionIdentity,
+        _cancel: CancellationToken,
+    ) -> ConnectionResult<ConnectionMaterial> {
+        let settings = self
+            .settings
+            .get(&identity.adapter.provider)
+            .expect("fixture configures every registered provider")
+            .clone();
+        Ok(ConnectionMaterial {
+            origin: None,
+            settings,
+            secret: None,
+        })
+    }
 }
 
 #[async_trait]

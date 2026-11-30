@@ -58,6 +58,12 @@ struct Cli {
     #[cfg(feature = "experimental-wasm")]
     #[arg(long, global = true)]
     experimental_wasm_outline: Option<PathBuf>,
+    /// Explicitly load one experimental external WASM inference provider.
+    /// Guest codecs receive conversation messages, images, tool definitions and results, and provider responses.
+    /// They do not receive the endpoint, credentials, workspace path, authorization state, or host capabilities.
+    #[cfg(feature = "experimental-wasm")]
+    #[arg(long = "experimental-wasm-provider", global = true)]
+    experimental_wasm_provider: Option<PathBuf>,
     /// Explicitly load experimental external WASM components that provide tools.
     #[cfg(feature = "experimental-wasm")]
     #[arg(long = "experimental-wasm-tool", global = true)]
@@ -345,6 +351,14 @@ fn print_skills_report(cli: &Cli) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[derive(Default)]
+struct ConnectionManagementStatus {
+    enabled: bool,
+    selected_provider_unavailable: bool,
+}
+
+const UNAVAILABLE_PROVIDER_GUIDANCE: &str = "The persisted provider component is not loaded. Build Huginn with `experimental-wasm` and pass `--experimental-wasm-provider <path>` to load it explicitly; no component is auto-loaded.";
+
 /// Registers durable connection management unless another process already owns it.
 async fn enable_connection_management(
     config: &Config,
@@ -352,7 +366,7 @@ async fn enable_connection_management(
     access: Arc<huginn_application::connections::ConnectionAccess>,
     tui: bool,
     is_doctor: bool,
-) -> anyhow::Result<bool> {
+) -> anyhow::Result<ConnectionManagementStatus> {
     use huginn_application::{
         connections::{ConnectionManager, ConnectionsPlugin},
         providers::{catalog_id, providers_id},
@@ -396,10 +410,21 @@ async fn enable_connection_management(
         Err(huginn_core::connections::ConnectionError::Conflict) if tui || is_doctor => {
             // Another process owns durable connection management. Keep
             // the TUI/doctor available; management is optional here.
-            return Ok(false);
+            return Ok(ConnectionManagementStatus::default());
         }
         Err(error) => return Err(error.into()),
     };
+    let metadata = store.load().await?;
+    let selected_provider_unavailable = metadata
+        .selected
+        .and_then(|selected| metadata.connections.get(&selected))
+        .is_some_and(|connection| {
+            !catalog
+                .0
+                .adapters()
+                .iter()
+                .any(|(_, descriptor)| descriptor.id == connection.settings.provider)
+        });
     let manager = Arc::new(
         ConnectionManager::open(store, access, providers.0.clone(), catalog.0.clone())
             .await?
@@ -416,12 +441,32 @@ async fn enable_connection_management(
     }
     supervisor.register(Box::new(ConnectionsPlugin(manager)))?;
     supervisor.start().await?;
-    Ok(true)
+    Ok(ConnectionManagementStatus {
+        enabled: true,
+        selected_provider_unavailable,
+    })
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    #[cfg(feature = "experimental-wasm")]
+    let selected_wasm_provider = if let Some(path) = &cli.experimental_wasm_provider {
+        if !matches!(
+            &cli.command,
+            None | Some(Commands::Chat | Commands::Run { .. } | Commands::Resume { .. })
+        ) {
+            anyhow::bail!("--experimental-wasm-provider is available only for chat, run or resume");
+        }
+        let timeout_secs = Config::load(cli.config.as_deref())?.timeout_secs;
+        Some(
+            huginn_runtime::wasm::WasmProviderPlugin::load_with_timeout_secs(path, timeout_secs)
+                .await
+                .context("failed to load selected WASM provider component")?,
+        )
+    } else {
+        None
+    };
     #[cfg(feature = "experimental-wasm")]
     let selected_wasm_tools = {
         anyhow::ensure!(
@@ -569,7 +614,18 @@ async fn main() -> anyhow::Result<()> {
     .await?;
     drop(model);
     #[cfg(feature = "experimental-wasm")]
-    if !selected_wasm_tools.is_empty() || !selected_wasm_tool_hooks.is_empty() {
+    if let Some(plugin) = selected_wasm_provider {
+        if let Err(error) = supervisor.register(Box::new(plugin)) {
+            supervisor.shutdown().await;
+            return Err(error.into());
+        }
+    }
+    #[cfg(feature = "experimental-wasm")]
+    if !selected_wasm_tools.is_empty()
+        || !selected_wasm_tool_hooks.is_empty()
+        || cli.experimental_wasm_provider.is_some()
+    {
+        // Activate explicitly selected components before restoring durable connections.
         for plugin in selected_wasm_tools {
             if let Err(error) = supervisor.register(Box::new(plugin)) {
                 supervisor.shutdown().await;
@@ -590,9 +646,13 @@ async fn main() -> anyhow::Result<()> {
     // Explicit headless configurations need neither durable metadata nor its
     // global writer lease. TUI always needs management for deliberate UI changes.
     let mut connection_management = false;
+    let mut selected_provider_unavailable = false;
     if tui || config.model_readiness() == ModelReadiness::Unconfigured {
         match enable_connection_management(&config, &mut supervisor, access, tui, is_doctor).await {
-            Ok(enabled) => connection_management = enabled,
+            Ok(status) => {
+                connection_management = status.enabled;
+                selected_provider_unavailable = status.selected_provider_unavailable;
+            }
             Err(error) => {
                 supervisor.shutdown().await;
                 return Err(error);
@@ -622,6 +682,7 @@ async fn main() -> anyhow::Result<()> {
             TuiContext {
                 model_readiness,
                 connection_management,
+                selected_provider_unavailable,
                 steering,
                 follow_ups: follow_ups.expect("TUI follow-up queue is initialized with steering"),
             },
@@ -632,6 +693,9 @@ async fn main() -> anyhow::Result<()> {
     }
     if prompt.is_some() && !current_model_ready(&model_readiness) {
         supervisor.shutdown().await;
+        if selected_provider_unavailable {
+            anyhow::bail!("{UNAVAILABLE_PROVIDER_GUIDANCE}");
+        }
         config.require_model()?;
     }
     #[cfg(feature = "experimental-wasm")]
@@ -827,6 +891,7 @@ struct PolicyContext {
 struct TuiContext {
     model_readiness: ServiceSlotHandle<ModelService>,
     connection_management: bool,
+    selected_provider_unavailable: bool,
     steering: Arc<huginn_core::SteeringQueue>,
     follow_ups: Arc<huginn_core::FollowUpQueue>,
 }
@@ -926,7 +991,12 @@ async fn tui_chat(
         let implementation = supervisor.resolve::<LoopService>(&composition::loop_id())?;
         while let Some((prompt, images)) = ui.prompt_submission().await {
             if !current_model_ready(&tui_context.model_readiness) {
-                ui.notification("No model configured. Use /login, then /model. No restart needed.".into());
+                let message = if tui_context.selected_provider_unavailable {
+                    UNAVAILABLE_PROVIDER_GUIDANCE
+                } else {
+                    "No model configured. Use /login, then /model. No restart needed."
+                };
+                ui.notification(message.into());
                 ui.synchronize(session);
                 continue;
             }
