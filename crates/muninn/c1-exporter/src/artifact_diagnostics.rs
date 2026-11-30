@@ -291,6 +291,12 @@ mod tests {
     use super::format_error;
     #[cfg(not(target_os = "macos"))]
     use std::path::Path;
+    #[cfg(not(target_os = "macos"))]
+    use std::sync::atomic::{AtomicBool, Ordering};
+    #[cfg(not(target_os = "macos"))]
+    use std::sync::{Arc, Condvar, Mutex};
+    #[cfg(not(target_os = "macos"))]
+    use std::time::Duration;
 
     #[test]
     fn descriptor_probe_does_not_block_on_a_fifo_without_writers() {
@@ -353,32 +359,36 @@ mod tests {
     /// and joins the workers that already started.
     #[cfg(not(target_os = "macos"))]
     struct DescriptorChurn {
-        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-        failures: std::sync::Arc<std::sync::Mutex<Option<String>>>,
+        stop: Arc<AtomicBool>,
+        progress: Arc<(Mutex<ChurnProgress>, Condvar)>,
         workers: Vec<std::thread::JoinHandle<()>>,
     }
 
     #[cfg(not(target_os = "macos"))]
-    impl DescriptorChurn {
-        /// Starts `workers` threads that churn descriptors inside `root`.
-        fn start(root: &Path, workers: usize) -> Self {
-            use std::sync::atomic::AtomicBool;
-            use std::sync::{Arc, Mutex};
+    #[derive(Default)]
+    struct ChurnProgress {
+        ready_workers: usize,
+        completed_rounds: u64,
+        failure: Option<String>,
+    }
 
-            let stop = Arc::new(AtomicBool::new(false));
-            let failures = Arc::new(Mutex::new(None::<String>));
+    #[cfg(not(target_os = "macos"))]
+    impl DescriptorChurn {
+        /// Starts `workers` threads and waits for each to complete its first round.
+        fn start(root: &Path, workers: usize) -> Self {
             let mut churn = Self {
-                stop: Arc::clone(&stop),
-                failures: Arc::clone(&failures),
+                stop: Arc::new(AtomicBool::new(false)),
+                progress: Arc::new((Mutex::new(ChurnProgress::default()), Condvar::new())),
                 workers: Vec::with_capacity(workers),
             };
             for worker in 0..workers {
-                let stop = Arc::clone(&stop);
-                let failures = Arc::clone(&failures);
+                let stop = Arc::clone(&churn.stop);
+                let progress = Arc::clone(&churn.progress);
                 let root = root.to_path_buf();
                 churn.workers.push(std::thread::spawn(move || {
+                    let (state, changed) = &*progress;
                     let mut round = 0_u64;
-                    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    while !stop.load(Ordering::Relaxed) {
                         round += 1;
                         // The directory name only uses loop counters, so the
                         // worker never builds a path from outside input.
@@ -389,36 +399,70 @@ mod tests {
                             let _socket = std::os::unix::net::UnixStream::pair()?;
                             std::fs::remove_dir_all(&directory)
                         })();
+                        let mut state = state.lock().expect("churn progress");
                         if let Err(error) = outcome {
-                            let mut slot = failures.lock().expect("churn failure slot");
-                            if slot.is_none() {
-                                *slot = Some(format!(
+                            state.failure.get_or_insert_with(|| {
+                                format!(
                                     "worker={worker} round={round} errno={:?}",
                                     error.raw_os_error()
-                                ));
-                            }
+                                )
+                            });
+                            changed.notify_one();
                             return;
                         }
+                        state.completed_rounds += 1;
+                        if round == 1 {
+                            state.ready_workers += 1;
+                        }
+                        changed.notify_one();
                     }
                 }));
             }
+            churn.wait_for(
+                |state| state.ready_workers == workers,
+                "every churn worker must complete its first round",
+            );
             churn
         }
 
-        /// Stops every worker, joins it, and returns the reported failures.
-        fn finish(mut self) -> Vec<String> {
-            self.stop();
-            self.failures
+        fn wait_for(&self, reached: impl Fn(&ChurnProgress) -> bool, message: &str) {
+            let (state, changed) = &*self.progress;
+            let (state, _) = changed
+                .wait_timeout_while(
+                    state.lock().expect("churn progress"),
+                    Duration::from_secs(5),
+                    |state| state.failure.is_none() && !reached(state),
+                )
+                .expect("churn progress");
+            let reached = reached(&state);
+            let failure = state.failure.clone();
+            drop(state);
+            assert!(failure.is_none(), "churn worker failed: {failure:?}");
+            assert!(reached, "{message}");
+        }
+
+        fn completed_rounds(&self) -> u64 {
+            self.progress
+                .0
                 .lock()
-                .expect("churn failure slot")
-                .clone()
-                .into_iter()
-                .collect()
+                .expect("churn progress")
+                .completed_rounds
+        }
+
+        /// Stops every worker, joins it, and returns the first reported failure.
+        fn finish(mut self) -> Option<String> {
+            self.stop();
+            self.progress
+                .0
+                .lock()
+                .expect("churn progress")
+                .failure
+                .take()
         }
 
         /// Stops and joins every worker without inspecting the failures.
         fn stop(&mut self) {
-            self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.stop.store(true, Ordering::Relaxed);
             for worker in self.workers.drain(..) {
                 worker.join().expect("descriptor churn worker");
             }
@@ -454,12 +498,17 @@ mod tests {
                 Some(false),
                 "a concurrent descriptor close must not make scan attempt {attempt} inconclusive"
             );
+            // Keep the remaining scans in the batch until churn has advanced.
+            if attempt == 0 {
+                let completed_after_first_scan = churn.completed_rounds();
+                churn.wait_for(
+                    |state| state.completed_rounds > completed_after_first_scan,
+                    "at least one churn round must complete during the scan batch",
+                );
+            }
         }
-        let failures = churn.finish();
-        assert!(
-            failures.is_empty(),
-            "the churn workers must complete their workload: {failures:?}"
-        );
+        let failure = churn.finish();
+        assert!(failure.is_none(), "churn worker failed: {failure:?}");
     }
 
     #[test]
