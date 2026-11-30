@@ -187,6 +187,26 @@ mod tests {
             .expect("private directory");
     }
 
+    /// Creates a fixture file with the mode the exporter itself uses.
+    ///
+    /// `std::fs::write` requests `0o666` and leaves the resulting mode to the
+    /// process umask, so a group-writable umask produces `0o664` and the
+    /// exporter correctly rejects it. An explicit `0o600` request keeps the
+    /// fixture valid under any umask, the same way `create_new` does in
+    /// production.
+    fn private_file(path: &Path, contents: &[u8]) {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .expect("private fixture file");
+        file.write_all(contents).expect("private fixture contents");
+    }
+
     #[cfg(target_os = "macos")]
     fn add_extended_acl(path: &Path) {
         let status = std::process::Command::new("/bin/chmod")
@@ -402,7 +422,7 @@ mod tests {
             directory.open_file(&"a".repeat(129)),
             Err(FsError::InvalidPath)
         ));
-        std::fs::write(root.path().join("a".repeat(128)), b"abc").expect("long valid basename");
+        private_file(&root.path().join("a".repeat(128)), b"abc");
         assert!(directory.open_file(&"a".repeat(128)).is_ok());
     }
 
@@ -477,12 +497,12 @@ mod tests {
         let parent = fixture();
         let path = parent.path().join("active");
         private_dir(&path);
-        std::fs::write(path.join("model.bin"), b"abc").expect("original");
+        private_file(&path.join("model.bin"), b"abc");
         let directory = ArtifactDir::open_root(&path).expect("root");
         std::fs::rename(&path, parent.path().join("moved"))
             .expect("fixture rename, not cache promotion");
         private_dir(&path);
-        std::fs::write(path.join("model.bin"), b"xyz").expect("replacement");
+        private_file(&path.join("model.bin"), b"xyz");
         let file = directory.open_file("model.bin").expect("anchored file");
         let verified = crate::artifacts::load_verified(
             file,
