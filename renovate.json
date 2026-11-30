@@ -20,7 +20,14 @@
   ],
   "minimumReleaseAge": "14 days",
   "dependencyDashboard": {
-    "enabled": true
+    "enabled": true,
+    "labels": [
+      "area/ci",
+      "product/shared",
+      "area/dependencies",
+      "type/chore",
+      "dependency-dashboard"
+    ]
   },
   "prConcurrentLimit": 8,
   "prHourlyLimit": 2,
