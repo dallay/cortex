@@ -50,5 +50,6 @@ pub fn fixture(body: &str, output: &str) -> (tempfile::TempDir, PathBuf) {
         .unwrap();
     let path = directory.path().join("adversary.component.wasm");
     std::fs::write(&path, bytes).unwrap();
+    let path = std::fs::canonicalize(path).unwrap();
     (directory, path)
 }

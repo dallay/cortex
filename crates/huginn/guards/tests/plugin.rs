@@ -71,6 +71,7 @@ async fn guard_hook_checks_each_native_path_tool_and_rejects_missing_shell_comma
         "edit_file",
         "list_files",
         "search_files",
+        "find_files",
     ] {
         for path in [".env", "private/new"] {
             let call = ToolCall {

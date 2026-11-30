@@ -1,0 +1,17 @@
+package huginn:external-providers@0.1.0;
+
+interface provider {
+    enum codec-error {
+        invalid-input,
+        unsupported-shape,
+        invalid-output,
+    }
+
+    descriptor: func() -> string;
+    encode-request: func(request-json: string) -> result<string, codec-error>;
+    decode-event: func(event-json: string) -> result<string, codec-error>;
+}
+
+world external-provider {
+    export provider;
+}

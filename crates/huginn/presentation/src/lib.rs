@@ -50,6 +50,10 @@ pub trait Interaction: ApprovalPrompt + EventSink {
     fn status(&self, text: String);
     fn diagnostic(&self, text: String);
     fn set_prompt_templates(&self, _templates: Vec<(String, String)>) {}
+    /// Restore undelivered text to the active composer; false means unsupported.
+    fn restore_undelivered_messages(&self, _messages: &[String], _queue_name: &str) -> bool {
+        false
+    }
 }
 
 #[async_trait]
@@ -126,6 +130,7 @@ pub struct RatatuiPlugin {
     ui_config: Option<Arc<crate::settings::UiConfig>>,
     save_ui_config: Option<crate::settings::SaveUiConfig>,
     steering: Option<Arc<huginn_core::SteeringQueue>>,
+    follow_ups: Option<Arc<huginn_core::FollowUpQueue>>,
 }
 impl Default for RatatuiPlugin {
     fn default() -> Self {
@@ -142,6 +147,7 @@ impl RatatuiPlugin {
             ui_config: None,
             save_ui_config: None,
             steering: None,
+            follow_ups: None,
         }
     }
     pub fn with_readiness(readiness: Arc<dyn Fn() -> bool + Send + Sync>) -> Self {
@@ -153,6 +159,7 @@ impl RatatuiPlugin {
             ui_config: None,
             save_ui_config: None,
             steering: None,
+            follow_ups: None,
         }
     }
     /// Share the host's steering queue. The composer writes into it while a turn
@@ -160,6 +167,11 @@ impl RatatuiPlugin {
     /// the UI can never feed a mailbox the loop does not read.
     pub fn with_steering(mut self, steering: Arc<huginn_core::SteeringQueue>) -> Self {
         self.steering = Some(steering);
+        self
+    }
+    /// Share the host's queue for separate prompts after the active work succeeds.
+    pub fn with_follow_ups(mut self, follow_ups: Arc<huginn_core::FollowUpQueue>) -> Self {
+        self.follow_ups = Some(follow_ups);
         self
     }
     /// Inject the host-owned UI config and a persistence closure. The
@@ -228,6 +240,7 @@ impl Plugin for RatatuiPlugin {
                 ui_config: self.ui_config.clone(),
                 save_ui_config: self.save_ui_config.clone(),
                 steering: self.steering.clone(),
+                follow_ups: self.follow_ups.clone(),
             })),
         )
     }

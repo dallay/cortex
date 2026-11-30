@@ -17,7 +17,11 @@ use async_trait::async_trait;
 use futures::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    path::PathBuf,
+    sync::Arc,
+};
 pub use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, thiserror::Error)]
@@ -32,6 +36,9 @@ pub enum AgentError {
     /// are never retried: `Tool` and `Cancelled` end the turn instead.
     #[error("transient inference failure: {0}")]
     Inference(String),
+    /// The provider rejected the request because it exceeded the model context window.
+    #[error("model context window exceeded")]
+    ContextOverflow,
     #[error("tool: {0}")]
     Tool(String),
     #[error("session: {0}")]
@@ -212,63 +219,207 @@ pub fn fingerprint(bytes: &[u8]) -> String {
 /// Steering messages are bounded and never grants: the host decides what to inject.
 pub const MAX_STEERING_MESSAGES: usize = 8;
 pub const MAX_STEERING_BYTES: usize = 4096;
+pub const MAX_FOLLOW_UP_MESSAGES: usize = 8;
+pub const MAX_FOLLOW_UP_BYTES: usize = 4096;
 
 /// Mailbox the host writes into while a turn is running.
 ///
 /// The loop drains it at step boundaries, so an injected message reaches the model at a
 /// point where no tool is mid-flight and no result is being assembled.
-#[derive(Default)]
 pub struct SteeringQueue {
-    pending: std::sync::Mutex<std::collections::VecDeque<String>>,
+    state: std::sync::Mutex<SteeringState>,
+}
+
+#[derive(Default)]
+struct SteeringState {
+    pending: VecDeque<String>,
+    accepting: bool,
+}
+
+impl Default for SteeringQueue {
+    fn default() -> Self {
+        Self {
+            state: std::sync::Mutex::new(SteeringState {
+                pending: VecDeque::new(),
+                accepting: true,
+            }),
+        }
+    }
 }
 
 impl SteeringQueue {
     /// Refuses rather than dropping or replacing: losing a steering message silently
     /// would let the model act on a partial instruction.
     pub fn push(&self, message: &str) -> Result<()> {
-        let message = message.trim();
-        if message.is_empty() {
-            return Err(AgentError::Configuration(
-                "a steering message cannot be empty".into(),
-            ));
-        }
-        if message.len() > MAX_STEERING_BYTES {
-            return Err(AgentError::Configuration(format!(
-                "a steering message cannot exceed {MAX_STEERING_BYTES} bytes"
-            )));
-        }
-        let mut pending = self
-            .pending
+        let message = validate_queued_text(message, "steering", MAX_STEERING_BYTES)?;
+        let mut state = self
+            .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if pending.len() >= MAX_STEERING_MESSAGES {
+        if !state.accepting {
+            return Err(AgentError::Configuration(
+                "steering is unavailable outside an active turn".into(),
+            ));
+        }
+        if state.pending.len() >= MAX_STEERING_MESSAGES {
             return Err(AgentError::Configuration(format!(
                 "at most {MAX_STEERING_MESSAGES} steering messages can wait"
             )));
         }
-        pending.push_back(message.to_string());
-        drop(pending);
+        state.pending.push_back(message);
         Ok(())
     }
 
     pub fn take(&self) -> Vec<String> {
-        let mut pending = self
-            .pending
+        let mut state = self
+            .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        pending.drain(..).collect()
+        state.pending.drain(..).collect()
+    }
+
+    /// Opens the active-turn window after confirming no stale input remains.
+    pub fn begin_turn(&self) -> Result<()> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !state.pending.is_empty() {
+            return Err(AgentError::Configuration(
+                "undelivered steering messages remain from the previous turn".into(),
+            ));
+        }
+        state.accepting = true;
+        Ok(())
+    }
+
+    /// Closes the active-turn window and returns messages that missed its final step.
+    pub fn finish_turn(&self) -> Vec<String> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.accepting = false;
+        state.pending.drain(..).collect()
     }
 
     pub fn len(&self) -> usize {
-        self.pending
+        self.state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pending
             .len()
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+}
+
+#[derive(Default)]
+struct FollowUpState {
+    pending: VecDeque<String>,
+    accepting: bool,
+}
+
+/// Bounded mailbox for messages submitted after the active work completes.
+///
+/// Unlike steering, follow-ups are consumed by the host only after a successful
+/// operation and become separate persisted user turns.
+#[derive(Default)]
+pub struct FollowUpQueue {
+    state: std::sync::Mutex<FollowUpState>,
+}
+
+impl FollowUpQueue {
+    /// Opens a new operation window. Pending messages from a previous operation
+    /// must be recovered before another operation can accept follow-ups.
+    pub fn begin_operation(&self) -> Result<()> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.accepting || !state.pending.is_empty() {
+            return Err(AgentError::Configuration(
+                "previous follow-up operation is still active or has pending messages".into(),
+            ));
+        }
+        state.accepting = true;
+        Ok(())
+    }
+
+    pub fn push(&self, message: &str) -> Result<usize> {
+        let message = validate_queued_text(message, "follow-up", MAX_FOLLOW_UP_BYTES)?;
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !state.accepting {
+            return Err(AgentError::Configuration(
+                "follow-up is unavailable outside an active operation".into(),
+            ));
+        }
+        if state.pending.len() >= MAX_FOLLOW_UP_MESSAGES {
+            return Err(AgentError::Configuration(format!(
+                "at most {MAX_FOLLOW_UP_MESSAGES} follow-up messages can wait"
+            )));
+        }
+        state.pending.push_back(message);
+        Ok(state.pending.len())
+    }
+
+    /// Returns one message or closes the operation atomically when the queue is empty.
+    pub fn next_or_close(&self) -> Option<String> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !state.accepting {
+            return None;
+        }
+        if let Some(message) = state.pending.pop_front() {
+            return Some(message);
+        }
+        state.accepting = false;
+        None
+    }
+
+    /// Closes the operation and returns all messages that were not yet delivered.
+    pub fn cancel_and_drain(&self) -> Vec<String> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.accepting = false;
+        state.pending.drain(..).collect()
+    }
+
+    pub fn len(&self) -> usize {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pending
+            .len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+fn validate_queued_text(message: &str, name: &str, max_bytes: usize) -> Result<String> {
+    let message = message.trim();
+    if message.is_empty() {
+        return Err(AgentError::Configuration(format!(
+            "a {name} message cannot be empty"
+        )));
+    }
+    if message.len() > max_bytes {
+        return Err(AgentError::Configuration(format!(
+            "a {name} message cannot exceed {max_bytes} bytes"
+        )));
+    }
+    Ok(message.to_string())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -500,8 +651,202 @@ pub struct Session {
     /// Monotonic turn allocator. Zero on sessions written before turn identity.
     #[serde(default)]
     pub turn_seq: u64,
+    /// Parent session for a branch. Missing on sessions written before branching.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    /// One-based completed-turn ordinal represented by this branch's starting snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked_at_turn: Option<u64>,
 }
 impl Session {
+    /// Creates an independent copy of a complete session head.
+    pub fn fork_completed_head(&self) -> Result<Self> {
+        if self.interrupted {
+            return Err(AgentError::Session(
+                "cannot branch an interrupted session".into(),
+            ));
+        }
+        if self.messages.is_empty()
+            || complete_turn_ends(&self.messages, 0).last() != Some(&self.messages.len())
+        {
+            return Err(AgentError::Session(
+                "cannot branch a session without a complete final turn".into(),
+            ));
+        }
+        if !self.has_valid_tool_call_pairs() {
+            return Err(AgentError::Session(
+                "cannot branch a session with incomplete tool-call history".into(),
+            ));
+        }
+        if self.summary_through > self.messages.len()
+            || (self.summary_through > 0 && self.summary.is_none())
+            || self
+                .messages
+                .get(self.summary_through)
+                .is_some_and(|message| message.role != Role::User)
+        {
+            return Err(AgentError::Session(
+                "cannot branch a session with an invalid summary boundary".into(),
+            ));
+        }
+
+        let completed_turns = complete_turn_ends(&self.messages, 0).len();
+        let forked_at_turn = u64::try_from(completed_turns).map_err(|_| {
+            AgentError::Session("completed turn count exceeds supported range".into())
+        })?;
+        let mut branch = self.for_persistence();
+        branch.id = uuid::Uuid::new_v4().to_string();
+        branch.parent_id = Some(self.id.clone());
+        branch.forked_at_turn = Some(forked_at_turn);
+        branch.interrupted = false;
+        Ok(branch)
+    }
+
+    /// Creates an independent branch after the one-based `turn_ordinal`.
+    pub fn fork_completed_turn(&self, turn_ordinal: u64) -> Result<Self> {
+        let message_ends = complete_turn_ends(&self.messages, 0);
+        let turn_count = u64::try_from(message_ends.len()).map_err(|_| {
+            AgentError::Session("completed turn count exceeds supported range".into())
+        })?;
+        if turn_ordinal == 0 || turn_ordinal > turn_count {
+            return Err(AgentError::Session(format!(
+                "completed turn must be between 1 and {turn_count}"
+            )));
+        }
+        if turn_ordinal == turn_count {
+            return self.fork_completed_head();
+        }
+
+        let event_ends = self.completed_turn_event_ends()?;
+        if event_ends.len() != message_ends.len() {
+            return Err(AgentError::Session(
+                "cannot branch because completed message and event histories do not align".into(),
+            ));
+        }
+        let index = usize::try_from(turn_ordinal - 1)
+            .map_err(|_| AgentError::Session("completed turn index is out of range".into()))?;
+        let message_end = message_ends[index];
+        let (_, event_end) = event_ends[index];
+
+        let mut branch = self.fork_completed_head()?;
+        branch.messages.truncate(message_end);
+        branch.events.truncate(event_end);
+        branch.forked_at_turn = Some(turn_ordinal);
+        branch.turn_seq = branch
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                Event::TurnStarted { turn, .. } | Event::TurnFinished { turn }
+                    if *turn != TurnId::UNKNOWN =>
+                {
+                    Some(turn.0)
+                }
+                _ => None,
+            })
+            .max()
+            .unwrap_or(turn_ordinal)
+            .max(turn_ordinal);
+        if branch.summary_through > message_end {
+            branch.summary = None;
+            branch.summary_through = 0;
+        }
+        if branch
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::Compacted { through } if *through > message_end))
+        {
+            return Err(AgentError::Session(
+                "cannot branch because a compacted event exceeds the selected history".into(),
+            ));
+        }
+        Ok(branch)
+    }
+
+    fn completed_turn_event_ends(&self) -> Result<Vec<(TurnId, usize)>> {
+        let mut started = BTreeSet::new();
+        let mut unknown_starts = 0_usize;
+        let mut last_started = None;
+        let mut finished = Vec::new();
+        for (index, event) in self.events.iter().enumerate() {
+            match event {
+                Event::TurnStarted { turn, .. } => {
+                    if *turn == TurnId::UNKNOWN {
+                        unknown_starts += 1;
+                    } else {
+                        if last_started.is_some_and(|previous| *turn <= previous) {
+                            return Err(AgentError::Session(
+                                "cannot branch because turn start identities are out of order"
+                                    .into(),
+                            ));
+                        }
+                        last_started = Some(*turn);
+                        if !started.insert(*turn) {
+                            return Err(AgentError::Session(
+                                "cannot branch because a turn start is duplicated".into(),
+                            ));
+                        }
+                    }
+                }
+                Event::TurnFinished { turn } => {
+                    if *turn == TurnId::UNKNOWN {
+                        if unknown_starts == 0 {
+                            return Err(AgentError::Session(
+                                "cannot branch because a completed turn has no matching start"
+                                    .into(),
+                            ));
+                        }
+                        unknown_starts -= 1;
+                    } else if !started.remove(turn) {
+                        return Err(AgentError::Session(
+                            "cannot branch because a completed turn has no matching start".into(),
+                        ));
+                    }
+                    if finished.last().is_some_and(|(previous, _)| {
+                        *previous != TurnId::UNKNOWN && *turn != TurnId::UNKNOWN && turn <= previous
+                    }) {
+                        return Err(AgentError::Session(
+                            "cannot branch because completed turn identities are out of order"
+                                .into(),
+                        ));
+                    }
+                    finished.push((*turn, index + 1));
+                }
+                _ => {}
+            }
+        }
+        Ok(finished)
+    }
+
+    /// Whether every persisted tool call has exactly one ordered result.
+    pub fn has_valid_tool_call_pairs(&self) -> bool {
+        let mut pending = BTreeSet::new();
+        for message in &self.messages {
+            match &message.role {
+                Role::Assistant => {
+                    if !pending.is_empty() {
+                        return false;
+                    }
+                    for call in &message.tool_calls {
+                        if call.id.is_empty() || !pending.insert(call.id.as_str()) {
+                            return false;
+                        }
+                    }
+                }
+                Role::Tool => {
+                    let Some(id) = message.tool_call_id.as_deref() else {
+                        return false;
+                    };
+                    if !pending.remove(id) {
+                        return false;
+                    }
+                }
+                Role::User | Role::System if !pending.is_empty() => return false,
+                Role::User | Role::System => {}
+            }
+        }
+        pending.is_empty()
+    }
+
     pub fn in_memory_image_bytes(&self) -> usize {
         self.messages
             .iter()
@@ -552,6 +897,8 @@ impl Session {
             summary_through: self.summary_through,
             interrupted: self.interrupted,
             turn_seq: self.turn_seq,
+            parent_id: self.parent_id.clone(),
+            forked_at_turn: self.forked_at_turn,
         }
     }
 
@@ -566,6 +913,8 @@ impl Session {
             summary_through: 0,
             interrupted: false,
             turn_seq: 0,
+            parent_id: None,
+            forked_at_turn: None,
         }
     }
 
@@ -589,10 +938,20 @@ pub struct SessionInfo {
     pub id: String,
     pub workspace: PathBuf,
     pub interrupted: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forked_at_turn: Option<u64>,
 }
 #[async_trait]
 pub trait SessionStore: Send + Sync {
     async fn save(&self, session: &Session) -> Result<()>;
+    /// Inserts a new session without replacing an existing identity.
+    async fn create(&self, _session: &Session) -> Result<()> {
+        Err(AgentError::Session(
+            "session store does not support insert-only creation".into(),
+        ))
+    }
     async fn load(&self, id: &str) -> Result<Session>;
     async fn list(&self) -> Result<Vec<SessionInfo>>;
 }

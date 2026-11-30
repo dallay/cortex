@@ -55,7 +55,11 @@ async fn failed_activation_discards_all_staged_tools_and_allows_replacement() {
             .unwrap();
     }
     supervisor.start().await.unwrap();
-    assert_eq!(registry.definitions().len(), 6);
+    let definitions = registry.definitions();
+    assert_eq!(definitions.len(), 7);
+    assert!(definitions
+        .iter()
+        .any(|definition| definition.name == "find_files"));
     supervisor.shutdown().await;
     assert!(registry.definitions().is_empty());
 }

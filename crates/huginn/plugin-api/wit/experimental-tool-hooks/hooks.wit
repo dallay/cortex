@@ -1,0 +1,14 @@
+package huginn:external-tool-hooks@0.1.0;
+
+interface hooks {
+    variant verdict {
+        continue,
+        block(string),
+    }
+
+    before: func(tool-name: string, arguments-json: string) -> verdict;
+}
+
+world extension {
+    export hooks;
+}

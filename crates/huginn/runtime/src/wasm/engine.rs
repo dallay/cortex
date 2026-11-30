@@ -1,10 +1,13 @@
+#[cfg(unix)]
+use super::MAX_COMPONENT_BYTES;
 use super::{
-    WasmActivity, DEADLINE_SECS, FUEL, MAX_COMPONENT_BYTES, MAX_OUTPUT_BYTES, MAX_READ_BYTES,
-    MAX_SOURCE_BYTES, MEMORY_BYTES, YIELD_FUEL,
+    WasmActivity, DEADLINE_SECS, FUEL, MAX_OUTPUT_BYTES, MAX_READ_BYTES, MAX_SOURCE_BYTES,
+    MEMORY_BYTES, YIELD_FUEL,
 };
 use huginn_core::{AgentError, CancellationToken, Result};
+#[cfg(unix)]
+use std::io::Read;
 use std::{
-    io::Read,
     path::Path,
     sync::{atomic::Ordering, Arc},
     time::Duration,
@@ -75,44 +78,109 @@ pub(super) struct Runtime {
     pub activity: WasmActivity,
     slots: Arc<tokio::sync::Semaphore>,
 }
+
+pub(super) fn load_component_bytes(path: &Path) -> Result<Vec<u8>> {
+    #[cfg(unix)]
+    {
+        let absolute_path = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir()?.join(path)
+        };
+        load_component_bytes_from_root(&absolute_path)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Err(error("component loading is unsupported on this platform"))
+    }
+}
+
+#[cfg(unix)]
+fn load_component_bytes_from_root(path: &Path) -> Result<Vec<u8>> {
+    use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
+    use cap_std::{
+        ambient_authority,
+        fs::{Dir, OpenOptions},
+    };
+    use std::path::Component;
+
+    let components = path.components().collect::<Vec<_>>();
+    if !matches!(components.first(), Some(Component::RootDir)) {
+        return Err(error("component path is not rooted"));
+    }
+
+    let mut directories = vec![Dir::open_ambient_dir(Path::new("/"), ambient_authority())?];
+    let mut filename = None;
+    for (index, component) in components.iter().enumerate().skip(1) {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if directories.len() > 1 {
+                    directories.pop();
+                }
+            }
+            Component::Normal(name) => {
+                let has_more = components[index + 1..]
+                    .iter()
+                    .any(|component| !matches!(component, Component::CurDir));
+                if has_more {
+                    let parent = directories.last().unwrap();
+                    directories.push(parent.open_dir_nofollow(name)?);
+                } else {
+                    filename = Some(name);
+                }
+            }
+            Component::Prefix(_) | Component::RootDir => {
+                return Err(error("unsupported component path prefix"));
+            }
+        }
+    }
+    let name = filename.ok_or_else(|| error("missing component filename"))?;
+    let directory = directories.last().unwrap();
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = directory.open_with(name, &options)?;
+    if !file.metadata()?.is_file() {
+        return Err(error("component must be a regular file"));
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_COMPONENT_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_COMPONENT_BYTES {
+        return Err(error("component exceeds 16 MiB"));
+    }
+    Ok(bytes)
+}
+
+pub(super) fn new_engine() -> Result<Engine> {
+    let mut config = wasmtime::Config::new();
+    config
+        .consume_fuel(true)
+        .max_wasm_stack(512 * 1024)
+        .cranelift_opt_level(wasmtime::OptLevel::None);
+    Engine::new(&config).map_err(|_| error("cannot initialize Wasmtime"))
+}
+
+pub(super) fn store_limits() -> wasmtime::StoreLimits {
+    wasmtime::StoreLimitsBuilder::new()
+        .memory_size(MEMORY_BYTES)
+        .table_elements(10_000)
+        .instances(16)
+        .tables(4)
+        .memories(2)
+        .trap_on_grow_failure(true)
+        .build()
+}
+
 impl Runtime {
     pub fn load(path: &Path) -> Result<Self> {
-        use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
-        use cap_std::{
-            ambient_authority,
-            fs::{Dir, OpenOptions},
-        };
-
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let name = path
-            .file_name()
-            .ok_or_else(|| error("missing component filename"))?;
-        let directory = Dir::open_ambient_dir(parent, ambient_authority())?;
-        let mut options = OpenOptions::new();
-        options.read(true).follow(FollowSymlinks::No);
-        #[cfg(unix)]
-        {
-            use cap_std::fs::OpenOptionsExt;
-            options.custom_flags(libc::O_NONBLOCK);
-        }
-        let file = directory.open_with(name, &options)?;
-        if !file.metadata()?.is_file() {
-            return Err(error("component must be a regular file"));
-        }
-        let mut bytes = Vec::new();
-        file.take(MAX_COMPONENT_BYTES + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_COMPONENT_BYTES {
-            return Err(error("component exceeds 16 MiB"));
-        }
-        let mut config = wasmtime::Config::new();
-        config
-            .consume_fuel(true)
-            .max_wasm_stack(512 * 1024)
-            .cranelift_opt_level(wasmtime::OptLevel::None);
-        let engine = Engine::new(&config).map_err(|_| error("cannot initialize Wasmtime"))?;
+        let bytes = load_component_bytes(path)?;
+        let engine = new_engine()?;
         let component = wasmtime::component::Component::new(&engine, bytes)
             .map_err(|_| error("invalid WASM component"))?;
         let mut linker = wasmtime::component::Linker::new(&engine);
@@ -141,18 +209,10 @@ impl Runtime {
         let source = std::str::from_utf8(&bytes)
             .map_err(|_| error("source is not UTF-8"))?
             .to_owned();
-        let limits = wasmtime::StoreLimitsBuilder::new()
-            .memory_size(MEMORY_BYTES)
-            .table_elements(10_000)
-            .instances(16)
-            .tables(4)
-            .memories(2)
-            .trap_on_grow_failure(true)
-            .build();
         self.activity.0.active.fetch_add(1, Ordering::AcqRel);
         let state = State {
             table: ResourceTable::new(),
-            limits,
+            limits: store_limits(),
             activity: self.activity.clone(),
         };
         let mut store = wasmtime::Store::new(&self.engine, state);
@@ -397,6 +457,116 @@ pub(super) fn error(message: &str) -> AgentError {
 mod tests {
     use super::*;
     use bindings::huginn::rust_outline::snapshots::HostSnapshot;
+    #[cfg(unix)]
+    use std::path::PathBuf;
+
+    #[cfg(unix)]
+    fn canonical_tempdir() -> (tempfile::TempDir, PathBuf) {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().canonicalize().unwrap();
+        (directory, root)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn component_loading_rejects_symlink_ancestor() {
+        use std::os::unix::fs::symlink;
+
+        let (_directory, root) = canonical_tempdir();
+        let target = root.join("target");
+        std::fs::create_dir(&target).unwrap();
+        std::fs::write(target.join("component.wasm"), b"component").unwrap();
+        symlink(&target, root.join("link")).unwrap();
+
+        let path = root.join("link/component.wasm");
+        assert!(
+            load_component_bytes(&path).is_err(),
+            "accepted a component reached through an ancestor symlink: {path:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn component_loading_rejects_symlink_before_parent_component() {
+        use std::os::unix::fs::symlink;
+
+        let (_directory, root) = canonical_tempdir();
+        let target = root.join("target");
+        let nested = target.join("nested");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(target.join("component.wasm"), b"component").unwrap();
+        symlink(&nested, root.join("link")).unwrap();
+
+        let path = root.join("link/../component.wasm");
+        assert!(
+            load_component_bytes(&path).is_err(),
+            "accepted a symlink before a parent component: {path:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn component_loading_rejects_symlink_final_component() {
+        use std::os::unix::fs::symlink;
+
+        let (_directory, root) = canonical_tempdir();
+        let target = root.join("target.wasm");
+        std::fs::write(&target, b"component").unwrap();
+        let path = root.join("component.wasm");
+        symlink(target, &path).unwrap();
+
+        assert!(load_component_bytes(&path).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn component_loading_preserves_relative_and_absolute_parent_semantics() {
+        let relative_directory = tempfile::tempdir_in(".").unwrap();
+        let relative_name = relative_directory.path().file_name().unwrap();
+        std::fs::create_dir(relative_directory.path().join("nested")).unwrap();
+        std::fs::write(
+            relative_directory.path().join("component.wasm"),
+            b"relative",
+        )
+        .unwrap();
+        let relative_path = PathBuf::from(relative_name)
+            .join("nested")
+            .join("..")
+            .join("component.wasm");
+        assert_eq!(load_component_bytes(&relative_path).unwrap(), b"relative");
+
+        let (_directory, root) = canonical_tempdir();
+        std::fs::create_dir(root.join("nested")).unwrap();
+        let absolute_file = root.join("component.wasm");
+        std::fs::write(&absolute_file, b"absolute").unwrap();
+        let absolute_path = root.join("nested/../component.wasm");
+        assert_eq!(load_component_bytes(&absolute_path).unwrap(), b"absolute");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn component_loading_requires_regular_file_within_size_limit() {
+        let (_directory, root) = canonical_tempdir();
+        assert!(load_component_bytes(&root).is_err());
+
+        let exact_limit = root.join("exact-limit.wasm");
+        std::fs::write(
+            &exact_limit,
+            vec![0; usize::try_from(MAX_COMPONENT_BYTES).unwrap()],
+        )
+        .unwrap();
+        assert_eq!(
+            load_component_bytes(&exact_limit).unwrap().len() as u64,
+            MAX_COMPONENT_BYTES
+        );
+
+        let oversized = root.join("oversized.wasm");
+        std::fs::File::create(&oversized)
+            .unwrap()
+            .set_len(MAX_COMPONENT_BYTES + 1)
+            .unwrap();
+        assert!(load_component_bytes(&oversized).is_err());
+    }
 
     #[tokio::test]
     async fn host_validation_rejects_cancelled_or_expired_invocations_even_without_entries() {

@@ -110,7 +110,8 @@ fn component_fifo_is_rejected_without_blocking_startup() {
         return;
     }
     let root = tempfile::tempdir().unwrap();
-    let fifo = root.path().join("component.fifo");
+    let root_path = std::fs::canonicalize(root.path()).unwrap();
+    let fifo = root_path.join("component.fifo");
     assert!(std::process::Command::new("/usr/bin/mkfifo")
         .arg(&fifo)
         .status()
@@ -347,11 +348,12 @@ async fn denied_paths_and_symlink_swaps_never_reach_guest_imports() {
 #[test]
 fn incompatible_component_is_rejected_before_registration() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("incompatible.wasm");
+    let root_path = std::fs::canonicalize(root.path()).unwrap();
+    let path = root_path.join("incompatible.wasm");
     std::fs::write(&path, wat::parse_str("(component)").unwrap()).unwrap();
     assert!(WasmOutlinePlugin::load(
         &path,
-        root.path(),
+        &root_path,
         Arc::new(huginn_guards::Guardrails::default())
     )
     .is_err());
@@ -362,7 +364,7 @@ fn incompatible_component_is_rejected_before_registration() {
     .unwrap();
     assert!(WasmOutlinePlugin::load(
         &path,
-        root.path(),
+        &root_path,
         Arc::new(huginn_guards::Guardrails::default())
     )
     .is_err());
@@ -373,11 +375,12 @@ fn incompatible_component_is_rejected_before_registration() {
 fn component_loader_rejects_a_symlink_instead_of_following_an_operator_alias() {
     let (_fixture, path) = adversary::fixture("", EMPTY_OUTLINE);
     let directory = tempfile::tempdir().unwrap();
-    let alias = directory.path().join("alias.component.wasm");
+    let directory_path = std::fs::canonicalize(directory.path()).unwrap();
+    let alias = directory_path.join("alias.component.wasm");
     std::os::unix::fs::symlink(path, &alias).unwrap();
     assert!(WasmOutlinePlugin::load(
         &alias,
-        directory.path(),
+        &directory_path,
         Arc::new(huginn_guards::Guardrails::default())
     )
     .is_err());

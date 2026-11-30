@@ -34,6 +34,8 @@ toml.workspace = true
 tokio.workspace = true
 tokio-util = { version = "0.7", features = ["rt"] }
 reqwest = { workspace = true, features = ["stream"] }
+regex = "=1.13.1"
+globset = "0.4"
 bytes = "1"
 ring = "0.17.14"
 libc = "0.2"

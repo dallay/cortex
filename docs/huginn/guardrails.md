@@ -92,8 +92,9 @@ authorization or modifies `HostPolicy`.
 
 `native_tools_with_guards` shares the policy with the adapters. It checks
 raw and resolved paths before reading for previews and again when executing.
-Search/listing filters entries before recursion or reading; search repeats
-the filter before metadata/reading. This way it does not depend solely on the root hook.
+Listing, glob finding and search filter entries before recursion or reading; search
+repeats the filter before metadata/reading. This way they do not depend solely on the
+root hook.
 
 `build_native_with_connections_and_guards` requires an `Arc<Guardrails>` policy
 selected by the host and composes the hook and the protected tools together. It does not

@@ -36,12 +36,11 @@ impl ToolHook for GuardHook {
                 .as_str()
                 .ok_or("guardrails: missing shell command")
                 .and_then(|command| self.0.check_shell_in(&ctx.workspace, command)),
-            "read_file" | "write_file" | "edit_file" | "list_files" | "search_files" => {
-                self.0.check_path(
-                    &ctx.workspace,
-                    Path::new(call.arguments["path"].as_str().unwrap_or(".")),
-                )
-            }
+            "read_file" | "write_file" | "edit_file" | "list_files" | "search_files"
+            | "find_files" => self.0.check_path(
+                &ctx.workspace,
+                Path::new(call.arguments["path"].as_str().unwrap_or(".")),
+            ),
             _ => Ok(()),
         };
         Ok(match verdict {

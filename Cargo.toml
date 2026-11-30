@@ -33,6 +33,13 @@ members = [
   "crates/huginn/plugin-api",
   "crates/huginn/reference-extension",
   "crates/huginn/rust-outline-component",
+  "crates/huginn/tool-bindings",
+  "crates/huginn/tool-component",
+  "crates/huginn/hook-bindings",
+  "crates/huginn/hook-component",
+  "crates/huginn/hook-failure-component",
+  "crates/huginn/provider-bindings",
+  "crates/huginn/provider-component",
   "crates/huginn/outline-bindings",
   "crates/muninn/core",
   "crates/muninn/application",
@@ -51,9 +58,7 @@ candle-core = { path = "third_party/candle-core" }
 dbus-secret-service = { path = "third_party/dbus-secret-service" }
 
 [workspace.package]
-version = "0.0.1"
 edition = "2021"
-authors = ["cortex team"]
 rust-version = "1.81"
 [workspace.lints.rust]
 # Treat unsafe code as a lint violation

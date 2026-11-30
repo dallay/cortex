@@ -44,12 +44,17 @@ impl SqliteSessions {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(db_error)?;
-        if version > 1 {
+        if version < 0 {
+            return Err(AgentError::Session(
+                "session database has an invalid version".into(),
+            ));
+        }
+        if version > 2 {
             return Err(AgentError::Session(
                 "session database is from a newer version".into(),
             ));
         }
-        connection.execute_batch("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); PRAGMA user_version=1; COMMIT;")
+        connection.execute_batch("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); PRAGMA user_version=2; COMMIT;")
             .map_err(db_error)?;
         Ok(Self {
             connection: Mutex::new(connection),
@@ -116,6 +121,22 @@ impl SessionStore for SqliteSessions {
         drop(connection);
         Ok(())
     }
+    async fn create(&self, session: &Session) -> Result<()> {
+        let persisted = session.for_persistence();
+        let data = serde_json::to_string(&persisted)?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| AgentError::Session("database lock poisoned".into()))?;
+        connection
+            .execute(
+                "INSERT INTO sessions(id,data) VALUES(?1,?2)",
+                params![session.id, data],
+            )
+            .map_err(db_error)?;
+        drop(connection);
+        Ok(())
+    }
     async fn load(&self, id: &str) -> Result<Session> {
         let connection = self
             .connection
@@ -165,6 +186,8 @@ impl SessionStore for SqliteSessions {
                     id: session.id,
                     workspace: session.workspace,
                     interrupted: session.interrupted,
+                    parent_id: session.parent_id,
+                    forked_at_turn: session.forked_at_turn,
                 })
             })
             .collect()

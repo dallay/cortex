@@ -288,6 +288,10 @@ the protected builder for run/chat/resume, before branching to line mode or TUI.
 `agent:tool-hooks@1`. The loop asks it about every tool call before
 `prepare`. A `Block` verdict, or a failing hook, ends the call with an error and
 no approval prompt. Hooks have no verdict that grants authorization ([ADR-0016](adr/0016-restrict-only-tool-hooks.md)).
+The experimental WASM adapter implements only `before`; explicitly selected
+components receive the tool name and JSON arguments, with no host imports or
+workspace, result, or approval context. The supervisor revokes each registration
+with its plugin generation.
 
 ### SessionStore
 
@@ -297,10 +301,27 @@ Persistent session management:
 #[async_trait]
 pub trait SessionStore: Send + Sync {
     async fn save(&self, session: &Session) -> Result<()>;
+    async fn create(&self, session: &Session) -> Result<()>;
     async fn load(&self, id: &str) -> Result<Session>;
     async fn list(&self) -> Result<Vec<SessionInfo>>;
 }
 ```
+
+`save` may update an existing snapshot; `create` is insert-only and must fail
+instead of replacing an existing session ID. The default port implementation
+fails closed when an adapter does not support creation. `huginn branch <id>`
+acquires the cross-process lease before loading the source, then creates a new
+snapshot only from a complete, non-interrupted head with valid tool-call/result
+pairs. The source remains unchanged; a branch records `parent_id` and
+`forked_at_turn` (the one-based completed-turn ordinal) and does not rerun effects.
+With `--turn N`, the host aligns complete message boundaries with `TurnFinished`
+events and truncates both histories at the selected point. A summary that covers
+excluded messages is discarded; ambiguous event histories fail closed.
+
+SQLite session format version 2 reads version 1 records with absent lineage
+fields and advances the version marker in one transaction. Unknown future
+versions fail closed. Version 1 binaries reject a version 2 database, so
+downgrade after migration is unsupported ([ADR-0019](adr/0019-session-branch-snapshots.md)).
 
 ### AgentLoop
 
@@ -336,6 +357,39 @@ persistence across loop instances. Different sessions remain independent; caller
 must reload or reuse the completed snapshot before retrying. Cross-process leases
 are unchanged.
 
+### Live steering and queued follow-ups
+
+The host owns separate bounded mailboxes for active-turn steering and follow-up
+prompts. Steering is appended at a loop boundary and recorded as `Event::Steered`;
+an arrival during a final model response triggers another request within the same
+turn. The host closes the steering window when the operation ends and restores any
+message that missed the final step to the composer, so it cannot leak into a later
+turn.
+
+The TUI accepts text-only follow-ups with `Alt+Enter` while work is active. Each
+message is limited to 4096 bytes, and each mailbox holds at most 8 pending
+messages. After successful completion, the host runs queued follow-ups in FIFO
+order as separate normal turns. Cancellation or failure restores undelivered text
+to the composer; pending queue state is not persisted and is lost on abrupt
+process exit. Follow-ups do not grant permissions or bypass `HostPolicy`.
+
+### Context-overflow recovery
+
+The inference adapter classifies only a structured nested `error.code` or
+`error.type` equal to `context_length_exceeded`. Non-2xx response bodies are read
+up to 16 KiB for this check; raw provider bodies are never placed in errors or
+events. Unknown codes and unstructured provider errors keep their existing error
+handling. An OpenAI-compatible endpoint may omit this code; Huginn does not infer
+overflow from error-message text.
+
+When a model request returns `AgentError::ContextOverflow`, `StandardLoop` may
+summarize one safe prefix before the active turn. It verifies tool-call/result
+pairs, preserves the active prompt and current-turn effects, rebuilds context,
+and retries only that inference step once. It does not restart the turn or replay
+tools/approvals. No safe prefix, compaction failure/cancellation, or a second
+overflow ends the operation with an error; original messages remain in session
+history.
+
 An implementation is replaceable only if it is certifiable. The clauses it must satisfy,
 the case that proves each one, and the contract gaps that remain are in
 [Agent loop conformance](agent-loop-conformance.md). Certify a loop with
@@ -348,11 +402,17 @@ Built-in tools registered by the Huginn runtime:
 | Tool           | Description                                                                                 | Module                 |
 |----------------|---------------------------------------------------------------------------------------------|------------------------|
 | `list_files`   | List workspace files                                                                        | `runtime/src/tools.rs` |
+| `find_files`   | Match sorted, workspace-relative paths with a bounded glob                                   | `runtime/src/tools.rs` |
 | `read_file`    | Read a UTF-8 file                                                                           | `runtime/src/tools.rs` |
-| `search_files` | Search literal text in workspace files                                                      | `runtime/src/tools.rs` |
+| `search_files` | Search literal text by default; optional `regex` mode enables regular expressions | `runtime/src/tools.rs` |
 | `write_file`   | Create or replace a file; requires approval                                                 | `runtime/src/tools.rs` |
 | `edit_file`    | Apply a reviewed text replacement; requires approval                                        | `runtime/src/tools.rs` |
 | `shell`        | Run a POSIX shell command; requires approval and uses mandatory Seatbelt isolation on macOS | `runtime/src/tools.rs` |
+
+`find_files` accepts a relative glob of at most 1024 bytes and an optional
+workspace-contained starting path. It returns at most 100 results and inherits
+the workspace walker's directory exclusions, symlink rejection, cancellation,
+and 20,000-entry cap. It does not interpret `.gitignore` files.
 
 ## MCP Integration
 

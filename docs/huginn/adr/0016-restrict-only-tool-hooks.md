@@ -1,10 +1,10 @@
 # ADR-0016: Restrict-only tool hooks
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-27
 - Product: Huginn
 - Relates to: [ADR-0007](0007-read-freely-approve-effects.md), [ADR-0012](0012-hexagonal-application-and-plugin-lifecycle.md), [ADR-0013](0013-authorable-plugin-contract-and-loading.md)
-- Decision basis: Implemented with lifecycle, fail-closed and loop-integration tests; awaiting product acceptance.
+- Decision basis: Implemented with lifecycle, fail-closed and loop-integration tests; accepted during the RPI-005 continuation on 2026-11-29.
 
 ## Context
 
@@ -34,6 +34,18 @@ effects, so any interception point must not become a second approval path.
    removal or shutdown.
 8. Authors use `huginn_plugin_api::v1::hooks`. The trust model of ADR-0013 is
    unchanged: native hooks are trusted in-process code and this is not a sandbox.
+9. The experimental WASM adapter implements only `before` through the same
+   registry and supervisor lifecycle. Explicit selection uses the separate
+   `huginn:external-tool-hooks@0.1.0` WIT contract, with no imports and only the
+   `before(tool-name, arguments)` export returning `Continue` or `Block(reason)`.
+   The component receives the tool name and JSON arguments, which can contain
+   sensitive data; it receives no workspace, context, result, approval, or
+   `HostPolicy` APIs. A block stops before preparation and approval; continue
+   does not authorize. The runtime fails closed on traps, errors, limits, and
+   cancellation, with 16 KiB input, 4 KiB output, 16 MiB memory, 100 million
+   fuel, one concurrent invocation, and a one-second deadline. This experimental
+   adapter does not change native hook behavior or claim general plugin parity
+   or a stable SDK.
 
 ## Alternatives considered
 
@@ -57,7 +69,9 @@ effects, so any interception point must not become a second approval path.
 
 - Tests: `crates/huginn/core/tests/tool_hooks.rs`,
   `crates/huginn/application/tests/tool_hooks.rs` and
-  `crates/huginn/plugin-api/tests/hooks.rs`.
+  `crates/huginn/plugin-api/tests/hooks.rs`; the WASM adapter is exercised by
+  `crates/huginn/runtime/tests/wasm_hooks.rs` and
+  `apps/huginn/tests/wasm_hooks.rs`.
 - Still open: turn-level hooks, context contributors, plugin-originated
   follow-up messages and a dedicated audit event for blocks.
 

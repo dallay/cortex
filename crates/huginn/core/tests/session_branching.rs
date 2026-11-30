@@ -1,0 +1,186 @@
+use huginn_core::{Event, Message, Role, Session, StepId, ToolCall, TurnId};
+use serde_json::json;
+
+fn complete_session() -> Session {
+    let mut session = Session::new("/workspace".into());
+    session.turn_seq = 3;
+    session.messages = vec![
+        Message::text(Role::User, "question"),
+        Message::text(Role::Assistant, "answer"),
+    ];
+    session
+}
+
+#[test]
+fn forked_head_has_new_identity_and_preserves_history_and_lineage() {
+    let source = complete_session();
+    let branch = source.fork_completed_head().unwrap();
+    let branch_value = serde_json::to_value(&branch).unwrap();
+
+    assert_ne!(branch.id, source.id);
+    assert_eq!(branch_value["parent_id"], source.id);
+    assert_eq!(branch_value["forked_at_turn"], 1);
+    assert_eq!(branch.workspace, source.workspace);
+    assert_eq!(branch.turn_seq, source.turn_seq);
+    assert_eq!(
+        serde_json::to_value(&branch.messages).unwrap(),
+        serde_json::to_value(&source.messages).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_value(&branch.events).unwrap(),
+        serde_json::to_value(&source.events).unwrap()
+    );
+    assert!(serde_json::to_value(&source).unwrap()["parent_id"].is_null());
+}
+
+#[test]
+fn fork_rejects_interrupted_or_incomplete_history() {
+    let mut interrupted = complete_session();
+    interrupted.interrupted = true;
+    assert!(interrupted.fork_completed_head().is_err());
+
+    let mut incomplete = Session::new("/workspace".into());
+    incomplete
+        .messages
+        .push(Message::text(Role::User, "unfinished question"));
+    assert!(incomplete.fork_completed_head().is_err());
+}
+
+#[test]
+fn fork_rejects_a_tool_call_without_its_result() {
+    let mut session = complete_session();
+    session.messages = vec![
+        Message::text(Role::User, "read a file"),
+        Message {
+            role: Role::Assistant,
+            content: String::new(),
+            tool_calls: vec![ToolCall {
+                id: "call-1".into(),
+                name: "read_file".into(),
+                arguments: json!({"path":"README.md"}),
+            }],
+            tool_call_id: None,
+            images: vec![],
+        },
+        Message::text(Role::Assistant, "finished"),
+    ];
+
+    assert!(session.fork_completed_head().is_err());
+}
+
+fn session_with_recovered_interrupted_turn() -> Session {
+    let mut session = Session::new("/workspace".into());
+    session.turn_seq = 3;
+    let first_call = ToolCall {
+        id: "call-1".into(),
+        name: "read_file".into(),
+        arguments: json!({"path":"README.md"}),
+    };
+    let recovered_call = ToolCall {
+        id: "call-2".into(),
+        name: "read_file".into(),
+        arguments: json!({"path":"src/main.rs"}),
+    };
+    session.messages = vec![
+        Message::text(Role::User, "first request"),
+        Message {
+            role: Role::Assistant,
+            content: String::new(),
+            tool_calls: vec![first_call.clone()],
+            tool_call_id: None,
+            images: vec![],
+        },
+        Message::tool("call-1".into(), "README".into()),
+        Message::text(Role::Assistant, "first answer"),
+        Message::text(Role::User, "interrupted request"),
+        Message {
+            role: Role::Assistant,
+            content: String::new(),
+            tool_calls: vec![recovered_call.clone()],
+            tool_call_id: None,
+            images: vec![],
+        },
+        Message::tool("call-2".into(), "Interrupted operation recovered".into()),
+        Message::text(Role::User, "second request"),
+        Message::text(Role::User, "steer within second turn"),
+        Message::text(Role::Assistant, "second answer"),
+    ];
+    session.events = vec![
+        Event::TurnStarted {
+            session_id: session.id.clone(),
+            turn: TurnId(1),
+        },
+        Event::ToolStarted {
+            step: StepId(1),
+            call: first_call,
+        },
+        Event::ToolFinished {
+            step: StepId(1),
+            id: "call-1".into(),
+            output: "README".into(),
+            is_error: false,
+        },
+        Event::TurnFinished { turn: TurnId(1) },
+        Event::TurnStarted {
+            session_id: session.id.clone(),
+            turn: TurnId(2),
+        },
+        Event::ToolStarted {
+            step: StepId(1),
+            call: recovered_call,
+        },
+        Event::TurnStarted {
+            session_id: session.id.clone(),
+            turn: TurnId(3),
+        },
+        Event::Steered {
+            turn: TurnId(3),
+            step: StepId(2),
+            count: 1,
+        },
+        Event::TurnFinished { turn: TurnId(3) },
+        Event::Compacted { through: 10 },
+    ];
+    session.summary = Some("summary of both completed turns".into());
+    session.summary_through = 10;
+    session
+}
+
+#[test]
+fn fork_at_completed_turn_cuts_later_messages_events_and_summary() {
+    let source = session_with_recovered_interrupted_turn();
+    let source_before = serde_json::to_value(&source).unwrap();
+
+    let branch = source.fork_completed_turn(1).unwrap();
+    let branch_value = serde_json::to_value(&branch).unwrap();
+
+    assert_eq!(branch_value["parent_id"], source.id);
+    assert_eq!(branch_value["forked_at_turn"], 1);
+    assert_eq!(branch.turn_seq, 1);
+    assert_eq!(branch.messages.len(), 4);
+    assert_eq!(branch.events.len(), 4);
+    assert_eq!(branch.summary, None);
+    assert_eq!(branch.summary_through, 0);
+    assert_eq!(
+        serde_json::to_value(&branch.messages).unwrap(),
+        serde_json::to_value(&source.messages[..4]).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_value(&branch.events).unwrap(),
+        serde_json::to_value(&source.events[..4]).unwrap()
+    );
+    assert_eq!(serde_json::to_value(source).unwrap(), source_before);
+}
+
+#[test]
+fn fork_at_completed_turn_rejects_invalid_ordinals_and_ambiguous_event_history() {
+    let source = session_with_recovered_interrupted_turn();
+    assert!(source.fork_completed_turn(0).is_err());
+    assert!(source.fork_completed_turn(3).is_err());
+
+    let mut ambiguous = source;
+    ambiguous
+        .events
+        .retain(|event| !matches!(event, Event::TurnFinished { turn: TurnId(3) }));
+    assert!(ambiguous.fork_completed_turn(1).is_err());
+}

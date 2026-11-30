@@ -76,7 +76,7 @@ Huginn is a **local coding agent** built in Rust that works with your codebase. 
 |-----------------------|---------------------------------------------------|
 | 🔒 **Privacy-first**  | Code stays local, only model requests go to cloud |
 | 💻 **Native tools**   | File ops, terminal, git — all built-in            |
-| 🔌 **Extensible**     | MCP stdio client for custom tools                 |
+| 🔌 **Extensible**     | MCP stdio and opt-in experimental WASM tools      |
 | 📝 **Scoped context** | `AGENTS.md` controls what Huginn sees             |
 | 💾 **Session memory** | SQLite-backed conversation history                |
 
@@ -84,16 +84,21 @@ Huginn is a **local coding agent** built in Rust that works with your codebase. 
 
 ## ✨ Features
 
-| Feature                  | Description                                         |
-|--------------------------|-----------------------------------------------------|
-| 🖥️ **Ratatui TUI**       | Beautiful terminal interface with colors and layout |
-| 🔧 **Native tools**      | File read/write, terminal execution, git operations |
-| 🔌 **MCP integration**   | Connect to any MCP stdio server                     |
-| 💾 **SQLite sessions**   | Persistent conversation history                     |
-| 📋 **Scoped context**    | Per-repo `AGENTS.md` for agent instructions         |
-| 🎯 **Tool calling**      | Automatic tool selection based on task              |
-| 📤 **JSON mode**         | Machine-readable output for automation              |
-| 🌐 **Provider agnostic** | OpenAI-compatible API support                       |
+| Feature                  | Description                                                  |
+|--------------------------|--------------------------------------------------------------|
+| 🖥️ **Ratatui TUI**       | Beautiful terminal interface with colors and layout         |
+| ↪️ **Live steering**     | Queue a direction message for the next step of an active turn |
+| ↪️ **Queued follow-ups** | Run separate prompts after successful completion, in FIFO order |
+| 🧠 **Context recovery** | One safe summary/retry for structured context-window overflow |
+| 🔧 **Native tools**      | File read/write, glob discovery, terminal execution, git ops  |
+| 🔌 **MCP integration**   | Connect to any MCP stdio server                              |
+| 🧪 **External WASM tools** | Explicitly selected, experimental, import-free components  |
+| 🛡️ **External WASM hooks** | Explicit pre-tool checks; selected components receive tool arguments |
+| 💾 **SQLite sessions**   | Persistent conversation history                             |
+| 📋 **Scoped context**    | Per-repo `AGENTS.md` for agent instructions                  |
+| 🎯 **Tool calling**      | Automatic tool selection based on task                       |
+| 📤 **JSON mode**         | Machine-readable output for automation                       |
+| 🌐 **Provider agnostic** | OpenAI-compatible API support                                |
 
 ---
 
@@ -111,9 +116,13 @@ For a visual overview of how Huginn fits within the full Cortex monorepo, see th
 [interactive architecture diagrams](../architecture/). The [Huginn internals diagram](../architecture/huginn-architecture.html)
 zooms into the agent loop, plugin system, tools, and sessions.
 
-An opt-in [WASM Rust outline experiment](wasm-outline.md) loads one independently
-built component in headless mode. It does not change the supported native
-authoring path or accept WASM as a production runtime.
+The [WASM Rust outline experiment](wasm-outline.md) remains a separate headless
+tool. Experimental external tools and pre-tool hooks are available through
+[`authoring.md`](authoring.md#experimental-external-wasm-tools) and
+[`authoring.md`](authoring.md#experimental-external-wasm-tool-hooks). Components
+must be selected explicitly. Hook components receive the selected tool's name
+and arguments, which may contain sensitive data. This is not a stable SDK or
+general WASM plugin runtime.
 
 ---
 
@@ -220,7 +229,19 @@ untrusted provenance and does not grant additional permissions.
 | `huginn run "<prompt>"`        | Single command, exit           |
 | `huginn sessions`              | List saved sessions            |
 | `huginn resume <uuid>`         | Continue a session             |
+| `huginn branch <uuid> [--turn N]` | Branch from a complete session turn |
 | `huginn --json run "<prompt>"` | JSON output (for scripting)    |
+
+`huginn branch <uuid>` creates an independent snapshot of the latest complete
+turn. Add `--turn N` to select the N-th complete turn, using a one-based ordinal.
+The command prints the new session ID; JSON output also includes `parent_id` and
+`forked_at_turn`. It does not change or resume the source. Huginn rejects active,
+interrupted, incomplete, or malformed histories and does not replay tool effects.
+Historical branching fails closed when message boundaries do not align with
+`TurnFinished` events. Branching needs no model configuration or MCP startup.
+Opening a version 1 session database migrates its marker transactionally to
+version 2; version 1 binaries reject version 2 databases, so downgrade to those
+binaries is not supported after migration.
 
 ### Environment Variables
 
@@ -312,14 +333,21 @@ The `/help` view supports scrolling with `↑/↓` and `PgUp`/`PgDn`.
 | `Ctrl+L`                                                      | Clear screen                         |
 | `Ctrl+V`                                                      | Paste image from OS clipboard        |
 | `Alt+Backspace`                                               | Remove last attached image           |
-| `Enter` / `Ctrl+Enter`                                        | Send message                         |
-| `Shift+Enter` (compatible terminals) / `Alt+Enter` / `Ctrl+J` | Insert a newline                     |
+| `Enter` / `Ctrl+Enter`                                        | Send a message; while busy, steer the active turn |
+| `Alt+Enter` while busy                                        | Queue a follow-up for a new turn     |
+| `Shift+Enter` (compatible terminals) / `Ctrl+J`               | Insert a newline                     |
 | `↑/↓`                                                         | History navigation                   |
 
 The composer grows with the draft up to a limit based on the terminal's
 height. If the text takes more rows, the composer shifts the earlier rows
 and keeps the cursor visible. `Shift+Enter` requires a terminal compatible with
-the extended keyboard protocol; `Alt+Enter` and `Ctrl+J` are alternatives.
+the extended keyboard protocol; `Ctrl+J` is the newline alternative. `Alt+Enter`
+is available only while a turn is active and queues a text-only follow-up. Each
+queued message runs as a new turn only after successful completion of the active
+work. Cancellation or an error restores undelivered messages to the composer;
+they are not persisted until delivery. The queue is process-local, so an abrupt
+process exit before delivery discards pending messages. The queue accepts at most
+8 messages of up to 4096 bytes each.
 Pastes of at least three lines or more than 150 characters are shown as
 `[Pasted ~N lines]`; when sending a normal prompt, Huginn expands the markers
 and applies `trim()`, which removes leading and trailing whitespace. `/skill:`
@@ -332,8 +360,8 @@ To discuss screenshots or diagrams with verified OpenAI vision models, press
 local PNG, JPEG, or WebP file path. Attached images appear as preview chips
 above the composer (up to 5 MiB per image, 4 images per message, and 16 MiB
 total in-memory per active session) and can be removed with `Alt+Backspace` (or
-`Backspace` on an empty draft). Images stay in memory for follow-up turns in
-the active session only and are never persisted as binary blobs in
+`Backspace` on an empty draft). Images stay in memory for later turns in the
+active session only and are never persisted as binary blobs in
 `sessions.db`. See [Providers UI](providers-ui.md) for the verified model list.
 
 ---

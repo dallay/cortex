@@ -1,0 +1,14 @@
+[package]
+name = "huginn-tool-hook-failure-component"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+huginn-tool-hook-bindings = { path = "../hook-bindings" }
+
+[lints]
+workspace = true

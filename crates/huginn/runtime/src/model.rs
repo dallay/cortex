@@ -10,6 +10,56 @@ use std::{
     time::Duration,
 };
 
+const MAX_PROVIDER_ERROR_BODY_BYTES: usize = 16 * 1024;
+
+fn is_context_overflow_error(value: &Value) -> bool {
+    value
+        .get("error")
+        .and_then(Value::as_object)
+        .is_some_and(|error| {
+            ["code", "type"].into_iter().any(|field| {
+                error
+                    .get(field)
+                    .and_then(Value::as_str)
+                    .is_some_and(|value| value == "context_length_exceeded")
+            })
+        })
+}
+
+async fn bounded_error_body(
+    mut response: reqwest::Response,
+    cancellation: &CancellationToken,
+) -> Result<Option<Vec<u8>>> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_PROVIDER_ERROR_BODY_BYTES as u64)
+    {
+        return Ok(None);
+    }
+    let mut body = Vec::new();
+    loop {
+        let chunk = tokio::select! {
+            biased;
+            _ = cancellation.cancelled() => return Err(AgentError::Cancelled),
+            result = response.chunk() => match result {
+                Ok(chunk) => chunk,
+                Err(_) => return Ok(None),
+            },
+        };
+        let Some(chunk) = chunk else {
+            return Ok(Some(body));
+        };
+        if body.len().saturating_add(chunk.len()) > MAX_PROVIDER_ERROR_BODY_BYTES {
+            return Ok(None);
+        }
+        body.extend_from_slice(&chunk);
+    }
+}
+
+fn is_context_overflow_body(body: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(body).is_ok_and(|value| is_context_overflow_error(&value))
+}
+
 pub struct OpenAiProvider {
     client: reqwest::Client,
     url: String,
@@ -245,7 +295,7 @@ fn status_failure(status: reqwest::StatusCode) -> AgentError {
     }
 }
 
-fn wire_message(message: &Message) -> Value {
+pub(crate) fn wire_message(message: &Message) -> Value {
     use base64::Engine as _;
     let content = if message.images.is_empty() {
         json!(message.content)
@@ -304,7 +354,12 @@ impl ModelProvider for OpenAiProvider {
         };
         if !response.status().is_success() {
             // Do not echo provider bodies or authenticated request URLs into session history.
-            return Err(status_failure(response.status()));
+            let status = response.status();
+            let body = bounded_error_body(response, &cancel).await?;
+            if body.as_deref().is_some_and(is_context_overflow_body) {
+                return Err(AgentError::ContextOverflow);
+            }
+            return Err(status_failure(status));
         }
         let state = StreamState {
             bytes: response.bytes_stream().boxed(),
@@ -426,6 +481,9 @@ impl SseParser {
         let value: Value = serde_json::from_str(data)
             .map_err(|_| AgentError::Model("malformed SSE JSON".into()))?;
         if value.get("error").is_some() {
+            if is_context_overflow_error(&value) {
+                return Err(AgentError::ContextOverflow);
+            }
             return Err(AgentError::Model("endpoint sent a stream error".into()));
         }
         if let Some(usage) = value.get("usage").filter(|value| value.is_object()) {

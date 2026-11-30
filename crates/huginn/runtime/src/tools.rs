@@ -1,9 +1,11 @@
 use async_trait::async_trait;
+use globset::{GlobBuilder, GlobSetBuilder};
 use huginn_core::{
     tools::{tool_registration_id, ToolRegistration, ToolRegistrationService},
-    AgentError, ApprovalProvenance, ApprovalRequest, ApprovalResource, PreparedAction, Result,
-    Tool, ToolCall, ToolContext, ToolDefinition, ToolRegistry,
+    AgentError, ApprovalProvenance, ApprovalRequest, ApprovalResource, CancellationToken,
+    PreparedAction, Result, Tool, ToolCall, ToolContext, ToolDefinition, ToolRegistry,
 };
+use regex::RegexBuilder;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -12,8 +14,13 @@ use std::{
     time::Duration,
 };
 
+#[cfg(test)]
+#[path = "workspace_traversal_tests.rs"]
+mod workspace_traversal_tests;
+
 pub const MAX_FILE_BYTES: u64 = 1_048_576;
 pub use huginn_application::output::{bounded_text, MAX_OUTPUT_BYTES};
+const MAX_WORKSPACE_ENTRIES: usize = 20_000;
 #[derive(Default, Clone)]
 pub struct Registry {
     tools: Arc<RwLock<BTreeMap<String, Arc<RegisteredTool>>>>,
@@ -307,6 +314,7 @@ fn native_tools_configured(
 ) -> Vec<Arc<dyn Tool>> {
     [
         Kind::List,
+        Kind::Find,
         Kind::Read,
         Kind::Search,
         Kind::Write,
@@ -426,6 +434,55 @@ fn argument<'a>(value: &'a Value, name: &str) -> Result<&'a str> {
         .ok_or_else(|| AgentError::Tool(format!("{name} must be a string")))
 }
 
+const MAX_REGEX_PATTERN_BYTES: usize = 1024;
+const MAX_REGEX_COMPILED_SIZE_BYTES: usize = 1_048_576;
+const MAX_REGEX_DFA_SIZE_BYTES: usize = 1_048_576;
+const MAX_GLOB_PATTERN_BYTES: usize = 1024;
+
+fn validate_glob_pattern(pattern: &str) -> Result<()> {
+    if pattern.is_empty() {
+        return Err(AgentError::Tool("glob pattern must not be empty".into()));
+    }
+    if pattern.len() > MAX_GLOB_PATTERN_BYTES {
+        return Err(AgentError::Tool("glob pattern exceeds 1024 bytes".into()));
+    }
+    let bytes = pattern.as_bytes();
+    let has_windows_drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    if pattern.starts_with('/') || has_windows_drive || pattern.contains('\\') {
+        return Err(AgentError::Tool(
+            "glob pattern must be a relative path using '/' separators".into(),
+        ));
+    }
+    if pattern.split('/').any(|component| component == "..") {
+        return Err(AgentError::Tool(
+            "glob pattern must not contain parent-directory components".into(),
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum SearchMode {
+    Literal,
+    Regex,
+}
+
+fn search_mode(args: &Value) -> Result<SearchMode> {
+    match args.get("mode") {
+        None => Ok(SearchMode::Literal),
+        Some(Value::String(mode)) => match mode.as_str() {
+            "literal" => Ok(SearchMode::Literal),
+            "regex" => Ok(SearchMode::Regex),
+            _ => Err(AgentError::Tool(
+                "mode must be either 'literal' or 'regex'".into(),
+            )),
+        },
+        Some(_) => Err(AgentError::Tool(
+            "mode must be a string ('literal' or 'regex')".into(),
+        )),
+    }
+}
+
 fn skipped(name: &str) -> bool {
     matches!(
         name,
@@ -433,50 +490,111 @@ fn skipped(name: &str) -> bool {
     )
 }
 pub fn workspace_files(root: &Path, path: &Path) -> Result<Vec<PathBuf>> {
-    workspace_files_guarded(root, path, None)
+    workspace_files_guarded(root, path, None, &CancellationToken::new())
 }
 fn workspace_files_guarded(
     root: &Path,
     path: &Path,
     guards: Option<&huginn_guards::Guardrails>,
+    cancellation: &CancellationToken,
 ) -> Result<Vec<PathBuf>> {
-    let mut pending = vec![path.to_path_buf()];
+    workspace_files_guarded_with_probe(
+        root,
+        path,
+        guards,
+        cancellation,
+        MAX_WORKSPACE_ENTRIES,
+        || {},
+    )
+}
+
+fn workspace_files_guarded_with_probe(
+    root: &Path,
+    path: &Path,
+    guards: Option<&huginn_guards::Guardrails>,
+    cancellation: &CancellationToken,
+    entry_limit: usize,
+    mut after_entry: impl FnMut(),
+) -> Result<Vec<PathBuf>> {
+    let display_path = path.to_path_buf();
+    let root = root.canonicalize()?;
+    let path = path.canonicalize()?;
+    if !path.starts_with(&root) {
+        return Err(AgentError::Tool(
+            "path escapes the authorized workspace".into(),
+        ));
+    }
+    let mut pending = vec![path.clone()];
     let mut files = vec![];
-    let mut visited = 0;
+    let mut visited = 1_usize;
     while let Some(path) = pending.pop() {
-        visited += 1;
-        if visited > 20_000 {
-            return Err(AgentError::Tool(
-                "search exceeds 20000 entries; select a narrower path".into(),
-            ));
+        if cancellation.is_cancelled() {
+            return Err(AgentError::Cancelled);
         }
-        if guards.is_some_and(|policy| policy.check_path(root, &path).is_err()) {
+        if visited > entry_limit {
+            return Err(AgentError::Tool(format!(
+                "search exceeds {entry_limit} entries; select a narrower path"
+            )));
+        }
+        if guards.is_some_and(|policy| policy.check_path(&root, &path).is_err()) {
             continue;
         }
-        if path.is_file() {
+        let metadata = std::fs::symlink_metadata(&path)?;
+        if metadata.file_type().is_symlink() {
+            continue;
+        }
+        if metadata.is_file() {
             files.push(path);
             continue;
         }
-        let mut entries = std::fs::read_dir(&path)?.collect::<std::io::Result<Vec<_>>>()?;
-        entries.sort_by_key(std::fs::DirEntry::file_name);
-        for entry in entries.into_iter().rev() {
+        if !metadata.is_dir() {
+            continue;
+        }
+        for entry in std::fs::read_dir(&path)? {
+            if cancellation.is_cancelled() {
+                return Err(AgentError::Cancelled);
+            }
+            visited += 1;
+            if visited > entry_limit {
+                return Err(AgentError::Tool(format!(
+                    "search exceeds {entry_limit} entries; select a narrower path"
+                )));
+            }
+            let entry = entry?;
+            after_entry();
+            if cancellation.is_cancelled() {
+                return Err(AgentError::Cancelled);
+            }
             let kind = entry.file_type()?;
             if skipped(&entry.file_name().to_string_lossy()) || (!kind.is_file() && !kind.is_dir())
             {
                 continue;
             }
             let candidate = entry.path();
-            if candidate.starts_with(root) {
+            if candidate.starts_with(&root) {
                 pending.push(candidate);
             }
         }
     }
     files.sort();
-    Ok(files)
+    let mut displayed_files: Vec<_> = files
+        .into_iter()
+        .map(|file| {
+            let relative = file.strip_prefix(&path).unwrap_or(&file);
+            if relative.as_os_str().is_empty() {
+                display_path.clone()
+            } else {
+                display_path.join(relative)
+            }
+        })
+        .collect();
+    displayed_files.sort();
+    Ok(displayed_files)
 }
 #[derive(Clone, Copy)]
 enum Kind {
     List,
+    Find,
     Read,
     Search,
     Write,
@@ -493,8 +611,9 @@ impl Tool for NativeTool {
     fn definition(&self) -> ToolDefinition {
         let (name, description, properties, required) = match self.kind {
             Kind::List => ("list_files", "List up to 100 regular files recursively within a workspace path; narrow the path for larger trees (skips build/dependency directories).", json!({"path":{"type":"string"}}), vec![]),
+            Kind::Find => ("find_files", "Find regular files whose paths match a relative glob pattern within a workspace path; results are sorted and capped at 100.", json!({"path":{"type":"string"},"pattern":{"type":"string","minLength":1}}), vec!["pattern"]),
             Kind::Read => ("read_file", "Read a UTF-8 file; use start_line/end_line for a bounded range.", json!({"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}}), vec!["path"]),
-            Kind::Search => ("search_files", "Search literal text in UTF-8 files under a workspace path.", json!({"path":{"type":"string"},"query":{"type":"string","minLength":1}}), vec!["query"]),
+            Kind::Search => ("search_files", "Search literal text by default; optional mode 'regex' enables regular-expression matching in UTF-8 files under a workspace path.", json!({"path":{"type":"string"},"query":{"type":"string","minLength":1},"mode":{"type":"string","enum":["literal","regex"],"default":"literal"}}), vec!["query"]),
             Kind::Write => ("write_file", "Create or replace a UTF-8 file. Shows a diff and requires approval. Parent directory must exist.", json!({"path":{"type":"string"},"content":{"type":"string"}}), vec!["path", "content"]),
             Kind::Edit => ("edit_file", "Replace exactly one occurrence of old_text with new_text. Shows a diff and requires approval.", json!({"path":{"type":"string"},"old_text":{"type":"string","minLength":1},"new_text":{"type":"string"}}), vec!["path", "old_text", "new_text"]),
             Kind::Shell => ("shell", "Run a POSIX shell command in the workspace, with explicit approval and bounded time/output. On macOS, Seatbelt limits workspace data access, while allowing runtime-required reads and metadata access to the immediate parent; network and socket access remain denied. Other platforms do not add an OS sandbox.", json!({"command":{"type":"string","minLength":1}}), vec!["command"]),
@@ -508,6 +627,12 @@ impl Tool for NativeTool {
     async fn prepare(&self, call: &ToolCall, ctx: &ToolContext) -> Result<PreparedAction> {
         if !call.arguments.is_object() {
             return Err(AgentError::Tool("arguments must be an object".into()));
+        }
+        if matches!(self.kind, Kind::Search) {
+            search_mode(&call.arguments)?;
+        }
+        if matches!(self.kind, Kind::Find) {
+            validate_glob_pattern(argument(&call.arguments, "pattern")?)?;
         }
         if matches!(self.kind, Kind::Shell) {
             let command = argument(&call.arguments, "command")?;
@@ -645,6 +770,7 @@ impl Tool for NativeTool {
             Kind::Write | Kind::Edit => execute_mutation(&args, &path).await,
             Kind::Read => execute_read(&args, &path).await,
             Kind::List => execute_list(&path, ctx, self.guards.clone()).await,
+            Kind::Find => execute_find(&args, &path, ctx, self.guards.clone()).await,
             Kind::Search => execute_search(&args, &path, ctx, self.guards.clone()).await,
             Kind::Shell => unreachable!(),
         }
@@ -742,9 +868,12 @@ async fn workspace_file_list(
 ) -> Result<Vec<PathBuf>> {
     let root = ctx.workspace.clone();
     let input = path.to_path_buf();
-    tokio::task::spawn_blocking(move || workspace_files_guarded(&root, &input, guards.as_deref()))
-        .await
-        .map_err(|_| AgentError::Tool("file traversal failed".into()))?
+    let cancellation = ctx.cancellation.clone();
+    tokio::task::spawn_blocking(move || {
+        workspace_files_guarded(&root, &input, guards.as_deref(), &cancellation)
+    })
+    .await
+    .map_err(|_| AgentError::Tool("file traversal failed".into()))?
 }
 
 async fn execute_list(
@@ -770,17 +899,96 @@ async fn execute_list(
     Ok(bounded_text(listing))
 }
 
+async fn execute_find(
+    args: &Value,
+    path: &Path,
+    ctx: &ToolContext,
+    guards: Option<Arc<huginn_guards::Guardrails>>,
+) -> Result<String> {
+    let pattern = argument(args, "pattern")?;
+    validate_glob_pattern(pattern)?;
+    let glob = GlobBuilder::new(pattern)
+        .literal_separator(true)
+        .build()
+        .map_err(|_| AgentError::Tool("invalid glob pattern".into()))?;
+    let mut builder = GlobSetBuilder::new();
+    builder.add(glob);
+    let matcher = builder
+        .build()
+        .map_err(|_| AgentError::Tool("invalid glob pattern".into()))?;
+
+    let files = workspace_file_list(path, ctx, guards.clone()).await?;
+    let mut results = Vec::with_capacity(100);
+    let mut truncated = false;
+    for file in files {
+        if ctx.cancellation.is_cancelled() {
+            return Err(AgentError::Cancelled);
+        }
+        if guards
+            .as_ref()
+            .is_some_and(|policy| policy.check_path(&ctx.workspace, &file).is_err())
+        {
+            continue;
+        }
+        let relative = if file == path {
+            file.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            file.strip_prefix(path)
+                .unwrap_or(&file)
+                .to_string_lossy()
+                .into_owned()
+        };
+        let relative = relative.replace('\\', "/");
+        if !matcher.is_match(&relative) {
+            continue;
+        }
+        if results.len() == 100 {
+            truncated = true;
+            break;
+        }
+        results.push(
+            file.strip_prefix(&ctx.workspace)
+                .unwrap_or(&file)
+                .display()
+                .to_string(),
+        );
+    }
+    let mut output = results.join("\n");
+    if truncated {
+        output.push_str("\n[100-file limit; narrow the pattern or path]");
+    }
+    Ok(bounded_text(output))
+}
+
 async fn execute_search(
     args: &Value,
     path: &Path,
     ctx: &ToolContext,
     guards: Option<Arc<huginn_guards::Guardrails>>,
 ) -> Result<String> {
-    let files = workspace_file_list(path, ctx, guards.clone()).await?;
     let query = argument(args, "query")?;
     if query.is_empty() {
         return Err(AgentError::Tool("query must not be empty".into()));
     }
+    let regex = match search_mode(args)? {
+        SearchMode::Literal => None,
+        SearchMode::Regex => {
+            if query.len() > MAX_REGEX_PATTERN_BYTES {
+                return Err(AgentError::Tool("regex pattern exceeds 1024 bytes".into()));
+            }
+            Some(
+                RegexBuilder::new(query)
+                    .size_limit(MAX_REGEX_COMPILED_SIZE_BYTES)
+                    .dfa_size_limit(MAX_REGEX_DFA_SIZE_BYTES)
+                    .build()
+                    .map_err(|error| AgentError::Tool(format!("invalid regex: {error}")))?,
+            )
+        }
+    };
+    let files = workspace_file_list(path, ctx, guards.clone()).await?;
     let mut matches = vec![];
     for file in files {
         if ctx.cancellation.is_cancelled() {
@@ -801,11 +1009,11 @@ async fn execute_search(
         let Ok(text) = tokio::fs::read_to_string(&file).await else {
             continue;
         };
-        for (index, line) in text
-            .lines()
-            .enumerate()
-            .filter(|(_, line)| line.contains(query))
-        {
+        for (index, line) in text.lines().enumerate().filter(|(_, line)| {
+            regex
+                .as_ref()
+                .map_or_else(|| line.contains(query), |regex| regex.is_match(line))
+        }) {
             matches.push(format!(
                 "{}:{}: {line}",
                 file.strip_prefix(&ctx.workspace).unwrap_or(&file).display(),

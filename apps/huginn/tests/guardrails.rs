@@ -100,6 +100,30 @@ fn recursive_search_never_returns_sensitive_descendants() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains("marker-public"), "{text}");
     assert!(!text.contains("marker-private"), "{text}");
+
+    let output = run(
+        root.path(),
+        data.path(),
+        "find_files",
+        json!({"path":".","pattern":"**/*"}),
+        false,
+    );
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("plain.txt"), "{text}");
+    assert!(!text.contains(".env"), "{text}");
+
+    let protected_root = run(
+        root.path(),
+        data.path(),
+        "find_files",
+        json!({"path":".env","pattern":"*"}),
+        false,
+    );
+    assert!(protected_root.status.success());
+    assert!(
+        String::from_utf8_lossy(&protected_root.stdout).contains("blocked by hook guards.native")
+    );
 }
 
 #[test]

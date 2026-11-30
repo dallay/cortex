@@ -230,3 +230,84 @@ async fn reopened_store_loads_the_latest_confirmed_session_snapshot() {
     let actual = serde_json::to_value(&recovered).expect("serialize loaded snapshot");
     assert_eq!(actual, expected);
 }
+
+#[tokio::test]
+async fn create_inserts_without_overwriting_an_existing_session() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("sessions.db");
+    let store = SqliteSessions::open(&database).unwrap();
+    let mut original = Session::new(directory.path().join("original"));
+    original.parent_id = Some(Session::new(directory.path().join("parent")).id);
+    original.forked_at_turn = Some(7);
+    store.create(&original).await.unwrap();
+
+    let mut duplicate = Session::new(directory.path().join("replacement"));
+    duplicate.id = original.id.clone();
+    assert!(store.create(&duplicate).await.is_err());
+
+    let loaded = store.load(&original.id).await.unwrap();
+    assert_eq!(loaded.workspace, original.workspace);
+    drop(store);
+
+    let reopened = SqliteSessions::open(&database).unwrap();
+    let recovered = reopened.load(&original.id).await.unwrap();
+    assert_eq!(recovered.parent_id, original.parent_id);
+    assert_eq!(recovered.forked_at_turn, original.forked_at_turn);
+}
+
+#[tokio::test]
+async fn version_one_database_migrates_and_loads_sessions_without_branch_metadata() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("sessions.db");
+    let legacy = Session::new(directory.path().to_path_buf());
+    let legacy_data = serde_json::to_string(&legacy).unwrap();
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); PRAGMA user_version=1;",
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO sessions(id, data) VALUES (?1, ?2)",
+            rusqlite::params![legacy.id, legacy_data],
+        )
+        .unwrap();
+    drop(connection);
+
+    let store = SqliteSessions::open(&database).unwrap();
+    let migrated = store.load(&legacy.id).await.unwrap();
+    assert_eq!(migrated.parent_id, None);
+    assert_eq!(migrated.forked_at_turn, None);
+    drop(store);
+
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    let version: i64 = connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 2);
+}
+
+#[test]
+fn future_session_database_versions_are_rejected() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("sessions.db");
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    connection.pragma_update(None, "user_version", 3).unwrap();
+    drop(connection);
+
+    let error = SqliteSessions::open(&database).err().unwrap();
+    assert!(error.to_string().contains("newer version"));
+}
+
+#[test]
+fn negative_session_database_versions_are_rejected() {
+    let directory = tempfile::tempdir().unwrap();
+    let database = directory.path().join("sessions.db");
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    connection.pragma_update(None, "user_version", -1).unwrap();
+    drop(connection);
+
+    let error = SqliteSessions::open(&database).err().unwrap();
+    assert!(error.to_string().contains("invalid version"));
+}

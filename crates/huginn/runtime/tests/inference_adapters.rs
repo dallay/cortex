@@ -1079,6 +1079,107 @@ async fn client_errors_stay_permanent() {
 }
 
 #[tokio::test]
+async fn structured_context_overflow_is_typed_and_redacted_for_both_adapters() {
+    for provider in ["openai", "ollama"] {
+        let router = catalog(Router::new()).route(
+            "/v1/chat/completions",
+            post(|| async {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({
+                        "error": {
+                            "code": "context_length_exceeded",
+                            "message": format!("private provider detail {SECRET}")
+                        }
+                    })),
+                )
+            }),
+        );
+        let (model, task) = streaming_model(provider, router, 2).await;
+        let error = request_error(&model).await;
+        assert!(
+            error.to_string().contains("context window"),
+            "{provider} overflow must be recognizable: {error}"
+        );
+        assert!(
+            !error.to_string().contains(SECRET),
+            "{provider} error must not expose the response body"
+        );
+        assert!(!error.is_retryable_inference());
+        task.abort();
+    }
+}
+
+#[tokio::test]
+async fn structured_sse_context_overflow_is_typed_without_exposing_provider_details() {
+    for provider in ["openai", "ollama"] {
+        let payload = json!({
+            "error": {
+                "type": "context_length_exceeded",
+                "message": format!("private provider detail {SECRET}")
+            }
+        });
+        let body = format!("data: {payload}\n\n");
+        let router = catalog(Router::new()).route(
+            "/v1/chat/completions",
+            post(move || {
+                let body = body.clone();
+                async move { ([("content-type", "text/event-stream")], body) }
+            }),
+        );
+        let (model, task) = streaming_model(provider, router, 2).await;
+        let error = stream_error(&model).await;
+        assert!(
+            error.to_string().contains("context window"),
+            "{provider} SSE overflow must be recognizable: {error}"
+        );
+        assert!(!error.to_string().contains(SECRET));
+        assert!(!error.is_retryable_inference());
+        task.abort();
+    }
+}
+
+#[tokio::test]
+async fn unrecognized_error_codes_and_oversized_bodies_stay_permanent() {
+    let router = catalog(Router::new()).route(
+        "/v1/chat/completions",
+        post(|| async {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "error": {
+                        "code": "invalid_api_key",
+                        "message": "context_length_exceeded"
+                    }
+                })),
+            )
+        }),
+    );
+    let (model, task) = streaming_model("openai", router, 2).await;
+    let error = request_error(&model).await;
+    assert_permanent(&error, "an unrecognized structured error");
+    assert!(!error.to_string().contains("context window"));
+    task.abort();
+
+    let body = format!(
+        "{{\"error\":{{\"message\":\"{}\",\"code\":\"context_length_exceeded\"}}}}",
+        "x".repeat(32 * 1024)
+    );
+    let router = catalog(Router::new()).route(
+        "/v1/chat/completions",
+        post(move || {
+            let body = body.clone();
+            async move { (StatusCode::BAD_REQUEST, body) }
+        }),
+    );
+    let (model, task) = streaming_model("openai", router, 2).await;
+    let error = request_error(&model).await;
+    assert_permanent(&error, "an oversized error body");
+    assert!(!error.to_string().contains("context window"));
+    task.abort();
+}
+
+#[tokio::test]
 async fn header_timeout_is_retryable_inference() {
     let router = catalog(Router::new()).route(
         "/v1/chat/completions",
