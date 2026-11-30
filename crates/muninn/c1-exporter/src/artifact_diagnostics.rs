@@ -289,6 +289,8 @@ fn slot_matches(
 #[cfg(test)]
 mod tests {
     use super::format_error;
+    #[cfg(not(target_os = "macos"))]
+    use std::path::Path;
 
     #[test]
     fn descriptor_probe_does_not_block_on_a_fifo_without_writers() {
@@ -344,42 +346,81 @@ mod tests {
         );
     }
 
-    /// Stops the churn threads even when an assertion unwinds the test.
+    /// Runs workers that create and release descriptors, and stops them even
+    /// when an assertion unwinds the test.
+    ///
+    /// The guard exists before the first spawn, so a failed spawn still stops
+    /// and joins the workers that already started.
     #[cfg(not(target_os = "macos"))]
     struct DescriptorChurn {
         stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        failures: std::sync::Arc<std::sync::Mutex<Option<String>>>,
         workers: Vec<std::thread::JoinHandle<()>>,
     }
 
     #[cfg(not(target_os = "macos"))]
     impl DescriptorChurn {
-        fn start(workers: usize) -> Self {
+        /// Starts `workers` threads that churn descriptors inside `root`.
+        fn start(root: &Path, workers: usize) -> Self {
             use std::sync::atomic::AtomicBool;
-            use std::sync::Arc;
+            use std::sync::{Arc, Mutex};
 
             let stop = Arc::new(AtomicBool::new(false));
-            let handles = (0..workers)
-                .map(|worker| {
-                    let stop = Arc::clone(&stop);
-                    std::thread::spawn(move || {
-                        let mut round = 0_u64;
-                        while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                            round += 1;
-                            let directory = std::env::temp_dir().join(format!(
-                                "c1-descriptor-churn-{}-{worker}-{round}",
-                                std::process::id()
-                            ));
-                            let _ = std::fs::create_dir_all(&directory);
-                            let _file = std::fs::File::create(directory.join("x")).ok();
-                            let _socket = std::os::unix::net::UnixStream::pair().ok();
-                            let _ = std::fs::remove_dir_all(&directory);
+            let failures = Arc::new(Mutex::new(None::<String>));
+            let mut churn = Self {
+                stop: Arc::clone(&stop),
+                failures: Arc::clone(&failures),
+                workers: Vec::with_capacity(workers),
+            };
+            for worker in 0..workers {
+                let stop = Arc::clone(&stop);
+                let failures = Arc::clone(&failures);
+                let root = root.to_path_buf();
+                churn.workers.push(std::thread::spawn(move || {
+                    let mut round = 0_u64;
+                    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        round += 1;
+                        // The directory name only uses loop counters, so the
+                        // worker never builds a path from outside input.
+                        let directory = root.join(format!("{worker}-{round}"));
+                        let outcome = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&directory)?;
+                            let _file = std::fs::File::create(directory.join("x"))?;
+                            let _socket = std::os::unix::net::UnixStream::pair()?;
+                            std::fs::remove_dir_all(&directory)
+                        })();
+                        if let Err(error) = outcome {
+                            let mut slot = failures.lock().expect("churn failure slot");
+                            if slot.is_none() {
+                                *slot = Some(format!(
+                                    "worker={worker} round={round} errno={:?}",
+                                    error.raw_os_error()
+                                ));
+                            }
+                            return;
                         }
-                    })
-                })
-                .collect();
-            Self {
-                stop,
-                workers: handles,
+                    }
+                }));
+            }
+            churn
+        }
+
+        /// Stops every worker, joins it, and returns the reported failures.
+        fn finish(mut self) -> Vec<String> {
+            self.stop();
+            self.failures
+                .lock()
+                .expect("churn failure slot")
+                .clone()
+                .into_iter()
+                .collect()
+        }
+
+        /// Stops and joins every worker without inspecting the failures.
+        fn stop(&mut self) {
+            self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            for worker in self.workers.drain(..) {
+                worker.join().expect("descriptor churn worker");
             }
         }
     }
@@ -387,10 +428,7 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     impl Drop for DescriptorChurn {
         fn drop(&mut self) {
-            self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
-            for worker in self.workers.drain(..) {
-                worker.join().expect("descriptor churn worker");
-            }
+            self.stop();
         }
     }
 
@@ -404,7 +442,8 @@ mod tests {
         // whose target is already gone. That transient state must not turn the
         // whole scan inconclusive, because the exporter then cannot prove that
         // no descriptor points into a published directory.
-        let churn = DescriptorChurn::start(4);
+        let workspace = tempfile::tempdir().expect("churn workspace");
+        let churn = DescriptorChurn::start(workspace.path(), 4);
         let root = tempfile::tempdir().expect("fixture");
         let path = root.path().join("closed");
         std::fs::write(&path, b"content").expect("fixture file");
@@ -416,7 +455,11 @@ mod tests {
                 "a concurrent descriptor close must not make scan attempt {attempt} inconclusive"
             );
         }
-        drop(churn);
+        let failures = churn.finish();
+        assert!(
+            failures.is_empty(),
+            "the churn workers must complete their workload: {failures:?}"
+        );
     }
 
     #[test]
