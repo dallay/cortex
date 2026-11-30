@@ -200,9 +200,9 @@ async fn create_and_update_reject_oversized_supported_models() {
         .create(&original)
         .await
         .expect_err("create should reject oversized supported_models");
-    assert!(
-        matches!(err, RepositoryError::Database(ref msg) if msg.contains("exceeds size limit"))
-    );
+    assert!(matches!(err, RepositoryError::Database(_)));
+
+    assert!(repo.find(&original.id).await.unwrap().is_none());
 
     original.config.supported_models = vec![ModelId::new("gpt-4o")];
     repo.create(&original).await.unwrap();
@@ -214,7 +214,8 @@ async fn create_and_update_reject_oversized_supported_models() {
         .update(&original, expected_updated_at)
         .await
         .expect_err("update should reject oversized supported_models");
-    assert!(
-        matches!(err, RepositoryError::Database(ref msg) if msg.contains("exceeds size limit"))
-    );
+    assert!(matches!(err, RepositoryError::Database(_)));
+    let stored = repo.find(&original.id).await.unwrap().unwrap();
+    assert_eq!(stored.config.supported_models, vec![ModelId::new("gpt-4o")]);
+    assert_eq!(stored.updated_at, expected_updated_at);
 }

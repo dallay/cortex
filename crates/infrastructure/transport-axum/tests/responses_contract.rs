@@ -153,6 +153,16 @@ fn duplicate_calls_results_and_results_before_calls_are_rejected() {
 }
 
 #[test]
+fn replay_argument_limit_is_inclusive() {
+    for bytes in [1024 * 1024, 1024 * 1024 + 1] {
+        let mut item = call("a");
+        item["arguments"] = json!(format!("{{\"v\":\"{}\"}}", "x".repeat(bytes - 8)));
+        let converted = request(json!({"model":"m", "input":[item, result("a")]}));
+        assert_eq!(converted.is_ok(), bytes == 1024 * 1024, "{bytes} bytes");
+    }
+}
+
+#[test]
 fn function_replay_requires_object_arguments() {
     for arguments in ["null", "[]", "42", "true", "\"text\"", "{"] {
         let mut item = call("a");
