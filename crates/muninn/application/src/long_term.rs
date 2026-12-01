@@ -723,13 +723,21 @@ impl LongTermMemory {
     /// Marks `old` as superseded by `new`, closing its validity interval.
     ///
     /// Idempotent, as upstream: repeating the call keeps the first `valid_until`.
-    pub async fn supersede_preference(&self, old_id: Uuid, new_id: Uuid) -> MemoryResult<()> {
+    pub async fn supersede_preference(
+        &self,
+        user_identifier: &str,
+        old_id: Uuid,
+        new_id: Uuid,
+    ) -> MemoryResult<()> {
         if !self.preference_writes {
             return Err(MemoryError::invalid(
                 "preference writes disabled on read-only client",
             ));
         }
-        self.store.supersede_preference_atomic(old_id, new_id).await
+        require_text(user_identifier, "user identifier")?;
+        self.store
+            .supersede_preference_atomic(user_identifier, old_id, new_id)
+            .await
     }
 
     /// Preferences linked to a user, most recent first.
@@ -1171,7 +1179,10 @@ mod tests {
                 self.link_preference_about_entity(stored.id, *id).await?;
             }
             if let Some(old) = old {
-                self.supersede_preference(old, stored.id).await?;
+                let user = user.ok_or_else(|| {
+                    MemoryError::invalid("preference supersession requires an owner")
+                })?;
+                self.supersede_preference(user, old, stored.id).await?;
             }
             // Solo este doble determinista usa las primitivas heredadas.
             Ok(stored)
@@ -1244,13 +1255,40 @@ mod tests {
         }
         async fn supersede_preference_atomic(
             &self,
+            user: &str,
             old_id: Uuid,
             new_id: Uuid,
         ) -> MemoryResult<()> {
+            let owns = |id| {
+                self.owners
+                    .iter()
+                    .any(|(owner, preference)| owner == user && preference.id == id)
+            };
+            if !owns(old_id) || !owns(new_id) {
+                return Err(MemoryError::not_found("supersession preference endpoints"));
+            }
             self.superseded.lock().unwrap().push((old_id, new_id));
             Ok(())
         }
-        async fn supersede_preference(&self, old_id: Uuid, new_id: Uuid) -> MemoryResult<()> {
+        async fn supersede_preference(
+            &self,
+            user: &str,
+            old_id: Uuid,
+            new_id: Uuid,
+        ) -> MemoryResult<()> {
+            let old_owned = self
+                .owners
+                .iter()
+                .any(|(owner, preference)| owner == user && preference.id == old_id);
+            let new_created = self
+                .created
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|preference| preference.id == new_id);
+            if !old_owned || !new_created {
+                return Err(MemoryError::not_found("supersession preference endpoints"));
+            }
             self.superseded.lock().unwrap().push((old_id, new_id));
             Ok(())
         }
@@ -1331,6 +1369,47 @@ mod tests {
         let memory =
             LongTermMemory::new(store.clone(), Some(Arc::new(FixedEmbedder)), false).unwrap();
         (store, memory)
+    }
+
+    #[tokio::test]
+    async fn supersede_preference_rejects_cross_owner_and_foreign_ids() {
+        let old_a = preference("old-a").item;
+        let new_a = preference("new-a").item;
+        let old_b = preference("old-b").item;
+        let new_b = preference("new-b").item;
+        let (store, memory) = memory(FakeStore {
+            owners: vec![
+                ("owner-a".to_owned(), old_a.clone()),
+                ("owner-a".to_owned(), new_a.clone()),
+                ("owner-b".to_owned(), old_b.clone()),
+                ("owner-b".to_owned(), new_b.clone()),
+            ],
+            ..FakeStore::default()
+        });
+
+        let cross_owner = memory
+            .supersede_preference("owner-a", old_a.id, new_b.id)
+            .await;
+        let foreign_ids = memory
+            .supersede_preference("owner-a", old_b.id, new_b.id)
+            .await;
+
+        assert!(matches!(cross_owner, Err(MemoryError::NotFound(_))));
+        assert!(matches!(foreign_ids, Err(MemoryError::NotFound(_))));
+        assert!(store.superseded.lock().unwrap().is_empty());
+
+        memory
+            .supersede_preference("owner-a", old_a.id, new_a.id)
+            .await
+            .unwrap();
+        memory
+            .supersede_preference("owner-b", old_b.id, new_b.id)
+            .await
+            .unwrap();
+        assert_eq!(
+            *store.superseded.lock().unwrap(),
+            vec![(old_a.id, new_a.id), (old_b.id, new_b.id)]
+        );
     }
 
     #[tokio::test]
@@ -1973,7 +2052,7 @@ mod tests {
         async fn link_preference_to_entity(&self, _: Uuid, _: Uuid) -> MemoryResult<()> {
             unimplemented!()
         }
-        async fn supersede_preference(&self, _: Uuid, _: Uuid) -> MemoryResult<()> {
+        async fn supersede_preference(&self, _: &str, _: Uuid, _: Uuid) -> MemoryResult<()> {
             unimplemented!()
         }
         async fn preferences_for(&self, _: &str, _: bool) -> MemoryResult<Vec<Preference>> {
@@ -2030,7 +2109,7 @@ mod tests {
             .await
             .is_err());
         assert!(reader
-            .supersede_preference(Uuid::new_v4(), Uuid::new_v4())
+            .supersede_preference("owner-a", Uuid::new_v4(), Uuid::new_v4())
             .await
             .is_err());
         assert!(inner.created.lock().unwrap().is_empty());

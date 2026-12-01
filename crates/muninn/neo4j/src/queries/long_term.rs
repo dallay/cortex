@@ -696,8 +696,9 @@ MERGE (u)-[:HAS_PREFERENCE]->(p)
 
 /// Mark the old preference as superseded by the new one; idempotent.
 pub const SUPERSEDE_PREFERENCE: &str = "
-MATCH (old:Preference {id: $old_id})
-MATCH (new:Preference {id: $new_id})
+MATCH (u:User {identifier: $user_identifier})-[:HAS_PREFERENCE]->(old:Preference {id: $old_id})
+MATCH (u)-[:HAS_PREFERENCE]->(new:Preference {id: $new_id})
+WITH DISTINCT old, new
 MERGE (old)-[:SUPERSEDED_BY]->(new)
 SET old.valid_until = coalesce(old.valid_until, datetime())
 ";

@@ -15,7 +15,8 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use async_trait::async_trait;
+use muninn_core::auth::TokenVerificationError;
+pub use muninn_core::auth::{TokenVerifier, VerifiedPrincipal};
 
 /// Normalized MCP transport selection (mirrors upstream `mcp/server.py`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,15 +38,6 @@ pub fn normalize_transport(raw: &str) -> Result<(McpTransport, bool), String> {
             "unsupported MCP transport '{other}'; expected one of: stdio, http, streamable-http, sse"
         )),
     }
-}
-
-/// Verified caller identity returned by an OAuth 2.1 verifier or loopback token check.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VerifiedPrincipal {
-    pub subject: String,
-    pub scopes: Vec<String>,
-    pub issuer: String,
-    pub audience: String,
 }
 
 /// Authorization failure mapped to HTTP 401/403 without leaking secrets.
@@ -82,12 +74,6 @@ impl fmt::Display for AuthError {
 }
 
 impl std::error::Error for AuthError {}
-
-/// Port for OAuth 2.1 access-token verification (JWT / JWKS or RFC 7662 introspection).
-#[async_trait]
-pub trait TokenVerifier: Send + Sync {
-    async fn verify(&self, bearer_token: &str) -> Result<VerifiedPrincipal, AuthError>;
-}
 
 /// Redacted secret wrapper ensuring static bearer tokens are never printed in `Debug`.
 #[derive(Clone)]
@@ -231,7 +217,12 @@ pub async fn authorize_bearer_header(
             bind_subject_to_owner,
             verifier,
         } => {
-            let principal = verifier.verify(token).await?;
+            let principal = verifier
+                .verify(token)
+                .await
+                .map_err(|_: TokenVerificationError| {
+                    AuthError::Unauthorized("invalid OAuth 2.1 token")
+                })?;
             if principal.issuer != *issuer {
                 return Err(AuthError::Unauthorized("token issuer mismatch"));
             }
@@ -257,6 +248,7 @@ pub async fn authorize_bearer_header(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use async_trait::async_trait;
     use std::net::{IpAddr, Ipv4Addr};
 
     struct StaticVerifier {
@@ -266,11 +258,14 @@ mod tests {
 
     #[async_trait]
     impl TokenVerifier for StaticVerifier {
-        async fn verify(&self, bearer_token: &str) -> Result<VerifiedPrincipal, AuthError> {
+        async fn verify(
+            &self,
+            bearer_token: &str,
+        ) -> Result<VerifiedPrincipal, TokenVerificationError> {
             if bearer_token == self.expected_token {
                 Ok(self.principal.clone())
             } else {
-                Err(AuthError::Unauthorized("invalid OAuth 2.1 token"))
+                Err(TokenVerificationError)
             }
         }
     }

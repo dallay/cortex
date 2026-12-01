@@ -3,13 +3,20 @@
 ## Prototype contract
 
 A conversation is identified by `(owner_scope, session_id)`. The same
-`session_id` can exist for two owners and for the ownerless namespace. Omitting
-`user_identifier` selects only the latter; it never selects every owner.
+`session_id` can exist for two owners and for the ownerless namespace. At the
+storage and application boundaries, omitting `user_identifier` selects only the
+ownerless namespace; it never selects every owner. The authenticated HTTP bridge
+instead uses the verified principal for private operations when the field is
+omitted.
 
 `OwnerScope` keeps the exact identifier and rejects empty or whitespace-only
 identifiers. Its encoding distinguishes `unowned` from `owned:<identifier>`,
-even when the identifier itself contains those prefixes. The scope supplied by
-the caller **is not authentication**.
+even when the identifier itself contains those prefixes. The scope supplied to
+core storage and application services **is not authentication**. The HTTP
+bridge requires a bearer token, derives private owner scope from its verified
+principal, and rejects a conflicting `user_identifier`. `create_conversation`
+also requires its TCK `user_id` to match that principal and preserves the field
+in its response.
 
 The port requires a scope for resolution, ingestion, reads, listings, searches,
 and deletion. Final mutations also filter by scope. An explicit UUID does not

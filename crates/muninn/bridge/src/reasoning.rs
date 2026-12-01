@@ -27,7 +27,7 @@ pub async fn dispatch(state: &BridgeState, method: &str, args: &Args) -> Option<
                                 .raw("triggered_by_message_id")
                                 .map(|_| args.uuid("triggered_by_message_id"))
                                 .transpose()?,
-                            // Association only: this is not authenticated actor context.
+                            // The bridge binds this association to the verified principal.
                             user_identifier: args.opt_string("user_identifier")?,
                         },
                     )

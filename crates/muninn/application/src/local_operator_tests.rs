@@ -379,7 +379,7 @@ impl LongTermStore for Store {
     async fn link_preference_to_entity(&self, _: Uuid, _: Uuid) -> MemoryResult<()> {
         unreachable!("unexpected link_preference_to_entity")
     }
-    async fn supersede_preference(&self, _: Uuid, _: Uuid) -> MemoryResult<()> {
+    async fn supersede_preference(&self, _: &str, _: Uuid, _: Uuid) -> MemoryResult<()> {
         unreachable!("unexpected supersede_preference")
     }
     async fn preferences_for(

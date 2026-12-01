@@ -12,7 +12,7 @@ use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use muninn_application::enrichment::{EnrichmentService, GeocodingService};
 use muninn_application::{MemoryClient, MemoryOptions, MemoryPorts};
-use muninn_bridge::BridgeState;
+use muninn_bridge::{BridgeAdminToken, BridgeHttpConfig, BridgeState, BridgeStaticToken};
 use muninn_core::enrichment::{
     ApiKey, EnrichmentConfig, EnrichmentProvider, EnrichmentProviderKind, EntityEnrichmentStore,
     Geocoder, GeocodingConfig, GeocodingProviderKind,
@@ -209,12 +209,17 @@ enum McpProfileArg {
 enum Command {
     /// Create or verify constraints and indexes.
     Schema,
-    /// Serve the agent-memory TCK HTTP bridge.
+    /// Serve the agent-memory TCK HTTP bridge with a loopback static bearer token.
+    /// Set `MUNINN_BRIDGE_HTTP_BEARER_TOKEN` and provide an owner identifier.
+    /// Cypher queries require a distinct `MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN`.
     Bridge {
         #[arg(long, env = "TCK_BRIDGE_PORT", default_value_t = 3001)]
         port: u16,
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
+        /// Owner scope bound to `MUNINN_BRIDGE_HTTP_BEARER_TOKEN`.
+        #[arg(long, env = "MUNINN_BRIDGE_OWNER_IDENTIFIER", hide_env_values = true)]
+        owner_identifier: Option<String>,
         /// Allow `clear_all_data` to wipe the whole database. Only for
         /// disposable test databases.
         #[arg(long, env = "MUNINN_BRIDGE_ALLOW_CLEAR", default_value_t = false)]
@@ -520,6 +525,41 @@ async fn apply_schema_policy(
     Ok(())
 }
 
+fn bridge_http_config(
+    bind_addr: SocketAddr,
+    bearer_token: Option<String>,
+    admin_bearer_token: Option<String>,
+    owner_identifier: Option<String>,
+) -> Result<BridgeHttpConfig> {
+    let auth = match (bearer_token, owner_identifier.as_deref()) {
+        (Some(token), Some(owner_identifier)) => {
+            Some(BridgeStaticToken::new(token, owner_identifier)?)
+        }
+        (Some(_), None) => {
+            return Err(muninn_bridge::BridgeConfigError::MissingOwnerIdentifier.into());
+        }
+        (None, _) => None,
+    };
+    let admin_auth = match (admin_bearer_token, owner_identifier.as_deref()) {
+        (Some(token), Some(owner_identifier)) => {
+            Some(BridgeAdminToken::new(token, owner_identifier)?)
+        }
+        (Some(_), None) => {
+            return Err(muninn_bridge::BridgeConfigError::MissingOwnerIdentifier.into());
+        }
+        (None, _) => None,
+    };
+    let config = BridgeHttpConfig {
+        bind_addr,
+        auth,
+        admin_auth,
+    };
+    config
+        .validate()
+        .context("bridge HTTP configuration rejected")?;
+    Ok(config)
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -528,6 +568,27 @@ async fn main() -> Result<()> {
         .init();
     let cli = Cli::parse();
     banner::print_banner();
+    let mut bridge_config = match &cli.command {
+        Command::Bridge {
+            port,
+            host,
+            allow_destructive_clear,
+            owner_identifier,
+        } => {
+            let ip: IpAddr = host.parse().context("invalid bridge host")?;
+            let addr = SocketAddr::new(ip, *port);
+            if !addr.ip().is_loopback() && *allow_destructive_clear {
+                bail!("refusing to expose a destructive bridge on a non-loopback address");
+            }
+            Some(bridge_http_config(
+                addr,
+                std::env::var("MUNINN_BRIDGE_HTTP_BEARER_TOKEN").ok(),
+                std::env::var("MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN").ok(),
+                owner_identifier.clone(),
+            )?)
+        }
+        _ => None,
+    };
     let mcp_scope = match &cli.command {
         Command::Mcp { owner_scope, .. } => Some(
             mcp_command::HostOwnerScope::parse(Some(owner_scope)).map_err(anyhow::Error::msg)?,
@@ -554,9 +615,8 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Command::Bridge {
-            port,
-            host,
             allow_destructive_clear,
+            ..
         } => {
             let mut memory = MemoryClient::new(
                 MemoryPorts {
@@ -598,18 +658,18 @@ async fn main() -> Result<()> {
             } else {
                 None
             };
-            let ip: IpAddr = host.parse().context("invalid bridge host")?;
-            let addr = SocketAddr::new(ip, port);
-            if !addr.ip().is_loopback() && allow_destructive_clear {
-                bail!("refusing to expose a destructive bridge on a non-loopback address");
-            }
-            let app = muninn_bridge::router(Arc::new(BridgeState {
-                memory,
-                maintenance,
-            }));
-            let listener = tokio::net::TcpListener::bind(addr).await?;
+            let config = bridge_config
+                .take()
+                .context("bridge HTTP configuration was not initialized")?;
+            let bridge = config
+                .bind(Arc::new(BridgeState {
+                    memory,
+                    maintenance,
+                }))
+                .await?;
+            let addr = bridge.local_addr()?;
             tracing::info!(%addr, "TCK bridge listening");
-            axum::serve(listener, app).await?;
+            bridge.serve().await?;
             Ok(())
         }
         Command::Mcp {
@@ -1318,6 +1378,7 @@ mod tests {
                 port,
                 host,
                 allow_destructive_clear,
+                ..
             } => {
                 assert_eq!(port, 3001);
                 assert_eq!(host, "127.0.0.1");
@@ -1329,6 +1390,41 @@ mod tests {
             Command::Doctor => panic!("bridge invocation must not select doctor"),
             Command::Ontology { .. } => panic!("bridge invocation must not select ontology"),
         }
+    }
+
+    #[test]
+    fn bridge_http_auth_configuration_fails_closed_before_connection() {
+        let loopback = "127.0.0.1:0".parse().unwrap();
+        assert!(bridge_http_config(loopback, None, None, Some("owner-a".to_owned())).is_err());
+        assert!(bridge_http_config(
+            loopback,
+            Some("synthetic-bridge-token-123".to_owned()),
+            None,
+            None,
+        )
+        .is_err());
+        assert!(bridge_http_config(
+            "0.0.0.0:0".parse().unwrap(),
+            Some("synthetic-bridge-token-123".to_owned()),
+            None,
+            Some("owner-a".to_owned()),
+        )
+        .is_err());
+        let config = bridge_http_config(
+            loopback,
+            Some("synthetic-bridge-token-123".to_owned()),
+            Some("synthetic-bridge-admin-token-456".to_owned()),
+            Some("owner-a".to_owned()),
+        )
+        .unwrap();
+        assert!(config.admin_auth.is_some());
+        assert!(bridge_http_config(
+            loopback,
+            Some("synthetic-same-token-123".to_owned()),
+            Some("synthetic-same-token-123".to_owned()),
+            Some("owner-a".to_owned()),
+        )
+        .is_err());
     }
 
     #[test]

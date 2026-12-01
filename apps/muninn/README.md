@@ -73,7 +73,22 @@ cargo run --release -p muninn -- schema
 | `mcp --owner-scope <scope>` | Serve MCP tools over stdio by default. |
 | `bridge` | Serve the agent-memory TCK HTTP bridge for compatibility testing. |
 
-The MCP `owner-scope` selects a data scope; it is **not authentication**. The MCP HTTP transport binds to loopback by default. Do not expose it on a network without an appropriate access-control boundary. The `bridge` command is for isolated compatibility testing. Its destructive clear option is disabled by default and must only be considered with disposable test data.
+The MCP `owner-scope` selects a data scope; it is **not authentication**. The MCP HTTP transport binds to loopback by default. Do not expose it on a network without an appropriate access-control boundary.
+
+The `bridge` command requires `MUNINN_BRIDGE_HTTP_BEARER_TOKEN` and an owner
+identifier from `--owner-identifier` or `MUNINN_BRIDGE_OWNER_IDENTIFIER`. The
+token is read from the environment, and the static-token bridge rejects
+non-loopback binds before startup. Every supported bridge route requires a
+valid bearer token. Private owner scope comes from the verified principal; a
+supplied `user_identifier` or `create_conversation.user_id` must match that
+principal. The bridge is for isolated compatibility testing. Its destructive
+clear option is disabled by default and must only be considered with disposable
+test data.
+
+`cypher_query` requires the separate `MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN`.
+The administrator token must differ from the ordinary bridge token. Both
+credentials are restricted to loopback binds; an ordinary owner token cannot
+run Cypher queries.
 
 ## Architecture
 

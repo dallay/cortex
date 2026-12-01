@@ -12,8 +12,11 @@ The pinned reference and Muninn agree on the shape:
 - **Preferences are owner-scoped** through the `HAS_PREFERENCE` edge from a
   `User` node. Every preference read filters on that edge.
 
-`user_identifier` is supplied by the caller and does not authenticate anybody.
-Isolation here is data scoping, never an authorization boundary.
+At the storage boundary, `user_identifier` is a data-scope selector, not
+authentication. The authenticated HTTP bridge derives private preference scope
+from the verified principal and rejects a conflicting caller-supplied
+`user_identifier`. Entities, facts, relationships, and the documented global
+knowledge operations remain shared by product contract.
 
 ## Isolation guarantees
 

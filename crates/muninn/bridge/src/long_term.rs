@@ -212,10 +212,11 @@ async fn get_facts_about(state: &BridgeState, args: &Args) -> BridgeResult {
 
 /// Marks the old preference as superseded by the new one.
 async fn supersede_preference(state: &BridgeState, args: &Args) -> BridgeResult {
+    let user_identifier = args.string("user_identifier")?;
     state
         .memory
         .long_term()
-        .supersede_preference(args.uuid("old_id")?, args.uuid("new_id")?)
+        .supersede_preference(&user_identifier, args.uuid("old_id")?, args.uuid("new_id")?)
         .await?;
     Ok(Reply::Json(Value::Null))
 }
