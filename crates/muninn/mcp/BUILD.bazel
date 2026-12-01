@@ -17,7 +17,7 @@ rust_library(
     crate_root = "src/lib.rs",
     compile_data = ["registry/core.json", "registry/extended-platinum.json", "registry/extended.json", "registry/scoped-retrieval.json"],
     edition = crate_edition(),
-    deps = all_crate_deps(normal = True),
+    deps = ["//crates/muninn/core:muninn_core"] + all_crate_deps(normal = True),
     proc_macro_deps = all_crate_deps(proc_macro = True),
 )
 
@@ -26,7 +26,7 @@ rust_test(
     crate = ":muninn_mcp",
     aliases = aliases(normal_dev = True, proc_macro_dev = True),
     edition = crate_edition(),
-    deps = all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/core:muninn_core"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -35,7 +35,7 @@ rust_binary(
     srcs = ["src/main.rs"],
     crate_name = "muninn_mcp",
     edition = crate_edition(),
-    deps = [":muninn_mcp"] + all_crate_deps(normal = True),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_mcp"] + all_crate_deps(normal = True),
     proc_macro_deps = all_crate_deps(proc_macro = True),
 )
 
@@ -44,7 +44,7 @@ rust_test(
     crate_name = "async_dispatch",
     srcs = ["tests/async_dispatch.rs"],
     edition = crate_edition(),
-    deps = [":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -53,7 +53,7 @@ rust_test(
     crate_name = "errors",
     srcs = ["tests/common/mod.rs", "tests/errors.rs"],
     edition = crate_edition(),
-    deps = [":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -62,7 +62,7 @@ rust_test(
     crate_name = "lifecycle",
     srcs = ["tests/common/mod.rs", "tests/lifecycle.rs"],
     edition = crate_edition(),
-    deps = [":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -71,7 +71,7 @@ rust_test(
     crate_name = "metadata",
     srcs = ["tests/common/mod.rs", "tests/metadata.rs"],
     edition = crate_edition(),
-    deps = [":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -80,7 +80,7 @@ rust_test(
     crate_name = "prompts",
     srcs = ["tests/prompts.rs"],
     edition = crate_edition(),
-    deps = [":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -89,7 +89,7 @@ rust_test(
     crate_name = "protocol",
     srcs = ["tests/common/mod.rs", "tests/protocol.rs"],
     edition = crate_edition(),
-    deps = [":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -99,7 +99,7 @@ rust_test(
     srcs = ["tests/common/mod.rs", "tests/registry.rs"],
     compile_data = ["registry/core.json", "registry/extended-platinum.json", "registry/extended.json"],
     edition = crate_edition(),
-    deps = [":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -108,7 +108,7 @@ rust_test(
     crate_name = "requests",
     srcs = ["tests/common/mod.rs", "tests/requests.rs"],
     edition = crate_edition(),
-    deps = [":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -117,7 +117,7 @@ rust_test(
     crate_name = "resources",
     srcs = ["tests/resources.rs"],
     edition = crate_edition(),
-    deps = [":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_mcp"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -126,7 +126,7 @@ rust_test(
     crate_name = "stdio",
     srcs = ["tests/common/mod.rs", "tests/stdio.rs"],
     edition = crate_edition(),
-    deps = [":muninn_mcp", ":muninn_mcp_bin"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_mcp", ":muninn_mcp_bin"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
     env = {"CARGO_BIN_EXE_muninn-mcp": "$(execpath :muninn_mcp_bin)"},
     rustc_env = {"CARGO_BIN_EXE_muninn-mcp": "crates/muninn/mcp/muninn_mcp_bin"},

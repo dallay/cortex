@@ -636,18 +636,7 @@ jobs:
             --sarif \
             --output reports/semgrep/semgrep-pr.sarif
       - name: Fail on findings
-        run: |
-          set -euo pipefail
-          jq -es -f .github/scripts/filter-semgrep-sarif.jq \
-            reports/semgrep/semgrep-pr.sarif > reports/semgrep/semgrep-pr-filtered.tmp
-          mv reports/semgrep/semgrep-pr-filtered.tmp reports/semgrep/semgrep-pr-filtered.sarif
-          FINDINGS_COUNT=$(jq -e '[.runs[].results[]] | length' reports/semgrep/semgrep-pr-filtered.sarif)
-          if [ "$FINDINGS_COUNT" -eq 0 ]; then
-            echo "No high-severity findings"
-          else
-            echo "High-severity Semgrep findings detected: $FINDINGS_COUNT finding(s)"
-            exit 1
-          fi
+        run: bash .github/scripts/semgrep-pr-gate.sh
       - name: Upload Semgrep SARIF
         if: ${{ always() && hashFiles('reports/semgrep/semgrep-pr-filtered.sarif') != '' }}
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e

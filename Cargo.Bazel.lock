@@ -2159,6 +2159,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "globset"
+version = "0.4.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "71217a07f20b48b4938c14203b77b610f8a7fa6762c3f75394a10c5f31e5aee0"
+dependencies = [
+ "aho-corasick",
+ "bstr",
+ "log",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "granit-parser"
 version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2453,6 +2466,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "huginn-provider-bindings"
+version = "0.0.1"
+dependencies = [
+ "wit-bindgen 0.63.0",
+]
+
+[[package]]
+name = "huginn-provider-component"
+version = "0.0.1"
+dependencies = [
+ "huginn-provider-bindings",
+]
+
+[[package]]
 name = "huginn-reference-extension"
 version = "0.0.1"
 dependencies = [
@@ -2479,6 +2506,7 @@ dependencies = [
  "dbus-secret-service-keyring-store",
  "fs2",
  "futures",
+ "globset",
  "huginn-application",
  "huginn-core",
  "huginn-guards",
@@ -2488,10 +2516,12 @@ dependencies = [
  "muninn-mcp",
  "process-wrap",
  "rcgen",
+ "regex",
  "reqwest",
  "ring",
  "rmcp",
  "rusqlite",
+ "rustix",
  "serde",
  "serde-saphyr",
  "serde_json",
@@ -2517,6 +2547,42 @@ dependencies = [
  "proc-macro2",
  "serde_json",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "huginn-tool-bindings"
+version = "0.0.1"
+dependencies = [
+ "wit-bindgen 0.63.0",
+]
+
+[[package]]
+name = "huginn-tool-component"
+version = "0.0.1"
+dependencies = [
+ "huginn-tool-bindings",
+ "serde_json",
+]
+
+[[package]]
+name = "huginn-tool-hook-bindings"
+version = "0.0.1"
+dependencies = [
+ "wit-bindgen 0.63.0",
+]
+
+[[package]]
+name = "huginn-tool-hook-component"
+version = "0.0.1"
+dependencies = [
+ "huginn-tool-hook-bindings",
+]
+
+[[package]]
+name = "huginn-tool-hook-failure-component"
+version = "0.0.1"
+dependencies = [
+ "huginn-tool-hook-bindings",
 ]
 
 [[package]]
@@ -3250,7 +3316,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "tower",
  "tracing",
  "uuid",
 ]
@@ -3291,6 +3356,7 @@ version = "0.0.1"
 dependencies = [
  "async-trait",
  "chrono",
+ "muninn-core",
  "serde_json",
  "tokio",
 ]
@@ -4477,9 +4543,9 @@ dependencies = [
 
 [[package]]
 name = "regex"
-version = "1.13.2"
+version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857"
+checksum = "f020237b6c8eed93db2e2cb53c00c60a8e1bc73da7d073199a1180401450218d"
 dependencies = [
  "aho-corasick",
  "memchr",

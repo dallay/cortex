@@ -32,7 +32,7 @@ rust_test(
 rust_test(
     name = "bridge_router",
     crate_name = "bridge_router",
-    srcs = ["tests/bridge_router.rs"],
+    srcs = ["tests/bridge_router.rs", "tests/common/mod.rs"],
     edition = crate_edition(),
     deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", ":muninn_bridge"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
@@ -41,7 +41,7 @@ rust_test(
 rust_test(
     name = "context",
     crate_name = "context",
-    srcs = ["tests/context.rs"],
+    srcs = ["tests/common/mod.rs", "tests/context.rs"],
     edition = crate_edition(),
     deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", ":muninn_bridge"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
@@ -50,7 +50,7 @@ rust_test(
 rust_test(
     name = "enrichment",
     crate_name = "enrichment",
-    srcs = ["tests/enrichment.rs"],
+    srcs = ["tests/common/mod.rs", "tests/enrichment.rs"],
     edition = crate_edition(),
     deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", ":muninn_bridge"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),

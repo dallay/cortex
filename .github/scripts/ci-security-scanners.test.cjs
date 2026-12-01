@@ -13,6 +13,7 @@ const semgrepPr = read('.github/workflows/ci.yml')
     .split('\n  semgrep-pr:\n')[1].split('\n  coverage:\n')[0];
 const semgrepFull = read('.github/workflows/security-deep.yml')
     .split('\n  semgrep-full:\n')[1].split('\n  trivy-full:\n')[0];
+const semgrepPrGate = read('.github/scripts/semgrep-pr-gate.sh');
 
 it('keeps CodeQL in scope for patched Rust dependencies', () => {
   const config = read('.github/code-scanning/codeql-config.yml');
@@ -33,10 +34,10 @@ it('uses each OSV checkout root config for all recursive scans', () => {
   assert.deepEqual(scans.map((args) => [
     args.filter((arg) => arg.startsWith('--config=')), args.at(-1),
   ]), [
-    [['--config=osv-scanner.toml'], './'],
-    [['--config=osv-scanner.toml'], './'],
-    [['--config=source/osv-scanner.toml'], './source'],
-    [['--config=source/osv-scanner.toml'], './source'],
+    [['--config=./osv-scanner.toml'], './'],
+    [['--config=./osv-scanner.toml'], './'],
+    [['--config=./source/osv-scanner.toml'], './source'],
+    [['--config=./source/osv-scanner.toml'], './source'],
   ]);
 });
 
@@ -57,11 +58,15 @@ it('limits the audited OSV exceptions to temporary unmaintained warnings', () =>
 
 it('keeps nightly Semgrep reporting at all severities and the PR scan at ERROR', () => {
   assert.match(semgrepPr, /--severity ERROR/);
+  assert.match(semgrepPr,
+      /name: Fail on findings\n +run: bash \.github\/scripts\/semgrep-pr-gate\.sh/);
   assert.doesNotMatch(semgrepFull, /--severity\b|--error\b/);
   assert.match(semgrepFull,
       /name: Run full Semgrep scan\n +run: \|\n +set -euo pipefail\n/);
+  assert.match(semgrepPrGate, /^set -euo pipefail$/m);
+  assert.match(semgrepPrGate, /jq -es -f \.github\/scripts\/filter-semgrep-sarif\.jq/);
+  assert.match(semgrepFull, /jq -es -f \.github\/scripts\/filter-semgrep-sarif\.jq/);
   for (const [job, mode] of [[semgrepPr, 'pr'], [semgrepFull, 'full']]) {
-    assert.match(job, /jq -es -f \.github\/scripts\/filter-semgrep-sarif\.jq/);
     assert.match(job, new RegExp(`sarif_file: reports/semgrep/semgrep-${mode}-filtered\\.sarif`));
     assert.match(job, /name: Upload Semgrep artifact\n +if: always\(\)/);
     assert.match(job, new RegExp(`path: reports/semgrep/semgrep-${mode}\\.sarif\\s*$`, 'm'));
@@ -69,7 +74,6 @@ it('keeps nightly Semgrep reporting at all severities and the PR scan at ERROR',
 });
 
 it('filters SARIF once before counting, keeps raw evidence, and fails closed', (t) => {
-  const gate = semgrepPr.match(/name: Fail on findings\n +run: \|\n((?: {10}[^\n]*\n)+)/)[1];
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'semgrep-contract-'));
   t.after(() => fs.rmSync(cwd, {recursive: true, force: true}));
   fs.symlinkSync(path.join(root, '.github'), path.join(cwd, '.github'), 'dir');
@@ -98,7 +102,9 @@ it('filters SARIF once before counting, keeps raw evidence, and fails closed', (
     fs.rmSync(filtered, {force: true});
     const body = typeof input === 'string' ? input : JSON.stringify(input);
     fs.writeFileSync(raw, body);
-    const result = spawnSync('bash', ['-c', gate], {cwd, encoding: 'utf8'});
+    const result = spawnSync('bash', ['.github/scripts/semgrep-pr-gate.sh'], {
+      cwd, encoding: 'utf8',
+    });
     assert.ifError(result.error);
     if (status === undefined) {
       assert.ok(result.status > 0, result.stdout + result.stderr);

@@ -1170,6 +1170,7 @@ mod tests {
             tool_calls: BTreeMap::new(),
             queue: VecDeque::new(),
             finished: false,
+            done_seen: false,
             ended: false,
         };
         let cancel_task = tokio::spawn(async move {

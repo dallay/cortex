@@ -260,7 +260,7 @@ fn wasm_tool_imports_are_rejected_before_interactive_startup() {
     let workspace = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let component = wasm_component::component();
-    let mut command = Command::new(binary_path::huginn());
+    let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));
     command
         .env("HOME", home.path())
         .args(["--provider", "mock", "--workspace"])
