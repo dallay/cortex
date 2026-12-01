@@ -229,6 +229,24 @@ fn classify_missing_link(error: rustix::io::Errno) -> Option<bool> {
     }
 }
 
+/// Resolution attempts for a slot whose link still exists while its target
+/// cannot be resolved.
+///
+/// A descriptor closed by another thread leaves that state for a moment: the
+/// descriptor directory still lists the entry while the target is already gone.
+/// Resolving the slot again separates a transient close from an identity that
+/// cannot be established at all.
+#[cfg(not(target_os = "macos"))]
+const DANGLING_SLOT_ATTEMPTS: u32 = 4;
+
+/// Wait between resolution attempts of a slot whose target is gone.
+///
+/// A measured probe of the transient state resolved every observed slot within
+/// three attempts at this interval. The wait is bounded, so a descriptor that
+/// stays unresolvable still ends the scan as inconclusive.
+#[cfg(not(target_os = "macos"))]
+const DANGLING_SLOT_PAUSE: std::time::Duration = std::time::Duration::from_micros(200);
+
 /// Classifies one descriptor slot against the target identity.
 /// Returns None when the slot cannot be identified with certainty.
 #[cfg(not(target_os = "macos"))]
@@ -238,21 +256,31 @@ fn slot_matches(
     device: u64,
     inode: u64,
 ) -> Option<bool> {
-    match rustix::fs::statat(descriptors, slot, rustix::fs::AtFlags::empty()) {
-        // Linux exposes every descriptor as a symlink to the object it refers
-        // to, so the link target already carries the real device and inode.
-        Ok(stat) => Some(stat.st_dev == device && stat.st_ino == inode),
-        Err(error) => {
-            if error != rustix::io::Errno::NOENT {
-                return None;
-            }
-            // The link target is gone. The descriptor is closed only when the
-            // link itself is gone too.
-            match rustix::fs::statat(descriptors, slot, rustix::fs::AtFlags::SYMLINK_NOFOLLOW) {
-                // The link exists but its target is gone, so the identity of
-                // the descriptor stays unknown.
-                Ok(_) => None,
-                Err(error) => classify_missing_link(error),
+    let mut attempt = 1;
+    loop {
+        match rustix::fs::statat(descriptors, slot, rustix::fs::AtFlags::empty()) {
+            // Linux exposes every descriptor as a symlink to the object it refers
+            // to, so the link target already carries the real device and inode.
+            Ok(stat) => return Some(stat.st_dev == device && stat.st_ino == inode),
+            Err(error) => {
+                if error != rustix::io::Errno::NOENT {
+                    return None;
+                }
+                // The link target is gone. The descriptor is closed only when the
+                // link itself is gone too.
+                match rustix::fs::statat(descriptors, slot, rustix::fs::AtFlags::SYMLINK_NOFOLLOW) {
+                    // The link exists but its target is gone. A descriptor closed
+                    // concurrently leaves this state for a moment, so resolve the
+                    // slot again before reporting an unknown identity.
+                    Ok(_) if attempt < DANGLING_SLOT_ATTEMPTS => {
+                        attempt += 1;
+                        std::thread::sleep(DANGLING_SLOT_PAUSE);
+                    }
+                    // The state persists, so the identity of the descriptor stays
+                    // unknown and the scan cannot be conclusive.
+                    Ok(_) => return None,
+                    Err(error) => return classify_missing_link(error),
+                }
             }
         }
     }
@@ -261,6 +289,14 @@ fn slot_matches(
 #[cfg(test)]
 mod tests {
     use super::format_error;
+    #[cfg(not(target_os = "macos"))]
+    use std::path::Path;
+    #[cfg(not(target_os = "macos"))]
+    use std::sync::atomic::{AtomicBool, Ordering};
+    #[cfg(not(target_os = "macos"))]
+    use std::sync::{Arc, Condvar, Mutex};
+    #[cfg(not(target_os = "macos"))]
+    use std::time::Duration;
 
     #[test]
     fn descriptor_probe_does_not_block_on_a_fifo_without_writers() {
@@ -314,6 +350,165 @@ mod tests {
             Some(false),
             "a closed descriptor must be reported as closed, not as inconclusive"
         );
+    }
+
+    /// Runs workers that create and release descriptors, and stops them even
+    /// when an assertion unwinds the test.
+    ///
+    /// The guard exists before the first spawn, so a failed spawn still stops
+    /// and joins the workers that already started.
+    #[cfg(not(target_os = "macos"))]
+    struct DescriptorChurn {
+        stop: Arc<AtomicBool>,
+        progress: Arc<(Mutex<ChurnProgress>, Condvar)>,
+        workers: Vec<std::thread::JoinHandle<()>>,
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[derive(Default)]
+    struct ChurnProgress {
+        ready_workers: usize,
+        completed_rounds: u64,
+        failure: Option<String>,
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    impl DescriptorChurn {
+        /// Starts `workers` threads and waits for each to complete its first round.
+        fn start(root: &Path, workers: usize) -> Self {
+            let mut churn = Self {
+                stop: Arc::new(AtomicBool::new(false)),
+                progress: Arc::new((Mutex::new(ChurnProgress::default()), Condvar::new())),
+                workers: Vec::with_capacity(workers),
+            };
+            for worker in 0..workers {
+                let stop = Arc::clone(&churn.stop);
+                let progress = Arc::clone(&churn.progress);
+                let root = root.to_path_buf();
+                churn.workers.push(std::thread::spawn(move || {
+                    let (state, changed) = &*progress;
+                    let mut round = 0_u64;
+                    while !stop.load(Ordering::Relaxed) {
+                        round += 1;
+                        // The directory name only uses loop counters, so the
+                        // worker never builds a path from outside input.
+                        let directory = root.join(format!("{worker}-{round}"));
+                        let outcome = (|| -> std::io::Result<()> {
+                            std::fs::create_dir_all(&directory)?;
+                            let _file = std::fs::File::create(directory.join("x"))?;
+                            let _socket = std::os::unix::net::UnixStream::pair()?;
+                            std::fs::remove_dir_all(&directory)
+                        })();
+                        let mut state = state.lock().expect("churn progress");
+                        if let Err(error) = outcome {
+                            state.failure.get_or_insert_with(|| {
+                                format!(
+                                    "worker={worker} round={round} errno={:?}",
+                                    error.raw_os_error()
+                                )
+                            });
+                            changed.notify_one();
+                            return;
+                        }
+                        state.completed_rounds += 1;
+                        if round == 1 {
+                            state.ready_workers += 1;
+                        }
+                        changed.notify_one();
+                    }
+                }));
+            }
+            churn.wait_for(
+                |state| state.ready_workers == workers,
+                "every churn worker must complete its first round",
+            );
+            churn
+        }
+
+        fn wait_for(&self, reached: impl Fn(&ChurnProgress) -> bool, message: &str) {
+            let (state, changed) = &*self.progress;
+            let (state, _) = changed
+                .wait_timeout_while(
+                    state.lock().expect("churn progress"),
+                    Duration::from_secs(5),
+                    |state| state.failure.is_none() && !reached(state),
+                )
+                .expect("churn progress");
+            let reached = reached(&state);
+            let failure = state.failure.clone();
+            drop(state);
+            assert!(failure.is_none(), "churn worker failed: {failure:?}");
+            assert!(reached, "{message}");
+        }
+
+        fn completed_rounds(&self) -> u64 {
+            self.progress
+                .0
+                .lock()
+                .expect("churn progress")
+                .completed_rounds
+        }
+
+        /// Stops every worker, joins it, and returns the first reported failure.
+        fn finish(mut self) -> Option<String> {
+            self.stop();
+            self.progress
+                .0
+                .lock()
+                .expect("churn progress")
+                .failure
+                .take()
+        }
+
+        /// Stops and joins every worker without inspecting the failures.
+        fn stop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+            for worker in self.workers.drain(..) {
+                worker.join().expect("descriptor churn worker");
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    impl Drop for DescriptorChurn {
+        fn drop(&mut self) {
+            self.stop();
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn descriptor_scan_stays_conclusive_while_descriptors_close_concurrently() {
+        use std::os::unix::fs::MetadataExt;
+
+        // Another thread can close a descriptor between the directory snapshot
+        // and the per-slot lookup, so the descriptor directory lists an entry
+        // whose target is already gone. That transient state must not turn the
+        // whole scan inconclusive, because the exporter then cannot prove that
+        // no descriptor points into a published directory.
+        let workspace = tempfile::tempdir().expect("churn workspace");
+        let churn = DescriptorChurn::start(workspace.path(), 4);
+        let root = tempfile::tempdir().expect("fixture");
+        let path = root.path().join("closed");
+        std::fs::write(&path, b"content").expect("fixture file");
+        let metadata = std::fs::metadata(&path).expect("fixture metadata");
+        for attempt in 0..32 {
+            assert_eq!(
+                super::descriptor_open_for(metadata.dev(), metadata.ino()),
+                Some(false),
+                "a concurrent descriptor close must not make scan attempt {attempt} inconclusive"
+            );
+            // Keep the remaining scans in the batch until churn has advanced.
+            if attempt == 0 {
+                let completed_after_first_scan = churn.completed_rounds();
+                churn.wait_for(
+                    |state| state.completed_rounds > completed_after_first_scan,
+                    "at least one churn round must complete during the scan batch",
+                );
+            }
+        }
+        let failure = churn.finish();
+        assert!(failure.is_none(), "churn worker failed: {failure:?}");
     }
 
     #[test]
