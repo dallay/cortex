@@ -107,6 +107,7 @@ async fn registration_port_shares_the_legacy_registry_and_rolls_back_failures() 
             huginn_core::PreparedAction {
                 approval: None,
                 payload: Default::default(),
+                resource: None,
             },
             &ctx
         )
@@ -268,6 +269,7 @@ async fn public_registration_revokes_in_flight_prepare_and_execute() {
                         PreparedAction {
                             approval: None,
                             payload: serde_json::json!({}),
+                            resource: None,
                         },
                         &ctx,
                     )

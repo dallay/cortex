@@ -165,6 +165,14 @@ an exploitable vulnerability.
 - Respect workspace boundaries, audit tool inputs/outputs, and handle local
   SQLite session data as potentially sensitive. The session store does not
   provide built-in encryption.
+- On Unix, the default Huginn data directory is restricted to mode `0700`,
+  and the database and existing SQLite sidecars are restricted to mode `0600`.
+  Huginn does not change the shared `~/.cortex` directory. A custom `--db`
+  path must use an owner-only parent directory. Symlinks, non-regular files,
+  ownership mismatches, and unsafe custom parents fail closed. On non-Unix
+  platforms, session storage fails closed until native ACL checks are available.
+- These local permissions do not encrypt session data or protect copies and
+  backups outside the managed directory.
 
 ## Security Controls: Verified Configuration vs. Guarantees
 

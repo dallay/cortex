@@ -342,6 +342,7 @@ impl Tool for McpTool {
                 provenance: None,
             }),
             payload: call.arguments.clone(),
+            resource: None,
         })
     }
     async fn execute(&self, action: PreparedAction, ctx: &ToolContext) -> Result<String> {

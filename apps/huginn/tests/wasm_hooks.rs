@@ -41,6 +41,7 @@ fn invalid_selected_hook_fails_before_interactive_startup() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn explicit_wasm_tool_hook_blocks_effect_before_approval() {
     let workspace = tempfile::tempdir().unwrap();

@@ -209,6 +209,7 @@ mod tests {
                 resource: Some(huginn_core::ApprovalResource {
                     canonical_path: "/workspace/file.txt".into(),
                     sensitive: false,
+                    workspace_identity: None,
                 }),
                 provenance: None,
             },
@@ -230,6 +231,7 @@ mod tests {
                 resource: Some(huginn_core::ApprovalResource {
                     canonical_path: "/workspace/secret.txt".into(),
                     sensitive: true,
+                    workspace_identity: None,
                 }),
                 provenance: None,
             },

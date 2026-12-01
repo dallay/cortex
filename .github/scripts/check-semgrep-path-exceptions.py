@@ -22,18 +22,6 @@ NEW = (
     ("apps/rook/src/di.rs", "build",
      "SqliteUsageRepository::new(Path::new(&config.database.db_path))",
      "rook-usage-db", "Operator SQLite path; Path::new only converts; constructor opens authorized DB."),
-    ("crates/huginn/runtime/src/tools.rs", "prepare",
-     "Some(tokio::fs::read_to_string(&resolved).await?)",
-     "runtime-prepare", "resolve_path confines preview read to workspace; stable-tree guarantee only."),
-    ("crates/huginn/runtime/src/tools.rs", "execute_mutation",
-     "let current = match tokio::fs::read_to_string(path).await {",
-     "runtime-mutation", "Private caller revalidates workspace path before stale check; stable-tree only."),
-    ("crates/huginn/runtime/src/tools.rs", "execute_read",
-     "let text = tokio::fs::read_to_string(path).await?;",
-     "runtime-read", "Private caller revalidates workspace path before read; stable-tree only."),
-    ("crates/huginn/runtime/src/tools.rs", "execute_search",
-     "let Ok(text) = tokio::fs::read_to_string(&file).await else {",
-     "runtime-search", "Validated workspace root and regular non-link entries; stable-tree only."),
     ("crates/infrastructure/providers-openai/src/codex/mod.rs", "load_profiles",
      "for file in fs::read_dir(root)? {", "codex-profile-store",
      "Operator-configured state root is canonicalized and owner-private before enumeration."),
@@ -180,11 +168,11 @@ def check_inventory(root=ROOT):
             ("Candle inventory mismatch: expected exactly seven exceptions", actual_candle))
     require(sorted(actual_old) == sorted(OLD), ("historical inventory changed", actual_old))
     require(sorted(actual_new) == sorted(NEW),
-            ("authorized inventory mismatch: expected fifteen NEW exceptions", actual_new))
+            ("authorized inventory mismatch: expected eleven NEW exceptions", actual_new))
     evidence = (root / DOC).read_text()
     for _, _, _, anchor, _ in NEW:
         require(f"## {anchor}\n" in evidence, ("missing evidence anchor", anchor))
-    print("Inventory: 15 new exact exceptions; 7 Candle exact exceptions; "
+    print("Inventory: 11 new exact exceptions; 7 Candle exact exceptions; "
           "7 exact historical annotations", flush=True)
 
 

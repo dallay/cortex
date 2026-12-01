@@ -10,12 +10,15 @@ use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 
 #[path = "support/binary_path.rs"]
 mod binary_path;
+#[path = "support/session_storage.rs"]
+mod session_storage;
 
 /// Build the `huginn` binary command for tests. The argument list mirrors the
 /// harness used by the first CLI integration tests; the chat subcommand is the
 /// default and does not need to be passed explicitly when the prompt is the
 /// only positional argument.
 fn huginn_command(workspace: &Path, db: &Path) -> Command {
+    make_db_parent_private(db);
     let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));
     command
         .arg("--provider")
@@ -26,6 +29,10 @@ fn huginn_command(workspace: &Path, db: &Path) -> Command {
         .arg(db)
         .arg("--json");
     command
+}
+
+fn make_db_parent_private(db: &Path) {
+    session_storage::make_db_parent_private(db);
 }
 
 #[test]
@@ -55,6 +62,7 @@ fn auth_login_is_discoverable_and_rejects_piped_input_without_creating_storage()
     assert!(!db.parent().unwrap().exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn json_read_only_turn_lists_and_resumes_a_session() {
     let workspace = tempfile::tempdir().unwrap();
@@ -95,6 +103,7 @@ fn json_read_only_turn_lists_and_resumes_a_session() {
     assert_eq!(doctor["rook_compatibility"], "unsupported");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn branch_creates_a_new_session_without_model_configuration() {
     let workspace = tempfile::tempdir().unwrap();
@@ -126,6 +135,7 @@ async fn branch_creates_a_new_session_without_model_configuration() {
         .count();
     assert!(original_tool_events > 0);
 
+    make_db_parent_private(&db);
     let branch = Command::new(env!("CARGO_BIN_EXE_huginn"))
         .arg("--db")
         .arg(&db)
@@ -209,6 +219,7 @@ async fn branch_creates_a_new_session_without_model_configuration() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn branch_at_turn_excludes_later_history_and_can_be_resumed() {
     let workspace = tempfile::tempdir().unwrap();
@@ -250,6 +261,7 @@ async fn branch_at_turn_excludes_later_history_and_can_be_resumed() {
         .unwrap()
         + 1;
 
+    make_db_parent_private(&db);
     let branch = Command::new(env!("CARGO_BIN_EXE_huginn"))
         .arg("--db")
         .arg(&db)
@@ -313,6 +325,7 @@ async fn branch_at_turn_excludes_later_history_and_can_be_resumed() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn resume_rejects_a_different_workspace_before_running_the_prompt() {
     let saved_workspace = tempfile::tempdir().unwrap();
@@ -349,11 +362,13 @@ fn resume_rejects_a_different_workspace_before_running_the_prompt() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn run_without_model_fails_with_configuration_guidance() {
     let home = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
+    make_db_parent_private(&data.path().join("sessions.db"));
     let output = Command::new(env!("CARGO_BIN_EXE_huginn"))
         .args(["--workspace"])
         .arg(workspace.path())
@@ -376,11 +391,13 @@ fn run_without_model_fails_with_configuration_guidance() {
     assert!(stderr.contains("HUGINN_BASE_URL"), "got: {stderr}");
 }
 
+#[cfg(unix)]
 #[test]
 fn doctor_reports_unconfigured_without_api_key_or_network() {
     let home = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
+    make_db_parent_private(&data.path().join("sessions.db"));
     let output = Command::new(env!("CARGO_BIN_EXE_huginn"))
         .args(["--workspace"])
         .arg(workspace.path())
@@ -407,6 +424,7 @@ fn doctor_reports_unconfigured_without_api_key_or_network() {
     assert_eq!(report["api_key_resolved"], false);
 }
 
+#[cfg(unix)]
 #[test]
 fn invalid_runtime_config_fails_before_database_creation() {
     let config_dir = tempfile::tempdir().unwrap();
@@ -414,6 +432,7 @@ fn invalid_runtime_config_fails_before_database_creation() {
     let config = config_dir.path().join("invalid.toml");
     std::fs::write(&config, "provider = \"openai\"\n").unwrap();
     let db = data.path().join("sessions.db");
+    make_db_parent_private(&db);
     let invoke = |subcommand: &str| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));
         command
@@ -447,6 +466,7 @@ fn invalid_runtime_config_fails_before_database_creation() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn run_mode_forwards_compact_as_a_regular_prompt() {
     let workspace = tempfile::tempdir().unwrap();
@@ -477,6 +497,7 @@ struct PtyRun {
 /// no shell quoting, and the script is parameterised by an iterator of lines
 /// so the tests can express their intent clearly.
 fn run_chat_with_pty(workspace: &Path, db: &Path, script: &[&str]) -> PtyRun {
+    make_db_parent_private(db);
     let pty_system = native_pty_system();
     let pair = pty_system
         .openpty(PtySize {
@@ -597,6 +618,7 @@ fn run_chat_with_pty(workspace: &Path, db: &Path, script: &[&str]) -> PtyRun {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn chat_compact_emits_ndjson_event_after_confirmation() {
     let workspace = tempfile::tempdir().unwrap();
@@ -615,6 +637,7 @@ fn chat_compact_emits_ndjson_event_after_confirmation() {
     assert!(output.contains("\"through\":2"), "transcript:\n{output}");
 }
 
+#[cfg(unix)]
 #[test]
 fn chat_compact_decline_emits_no_compacted_event() {
     let workspace = tempfile::tempdir().unwrap();

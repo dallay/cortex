@@ -334,6 +334,7 @@ async fn denied_paths_and_symlink_swaps_never_reach_guest_imports() {
                 huginn_core::PreparedAction {
                     approval: None,
                     payload: serde_json::json!({"path":"alias/secret.rs"}),
+                    resource: None,
                 },
                 &ctx,
             )

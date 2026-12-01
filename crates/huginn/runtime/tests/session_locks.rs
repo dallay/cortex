@@ -1,5 +1,9 @@
+#![cfg(unix)]
+
 #[path = "support/runfiles.rs"]
 mod runfiles;
+#[path = "support/session_storage.rs"]
+mod session_storage;
 
 use fs2::FileExt;
 use huginn_core::AgentError;
@@ -37,8 +41,9 @@ fn spawn_legacy_protocol_holder(id: Uuid) -> (Child, tempfile::TempDir) {
 
 fn sessions() -> (tempfile::TempDir, SqliteSessions) {
     let directory = tempfile::tempdir().expect("temporary session directory");
-    let store =
-        SqliteSessions::open(&directory.path().join("sessions.db")).expect("open test database");
+    let database = directory.path().join("sessions.db");
+    session_storage::make_db_parent_private(&database);
+    let store = SqliteSessions::open(&database).expect("open test database");
     (directory, store)
 }
 

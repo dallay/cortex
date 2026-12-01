@@ -4,6 +4,7 @@ use std::process::Command;
 #[path = "../../../crates/huginn/runtime/tests/support/wasm_component.rs"]
 mod wasm_component;
 
+#[cfg(unix)]
 #[test]
 fn real_headless_flow_uses_the_independent_component_result_in_continuation() {
     let root = tempfile::tempdir().unwrap();
@@ -56,6 +57,7 @@ fn real_headless_flow_uses_the_independent_component_result_in_continuation() {
         .any(|event| event["type"] == "approval_requested"));
 }
 
+#[cfg(unix)]
 #[test]
 fn absent_activation_preserves_native_reads_and_does_not_register_the_component() {
     let root = tempfile::tempdir().unwrap();

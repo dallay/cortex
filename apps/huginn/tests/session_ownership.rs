@@ -1,5 +1,7 @@
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -7,9 +9,12 @@ use uuid::Uuid;
 #[path = "support/binary_path.rs"]
 mod binary_path;
 
+#[cfg(unix)]
 #[test]
 fn two_huginn_processes_contend_for_same_session_but_not_other_sessions() {
     let directory = tempfile::tempdir().expect("test directory");
+    #[cfg(unix)]
+    std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let db = directory.path().join("sessions.db");
     let workspace = tempfile::tempdir().expect("owner workspace");
     let setup = Command::new(env!("CARGO_BIN_EXE_huginn"))

@@ -1,10 +1,17 @@
+#![cfg(unix)]
+
 use serde_json::{json, Value};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
     path::Path,
     process::{Command, Output},
 };
 
 fn run(root: &Path, data: &Path, tool: &str, arguments: Value, allow: bool) -> Output {
+    #[cfg(unix)]
+    std::fs::set_permissions(data, std::fs::Permissions::from_mode(0o700))
+        .expect("temporary database directory must be private");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_huginn"));
     cmd.env("HOME", data)
         .env("XDG_CONFIG_HOME", data)
@@ -170,6 +177,8 @@ fn project_restrictions_apply_in_line_mode_and_resume() {
     use std::process::Stdio;
     let root = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(data.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::create_dir(root.path().join(".huginn")).unwrap();
     std::fs::write(
         root.path().join(".huginn/guardrails.toml"),

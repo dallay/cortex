@@ -121,6 +121,7 @@ fn duplicate_names_across_selected_components_fail_before_interaction() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn selected_component_tools_are_available_in_chat_run_and_resume() {
     let workspace = tempfile::tempdir().unwrap();

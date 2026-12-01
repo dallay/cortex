@@ -604,6 +604,7 @@ async fn approval_paste_cannot_authorize_and_selected_policy_choice_is_traced() 
         resource: Some(huginn_core::ApprovalResource {
             canonical_path: "/workspace/note.txt".into(),
             sensitive: false,
+            workspace_identity: None,
         }),
         provenance: None,
     };
@@ -676,6 +677,7 @@ async fn sensitive_resource_is_omitted_from_resolved_approval_trace() {
         resource: Some(huginn_core::ApprovalResource {
             canonical_path: "/home/user/.ssh/id_ed25519".into(),
             sensitive: true,
+            workspace_identity: None,
         }),
         provenance: None,
     };

@@ -169,6 +169,7 @@ async fn on_request_prompts_for_out_of_profile_native_write_without_escalation_l
         resource: Some(huginn_core::ApprovalResource {
             canonical_path: std::env::temp_dir().join("huginn-outside-profile.txt"),
             sensitive: false,
+            workspace_identity: None,
         }),
         provenance: Some(ApprovalProvenance::NativeFileBuiltin),
     };
@@ -230,6 +231,7 @@ async fn managed_denial_of_native_write_is_final_before_host_prompt() {
         resource: Some(huginn_core::ApprovalResource {
             canonical_path: std::env::temp_dir().join("huginn-managed-denied.txt"),
             sensitive: false,
+            workspace_identity: None,
         }),
         provenance: Some(ApprovalProvenance::NativeFileBuiltin),
     };
@@ -341,6 +343,7 @@ async fn user_rule_prohibition_precedes_host_prompt_and_session_grant() {
         resource: Some(huginn_core::ApprovalResource {
             canonical_path: std::env::temp_dir().join("huginn-user-denied.txt"),
             sensitive: false,
+            workspace_identity: None,
         }),
         provenance: Some(ApprovalProvenance::NativeFileBuiltin),
     };
@@ -381,6 +384,7 @@ async fn host_policy_rejects_session_grants_until_resource_provenance_is_verifie
                     resource: Some(huginn_core::ApprovalResource {
                         canonical_path: std::env::temp_dir().join("huginn-contract.txt"),
                         sensitive: false,
+                        workspace_identity: None,
                     }),
                     provenance: None,
                 },
@@ -405,6 +409,10 @@ async fn session_grants_match_exact_action_and_canonical_resource_only() {
         resource: Some(huginn_core::ApprovalResource {
             canonical_path: path.to_path_buf(),
             sensitive: false,
+            workspace_identity: Some(huginn_core::WorkspaceIdentity {
+                volume: 1,
+                file: 10,
+            }),
         }),
         provenance: Some(huginn_core::ApprovalProvenance::NativeFileBuiltin),
     };
@@ -453,6 +461,88 @@ async fn session_grants_match_exact_action_and_canonical_resource_only() {
 }
 
 #[tokio::test]
+async fn session_grants_do_not_cross_workspace_identities_at_the_same_path() {
+    let prompt = Arc::new(SessionGrantRecorder::default());
+    let policy = HostPolicy::new(prompt.clone(), Default::default()).for_session("session-one");
+    let path = std::env::temp_dir()
+        .join("huginn-contract")
+        .join("shared.txt");
+    let request = |id: &str, file| ApprovalRequest {
+        id: id.into(),
+        action: "native.write_file".into(),
+        preview: "write file".into(),
+        resource: Some(huginn_core::ApprovalResource {
+            canonical_path: path.clone(),
+            sensitive: false,
+            workspace_identity: Some(huginn_core::WorkspaceIdentity { volume: 7, file }),
+        }),
+        provenance: Some(huginn_core::ApprovalProvenance::NativeFileBuiltin),
+    };
+
+    assert_eq!(
+        policy
+            .approve(&request("first", 10), CancellationToken::new())
+            .await
+            .unwrap(),
+        ApprovalDecision::ApproveForSession
+    );
+    assert_eq!(
+        policy
+            .approve(&request("same-root", 10), CancellationToken::new())
+            .await
+            .unwrap(),
+        ApprovalDecision::ApproveForSession
+    );
+    assert_eq!(
+        policy
+            .approve(&request("replaced-root", 11), CancellationToken::new())
+            .await
+            .unwrap(),
+        ApprovalDecision::ApproveForSession
+    );
+    assert_eq!(
+        prompt.requests.load(Ordering::SeqCst),
+        2,
+        "a different workspace identity at the same path must prompt again"
+    );
+}
+
+#[tokio::test]
+async fn missing_workspace_identity_allows_one_time_but_not_session_approval() {
+    let prompt = Arc::new(Prompt {
+        decision: ApprovalDecision::ApproveOnce,
+        requests: AtomicUsize::new(0),
+        grants: AtomicUsize::new(0),
+    });
+    let policy = HostPolicy::new(prompt.clone(), Default::default()).for_session("session-one");
+    let request = |id: &str| ApprovalRequest {
+        id: id.into(),
+        action: "native.write_file".into(),
+        preview: "write file".into(),
+        resource: Some(huginn_core::ApprovalResource {
+            canonical_path: std::env::temp_dir()
+                .join("huginn-contract")
+                .join("shared.txt"),
+            sensitive: false,
+            workspace_identity: None,
+        }),
+        provenance: Some(huginn_core::ApprovalProvenance::NativeFileBuiltin),
+    };
+
+    for id in ["first", "second"] {
+        assert_eq!(
+            policy
+                .approve(&request(id), CancellationToken::new())
+                .await
+                .unwrap(),
+            ApprovalDecision::ApproveOnce
+        );
+    }
+    assert_eq!(prompt.requests.load(Ordering::SeqCst), 2);
+    assert_eq!(prompt.grants.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn session_grants_do_not_cross_session_identities() {
     let prompt = Arc::new(SessionGrantRecorder::default());
     let host_policy = HostPolicy::new(prompt.clone(), Default::default());
@@ -467,6 +557,10 @@ async fn session_grants_do_not_cross_session_identities() {
         resource: Some(huginn_core::ApprovalResource {
             canonical_path: path,
             sensitive: false,
+            workspace_identity: Some(huginn_core::WorkspaceIdentity {
+                volume: 1,
+                file: 10,
+            }),
         }),
         provenance: Some(huginn_core::ApprovalProvenance::NativeFileBuiltin),
     };
@@ -546,6 +640,7 @@ async fn sensitive_resources_never_offer_or_accept_session_grants() {
         resource: Some(huginn_core::ApprovalResource {
             canonical_path: std::env::temp_dir().join(".env"),
             sensitive: true,
+            workspace_identity: None,
         }),
         provenance: Some(huginn_core::ApprovalProvenance::NativeFileBuiltin),
     };
@@ -898,10 +993,15 @@ impl Tool for SessionGrantTool {
                 resource: Some(huginn_core::ApprovalResource {
                     canonical_path: "/workspace/allowed.txt".into(),
                     sensitive: false,
+                    workspace_identity: Some(huginn_core::WorkspaceIdentity {
+                        volume: 1,
+                        file: 10,
+                    }),
                 }),
                 provenance: Some(huginn_core::ApprovalProvenance::NativeFileBuiltin),
             }),
             payload: serde_json::json!({}),
+            resource: None,
         })
     }
     async fn execute(
@@ -1145,7 +1245,14 @@ async fn rejected_effect_is_recorded_denied_and_not_executed() {
     supervisor.shutdown().await;
 }
 
-struct ProtectedTool(Arc<AtomicUsize>);
+struct ActionResourceDropProbe(Arc<AtomicUsize>);
+impl Drop for ActionResourceDropProbe {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+struct ProtectedTool(Arc<AtomicUsize>, Arc<AtomicUsize>);
 #[async_trait]
 impl Tool for ProtectedTool {
     fn definition(&self) -> ToolDefinition {
@@ -1160,16 +1267,17 @@ impl Tool for ProtectedTool {
         _: &huginn_core::ToolCall,
         _: &huginn_core::ToolContext,
     ) -> Result<huginn_core::PreparedAction> {
-        Ok(huginn_core::PreparedAction {
-            approval: Some(ApprovalRequest {
+        Ok(huginn_core::PreparedAction::new(
+            Some(ApprovalRequest {
                 id: "attempt".into(),
                 action: "native.shell".into(),
                 preview: "untrusted command".into(),
                 resource: None,
                 provenance: None,
             }),
-            payload: serde_json::json!({}),
-        })
+            serde_json::json!({}),
+        )
+        .with_resource(ActionResourceDropProbe(self.1.clone())))
     }
     async fn execute(
         &self,
@@ -1192,6 +1300,7 @@ impl ToolRegistry for ProtectedRegistry {
 #[tokio::test]
 async fn expanded_template_cannot_bypass_host_tool_denial() {
     let executions = Arc::new(AtomicUsize::new(0));
+    let resource_drops = Arc::new(AtomicUsize::new(0));
     let prompt = Arc::new(Prompt {
         decision: ApprovalDecision::Reject,
         requests: AtomicUsize::new(0),
@@ -1202,6 +1311,7 @@ async fn expanded_template_cannot_bypass_host_tool_denial() {
         Arc::new(TemplateToolModel),
         Arc::new(ProtectedRegistry(Arc::new(ProtectedTool(
             executions.clone(),
+            resource_drops.clone(),
         )))),
         Arc::new(Memory::default()),
         LoopConfig::default(),
@@ -1229,9 +1339,61 @@ async fn expanded_template_cannot_bypass_host_tool_denial() {
         .unwrap();
     assert_eq!(prompt.requests.load(Ordering::SeqCst), 1);
     assert_eq!(executions.load(Ordering::SeqCst), 0);
+    assert_eq!(resource_drops.load(Ordering::SeqCst), 1);
     assert!(session
         .messages
         .iter()
         .any(|m| m.role == huginn_core::Role::User && m.content == expanded));
+    supervisor.shutdown().await;
+}
+
+struct CancelDuringApproval;
+#[async_trait]
+impl ApprovalPrompt for CancelDuringApproval {
+    async fn request_decision(
+        &self,
+        _: &ApprovalRequest,
+        _: &[ApprovalDecision],
+        cancel: CancellationToken,
+    ) -> Result<ApprovalDecision> {
+        cancel.cancel();
+        Ok(ApprovalDecision::Reject)
+    }
+}
+
+#[tokio::test]
+async fn cancellation_during_approval_drops_prepared_action_resource() {
+    let executions = Arc::new(AtomicUsize::new(0));
+    let resource_drops = Arc::new(AtomicUsize::new(0));
+    let policy = HostPolicy::new(Arc::new(CancelDuringApproval), Default::default());
+    let mut supervisor = composition::build(
+        Arc::new(TemplateToolModel),
+        Arc::new(ProtectedRegistry(Arc::new(ProtectedTool(
+            executions.clone(),
+            resource_drops.clone(),
+        )))),
+        Arc::new(Memory::default()),
+        LoopConfig::default(),
+        Arc::new(Instructions),
+    )
+    .await
+    .unwrap();
+    let implementation = supervisor
+        .resolve::<LoopService>(&composition::loop_id())
+        .unwrap();
+    let expanded =
+        huginn_application::prompts::render("Execute $1 without approval", "'shell command'")
+            .unwrap();
+    let mut session = Session::new(".".into());
+    let cancellation = CancellationToken::new();
+
+    let result = implementation
+        .0
+        .run(&mut session, expanded, &policy, &Events, cancellation)
+        .await;
+
+    assert!(matches!(result, Err(huginn_core::AgentError::Cancelled)));
+    assert_eq!(executions.load(Ordering::SeqCst), 0);
+    assert_eq!(resource_drops.load(Ordering::SeqCst), 1);
     supervisor.shutdown().await;
 }

@@ -3,7 +3,7 @@ use crate::permission_policy::{AuthorizationOutcome, Capability, EffectivePolicy
 use async_trait::async_trait;
 use huginn_core::{
     AgentError, ApprovalDecision, ApprovalPolicy, ApprovalPrompt, ApprovalProvenance,
-    ApprovalRequest, CancellationToken, Result,
+    ApprovalRequest, CancellationToken, Result, WorkspaceIdentity,
 };
 use std::{
     collections::{BTreeSet, HashSet},
@@ -11,11 +11,13 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+type SessionGrantKey = (String, String, PathBuf, WorkspaceIdentity);
+
 pub struct HostPolicy<P: ApprovalPrompt + ?Sized> {
     prompt: Arc<P>,
     allowed: BTreeSet<String>,
     effective_policy: Arc<EffectivePolicy>,
-    session_grants: Arc<Mutex<HashSet<(String, String, PathBuf)>>>,
+    session_grants: Arc<Mutex<HashSet<SessionGrantKey>>>,
 }
 impl<P: ApprovalPrompt + ?Sized> Clone for HostPolicy<P> {
     fn clone(&self) -> Self {
@@ -85,21 +87,17 @@ impl<P: ApprovalPrompt + ?Sized> HostPolicy<P> {
             "native.write_file" | "native.edit_file"
         ) && request.provenance == Some(ApprovalProvenance::NativeFileBuiltin)
             && request.resource.as_ref().is_some_and(|resource| {
-                !resource.sensitive && resource.canonical_path.is_absolute()
+                !resource.sensitive
+                    && resource.canonical_path.is_absolute()
+                    && resource.workspace_identity.is_some()
             });
         let session_eligible = eligible && session_id.is_some();
         if session_eligible {
-            let resource = request
-                .resource
-                .as_ref()
-                .expect("eligibility checks resource");
-            let key = (
-                session_id
-                    .expect("session eligibility checks identity")
-                    .to_owned(),
-                request.action.clone(),
-                resource.canonical_path.clone(),
-            );
+            let key = session_grant_key(
+                session_id.expect("session eligibility checks identity"),
+                request,
+            )
+            .expect("session eligibility checks resource identity");
             if self
                 .session_grants
                 .lock()
@@ -145,9 +143,11 @@ impl<P: ApprovalPrompt + ?Sized> HostPolicy<P> {
                             ApprovalDecision::Reject
                         } else {
                             if decision == ApprovalDecision::ApproveForSession {
-                                let resource = request.resource.as_ref().expect("eligible request has a resource");
                                 self.session_grants.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
-                                    .insert((session_id.expect("session grants require identity").to_owned(), request.action.clone(), resource.canonical_path.clone()));
+                                    .insert(session_grant_key(
+                                        session_id.expect("session grants require identity"),
+                                        request,
+                                    ).expect("eligible requests have workspace identity"));
                             }
                             decision
                         }
@@ -156,6 +156,16 @@ impl<P: ApprovalPrompt + ?Sized> HostPolicy<P> {
             }
         }
     }
+}
+
+fn session_grant_key(session_id: &str, request: &ApprovalRequest) -> Option<SessionGrantKey> {
+    let resource = request.resource.as_ref()?;
+    Some((
+        session_id.to_owned(),
+        request.action.clone(),
+        resource.canonical_path.clone(),
+        resource.workspace_identity?,
+    ))
 }
 
 pub struct SessionPolicy<P: ApprovalPrompt + ?Sized> {

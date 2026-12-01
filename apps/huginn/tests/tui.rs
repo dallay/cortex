@@ -11,6 +11,7 @@ mod wasm_component;
 
 use huginn_core::connections::{ConnectionRecord, ConnectionSettings, ConnectionStore, SecretMode};
 use portable_pty::CommandBuilder;
+use std::os::unix::fs::PermissionsExt;
 use std::{
     io::Write,
     path::Path,
@@ -27,6 +28,7 @@ async fn unavailable_persisted_provider_shows_explicit_component_loading_guidanc
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     let db = data.path().join("sessions.db");
+    private_database_parent(&db);
     let provider_db = db.with_extension("providers.db");
     {
         let store = huginn_runtime::connections::SqliteConnections::open(&provider_db).unwrap();
@@ -93,12 +95,21 @@ async fn unavailable_persisted_provider_shows_explicit_component_loading_guidanc
 }
 
 fn command(workspace: &Path, db: &Path) -> CommandBuilder {
+    private_database_parent(db);
     let mut command = CommandBuilder::new(binary_path::huginn());
     command.args(["--provider", "mock", "--workspace"]);
     command.arg(workspace);
     command.arg("--db");
     command.arg(db);
     command
+}
+
+fn private_database_parent(db: &Path) {
+    std::fs::set_permissions(
+        db.parent().expect("database parent"),
+        std::fs::Permissions::from_mode(0o700),
+    )
+    .expect("temporary database directory must be private");
 }
 
 fn wait_for_screen(pty: &Pty, text: &str, timeout: std::time::Duration) -> bool {
@@ -198,6 +209,7 @@ fn openai_tui_command(
     db: &Path,
     base_url: &str,
 ) -> CommandBuilder {
+    private_database_parent(db);
     let mut command = CommandBuilder::new(binary_path::huginn());
     command.args(["--config"]);
     command.arg(config);
@@ -312,6 +324,7 @@ async fn steering_during_inference_is_injected_at_the_next_step_and_persisted() 
     let workspace = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let db = home.path().join("sessions.db");
+    private_database_parent(&db);
 
     let (first_request_tx, first_request_rx) = oneshot::channel::<Value>();
     let first_request_tx = Arc::new(Mutex::new(Some(first_request_tx)));
@@ -809,6 +822,7 @@ fn first_run_opens_tui_without_configured_model() {
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     let db = data.path().join("sessions.db");
+    private_database_parent(&db);
     let mut command = CommandBuilder::new(binary_path::huginn());
     command.args(["--workspace"]);
     command.arg(workspace.path());
@@ -913,6 +927,7 @@ fn non_tty_default_fails_clearly_and_explicit_line_recovery_works() {
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     let db = data.path().join("sessions.db");
+    private_database_parent(&db);
     let make = || {
         let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));
         command
@@ -952,6 +967,7 @@ fn json_chat_accepts_piped_stdin_without_tty_or_line_mode() {
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     let db = data.path().join("sessions.db");
+    private_database_parent(&db);
     let mut child = Command::new(env!("CARGO_BIN_EXE_huginn"));
     child
         .args(["--provider", "mock", "--workspace"])
@@ -982,11 +998,13 @@ fn provider_onboarding_search_cancel_and_resize_restore_terminal() {
     let home = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
+    let db = data.path().join("sessions.db");
+    private_database_parent(&db);
     let mut command = CommandBuilder::new(binary_path::huginn());
     command.arg("--workspace");
     command.arg(workspace.path());
     command.arg("--db");
-    command.arg(data.path().join("sessions.db"));
+    command.arg(db);
     command.env("HOME", home.path());
     command.env("XDG_CONFIG_HOME", home.path());
     for key in [

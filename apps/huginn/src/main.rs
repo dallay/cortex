@@ -5,7 +5,7 @@ mod terminal;
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use huginn::{
-    config::{Config, ModelReadiness},
+    config::{cortex_home_dir, Config, ModelReadiness},
     resolve_workspace, skill_completion, ui_settings,
 };
 use huginn_application::authorization::HostPolicy;
@@ -549,7 +549,11 @@ async fn main() -> anyhow::Result<()> {
         return auth::login(prepare_config(&cli)?, cli.workspace.clone()).await;
     }
     let config = prepare_config(&cli)?;
-    let sessions = Arc::new(SqliteSessions::open(&config.db)?);
+    let sessions = Arc::new(if config.db == Config::default().db {
+        SqliteSessions::open_managed(&config.db, &cortex_home_dir())?
+    } else {
+        SqliteSessions::open_custom(&config.db)?
+    });
     if list_sessions_if_requested(&cli, &sessions).await? {
         return Ok(());
     }

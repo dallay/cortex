@@ -2514,6 +2514,7 @@ dependencies = [
  "ring",
  "rmcp",
  "rusqlite",
+ "rustix",
  "serde",
  "serde-saphyr",
  "serde_json",
@@ -3308,7 +3309,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "tower",
  "tracing",
  "uuid",
 ]
@@ -3349,6 +3349,7 @@ version = "0.0.1"
 dependencies = [
  "async-trait",
  "chrono",
+ "muninn-core",
  "serde_json",
  "tokio",
 ]

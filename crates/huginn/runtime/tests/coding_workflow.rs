@@ -1,5 +1,7 @@
 #[path = "support/runfiles.rs"]
 mod runfiles;
+#[path = "support/session_storage.rs"]
+mod session_storage;
 
 use async_trait::async_trait;
 use futures::{stream::BoxStream, StreamExt};
@@ -183,6 +185,7 @@ fn fixture_with_shell_timeout(
     db: &std::path::Path,
     shell_timeout_secs: u64,
 ) -> (StandardLoop, Arc<SqliteSessions>) {
+    session_storage::make_db_parent_private(db);
     let sessions = Arc::new(SqliteSessions::open(db).unwrap());
     (
         StandardLoop {
@@ -203,6 +206,7 @@ fn write_invoked_skill(workspace: &std::path::Path, body: &str) {
     std::fs::write(directory.join("SKILL.md"), format!("---\nname: review\ndescription: Review local changes\nallowed-tools: shell\n---\n{body}")).unwrap();
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn steering_received_during_a_final_response_is_requested_in_the_same_turn() {
     let workspace = tempfile::tempdir().unwrap();
@@ -284,6 +288,7 @@ async fn steering_received_during_a_final_response_is_requested_in_the_same_turn
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn context_overflow_compacts_only_prior_history_and_retries_without_replaying_tools() {
     let workspace = tempfile::tempdir().unwrap();
@@ -409,6 +414,7 @@ async fn context_overflow_compacts_only_prior_history_and_retries_without_replay
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn persistent_context_overflow_compacts_only_once() {
     let workspace = tempfile::tempdir().unwrap();
@@ -461,6 +467,7 @@ async fn persistent_context_overflow_compacts_only_once() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn generic_model_errors_do_not_start_compaction() {
     let workspace = tempfile::tempdir().unwrap();
@@ -504,6 +511,7 @@ async fn generic_model_errors_do_not_start_compaction() {
         .any(|event| matches!(event, Event::Compacted { .. })));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn cancellation_during_overflow_summary_preserves_the_summary_boundary() {
     let workspace = tempfile::tempdir().unwrap();
@@ -627,6 +635,7 @@ impl huginn_application::skills::SkillLoader for FailsAfterPreflight {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn explicit_skill_uses_preflight_catalog_after_user_persistence() {
     let workspace = tempfile::tempdir().unwrap();
@@ -688,6 +697,7 @@ async fn explicit_skill_uses_preflight_catalog_after_user_persistence() {
     drop(requests);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn explicit_skill_is_lower_trust_and_cannot_grant_effect_authority_on_resume() {
     let workspace = tempfile::tempdir().unwrap();
@@ -794,6 +804,7 @@ async fn explicit_skill_is_lower_trust_and_cannot_grant_effect_authority_on_resu
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn explicit_skill_failures_leave_model_history_and_effects_untouched() {
     let workspace = tempfile::tempdir().unwrap();
@@ -905,6 +916,7 @@ impl huginn_application::skills::SkillLoader for ActivationRace {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn explicit_skill_revalidation_and_inflight_cancellation_fail_before_turn_start() {
     let workspace = tempfile::tempdir().unwrap();
@@ -942,6 +954,7 @@ async fn explicit_skill_revalidation_and_inflight_cancellation_fail_before_turn_
     assert!(model.requests.lock().unwrap().is_empty());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn operation_scope_survives_tool_continuation_and_is_distinct_per_run() {
     let workspace = tempfile::tempdir().unwrap();
@@ -1007,6 +1020,7 @@ async fn operation_scope_survives_tool_continuation_and_is_distinct_per_run() {
     drop(events);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn approved_edit_and_command_complete_then_session_resumes_without_replay() {
     let workspace = tempfile::tempdir().unwrap();
@@ -1075,6 +1089,7 @@ async fn approved_edit_and_command_complete_then_session_resumes_without_replay(
         .any(|m| m.role == Role::Tool));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn denied_edit_does_not_modify_the_file() {
     let workspace = tempfile::tempdir().unwrap();
@@ -1923,10 +1938,13 @@ fn sse_rejects_oversized_complete_event_before_parsing() {
     assert!(matches!(rest.first(), Some(ModelDelta::Text(t)) if t == "hi"));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn session_lock_and_recovery_prevent_concurrent_or_replayed_effects() {
     let dir = tempfile::tempdir().unwrap();
-    let store = SqliteSessions::open(&dir.path().join("sessions.db")).unwrap();
+    let database = dir.path().join("sessions.db");
+    session_storage::make_db_parent_private(&database);
+    let store = SqliteSessions::open(&database).unwrap();
     let mut session = Session::new(dir.path().canonicalize().unwrap());
     session.interrupted = true;
     assert!(store.lease("../../escape").is_err());
@@ -1986,6 +2004,7 @@ fn recovery_places_missing_tool_results_before_later_user_messages() {
     assert_eq!(session.messages[3].role, Role::User);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn compaction_preserves_history_and_tool_pairs() {
     let workspace = tempfile::tempdir().unwrap();
@@ -2050,6 +2069,7 @@ async fn compaction_preserves_history_and_tool_pairs() {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn cancellation_keeps_an_interrupted_record_and_does_not_execute_tools() {
     let workspace = tempfile::tempdir().unwrap();
@@ -2130,6 +2150,7 @@ fn instruction_errors_name_non_file_and_oversized_targets() {
     assert!(error.to_string().contains("AGENTS.md exceeds 64 KiB"));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn failed_compaction_preserves_original_history_and_stops() {
     let workspace = tempfile::tempdir().unwrap();
@@ -2192,6 +2213,7 @@ async fn shell_timeout_kills_descendants_before_they_can_write() {
     assert!(!workspace.path().join("escaped").exists());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn interruption_during_approved_shell_records_unknown_completion_without_replay() {
     let workspace = tempfile::tempdir().unwrap();
@@ -2245,6 +2267,7 @@ async fn interruption_during_approved_shell_records_unknown_completion_without_r
     assert_eq!(std::fs::read_to_string(marker).unwrap(), "started");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn denied_mcp_call_never_reaches_the_started_server() {
     use huginn_runtime::mcp::{McpClients, ServerConfig};
@@ -2318,6 +2341,7 @@ fn traversal_skips_unix_sockets_and_sse_accepts_mixed_line_endings() {
     assert!(matches!(deltas.last(), Some(ModelDelta::Finished)));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn skills_follow_normal_tool_context_and_warn_on_resume_without_replay() {
     use huginn_application::skills::{SkillCatalogQuery, SkillTool};
@@ -2358,7 +2382,9 @@ async fn skills_follow_normal_tool_context_and_warn_on_resume_without_replay() {
     let loader = Arc::new(FilesystemSkillLoader::new(Some(home.path().into())));
     let tools = Registry::native(2).unwrap();
     tools.insert(Arc::new(SkillTool(loader.clone()))).unwrap();
-    let store = Arc::new(SqliteSessions::open(&workspace.path().join("sessions.db")).unwrap());
+    let database = workspace.path().join("sessions.db");
+    session_storage::make_db_parent_private(&database);
+    let store = Arc::new(SqliteSessions::open(&database).unwrap());
     let (mut engine, _) = fixture(model.clone(), &workspace.path().join("other.db"));
     engine.tools = Arc::new(tools);
     engine.config.skills = Some(loader);
@@ -2436,6 +2462,7 @@ async fn skills_follow_normal_tool_context_and_warn_on_resume_without_replay() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn skill_result_over_turn_budget_preserves_original_complete_tool_pair() {
     use huginn_application::skills::{SkillCatalogQuery, SkillTool};

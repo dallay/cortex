@@ -51,6 +51,9 @@ wasmtime = { version = "=50.0.2", optional = true, default-features = false, fea
 keyring-core = "=1.0.1"
 apple-native-keyring-store = { version = "=1.0.2", features = ["keychain"] }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring-core = "=1.0.1"
 # Keep the keyring store on the workspace-patched CSPRNG implementation.

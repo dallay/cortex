@@ -123,6 +123,7 @@ impl Tool for Switch {
         Ok(PreparedAction {
             approval: None,
             payload: serde_json::json!({}),
+            resource: None,
         })
     }
     async fn execute(&self, _: PreparedAction, _: &ToolContext) -> Result<String> {

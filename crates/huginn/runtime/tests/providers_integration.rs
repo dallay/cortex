@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! Composed loop/manager/HTTP adapter tests; no native credential backend or live service.
 use async_trait::async_trait;
 use axum::{
@@ -30,6 +32,9 @@ use std::{
     time::Duration,
 };
 use tokio::sync::Notify;
+
+#[path = "support/session_storage.rs"]
+mod session_storage;
 
 const SECRETS: [&str; 3] = [
     "loop-sentinel-a-674",
@@ -190,6 +195,7 @@ impl Fixture {
     async fn new(provider: &str, a: Vec<Reply>, b: Vec<Reply>) -> Self {
         let endpoints = [endpoint(a).await, endpoint(b).await];
         let directory = tempfile::tempdir().unwrap();
+        session_storage::make_db_parent_private(&directory.path().join("sessions.db"));
         let access = ConnectionAccess::new(Arc::new(EphemeralSecrets::default()));
         let mut supervisor = Supervisor::default();
         supervisor
@@ -322,6 +328,7 @@ impl Tool for Switch {
         Ok(PreparedAction {
             approval: None,
             payload: json!({}),
+            resource: None,
         })
     }
     async fn execute(&self, _: PreparedAction, _: &ToolContext) -> Result<String> {

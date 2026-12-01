@@ -18,6 +18,7 @@ use futures::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
+    any::Any,
     collections::{BTreeSet, VecDeque},
     path::PathBuf,
     sync::Arc,
@@ -590,6 +591,14 @@ impl Serialize for ApprovalRequest {
 pub struct ApprovalResource {
     pub canonical_path: std::path::PathBuf,
     pub sensitive: bool,
+    #[serde(skip)]
+    pub workspace_identity: Option<WorkspaceIdentity>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WorkspaceIdentity {
+    pub volume: u64,
+    pub file: u64,
 }
 
 /// Runtime-stamped origin. Registration wrappers overwrite any tool-supplied value.
@@ -623,6 +632,63 @@ pub struct ToolContext {
 pub struct PreparedAction {
     pub approval: Option<ApprovalRequest>,
     pub payload: Value,
+    /// Ephemeral, type-erased runtime state. This is never serialized or persisted.
+    pub resource: Option<Box<dyn Any + Send>>,
+}
+impl PreparedAction {
+    pub fn new(approval: Option<ApprovalRequest>, payload: Value) -> Self {
+        Self {
+            approval,
+            payload,
+            resource: None,
+        }
+    }
+
+    pub fn with_resource<T: Any + Send>(mut self, resource: T) -> Self {
+        self.resource = Some(Box::new(resource));
+        self
+    }
+
+    pub fn take_resource<T: Any + Send>(&mut self) -> Option<T> {
+        self.resource
+            .take()?
+            .downcast::<T>()
+            .ok()
+            .map(|resource| *resource)
+    }
+}
+
+#[cfg(test)]
+mod prepared_action_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct DropProbe(Arc<AtomicUsize>);
+
+    impl Drop for DropProbe {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn dropping_prepared_action_drops_its_in_memory_resource() {
+        let drops = Arc::new(AtomicUsize::new(0));
+        let action = PreparedAction::new(None, Value::Null).with_resource(DropProbe(drops.clone()));
+
+        drop(action);
+
+        assert_eq!(drops.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn prepared_action_resource_can_be_taken_without_exposing_its_type() {
+        let mut action =
+            PreparedAction::new(None, Value::Null).with_resource(String::from("state"));
+
+        assert_eq!(action.take_resource::<String>().as_deref(), Some("state"));
+        assert!(action.resource.is_none());
+    }
 }
 #[async_trait]
 pub trait Tool: Send + Sync {

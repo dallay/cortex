@@ -258,6 +258,7 @@ impl huginn_core::Tool for SkillTool {
         Ok(huginn_core::PreparedAction {
             approval: None,
             payload: call.arguments.clone(),
+            resource: None,
         })
     }
     async fn execute(

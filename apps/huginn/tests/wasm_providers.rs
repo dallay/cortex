@@ -1,4 +1,6 @@
 use huginn_core::connections::{ConnectionRecord, ConnectionSettings, ConnectionStore, SecretMode};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{path::Path, process::Command};
 
 #[cfg(feature = "experimental-wasm")]
@@ -35,12 +37,20 @@ async fn seed_selected_provider(root: &Path, endpoint: String) {
     store.save(0, &metadata).await.unwrap();
 }
 
+fn private_data_directory() -> tempfile::TempDir {
+    let directory = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    directory
+}
+
 #[cfg(feature = "experimental-wasm")]
 #[test]
 fn provider_component_is_loaded_before_chat_run_and_resume_interaction() {
     let workspace = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
-    let database = home.path().join("sessions.db");
+    let data = private_data_directory();
+    let database = data.path().join("sessions.db");
 
     for command in [
         vec!["chat"],
@@ -159,22 +169,24 @@ fn provider_component_option_is_rejected_for_auth_login_before_loading() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn persisted_external_provider_is_not_loaded_without_explicit_component() {
     let root = tempfile::tempdir().unwrap();
+    let data = private_data_directory();
     let workspace = root.path().join("workspace");
     std::fs::create_dir(&workspace).unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    seed_selected_provider(root.path(), endpoint).await;
+    seed_selected_provider(data.path(), endpoint).await;
 
     let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_huginn"))
         .env("HOME", root.path())
         .args(["--workspace"])
         .arg(&workspace)
         .args(["--db"])
-        .arg(root.path().join("sessions.db"))
+        .arg(data.path().join("sessions.db"))
         .args(["--json", "run", "prompt"])
         .output()
         .await
@@ -198,6 +210,7 @@ async fn persisted_external_provider_is_not_loaded_without_explicit_component() 
 }
 
 #[cfg(feature = "experimental-wasm")]
+#[cfg(unix)]
 #[tokio::test]
 async fn explicit_component_restores_persisted_provider_for_run_and_resume() {
     use axum::{routing::post, Router};
@@ -207,6 +220,7 @@ async fn explicit_component_restores_persisted_provider_for_run_and_resume() {
     };
 
     let root = tempfile::tempdir().unwrap();
+    let data = private_data_directory();
     let workspace = root.path().join("workspace");
     std::fs::create_dir(&workspace).unwrap();
     std::fs::write(root.path().join("config.toml"), "timeout_secs = 2\n").unwrap();
@@ -231,9 +245,9 @@ async fn explicit_component_restores_persisted_provider_for_run_and_resume() {
     let server = tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
-    seed_selected_provider(root.path(), endpoint).await;
+    seed_selected_provider(data.path(), endpoint).await;
     let component = wasm_component::provider_component_variant("stream-basic");
-    let database = root.path().join("sessions.db");
+    let database = data.path().join("sessions.db");
     let common = || {
         let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_huginn"));
         command
@@ -278,6 +292,7 @@ async fn explicit_component_restores_persisted_provider_for_run_and_resume() {
 }
 
 #[cfg(feature = "experimental-wasm")]
+#[cfg(unix)]
 #[tokio::test]
 async fn explicit_static_configuration_wins_over_persisted_external_provider() {
     use axum::{http::HeaderMap, routing::post, Json, Router};
@@ -285,6 +300,7 @@ async fn explicit_static_configuration_wins_over_persisted_external_provider() {
     use std::sync::{Arc, Mutex};
 
     let root = tempfile::tempdir().unwrap();
+    let data = private_data_directory();
     let workspace = root.path().join("workspace");
     std::fs::create_dir(&workspace).unwrap();
     std::fs::write(
@@ -295,7 +311,7 @@ async fn explicit_static_configuration_wins_over_persisted_external_provider() {
     let dynamic_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     dynamic_listener.set_nonblocking(true).unwrap();
     seed_selected_provider(
-        root.path(),
+        data.path(),
         format!("http://{}", dynamic_listener.local_addr().unwrap()),
     )
     .await;
@@ -338,7 +354,7 @@ async fn explicit_static_configuration_wins_over_persisted_external_provider() {
         .args(["--workspace"])
         .arg(&workspace)
         .args(["--db"])
-        .arg(root.path().join("sessions.db"))
+        .arg(data.path().join("sessions.db"))
         .args(["--provider", "openai", "--base-url"])
         .arg(&static_endpoint)
         .args(["--model", "static-model", "--experimental-wasm-provider"])

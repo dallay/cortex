@@ -301,6 +301,7 @@ impl Tool for ExternalTool {
         Ok(PreparedAction {
             approval: None,
             payload: call.arguments.clone(),
+            resource: None,
         })
     }
 

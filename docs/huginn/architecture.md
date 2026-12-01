@@ -517,11 +517,17 @@ mutations use `native.write_file` or `native.edit_file`; shell execution uses
 explicit one-invocation grant. The policy passes its allowed decisions to the
 presentation prompt; the presentation cannot add decisions. Current policy
 offers `ApproveForSession` only for runtime-verified native `write_file` and
-`edit_file` builtins with an exact canonical workspace path that is not sensitive.
-The volatile grant matches only the exact action and path. Runtime registration
-overwrites tool-supplied resource and provenance metadata; public plugin registration
-cannot receive native-builtin provenance. Provenance is in-memory only and is omitted
-from serialized approval history. Sensitive canonical resource identities remain
+`edit_file` builtins with an exact canonical workspace path that is not sensitive
+and a stable identity for the prepared workspace. The volatile grant matches only
+the exact action, path and workspace identity. Runtime registration derives the
+approval resource from the same opened workspace capability used to prepare the
+operation, and rejects a replaced workspace before approval or execution. If a
+platform cannot provide a stable identity, policy offers one-time approval but not
+session approval. Workspace identity is runtime-only and omitted from serialized
+approval history. Runtime registration overwrites tool-supplied resource and
+provenance metadata; public plugin registration cannot receive native-builtin
+provenance. Provenance is in-memory only and is omitted from serialized approval
+history. Sensitive canonical resource identities remain
 available to the live authorization flow but are omitted from serialized approval
 history; non-sensitive canonical paths remain available for historical traces.
 Approval previews are serialized only when the request has a resource explicitly

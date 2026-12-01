@@ -38,6 +38,9 @@ use std::{
     time::Duration,
 };
 
+#[path = "support/session_storage.rs"]
+mod session_storage;
+
 const A: &str = "d674-connection-a-secret-never-public";
 const B: &str = "d674-connection-b-secret-never-public";
 
@@ -554,6 +557,7 @@ async fn assert_surfaces(h: &Harness, root: &std::path::Path) {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn ui_two_connections_select_switch_pin_revoke_and_persist_without_secret_leaks() {
     let root = tempfile::tempdir().unwrap();
@@ -658,7 +662,9 @@ async fn ui_two_connections_select_switch_pin_revoke_and_persist_without_secret_
     h.session
         .messages
         .push(Message::text(Role::Assistant, "answer-b"));
-    SqliteSessions::open(&root.path().join("sessions.db"))
+    let database = root.path().join("sessions.db");
+    session_storage::make_db_parent_private(&database);
+    SqliteSessions::open(&database)
         .unwrap()
         .save(&h.session)
         .await
