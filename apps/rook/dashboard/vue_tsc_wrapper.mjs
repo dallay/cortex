@@ -13,7 +13,9 @@ const vueTscBin = join(
 	"vue-tsc.js",
 );
 
-const child = spawn("node", [vueTscBin, ...process.argv.slice(2)], {
+// Use the absolute path of the current Node binary instead of resolving
+// "node" through PATH (Sonar javascript:S4036).
+const child = spawn(process.execPath, [vueTscBin, ...process.argv.slice(2)], {
 	stdio: "inherit",
 	cwd: __dirname,
 });

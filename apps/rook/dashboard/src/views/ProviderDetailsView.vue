@@ -54,7 +54,7 @@ watch(
   [providerKindParam, descriptorsLoading, descriptorsError],
   ([value]) => {
     if (value === null && catalog.value.length && !descriptorsLoading.value && !descriptorsError.value) {
-      router.replace("/providers");
+      void router.replace("/providers");
     }
   },
   {immediate: true},
@@ -76,9 +76,9 @@ const {providers, loading, error, fetch, test, update, remove, refreshOAuth} =
 const {modelsByProvider, fetch: fetchModels} = useAvailableModels();
 
 onMounted(() => {
-  fetchDescriptors();
-  fetch();
-  fetchModels();
+  void fetchDescriptors();
+  void fetch();
+  void fetchModels();
 });
 
 const connectionIdsForKind = computed(() => {
@@ -193,7 +193,7 @@ function closeProviderDialog() {
   addDialogOpen.value = false;
   editDialogOpen.value = false;
   editingId.value = null;
-  fetch();
+  void fetch();
 }
 
 function onCodexLinked() {
