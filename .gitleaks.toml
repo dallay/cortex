@@ -211,6 +211,13 @@ regexes = [
   '''(?i)^token\s*:\s*"csrf-from-login-body$''',
 ]
 
+[[rules.allowlists]]
+description = "Synthetic bearer token in Muninn bridge context tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^crates/muninn/bridge/tests/context\.rs$''']
+regexes = ['''(?i)^token\s*=\s*"synthetic-bridge-token-123$''']
+
 [[rules]]
 id = "openai_gcp_hf_api_key"
 description = "OpenAI/GCP/Hugging Face API Key pattern"
