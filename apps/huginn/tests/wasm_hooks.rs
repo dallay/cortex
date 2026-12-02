@@ -3,6 +3,8 @@
 use serde_json::{json, Value};
 use std::process::Command;
 
+#[path = "support/session_storage.rs"]
+mod session_storage;
 #[path = "../../../crates/huginn/runtime/tests/support/wasm_component.rs"]
 mod wasm_component;
 
@@ -47,6 +49,8 @@ fn explicit_wasm_tool_hook_blocks_effect_before_approval() {
     let workspace = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let marker = workspace.path().join("must-not-be-created");
+    let database = home.path().join("sessions.db");
+    session_storage::make_db_parent_private(&database);
     let component = wasm_component::hook_component();
     let prompt = format!(
         "huginn-mock: shell {}",
@@ -58,7 +62,7 @@ fn explicit_wasm_tool_hook_blocks_effect_before_approval() {
         .args(["--provider", "mock", "--json", "--workspace"])
         .arg(workspace.path())
         .args(["--db"])
-        .arg(home.path().join("sessions.db"))
+        .arg(&database)
         .args(["--experimental-wasm-tool-hook"])
         .arg(component)
         .args(["--allow", "native.shell", "run"])
