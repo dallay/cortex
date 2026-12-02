@@ -137,7 +137,7 @@ impl ProviderRepositoryPort for SqliteProviderRepository {
     }
 
     async fn create(&self, conn_model: &ProviderConnection) -> Result<(), RepositoryError> {
-        validate_connection_payload(conn_model)?;
+        let models_json = encode_connection_models(conn_model)?;
 
         let mut conn = self.lock()?;
         let tx = conn.transaction().map_err(db_error)?;
@@ -159,8 +159,11 @@ impl ProviderRepositoryPort for SqliteProviderRepository {
             return Err(duplicate_connection(conn_model));
         }
 
-        tx.execute(INSERT_PROVIDER_CONNECTION, provider_params(conn_model))
-            .map_err(db_error)?;
+        tx.execute(
+            INSERT_PROVIDER_CONNECTION,
+            provider_params(conn_model, models_json),
+        )
+        .map_err(db_error)?;
         tx.commit().map_err(db_error)
     }
 
@@ -169,7 +172,7 @@ impl ProviderRepositoryPort for SqliteProviderRepository {
         conn_model: &ProviderConnection,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<(), RepositoryError> {
-        validate_connection_payload(conn_model)?;
+        let models_json = encode_connection_models(conn_model)?;
 
         let mut conn = self.lock()?;
         let tx = conn.transaction().map_err(db_error)?;
@@ -179,7 +182,7 @@ impl ProviderRepositoryPort for SqliteProviderRepository {
         let rows = tx
             .execute(
                 UPDATE_PROVIDER_CONNECTION,
-                update_params(conn_model, expected_updated_at),
+                update_params(conn_model, models_json, expected_updated_at),
             )
             .map_err(|error| update_error(error, conn_model))?;
 
@@ -219,6 +222,9 @@ impl ProviderRepositoryPort for SqliteProviderRepository {
         Ok(())
     }
 }
+
+const MAX_MODELS_JSON_BYTES: usize = 1024 * 1024;
+const MODELS_JSON_SIZE_ERROR: &str = "supported_models JSON exceeds size limit";
 
 const SELECT_PROVIDER_CONNECTIONS: &str = "
     SELECT id, provider_kind, provider_runtime_id, name, auth_type,
@@ -293,8 +299,9 @@ const UPDATE_PROVIDER_CONNECTION: &str = "
 
 fn provider_params(
     conn: &ProviderConnection,
+    models_json: String,
 ) -> rusqlite::ParamsFromIter<Vec<rusqlite::types::Value>> {
-    let mut values = common_values(conn);
+    let mut values = common_values(conn, models_json);
     values.push(conn.created_at.to_rfc3339().into());
     values.push(conn.updated_at.to_rfc3339().into());
     values.push(conn.adapter_revision.into());
@@ -303,9 +310,10 @@ fn provider_params(
 
 fn update_params(
     conn: &ProviderConnection,
+    models_json: String,
     expected_updated_at: DateTime<Utc>,
 ) -> rusqlite::ParamsFromIter<Vec<rusqlite::types::Value>> {
-    let mut values = common_values(conn);
+    let mut values = common_values(conn, models_json);
     values.push(conn.created_at.to_rfc3339().into());
     values.push(conn.updated_at.to_rfc3339().into());
     values.push(conn.adapter_revision.into());
@@ -335,7 +343,7 @@ fn has_duplicate_name(
     Ok(false)
 }
 
-fn common_values(conn: &ProviderConnection) -> Vec<rusqlite::types::Value> {
+fn common_values(conn: &ProviderConnection, models_json: String) -> Vec<rusqlite::types::Value> {
     vec![
         conn.id.to_string().into(),
         conn.provider.as_str().to_string().into(),
@@ -358,9 +366,7 @@ fn common_values(conn: &ProviderConnection) -> Vec<rusqlite::types::Value> {
         f64::from(conn.config.quota_window_thresholds.error).into(),
         optional_string(conn.config.default_model.as_ref().map(ToString::to_string)),
         optional_string(conn.config.base_url.as_ref().map(ToString::to_string)),
-        serde_json::to_string(&conn.config.supported_models)
-            .expect("serializing a vector of model ids cannot fail")
-            .into(),
+        models_json.into(),
         match conn.config.api_format {
             Some(rook_core::ApiFormat::Anthropic) => "anthropic",
             Some(rook_core::ApiFormat::OpenAI) => "openai",
@@ -389,17 +395,16 @@ fn optional_string(value: Option<String>) -> rusqlite::types::Value {
     value.map_or(rusqlite::types::Value::Null, Into::into)
 }
 
-fn validate_connection_payload(conn: &ProviderConnection) -> Result<(), RepositoryError> {
+fn encode_connection_models(conn: &ProviderConnection) -> Result<String, RepositoryError> {
     validate_credential_shape(conn)?;
-    const MAX_MODELS_JSON_BYTES: usize = 1024 * 1024;
     let serialized = serde_json::to_string(&conn.config.supported_models)
         .map_err(|e| RepositoryError::Database(e.to_string()))?;
     if serialized.len() > MAX_MODELS_JSON_BYTES {
         return Err(RepositoryError::Database(
-            "supported_models JSON exceeds size limit".to_string(),
+            MODELS_JSON_SIZE_ERROR.to_string(),
         ));
     }
-    Ok(())
+    Ok(serialized)
 }
 
 fn validate_credential_shape(conn: &ProviderConnection) -> Result<(), RepositoryError> {
@@ -492,9 +497,8 @@ fn row_to_connection(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProviderConnec
             base_url: row.get("base_url")?,
             supported_models: {
                 let raw_models: String = row.get("supported_models")?;
-                const MAX_MODELS_JSON_BYTES: usize = 1024 * 1024;
                 if raw_models.len() > MAX_MODELS_JSON_BYTES {
-                    return Err(invalid_data("supported_models JSON exceeds size limit"));
+                    return Err(invalid_data(MODELS_JSON_SIZE_ERROR));
                 }
                 serde_json::from_str(&raw_models)
                     .map_err(|_| invalid_data("invalid supported_models"))?

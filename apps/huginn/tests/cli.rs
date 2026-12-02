@@ -4,16 +4,21 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use huginn_core::{complete_turn_ends, Event, SessionStore, TurnId};
+use huginn_runtime::sessions::SqliteSessions;
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 
 #[path = "support/binary_path.rs"]
 mod binary_path;
+#[path = "support/session_storage.rs"]
+mod session_storage;
 
 /// Build the `huginn` binary command for tests. The argument list mirrors the
 /// harness used by the first CLI integration tests; the chat subcommand is the
 /// default and does not need to be passed explicitly when the prompt is the
 /// only positional argument.
 fn huginn_command(workspace: &Path, db: &Path) -> Command {
+    make_db_parent_private(db);
     let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));
     command
         .arg("--provider")
@@ -24,6 +29,10 @@ fn huginn_command(workspace: &Path, db: &Path) -> Command {
         .arg(db)
         .arg("--json");
     command
+}
+
+fn make_db_parent_private(db: &Path) {
+    session_storage::make_db_parent_private(db);
 }
 
 #[test]
@@ -53,6 +62,7 @@ fn auth_login_is_discoverable_and_rejects_piped_input_without_creating_storage()
     assert!(!db.parent().unwrap().exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn json_read_only_turn_lists_and_resumes_a_session() {
     let workspace = tempfile::tempdir().unwrap();
@@ -93,6 +103,229 @@ fn json_read_only_turn_lists_and_resumes_a_session() {
     assert_eq!(doctor["rook_compatibility"], "unsupported");
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn branch_creates_a_new_session_without_model_configuration() {
+    let workspace = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let db = data.path().join("sessions.db");
+    std::fs::write(workspace.path().join("hello.txt"), "hello").unwrap();
+
+    let mut create = huginn_command(workspace.path(), &db);
+    create.args(["run", "list files"]);
+    let created = create.output().unwrap();
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+
+    let mut list = huginn_command(workspace.path(), &db);
+    list.arg("sessions");
+    let listed = list.output().unwrap();
+    assert!(listed.status.success());
+    let source: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let source_id = source["id"].as_str().unwrap();
+    let sessions = SqliteSessions::open(&db).unwrap();
+    let source_before = sessions.load(source_id).await.unwrap();
+    let original_tool_events = source_before
+        .events
+        .iter()
+        .filter(|event| matches!(event, huginn_core::Event::ToolStarted { .. }))
+        .count();
+    assert!(original_tool_events > 0);
+
+    make_db_parent_private(&db);
+    let branch = Command::new(env!("CARGO_BIN_EXE_huginn"))
+        .arg("--db")
+        .arg(&db)
+        .arg("branch")
+        .arg(source_id)
+        .env_remove("HUGINN_BASE_URL")
+        .env_remove("HUGINN_MODEL")
+        .env_remove("HUGINN_API_KEY")
+        .env_remove("AGENT_BASE_URL")
+        .env_remove("AGENT_MODEL")
+        .env_remove("AGENT_API_KEY")
+        .output()
+        .unwrap();
+
+    assert!(
+        branch.status.success(),
+        "{}",
+        String::from_utf8_lossy(&branch.stderr)
+    );
+    let branch_id = String::from_utf8(branch.stdout).unwrap();
+    let branch_id = branch_id.trim();
+    assert!(!branch_id.is_empty());
+    assert_ne!(branch_id, source_id);
+
+    let branch_session = sessions.load(branch_id).await.unwrap();
+    let branch_value = serde_json::to_value(&branch_session).unwrap();
+    assert_eq!(branch_value["parent_id"], source_id);
+    assert_eq!(branch_value["forked_at_turn"], source_before.turn_seq);
+    assert_eq!(
+        serde_json::to_value(&branch_session.messages).unwrap(),
+        serde_json::to_value(&source_before.messages).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_value(&branch_session.events).unwrap(),
+        serde_json::to_value(&source_before.events).unwrap()
+    );
+    assert_eq!(branch_session.summary, source_before.summary);
+    assert_eq!(
+        branch_session.summary_through,
+        source_before.summary_through
+    );
+    assert_eq!(branch_session.turn_seq, source_before.turn_seq);
+
+    let mut list_branches = huginn_command(workspace.path(), &db);
+    list_branches.arg("sessions");
+    let listed = list_branches.output().unwrap();
+    assert!(listed.status.success());
+    let sessions_info: Vec<serde_json::Value> = String::from_utf8(listed.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(sessions_info.len(), 2);
+    assert!(sessions_info
+        .iter()
+        .any(|info| { info["id"] == branch_id && info["parent_id"] == source_id }));
+
+    let mut resume_branch = huginn_command(workspace.path(), &db);
+    resume_branch.args(["resume", branch_id, "--prompt", "continue from branch"]);
+    let resumed = resume_branch.output().unwrap();
+    assert!(
+        resumed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&resumed.stderr)
+    );
+    let branch_after_resume = sessions.load(branch_id).await.unwrap();
+    assert_eq!(
+        branch_after_resume
+            .events
+            .iter()
+            .filter(|event| matches!(event, huginn_core::Event::ToolStarted { .. }))
+            .count(),
+        original_tool_events,
+        "resuming a branch must not replay prior tool calls"
+    );
+    let source_after = sessions.load(source_id).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(source_after).unwrap(),
+        serde_json::to_value(source_before).unwrap(),
+        "branching and resuming its child must not mutate the source"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn branch_at_turn_excludes_later_history_and_can_be_resumed() {
+    let workspace = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    std::fs::write(workspace.path().join("hello.txt"), "hello").unwrap();
+    let db = data.path().join("sessions.db");
+
+    let mut create = huginn_command(workspace.path(), &db);
+    create.args(["run", "list files"]);
+    let created = create.output().unwrap();
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+    let mut list = huginn_command(workspace.path(), &db);
+    list.arg("sessions");
+    let listed = list.output().unwrap();
+    let source_info: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let source_id = source_info["id"].as_str().unwrap();
+
+    let mut continue_source = huginn_command(workspace.path(), &db);
+    continue_source.args(["resume", source_id, "--prompt", "second completed turn"]);
+    let continued = continue_source.output().unwrap();
+    assert!(
+        continued.status.success(),
+        "{}",
+        String::from_utf8_lossy(&continued.stderr)
+    );
+
+    let sessions = SqliteSessions::open(&db).unwrap();
+    let source_before = sessions.load(source_id).await.unwrap();
+    let turn_ends = complete_turn_ends(&source_before.messages, 0);
+    assert_eq!(turn_ends.len(), 2);
+    let first_finish = source_before
+        .events
+        .iter()
+        .position(|event| matches!(event, Event::TurnFinished { turn: TurnId(1) }))
+        .unwrap()
+        + 1;
+
+    make_db_parent_private(&db);
+    let branch = Command::new(env!("CARGO_BIN_EXE_huginn"))
+        .arg("--db")
+        .arg(&db)
+        .args(["branch", source_id, "--turn", "1"])
+        .env_remove("HUGINN_BASE_URL")
+        .env_remove("HUGINN_MODEL")
+        .env_remove("HUGINN_API_KEY")
+        .env_remove("AGENT_BASE_URL")
+        .env_remove("AGENT_MODEL")
+        .env_remove("AGENT_API_KEY")
+        .output()
+        .unwrap();
+    assert!(
+        branch.status.success(),
+        "{}",
+        String::from_utf8_lossy(&branch.stderr)
+    );
+    let branch_id = String::from_utf8(branch.stdout).unwrap();
+    let branch_id = branch_id.trim();
+    let branch_session = sessions.load(branch_id).await.unwrap();
+
+    assert_eq!(branch_session.forked_at_turn, Some(1));
+    assert_eq!(branch_session.turn_seq, 1);
+    assert_eq!(branch_session.messages.len(), turn_ends[0]);
+    assert_eq!(branch_session.events.len(), first_finish);
+    assert_eq!(
+        serde_json::to_value(&branch_session.messages).unwrap(),
+        serde_json::to_value(&source_before.messages[..turn_ends[0]]).unwrap()
+    );
+    assert_eq!(
+        serde_json::to_value(&branch_session.events).unwrap(),
+        serde_json::to_value(&source_before.events[..first_finish]).unwrap()
+    );
+    let copied_tool_events = branch_session
+        .events
+        .iter()
+        .filter(|event| matches!(event, Event::ToolStarted { .. }))
+        .count();
+    assert_eq!(
+        serde_json::to_value(sessions.load(source_id).await.unwrap()).unwrap(),
+        serde_json::to_value(source_before).unwrap()
+    );
+
+    let mut resume_branch = huginn_command(workspace.path(), &db);
+    resume_branch.args(["resume", branch_id, "--prompt", "continue from first turn"]);
+    let resumed = resume_branch.output().unwrap();
+    assert!(
+        resumed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&resumed.stderr)
+    );
+    let branch_after_resume = sessions.load(branch_id).await.unwrap();
+    assert_eq!(
+        branch_after_resume
+            .events
+            .iter()
+            .filter(|event| matches!(event, Event::ToolStarted { .. }))
+            .count(),
+        copied_tool_events,
+        "resuming a historical branch must not repeat prior tool effects"
+    );
+}
+
+#[cfg(unix)]
 #[test]
 fn resume_rejects_a_different_workspace_before_running_the_prompt() {
     let saved_workspace = tempfile::tempdir().unwrap();
@@ -129,11 +362,13 @@ fn resume_rejects_a_different_workspace_before_running_the_prompt() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn run_without_model_fails_with_configuration_guidance() {
     let home = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
+    make_db_parent_private(&data.path().join("sessions.db"));
     let output = Command::new(env!("CARGO_BIN_EXE_huginn"))
         .args(["--workspace"])
         .arg(workspace.path())
@@ -156,11 +391,13 @@ fn run_without_model_fails_with_configuration_guidance() {
     assert!(stderr.contains("HUGINN_BASE_URL"), "got: {stderr}");
 }
 
+#[cfg(unix)]
 #[test]
 fn doctor_reports_unconfigured_without_api_key_or_network() {
     let home = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
+    make_db_parent_private(&data.path().join("sessions.db"));
     let output = Command::new(env!("CARGO_BIN_EXE_huginn"))
         .args(["--workspace"])
         .arg(workspace.path())
@@ -187,6 +424,7 @@ fn doctor_reports_unconfigured_without_api_key_or_network() {
     assert_eq!(report["api_key_resolved"], false);
 }
 
+#[cfg(unix)]
 #[test]
 fn invalid_runtime_config_fails_before_database_creation() {
     let config_dir = tempfile::tempdir().unwrap();
@@ -194,6 +432,7 @@ fn invalid_runtime_config_fails_before_database_creation() {
     let config = config_dir.path().join("invalid.toml");
     std::fs::write(&config, "provider = \"openai\"\n").unwrap();
     let db = data.path().join("sessions.db");
+    make_db_parent_private(&db);
     let invoke = |subcommand: &str| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));
         command
@@ -227,6 +466,7 @@ fn invalid_runtime_config_fails_before_database_creation() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn run_mode_forwards_compact_as_a_regular_prompt() {
     let workspace = tempfile::tempdir().unwrap();
@@ -257,6 +497,7 @@ struct PtyRun {
 /// no shell quoting, and the script is parameterised by an iterator of lines
 /// so the tests can express their intent clearly.
 fn run_chat_with_pty(workspace: &Path, db: &Path, script: &[&str]) -> PtyRun {
+    make_db_parent_private(db);
     let pty_system = native_pty_system();
     let pair = pty_system
         .openpty(PtySize {
@@ -377,6 +618,7 @@ fn run_chat_with_pty(workspace: &Path, db: &Path, script: &[&str]) -> PtyRun {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn chat_compact_emits_ndjson_event_after_confirmation() {
     let workspace = tempfile::tempdir().unwrap();
@@ -395,6 +637,7 @@ fn chat_compact_emits_ndjson_event_after_confirmation() {
     assert!(output.contains("\"through\":2"), "transcript:\n{output}");
 }
 
+#[cfg(unix)]
 #[test]
 fn chat_compact_decline_emits_no_compacted_event() {
     let workspace = tempfile::tempdir().unwrap();

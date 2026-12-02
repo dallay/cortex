@@ -1,0 +1,16 @@
+[package]
+name = "huginn-provider-bindings"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[features]
+component-import = []
+extra-export = []
+version-2 = []
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = { version = "=0.63.0", default-features = false, features = ["macros", "realloc", "std"] }
+
+[lints]
+workspace = true

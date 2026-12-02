@@ -84,6 +84,7 @@ impl Tool for CallbackTool {
         Ok(PreparedAction {
             approval: None,
             payload: serde_json::json!({}),
+            resource: None,
         })
     }
     async fn execute(&self, _: PreparedAction, _: &ToolContext) -> Result<String> {
@@ -712,6 +713,7 @@ impl Tool for SwitchTool {
         Ok(PreparedAction {
             approval: None,
             payload: serde_json::json!({}),
+            resource: None,
         })
     }
     async fn execute(&self, _: PreparedAction, _: &ToolContext) -> Result<String> {

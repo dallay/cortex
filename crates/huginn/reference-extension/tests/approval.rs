@@ -36,6 +36,7 @@ impl Tool for ApprovalTool {
                 provenance: None,
             }),
             payload: serde_json::json!({}),
+            resource: None,
         })
     }
 

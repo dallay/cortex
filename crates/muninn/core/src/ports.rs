@@ -1051,8 +1051,14 @@ pub trait LongTermStore: Send + Sync {
     }
 
     /// Supersesión explícita bajo el mismo protocolo que write_preference.
+    /// Ambos extremos deben pertenecer a `user_identifier`.
     /// La capacidad atómica exige implementar ambas operaciones.
-    async fn supersede_preference_atomic(&self, _old_id: Uuid, _new_id: Uuid) -> MemoryResult<()> {
+    async fn supersede_preference_atomic(
+        &self,
+        _user_identifier: &str,
+        _old_id: Uuid,
+        _new_id: Uuid,
+    ) -> MemoryResult<()> {
         Err(MemoryError::NotSupported(
             "atomic preference supersession".into(),
         ))
@@ -1094,8 +1100,13 @@ pub trait LongTermStore: Send + Sync {
     }
 
     /// `(:Preference)-[:SUPERSEDED_BY]->(:Preference)` and `valid_until` on the
-    /// old preference, exactly once; repeating the call is a no-op.
-    async fn supersede_preference(&self, old_id: Uuid, new_id: Uuid) -> MemoryResult<()>;
+    /// old preference, exactly once; both endpoints must belong to the owner.
+    async fn supersede_preference(
+        &self,
+        user_identifier: &str,
+        old_id: Uuid,
+        new_id: Uuid,
+    ) -> MemoryResult<()>;
 
     /// Preferences linked to a user, most recent first; `active_only` hides the
     /// ones already superseded.

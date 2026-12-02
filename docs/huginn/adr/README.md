@@ -35,6 +35,9 @@ living documentation treat Huginn as the canonical name.
 | [ADR-0015](0015-separate-product-releases-from-cargo-publishing.md) | Separate product releases from Cargo publishing                 | Accepted; Huginn's publication remains conditioned on product acceptance                                                                       |
 | [ADR-0016](0016-restrict-only-tool-hooks.md)                        | Restrict-only tool hooks                                        | Proposed; complements ADR-0007 and ADR-0013 without ceding approval authority                                                                  |
 | [ADR-0018](0018-macos-run-shell-seatbelt-isolation.md)              | Mandatory Seatbelt isolation for macOS shell commands           | Accepted for implementation; verification scope and deprecation risk are recorded in the ADR                                                   |
+| [ADR-0019](0019-session-branch-snapshots.md)                        | Fork complete session turns as independent snapshots             | Accepted; historical cuts require aligned message and event boundaries                                                                         |
+| [ADR-0020](0020-context-overflow-recovery.md)                        | One-shot recovery for structured context overflow               | Accepted; only an explicit structured overflow code triggers compaction and retry                                                              |
+| [ADR-0021](0021-external-wasm-provider-adapters.md)                 | Adaptadores experimentales de providers WASM externos            | Accepted; carga explícita, sin imports y con codecs controlados por el host; la compilación conserva CPU sin límite temporal                     |
 
 ## Record format
 

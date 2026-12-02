@@ -74,7 +74,7 @@ rust_test(
 rust_test(
     name = "cli",
     crate_name = "cli",
-    srcs = ["tests/cli.rs", "tests/support/binary_path.rs"],
+    srcs = ["tests/cli.rs", "tests/support/binary_path.rs", "tests/support/session_storage.rs"],
     edition = crate_edition(),
     deps = ["//crates/huginn/application:huginn_application", "//crates/huginn/core:huginn_core", "//crates/huginn/plugin-api:huginn_plugin_api", "//crates/huginn/presentation:huginn_presentation", "//crates/huginn/reference-extension:huginn_reference_extension", "//crates/huginn/runtime:huginn_runtime", ":huginn", ":huginn_bin"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
@@ -138,7 +138,7 @@ rust_test(
 rust_test(
     name = "providers_flow",
     crate_name = "providers_flow",
-    srcs = ["tests/providers_flow.rs"],
+    srcs = ["tests/providers_flow.rs", "tests/support/session_storage.rs"],
     edition = crate_edition(),
     deps = ["//crates/huginn/application:huginn_application", "//crates/huginn/core:huginn_core", "//crates/huginn/plugin-api:huginn_plugin_api", "//crates/huginn/presentation:huginn_presentation", "//crates/huginn/reference-extension:huginn_reference_extension", "//crates/huginn/runtime:huginn_runtime", ":huginn"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
@@ -213,6 +213,7 @@ rust_test(
     crate_name = "tui",
     srcs = [
         "//crates/huginn/presentation:tests/support/pty.rs",
+        "//crates/huginn/runtime:tests/support/wasm_component.rs",
         "tests/support/binary_path.rs",
         "tests/tui.rs",
     ],
@@ -233,9 +234,54 @@ rust_test(
 )
 
 rust_test(
+    name = "wasm_hooks",
+    crate_name = "wasm_hooks",
+    srcs = [
+        "//crates/huginn/runtime:tests/support/wasm_component.rs",
+        "tests/support/session_storage.rs",
+        "tests/wasm_hooks.rs",
+    ],
+    edition = crate_edition(),
+    deps = ["//crates/huginn/application:huginn_application", "//crates/huginn/core:huginn_core", "//crates/huginn/plugin-api:huginn_plugin_api", "//crates/huginn/presentation:huginn_presentation", "//crates/huginn/reference-extension:huginn_reference_extension", "//crates/huginn/runtime:huginn_runtime", ":huginn", ":huginn_bin"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+    env = {"CARGO_BIN_EXE_huginn": "$(execpath :huginn_bin)"},
+    rustc_env = {"CARGO_BIN_EXE_huginn": "apps/huginn/huginn_bin"},
+)
+
+rust_test(
     name = "wasm_outline",
     crate_name = "wasm_outline",
-    srcs = ["//crates/huginn/runtime:tests/support/wasm_component.rs", "tests/wasm_outline.rs"],
+    srcs = [
+        "//crates/huginn/runtime:tests/support/wasm_component.rs",
+        "tests/support/session_storage.rs",
+        "tests/wasm_outline.rs",
+    ],
+    edition = crate_edition(),
+    deps = ["//crates/huginn/application:huginn_application", "//crates/huginn/core:huginn_core", "//crates/huginn/plugin-api:huginn_plugin_api", "//crates/huginn/presentation:huginn_presentation", "//crates/huginn/reference-extension:huginn_reference_extension", "//crates/huginn/runtime:huginn_runtime", ":huginn", ":huginn_bin"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+    env = {"CARGO_BIN_EXE_huginn": "$(execpath :huginn_bin)"},
+    rustc_env = {"CARGO_BIN_EXE_huginn": "apps/huginn/huginn_bin"},
+)
+
+rust_test(
+    name = "wasm_providers",
+    crate_name = "wasm_providers",
+    srcs = ["//crates/huginn/runtime:tests/support/wasm_component.rs", "tests/wasm_providers.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/huginn/application:huginn_application", "//crates/huginn/core:huginn_core", "//crates/huginn/plugin-api:huginn_plugin_api", "//crates/huginn/presentation:huginn_presentation", "//crates/huginn/reference-extension:huginn_reference_extension", "//crates/huginn/runtime:huginn_runtime", ":huginn", ":huginn_bin"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+    env = {"CARGO_BIN_EXE_huginn": "$(execpath :huginn_bin)"},
+    rustc_env = {"CARGO_BIN_EXE_huginn": "apps/huginn/huginn_bin"},
+)
+
+rust_test(
+    name = "wasm_tools",
+    crate_name = "wasm_tools",
+    srcs = [
+        "//crates/huginn/runtime:tests/support/wasm_component.rs",
+        "tests/support/session_storage.rs",
+        "tests/wasm_tools.rs",
+    ],
     edition = crate_edition(),
     deps = ["//crates/huginn/application:huginn_application", "//crates/huginn/core:huginn_core", "//crates/huginn/plugin-api:huginn_plugin_api", "//crates/huginn/presentation:huginn_presentation", "//crates/huginn/reference-extension:huginn_reference_extension", "//crates/huginn/runtime:huginn_runtime", ":huginn", ":huginn_bin"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),

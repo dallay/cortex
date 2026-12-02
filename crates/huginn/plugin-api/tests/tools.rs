@@ -29,6 +29,7 @@ impl Tool for Echo {
                 provenance: None,
             }),
             payload: Default::default(),
+            resource: None,
         })
     }
     async fn execute(&self, _: PreparedAction, _: &ToolContext) -> Result<String> {

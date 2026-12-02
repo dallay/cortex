@@ -1,14 +1,20 @@
 //! Experimental embedded components. No ambient WASI capabilities are linked.
 mod engine;
+mod provider;
 mod snapshot;
 mod tool;
+mod tool_extension;
+mod tool_hook;
 use engine::Runtime;
 use huginn_core::{
     kernel::{Manifest, Plugin, PluginContext},
     tools::{tool_registration_id, ToolRegistrationService},
     Result,
 };
+pub use provider::WasmProviderPlugin;
 use std::{path::Path, sync::Arc};
+pub use tool_extension::WasmToolPlugin;
+pub use tool_hook::WasmToolHookPlugin;
 
 pub const MAX_COMPONENT_BYTES: u64 = 16 * 1024 * 1024;
 pub const MAX_SOURCE_BYTES: usize = 1_048_576;

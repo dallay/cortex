@@ -8,6 +8,7 @@
 //!
 //! [`neo4j-labs/agent-memory`]: https://github.com/neo4j-labs/agent-memory
 
+pub mod auth;
 pub mod codec;
 pub mod config;
 pub mod enrichment;

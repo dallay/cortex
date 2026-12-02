@@ -1,19 +1,34 @@
 use async_trait::async_trait;
+use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, OpenOptions},
+};
+use globset::{GlobBuilder, GlobSetBuilder};
 use huginn_core::{
     tools::{tool_registration_id, ToolRegistration, ToolRegistrationService},
-    AgentError, ApprovalProvenance, ApprovalRequest, ApprovalResource, PreparedAction, Result,
-    Tool, ToolCall, ToolContext, ToolDefinition, ToolRegistry,
+    AgentError, ApprovalProvenance, ApprovalRequest, ApprovalResource, CancellationToken,
+    PreparedAction, Result, Tool, ToolCall, ToolContext, ToolDefinition, ToolRegistry,
+    WorkspaceIdentity,
 };
+use regex::RegexBuilder;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
-    path::{Path, PathBuf},
+    ffi::{OsStr, OsString},
+    io::{self, Read, Write},
+    path::{Component, Path, PathBuf},
     sync::{Arc, RwLock},
     time::Duration,
 };
 
+#[cfg(test)]
+#[path = "workspace_traversal_tests.rs"]
+mod workspace_traversal_tests;
+
 pub const MAX_FILE_BYTES: u64 = 1_048_576;
 pub use huginn_application::output::{bounded_text, MAX_OUTPUT_BYTES};
+const MAX_WORKSPACE_ENTRIES: usize = 20_000;
 #[derive(Default, Clone)]
 pub struct Registry {
     tools: Arc<RwLock<BTreeMap<String, Arc<RegisteredTool>>>>,
@@ -43,40 +58,75 @@ impl Tool for RegisteredTool {
         tokio::select! {
             biased;
             _ = self.revoked.cancelled() => Err(AgentError::Cancelled),
-            result = self.inner.prepare(call, ctx) => result.map(|mut prepared| {
+            result = self.inner.prepare(call, ctx) => result.and_then(|mut prepared| {
+                let workspace = prepared
+                    .resource
+                    .as_deref()
+                    .and_then(|resource| resource.downcast_ref::<WorkspaceCapability>());
+                if let Some(workspace) = workspace {
+                    ensure_workspace_matches(&ctx.workspace, workspace)?;
+                }
                 if let Some(request) = prepared.approval.as_mut() {
                     request.provenance = Some(ApprovalProvenance::Untrusted);
                     request.resource = None;
-                    if self.native_file_builtin
-                        && matches!(self.name.as_str(), "write_file" | "edit_file")
-                        && request.action == format!("native.{}", self.name)
-                    {
-                        if let Some(path) = prepared.payload["resolved"].as_str().map(PathBuf::from) {
+                    if let Some(workspace) = workspace {
+                        if self.native_file_builtin
+                            && matches!(self.name.as_str(), "write_file" | "edit_file")
+                            && request.action == format!("native.{}", self.name)
+                        {
+                            let relative = prepared.payload["relative"].as_str().map(Path::new);
+                            let path = relative.map(|relative| workspace.root.join(relative));
+                            let resolved = prepared.payload["resolved"]
+                                .as_str()
+                                .map(PathBuf::from);
                             let requested_path = prepared.payload["path"]
                                 .as_str()
                                 .map(Path::new);
-                            let root = ctx.workspace.canonicalize();
-                            if path.is_absolute()
-                                && root.as_ref().is_ok_and(|root| path.starts_with(root))
+                            if let (Some(relative), Some(path), Some(resolved)) =
+                                (relative, path, resolved)
                             {
-                                request.resource = Some(ApprovalResource {
-                                    sensitive: requested_path
-                                        .is_some_and(huginn_guards::sensitive)
-                                        || huginn_guards::sensitive(&path),
-                                    canonical_path: path,
-                                });
-                                request.provenance = Some(ApprovalProvenance::NativeFileBuiltin);
+                                let relative_is_safe = !relative.is_absolute()
+                                    && !relative.components().any(|component| {
+                                        matches!(
+                                            component,
+                                            Component::ParentDir
+                                                | Component::RootDir
+                                                | Component::Prefix(_)
+                                        )
+                                    });
+                                if relative_is_safe
+                                    && path.is_absolute()
+                                    && path.starts_with(&workspace.root)
+                                    && path == resolved
+                                {
+                                    request.resource = Some(ApprovalResource {
+                                        sensitive: requested_path
+                                            .is_some_and(huginn_guards::sensitive)
+                                            || huginn_guards::sensitive(&path),
+                                        canonical_path: path,
+                                        workspace_identity: workspace.identity,
+                                    });
+                                    request.provenance =
+                                        Some(ApprovalProvenance::NativeFileBuiltin);
+                                }
                             }
                         }
                     }
                 }
-                prepared
+                Ok(prepared)
             }),
         }
     }
     async fn execute(&self, action: PreparedAction, ctx: &ToolContext) -> Result<String> {
         if !self.active() {
             return Err(AgentError::Tool("tool registration revoked".into()));
+        }
+        if let Some(workspace) = action
+            .resource
+            .as_deref()
+            .and_then(|resource| resource.downcast_ref::<WorkspaceCapability>())
+        {
+            ensure_workspace_matches(&ctx.workspace, workspace)?;
         }
         tokio::select! {
             biased;
@@ -307,6 +357,7 @@ fn native_tools_configured(
 ) -> Vec<Arc<dyn Tool>> {
     [
         Kind::List,
+        Kind::Find,
         Kind::Read,
         Kind::Search,
         Kind::Write,
@@ -386,44 +437,209 @@ impl huginn_core::kernel::Plugin for RegistryPlugin {
 }
 
 pub fn resolve_path(root: &Path, path: &str, allow_new: bool) -> Result<PathBuf> {
+    let (root, directory) = open_workspace_directory(root)?;
+    let relative = resolve_workspace_path(&root, &directory, Path::new(path), allow_new)?;
+    Ok(root.join(relative))
+}
+
+fn open_workspace_directory(root: &Path) -> Result<(PathBuf, Dir)> {
     let root = root.canonicalize()?;
-    let candidate = root.join(path);
+    let directory = Dir::open_ambient_dir(&root, ambient_authority())?;
+    Ok((root, directory))
+}
+
+fn workspace_identity(directory: &Dir) -> Option<WorkspaceIdentity> {
+    #[cfg(any(unix, windows))]
+    {
+        use cap_fs_ext::MetadataExt;
+
+        let metadata = directory.dir_metadata().ok()?;
+        Some(WorkspaceIdentity {
+            volume: metadata.dev(),
+            file: metadata.ino(),
+        })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = directory;
+        None
+    }
+}
+
+fn ensure_workspace_matches(configured_root: &Path, prepared: &WorkspaceCapability) -> Result<()> {
+    let (current_root, current_directory) = open_workspace_directory(configured_root)?;
+    if current_root != prepared.root || workspace_identity(&current_directory) != prepared.identity
+    {
+        return Err(AgentError::Tool(
+            "workspace changed after action preparation".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn resolve_workspace_path(
+    root: &Path,
+    directory: &Dir,
+    path: &Path,
+    allow_new: bool,
+) -> Result<PathBuf> {
+    let candidate = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        root.join(path)
+    };
     let resolved = match candidate.canonicalize() {
-        Ok(value) => value,
-        Err(error) if allow_new && error.kind() == std::io::ErrorKind::NotFound => {
+        Ok(resolved) => resolved,
+        Err(error) if allow_new && error.kind() == io::ErrorKind::NotFound => {
             let parent = candidate
                 .parent()
                 .ok_or_else(|| AgentError::Tool("invalid path".into()))?
                 .canonicalize()?;
+            let parent_relative = relative_workspace_path(root, &parent)?;
             let name = candidate
                 .file_name()
                 .ok_or_else(|| AgentError::Tool("invalid filename".into()))?;
-            parent.join(name)
+            let relative = parent_relative.join(name);
+            match directory.symlink_metadata(&relative) {
+                Ok(metadata) if metadata.file_type().is_symlink() => {
+                    return Err(AgentError::Tool(
+                        "dangling symlink is not a writable file".into(),
+                    ));
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+            return Ok(relative);
         }
         Err(error) => return Err(error.into()),
     };
-    if !resolved.starts_with(&root) {
-        return Err(AgentError::Tool(
-            "path escapes the authorized workspace".into(),
-        ));
-    }
-    // A dangling symlink must never be mistaken for a new regular file.
-    if allow_new
-        && candidate
-            .symlink_metadata()
-            .is_ok_and(|m| m.file_type().is_symlink())
-        && !candidate.exists()
-    {
-        return Err(AgentError::Tool(
-            "dangling symlink is not a writable file".into(),
-        ));
-    }
-    Ok(resolved)
+    relative_workspace_path(root, &resolved)
 }
+
+fn relative_workspace_path(root: &Path, path: &Path) -> Result<PathBuf> {
+    path.strip_prefix(root)
+        .map(Path::to_path_buf)
+        .map_err(|_| AgentError::Tool("path escapes the authorized workspace".into()))
+}
+
+fn open_directory_relative(root: &Dir, path: &Path) -> io::Result<Dir> {
+    let mut directory = root.try_clone()?;
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::Normal(name) => directory = directory.open_dir_nofollow(name)?,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "workspace path must be relative without parent components",
+                ));
+            }
+        }
+    }
+    Ok(directory)
+}
+
+fn open_workspace_parent(root: &Dir, path: &Path) -> io::Result<(Dir, OsString)> {
+    let name = path.file_name().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "workspace path has no filename",
+        )
+    })?;
+    let parent = path.parent().unwrap_or_else(|| Path::new(""));
+    Ok((open_directory_relative(root, parent)?, name.to_os_string()))
+}
+
+fn open_file_nofollow(directory: &Dir, name: &OsStr) -> io::Result<cap_std::fs::File> {
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    directory.open_with(name, &options)
+}
+
+fn open_workspace_file(root: &Dir, path: &Path) -> io::Result<cap_std::fs::File> {
+    let (parent, name) = open_workspace_parent(root, path)?;
+    open_file_nofollow(&parent, &name)
+}
+
+fn read_workspace_file(root: &Dir, path: &Path) -> io::Result<(String, cap_std::fs::Metadata)> {
+    let file = open_workspace_file(root, path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "target must be a regular file under 1 MiB",
+        ));
+    }
+    let mut text = String::new();
+    file.take(MAX_FILE_BYTES + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > MAX_FILE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "file exceeds 1 MiB",
+        ));
+    }
+    Ok((text, metadata))
+}
+
 fn argument<'a>(value: &'a Value, name: &str) -> Result<&'a str> {
     value[name]
         .as_str()
         .ok_or_else(|| AgentError::Tool(format!("{name} must be a string")))
+}
+
+const MAX_REGEX_PATTERN_BYTES: usize = 1024;
+const MAX_REGEX_COMPILED_SIZE_BYTES: usize = 1_048_576;
+const MAX_REGEX_DFA_SIZE_BYTES: usize = 1_048_576;
+const MAX_GLOB_PATTERN_BYTES: usize = 1024;
+
+fn validate_glob_pattern(pattern: &str) -> Result<()> {
+    if pattern.is_empty() {
+        return Err(AgentError::Tool("glob pattern must not be empty".into()));
+    }
+    if pattern.len() > MAX_GLOB_PATTERN_BYTES {
+        return Err(AgentError::Tool("glob pattern exceeds 1024 bytes".into()));
+    }
+    let bytes = pattern.as_bytes();
+    let has_windows_drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    if pattern.starts_with('/') || has_windows_drive || pattern.contains('\\') {
+        return Err(AgentError::Tool(
+            "glob pattern must be a relative path using '/' separators".into(),
+        ));
+    }
+    if pattern.split('/').any(|component| component == "..") {
+        return Err(AgentError::Tool(
+            "glob pattern must not contain parent-directory components".into(),
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum SearchMode {
+    Literal,
+    Regex,
+}
+
+fn search_mode(args: &Value) -> Result<SearchMode> {
+    match args.get("mode") {
+        None => Ok(SearchMode::Literal),
+        Some(Value::String(mode)) => match mode.as_str() {
+            "literal" => Ok(SearchMode::Literal),
+            "regex" => Ok(SearchMode::Regex),
+            _ => Err(AgentError::Tool(
+                "mode must be either 'literal' or 'regex'".into(),
+            )),
+        },
+        Some(_) => Err(AgentError::Tool(
+            "mode must be a string ('literal' or 'regex')".into(),
+        )),
+    }
 }
 
 fn skipped(name: &str) -> bool {
@@ -433,55 +649,148 @@ fn skipped(name: &str) -> bool {
     )
 }
 pub fn workspace_files(root: &Path, path: &Path) -> Result<Vec<PathBuf>> {
-    workspace_files_guarded(root, path, None)
+    workspace_files_guarded(root, path, None, &CancellationToken::new())
 }
 fn workspace_files_guarded(
     root: &Path,
     path: &Path,
     guards: Option<&huginn_guards::Guardrails>,
+    cancellation: &CancellationToken,
 ) -> Result<Vec<PathBuf>> {
-    let mut pending = vec![path.to_path_buf()];
-    let mut files = vec![];
-    let mut visited = 0;
-    while let Some(path) = pending.pop() {
-        visited += 1;
-        if visited > 20_000 {
-            return Err(AgentError::Tool(
-                "search exceeds 20000 entries; select a narrower path".into(),
-            ));
+    workspace_files_guarded_with_probe(
+        root,
+        path,
+        guards,
+        cancellation,
+        MAX_WORKSPACE_ENTRIES,
+        || {},
+    )
+}
+
+fn workspace_files_guarded_with_probe(
+    root: &Path,
+    path: &Path,
+    guards: Option<&huginn_guards::Guardrails>,
+    cancellation: &CancellationToken,
+    entry_limit: usize,
+    mut after_entry: impl FnMut(),
+) -> Result<Vec<PathBuf>> {
+    let display_path = path.to_path_buf();
+    let (root, root_directory) = open_workspace_directory(root)?;
+    let base = resolve_workspace_path(&root, &root_directory, path, false)?;
+    workspace_files_from_directory(
+        &root_directory,
+        &base,
+        &display_path,
+        guards,
+        cancellation,
+        entry_limit,
+        &mut after_entry,
+    )
+}
+
+fn workspace_files_from_directory(
+    root_directory: &Dir,
+    base: &Path,
+    display_path: &Path,
+    guards: Option<&huginn_guards::Guardrails>,
+    cancellation: &CancellationToken,
+    entry_limit: usize,
+    after_entry: &mut impl FnMut(),
+) -> Result<Vec<PathBuf>> {
+    let start_directory = match open_directory_relative(root_directory, base) {
+        Ok(directory) => directory,
+        Err(_) => {
+            let file = open_workspace_file(root_directory, base)?;
+            if file.metadata()?.is_file() {
+                return Ok(vec![display_path.to_path_buf()]);
+            }
+            return Ok(vec![]);
         }
-        if guards.is_some_and(|policy| policy.check_path(root, &path).is_err()) {
+    };
+    let mut pending = vec![(start_directory, base.to_path_buf())];
+    let mut files: Vec<PathBuf> = vec![];
+    let mut visited = 1_usize;
+    while let Some((directory, relative_directory)) = pending.pop() {
+        if cancellation.is_cancelled() {
+            return Err(AgentError::Cancelled);
+        }
+        if visited > entry_limit {
+            return Err(AgentError::Tool(format!(
+                "search exceeds {entry_limit} entries; select a narrower path"
+            )));
+        }
+        let current_path = &relative_directory;
+        if guards.is_some_and(|policy| policy.check_relative_path(current_path).is_err()) {
             continue;
         }
-        if path.is_file() {
-            files.push(path);
-            continue;
-        }
-        let mut entries = std::fs::read_dir(&path)?.collect::<std::io::Result<Vec<_>>>()?;
-        entries.sort_by_key(std::fs::DirEntry::file_name);
-        for entry in entries.into_iter().rev() {
+        for entry in directory.entries()? {
+            if cancellation.is_cancelled() {
+                return Err(AgentError::Cancelled);
+            }
+            visited += 1;
+            if visited > entry_limit {
+                return Err(AgentError::Tool(format!(
+                    "search exceeds {entry_limit} entries; select a narrower path"
+                )));
+            }
+            let entry = entry?;
+            after_entry();
+            if cancellation.is_cancelled() {
+                return Err(AgentError::Cancelled);
+            }
             let kind = entry.file_type()?;
-            if skipped(&entry.file_name().to_string_lossy()) || (!kind.is_file() && !kind.is_dir())
-            {
+            let name = entry.file_name();
+            if skipped(&name.to_string_lossy()) || (!kind.is_file() && !kind.is_dir()) {
                 continue;
             }
-            let candidate = entry.path();
-            if candidate.starts_with(root) {
-                pending.push(candidate);
+            if kind.is_symlink() {
+                continue;
+            }
+            let candidate = relative_directory.join(&name);
+            if guards.is_some_and(|policy| policy.check_relative_path(&candidate).is_err()) {
+                continue;
+            }
+            if kind.is_file() {
+                let file = open_file_nofollow(&directory, &name)?;
+                if file.metadata()?.is_file() {
+                    files.push(candidate);
+                }
+            } else if kind.is_dir() {
+                let child = directory.open_dir_nofollow(&name)?;
+                pending.push((child, candidate));
             }
         }
     }
     files.sort();
-    Ok(files)
+    let mut displayed_files: Vec<_> = files
+        .into_iter()
+        .map(|file| {
+            let relative = file.strip_prefix(base).unwrap_or(&file);
+            if relative.as_os_str().is_empty() {
+                display_path.to_path_buf()
+            } else {
+                display_path.join(relative)
+            }
+        })
+        .collect();
+    displayed_files.sort();
+    Ok(displayed_files)
 }
 #[derive(Clone, Copy)]
 enum Kind {
     List,
+    Find,
     Read,
     Search,
     Write,
     Edit,
     Shell,
+}
+struct WorkspaceCapability {
+    root: PathBuf,
+    directory: Dir,
+    identity: Option<WorkspaceIdentity>,
 }
 struct NativeTool {
     kind: Kind,
@@ -493,8 +802,9 @@ impl Tool for NativeTool {
     fn definition(&self) -> ToolDefinition {
         let (name, description, properties, required) = match self.kind {
             Kind::List => ("list_files", "List up to 100 regular files recursively within a workspace path; narrow the path for larger trees (skips build/dependency directories).", json!({"path":{"type":"string"}}), vec![]),
+            Kind::Find => ("find_files", "Find regular files whose paths match a relative glob pattern within a workspace path; results are sorted and capped at 100.", json!({"path":{"type":"string"},"pattern":{"type":"string","minLength":1}}), vec!["pattern"]),
             Kind::Read => ("read_file", "Read a UTF-8 file; use start_line/end_line for a bounded range.", json!({"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}}), vec!["path"]),
-            Kind::Search => ("search_files", "Search literal text in UTF-8 files under a workspace path.", json!({"path":{"type":"string"},"query":{"type":"string","minLength":1}}), vec!["query"]),
+            Kind::Search => ("search_files", "Search literal text by default; optional mode 'regex' enables regular-expression matching in UTF-8 files under a workspace path.", json!({"path":{"type":"string"},"query":{"type":"string","minLength":1},"mode":{"type":"string","enum":["literal","regex"],"default":"literal"}}), vec!["query"]),
             Kind::Write => ("write_file", "Create or replace a UTF-8 file. Shows a diff and requires approval. Parent directory must exist.", json!({"path":{"type":"string"},"content":{"type":"string"}}), vec!["path", "content"]),
             Kind::Edit => ("edit_file", "Replace exactly one occurrence of old_text with new_text. Shows a diff and requires approval.", json!({"path":{"type":"string"},"old_text":{"type":"string","minLength":1},"new_text":{"type":"string"}}), vec!["path", "old_text", "new_text"]),
             Kind::Shell => ("shell", "Run a POSIX shell command in the workspace, with explicit approval and bounded time/output. On macOS, Seatbelt limits workspace data access, while allowing runtime-required reads and metadata access to the immediate parent; network and socket access remain denied. Other platforms do not add an OS sandbox.", json!({"command":{"type":"string","minLength":1}}), vec!["command"]),
@@ -509,6 +819,12 @@ impl Tool for NativeTool {
         if !call.arguments.is_object() {
             return Err(AgentError::Tool("arguments must be an object".into()));
         }
+        if matches!(self.kind, Kind::Search) {
+            search_mode(&call.arguments)?;
+        }
+        if matches!(self.kind, Kind::Find) {
+            validate_glob_pattern(argument(&call.arguments, "pattern")?)?;
+        }
         if matches!(self.kind, Kind::Shell) {
             let command = argument(&call.arguments, "command")?;
             if let Some(guards) = &self.guards {
@@ -519,54 +835,58 @@ impl Tool for NativeTool {
             if command.trim().is_empty() || command.len() > 16_384 {
                 return Err(AgentError::Tool("invalid command length".into()));
             }
-            return Ok(PreparedAction {
-                approval: Some(ApprovalRequest {
+            return Ok(PreparedAction::new(
+                Some(ApprovalRequest {
                     id: call.id.clone(),
                     action: "native.shell".into(),
                     preview: format!("Directory: {}\nCommand: {command}", ctx.workspace.display()),
                     resource: None,
                     provenance: None,
                 }),
-                payload: call.arguments.clone(),
-            });
+                call.arguments.clone(),
+            ));
         }
         let path = call.arguments["path"].as_str().unwrap_or(".");
-        if let Some(guards) = &self.guards {
-            guards
-                .check_path(&ctx.workspace, Path::new(path))
-                .map_err(|e| AgentError::Tool(e.into()))?;
-        }
         if matches!(self.kind, Kind::Read | Kind::Write | Kind::Edit) {
             argument(&call.arguments, "path")?;
         }
-        let resolved = resolve_path(&ctx.workspace, path, matches!(self.kind, Kind::Write))?;
+        let (workspace_root, workspace_directory) = open_workspace_directory(&ctx.workspace)?;
+        let identity = workspace_identity(&workspace_directory);
         if let Some(guards) = &self.guards {
             guards
-                .check_path(&ctx.workspace, &resolved)
+                .check_path(&workspace_root, Path::new(path))
+                .map_err(|e| AgentError::Tool(e.into()))?;
+        }
+        let relative = resolve_workspace_path(
+            &workspace_root,
+            &workspace_directory,
+            Path::new(path),
+            matches!(self.kind, Kind::Write),
+        )?;
+        let resolved = workspace_root.join(&relative);
+        if let Some(guards) = &self.guards {
+            guards
+                .check_path(&workspace_root, &resolved)
                 .map_err(|e| AgentError::Tool(e.into()))?;
         }
         let mut payload = call.arguments.clone();
         payload["resolved"] = json!(resolved);
+        payload["relative"] = json!(relative);
         if matches!(self.kind, Kind::Write | Kind::Edit) {
-            let original = match tokio::fs::metadata(&resolved).await {
-                Ok(metadata) => {
-                    if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
-                        return Err(AgentError::Tool(
-                            "edit target must be a regular file under 1 MiB".into(),
-                        ));
-                    }
-                    // resolve_path confines preview read to workspace; stable-tree guarantee only.
-                    // Evidence: docs/security/semgrep-path-exceptions.md#runtime-prepare
-                    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-                    Some(tokio::fs::read_to_string(&resolved).await?)
-                }
-                Err(e)
+            let original = match read_workspace_file(&workspace_directory, &relative) {
+                Ok((text, _)) => Some(text),
+                Err(error)
                     if matches!(self.kind, Kind::Write)
-                        && e.kind() == std::io::ErrorKind::NotFound =>
+                        && error.kind() == io::ErrorKind::NotFound =>
                 {
                     None
                 }
-                Err(e) => return Err(e.into()),
+                Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+                    return Err(AgentError::Tool(
+                        "edit target must be a regular file under 1 MiB".into(),
+                    ));
+                }
+                Err(error) => return Err(error.into()),
             };
             let replacement = if matches!(self.kind, Kind::Write) {
                 argument(&payload, "content")?.to_string()
@@ -597,8 +917,8 @@ impl Tool for NativeTool {
             }
             payload["original"] = json!(original);
             payload["replacement"] = json!(replacement);
-            return Ok(PreparedAction {
-                approval: Some(ApprovalRequest {
+            return Ok(PreparedAction::new(
+                Some(ApprovalRequest {
                     id: call.id.clone(),
                     action: format!("native.{}", self.definition().name),
                     preview: diff,
@@ -606,19 +926,27 @@ impl Tool for NativeTool {
                     provenance: None,
                 }),
                 payload,
-            });
+            )
+            .with_resource(WorkspaceCapability {
+                root: workspace_root,
+                directory: workspace_directory,
+                identity,
+            }));
         }
-        Ok(PreparedAction {
-            approval: None,
-            payload,
-        })
+        Ok(
+            PreparedAction::new(None, payload).with_resource(WorkspaceCapability {
+                root: workspace_root,
+                directory: workspace_directory,
+                identity,
+            }),
+        )
     }
-    async fn execute(&self, action: PreparedAction, ctx: &ToolContext) -> Result<String> {
+    async fn execute(&self, mut action: PreparedAction, ctx: &ToolContext) -> Result<String> {
         if ctx.cancellation.is_cancelled() {
             return Err(AgentError::Cancelled);
         }
-        let args = action.payload;
         if matches!(self.kind, Kind::Shell) {
+            let args = action.payload;
             if let Some(guards) = &self.guards {
                 guards
                     .check_shell_in(&ctx.workspace, argument(&args, "command")?)
@@ -626,98 +954,195 @@ impl Tool for NativeTool {
             }
             return run_shell(argument(&args, "command")?, ctx, self.timeout_secs).await;
         }
-        let raw = args["path"].as_str().unwrap_or(".");
-        let path = resolve_path(&ctx.workspace, raw, matches!(self.kind, Kind::Write))?;
+        let workspace = action
+            .take_resource::<WorkspaceCapability>()
+            .ok_or_else(|| AgentError::Tool("prepared workspace capability is missing".into()))?;
+        let args = action.payload;
+        let relative = PathBuf::from(argument(&args, "relative")?);
+        if relative.is_absolute()
+            || relative.components().any(|component| {
+                matches!(
+                    component,
+                    Component::ParentDir | Component::RootDir | Component::Prefix(_)
+                )
+            })
+        {
+            return Err(AgentError::Tool("invalid prepared workspace path".into()));
+        }
+        let path = workspace.root.join(&relative);
+        if json!(path) != args["resolved"] {
+            return Err(AgentError::Tool("invalid prepared workspace path".into()));
+        }
         if let Some(guards) = &self.guards {
             guards
-                .check_path(&ctx.workspace, Path::new(raw))
+                .check_relative_path(&relative)
                 .map_err(|e| AgentError::Tool(e.into()))?;
-            guards
-                .check_path(&ctx.workspace, &path)
-                .map_err(|e| AgentError::Tool(e.into()))?;
-        }
-        if json!(path) != args["resolved"] {
-            return Err(AgentError::Tool(
-                "path changed after preparation; request a new approval".into(),
-            ));
         }
         match self.kind {
-            Kind::Write | Kind::Edit => execute_mutation(&args, &path).await,
-            Kind::Read => execute_read(&args, &path).await,
-            Kind::List => execute_list(&path, ctx, self.guards.clone()).await,
-            Kind::Search => execute_search(&args, &path, ctx, self.guards.clone()).await,
+            Kind::Write | Kind::Edit | Kind::Read => match self.kind {
+                Kind::Write | Kind::Edit => {
+                    execute_mutation(
+                        &args,
+                        &workspace.directory,
+                        &relative,
+                        &path,
+                        &ctx.cancellation,
+                    )
+                    .await
+                }
+                Kind::Read => execute_read(&args, &workspace.directory, &relative).await,
+                _ => unreachable!(),
+            },
+            Kind::List => {
+                execute_list(
+                    &relative,
+                    &workspace,
+                    self.guards.clone(),
+                    &ctx.cancellation,
+                )
+                .await
+            }
+            Kind::Find => {
+                execute_find(
+                    &args,
+                    &relative,
+                    &workspace,
+                    self.guards.clone(),
+                    &ctx.cancellation,
+                )
+                .await
+            }
+            Kind::Search => {
+                execute_search(
+                    &args,
+                    &relative,
+                    &workspace,
+                    self.guards.clone(),
+                    &ctx.cancellation,
+                )
+                .await
+            }
             Kind::Shell => unreachable!(),
         }
     }
 }
 
-async fn execute_mutation(args: &Value, path: &Path) -> Result<String> {
-    let existing_metadata = tokio::fs::metadata(path).await.ok();
-    if let Some(metadata) = &existing_metadata {
-        if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
-            return Err(AgentError::Tool(
-                "edit target changed; prepare a new diff".into(),
-            ));
-        }
+async fn execute_mutation(
+    args: &Value,
+    root: &Dir,
+    relative: &Path,
+    display_path: &Path,
+    cancellation: &CancellationToken,
+) -> Result<String> {
+    let args = args.clone();
+    let root = root.try_clone()?;
+    let relative = relative.to_path_buf();
+    let display_path = display_path.to_path_buf();
+    let cancellation = cancellation.clone();
+    tokio::task::spawn_blocking(move || {
+        execute_mutation_in_workspace(&args, &root, &relative, &display_path, &cancellation)
+    })
+    .await
+    .map_err(|_| AgentError::Tool("file mutation failed".into()))?
+}
+
+fn execute_mutation_in_workspace(
+    args: &Value,
+    root: &Dir,
+    relative: &Path,
+    display_path: &Path,
+    cancellation: &CancellationToken,
+) -> Result<String> {
+    if cancellation.is_cancelled() {
+        return Err(AgentError::Cancelled);
     }
-    // Private caller revalidates workspace path before stale check; stable-tree only.
-    // Evidence: docs/security/semgrep-path-exceptions.md#runtime-mutation
-    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-    let current = match tokio::fs::read_to_string(path).await {
-        Ok(value) => Some(value),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e.into()),
+    let (parent, name) = open_workspace_parent(root, relative)?;
+    let (current, existing_metadata) = match open_file_nofollow(&parent, &name) {
+        Ok(file) => {
+            let metadata = file.metadata()?;
+            if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
+                return Err(AgentError::Tool(
+                    "edit target changed; prepare a new diff".into(),
+                ));
+            }
+            let mut text = String::new();
+            file.take(MAX_FILE_BYTES + 1).read_to_string(&mut text)?;
+            if text.len() as u64 > MAX_FILE_BYTES {
+                return Err(AgentError::Tool(
+                    "edit target changed; prepare a new diff".into(),
+                ));
+            }
+            (Some(text), Some(metadata))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => (None, None),
+        Err(error) => return Err(error.into()),
     };
     if json!(current) != args["original"] {
         return Err(AgentError::Tool(
             "file changed after approval; prepare a new diff".into(),
         ));
     }
-    let temp = path.with_file_name(format!(".agent-{}.tmp", uuid::Uuid::new_v4()));
-    let mut options = tokio::fs::OpenOptions::new();
-    options.write(true).create_new(true);
+    if cancellation.is_cancelled() {
+        return Err(AgentError::Cancelled);
+    }
+
+    let temporary = OsString::from(format!(".agent-{}.tmp", uuid::Uuid::new_v4()));
+    let mut options = OpenOptions::new();
+    options
+        .write(true)
+        .create_new(true)
+        .follow(FollowSymlinks::No);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
+        use cap_std::fs::{OpenOptionsExt, PermissionsExt};
         // Existing files keep their permissions. New files use a normal
         // creation mode so the kernel applies the process umask.
         let mode = existing_metadata
             .as_ref()
             .map(|metadata| metadata.permissions().mode())
             .unwrap_or(0o666);
-        options.mode(mode);
+        options.mode(mode).custom_flags(libc::O_NONBLOCK);
     }
-    let mut file = options.open(&temp).await?;
-    use tokio::io::AsyncWriteExt;
-    let result = async {
-        file.write_all(argument(args, "replacement")?.as_bytes())
-            .await?;
-        file.sync_all().await?;
-        if let Some(metadata) = &existing_metadata {
-            tokio::fs::set_permissions(&temp, metadata.permissions()).await?;
+    let mut file = parent.open_with(&temporary, &options)?;
+    let result = (|| {
+        file.write_all(argument(args, "replacement")?.as_bytes())?;
+        file.sync_all()?;
+        if cancellation.is_cancelled() {
+            return Err(AgentError::Cancelled);
         }
-        tokio::fs::rename(&temp, path).await?;
+        if let Some(metadata) = &existing_metadata {
+            file.set_permissions(metadata.permissions())?;
+        }
+        if cancellation.is_cancelled() {
+            return Err(AgentError::Cancelled);
+        }
+        parent.rename(&temporary, &parent, &name)?;
         Ok::<_, AgentError>(())
-    }
-    .await;
+    })();
     if result.is_err() {
-        let _ = tokio::fs::remove_file(&temp).await;
+        let _ = parent.remove_file(&temporary);
     }
     result?;
-    Ok(format!("Updated {}", path.display()))
+    Ok(format!("Updated {}", display_path.display()))
 }
 
-async fn execute_read(args: &Value, path: &Path) -> Result<String> {
-    let metadata = tokio::fs::metadata(path).await?;
-    if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES {
-        return Err(AgentError::Tool(
-            "read target must be a regular file under 1 MiB".into(),
-        ));
-    }
-    // Private caller revalidates workspace path before read; stable-tree only.
-    // Evidence: docs/security/semgrep-path-exceptions.md#runtime-read
-    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-    let text = tokio::fs::read_to_string(path).await?;
+async fn execute_read(args: &Value, root: &Dir, relative: &Path) -> Result<String> {
+    let args = args.clone();
+    let root = root.try_clone()?;
+    let relative = relative.to_path_buf();
+    tokio::task::spawn_blocking(move || execute_read_in_workspace(&args, &root, &relative))
+        .await
+        .map_err(|_| AgentError::Tool("file read failed".into()))?
+}
+
+fn execute_read_in_workspace(args: &Value, root: &Dir, relative: &Path) -> Result<String> {
+    let (text, _) = read_workspace_file(root, relative).map_err(|error| {
+        if error.kind() == io::ErrorKind::InvalidInput {
+            AgentError::Tool("read target must be a regular file under 1 MiB".into())
+        } else {
+            error.into()
+        }
+    })?;
     let start = args["start_line"].as_u64().unwrap_or(1);
     let end = args["end_line"]
         .as_u64()
@@ -737,27 +1162,43 @@ async fn execute_read(args: &Value, path: &Path) -> Result<String> {
 
 async fn workspace_file_list(
     path: &Path,
-    ctx: &ToolContext,
+    workspace: &WorkspaceCapability,
     guards: Option<Arc<huginn_guards::Guardrails>>,
+    cancellation: &CancellationToken,
 ) -> Result<Vec<PathBuf>> {
-    let root = ctx.workspace.clone();
-    let input = path.to_path_buf();
-    tokio::task::spawn_blocking(move || workspace_files_guarded(&root, &input, guards.as_deref()))
-        .await
-        .map_err(|_| AgentError::Tool("file traversal failed".into()))?
+    let display_root = workspace.root.clone();
+    let display_path = display_root.join(path);
+    let root_directory = workspace.directory.try_clone()?;
+    let relative_path = path.to_path_buf();
+    let cancellation = cancellation.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut after_entry = || {};
+        workspace_files_from_directory(
+            &root_directory,
+            &relative_path,
+            &display_path,
+            guards.as_deref(),
+            &cancellation,
+            MAX_WORKSPACE_ENTRIES,
+            &mut after_entry,
+        )
+    })
+    .await
+    .map_err(|_| AgentError::Tool("file traversal failed".into()))?
 }
 
 async fn execute_list(
     path: &Path,
-    ctx: &ToolContext,
+    workspace: &WorkspaceCapability,
     guards: Option<Arc<huginn_guards::Guardrails>>,
+    cancellation: &CancellationToken,
 ) -> Result<String> {
-    let files = workspace_file_list(path, ctx, guards).await?;
+    let files = workspace_file_list(path, workspace, guards, cancellation).await?;
     let mut listing = files
         .iter()
         .take(100)
         .map(|p| {
-            p.strip_prefix(&ctx.workspace)
+            p.strip_prefix(&workspace.root)
                 .unwrap_or(p)
                 .display()
                 .to_string()
@@ -770,45 +1211,159 @@ async fn execute_list(
     Ok(bounded_text(listing))
 }
 
+async fn execute_find(
+    args: &Value,
+    path: &Path,
+    workspace: &WorkspaceCapability,
+    guards: Option<Arc<huginn_guards::Guardrails>>,
+    cancellation: &CancellationToken,
+) -> Result<String> {
+    let pattern = argument(args, "pattern")?;
+    validate_glob_pattern(pattern)?;
+    let glob = GlobBuilder::new(pattern)
+        .literal_separator(true)
+        .build()
+        .map_err(|_| AgentError::Tool("invalid glob pattern".into()))?;
+    let mut builder = GlobSetBuilder::new();
+    builder.add(glob);
+    let matcher = builder
+        .build()
+        .map_err(|_| AgentError::Tool("invalid glob pattern".into()))?;
+
+    let files = workspace_file_list(path, workspace, guards.clone(), cancellation).await?;
+    let display_path = workspace.root.join(path);
+    let mut results = Vec::with_capacity(100);
+    let mut truncated = false;
+    for file in files {
+        if cancellation.is_cancelled() {
+            return Err(AgentError::Cancelled);
+        }
+        if let Some(policy) = &guards {
+            let Ok(relative_path) = file.strip_prefix(&workspace.root) else {
+                continue;
+            };
+            if policy.check_relative_path(relative_path).is_err() {
+                continue;
+            }
+        }
+        let relative = if file == display_path {
+            file.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            file.strip_prefix(&display_path)
+                .unwrap_or(&file)
+                .to_string_lossy()
+                .into_owned()
+        };
+        let relative = relative.replace('\\', "/");
+        if !matcher.is_match(&relative) {
+            continue;
+        }
+        if results.len() == 100 {
+            truncated = true;
+            break;
+        }
+        results.push(
+            file.strip_prefix(&workspace.root)
+                .unwrap_or(&file)
+                .display()
+                .to_string(),
+        );
+    }
+    let mut output = results.join("\n");
+    if truncated {
+        output.push_str("\n[100-file limit; narrow the pattern or path]");
+    }
+    Ok(bounded_text(output))
+}
+
 async fn execute_search(
     args: &Value,
     path: &Path,
-    ctx: &ToolContext,
+    workspace: &WorkspaceCapability,
+    guards: Option<Arc<huginn_guards::Guardrails>>,
+    cancellation: &CancellationToken,
+) -> Result<String> {
+    let files = workspace_file_list(path, workspace, guards.clone(), cancellation).await?;
+    execute_search_files_with_workspace(args, files, workspace, cancellation, guards).await
+}
+
+async fn execute_search_files_with_workspace(
+    args: &Value,
+    files: Vec<PathBuf>,
+    workspace: &WorkspaceCapability,
+    cancellation: &CancellationToken,
     guards: Option<Arc<huginn_guards::Guardrails>>,
 ) -> Result<String> {
-    let files = workspace_file_list(path, ctx, guards.clone()).await?;
+    let args = args.clone();
+    let workspace_root = workspace.root.clone();
+    let workspace_directory = workspace.directory.try_clone()?;
+    let cancellation = cancellation.clone();
+    tokio::task::spawn_blocking(move || {
+        execute_search_files_in_workspace(
+            &args,
+            files,
+            &workspace_root,
+            &workspace_directory,
+            &cancellation,
+            guards.as_deref(),
+        )
+    })
+    .await
+    .map_err(|_| AgentError::Tool("file search failed".into()))?
+}
+
+fn execute_search_files_in_workspace(
+    args: &Value,
+    files: Vec<PathBuf>,
+    workspace_root: &Path,
+    workspace_directory: &Dir,
+    cancellation: &CancellationToken,
+    guards: Option<&huginn_guards::Guardrails>,
+) -> Result<String> {
     let query = argument(args, "query")?;
     if query.is_empty() {
         return Err(AgentError::Tool("query must not be empty".into()));
     }
+    let regex = match search_mode(args)? {
+        SearchMode::Literal => None,
+        SearchMode::Regex => {
+            if query.len() > MAX_REGEX_PATTERN_BYTES {
+                return Err(AgentError::Tool("regex pattern exceeds 1024 bytes".into()));
+            }
+            Some(
+                RegexBuilder::new(query)
+                    .size_limit(MAX_REGEX_COMPILED_SIZE_BYTES)
+                    .dfa_size_limit(MAX_REGEX_DFA_SIZE_BYTES)
+                    .build()
+                    .map_err(|error| AgentError::Tool(format!("invalid regex: {error}")))?,
+            )
+        }
+    };
     let mut matches = vec![];
     for file in files {
-        if ctx.cancellation.is_cancelled() {
+        if cancellation.is_cancelled() {
             return Err(AgentError::Cancelled);
         }
-        if guards
-            .as_ref()
-            .is_some_and(|policy| policy.check_path(&ctx.workspace, &file).is_err())
-        {
-            continue;
-        }
-        if tokio::fs::metadata(&file).await?.len() > MAX_FILE_BYTES {
-            continue;
-        }
-        // Validated workspace root and regular non-link entries; stable-tree only.
-        // Evidence: docs/security/semgrep-path-exceptions.md#runtime-search
-        // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-        let Ok(text) = tokio::fs::read_to_string(&file).await else {
+        let Ok(relative) = file.strip_prefix(workspace_root) else {
             continue;
         };
-        for (index, line) in text
-            .lines()
-            .enumerate()
-            .filter(|(_, line)| line.contains(query))
-        {
+        if guards.is_some_and(|policy| policy.check_relative_path(relative).is_err()) {
+            continue;
+        }
+        let Ok((text, _)) = read_workspace_file(workspace_directory, relative) else {
+            continue;
+        };
+        for (index, line) in text.lines().enumerate().filter(|(_, line)| {
+            regex
+                .as_ref()
+                .map_or_else(|| line.contains(query), |regex| regex.is_match(line))
+        }) {
             matches.push(format!(
                 "{}:{}: {line}",
-                file.strip_prefix(&ctx.workspace).unwrap_or(&file).display(),
+                file.strip_prefix(workspace_root).unwrap_or(&file).display(),
                 index + 1
             ));
             if matches.len() >= 100 {

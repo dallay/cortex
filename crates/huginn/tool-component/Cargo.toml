@@ -1,0 +1,17 @@
+[package]
+name = "huginn-tool-component"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+huginn-tool-bindings = { path = "../tool-bindings" }
+
+[lints]
+workspace = true

@@ -1183,7 +1183,13 @@ impl LongTermStore for Neo4jLongTermStore {
             .map(|_| ())
     }
 
-    async fn supersede_preference_atomic(&self, old_id: Uuid, new_id: Uuid) -> MemoryResult<()> {
+    async fn supersede_preference_atomic(
+        &self,
+        user_identifier: &str,
+        old_id: Uuid,
+        new_id: Uuid,
+    ) -> MemoryResult<()> {
+        let user_identifier = user_identifier.to_owned();
         let store = self.clone();
         crate::preference_worker::run(move |control| async move {
             let result = async {
@@ -1195,7 +1201,11 @@ impl LongTermStore for Neo4jLongTermStore {
                         &mut txn,
                         &control,
                         &format!("{} RETURN old.id AS id", q::SUPERSEDE_PREFERENCE),
-                        vec![("old_id", id_param(old_id)), ("new_id", id_param(new_id))],
+                        vec![
+                            ("user_identifier", user_identifier.into()),
+                            ("old_id", id_param(old_id)),
+                            ("new_id", id_param(new_id)),
+                        ],
                     )
                     .await?;
                     if rows.len() != 1 {
@@ -1225,14 +1235,27 @@ impl LongTermStore for Neo4jLongTermStore {
         .await
     }
 
-    async fn supersede_preference(&self, old_id: Uuid, new_id: Uuid) -> MemoryResult<()> {
-        self.client
+    async fn supersede_preference(
+        &self,
+        user_identifier: &str,
+        old_id: Uuid,
+        new_id: Uuid,
+    ) -> MemoryResult<()> {
+        let rows = self
+            .client
             .execute(
-                q::SUPERSEDE_PREFERENCE,
-                vec![("old_id", id_param(old_id)), ("new_id", id_param(new_id))],
+                &format!("{} RETURN old.id AS id", q::SUPERSEDE_PREFERENCE),
+                vec![
+                    ("user_identifier", user_identifier.into()),
+                    ("old_id", id_param(old_id)),
+                    ("new_id", id_param(new_id)),
+                ],
             )
-            .await
-            .map(|_| ())
+            .await?;
+        if rows.len() != 1 {
+            return Err(MemoryError::not_found("supersession preference endpoints"));
+        }
+        Ok(())
     }
 
     async fn preferences_for(
@@ -1515,6 +1538,16 @@ mod preference_lifecycle_tests {
             assert!(!valid_server_limit(value, 5.0), "{value}");
         }
         assert!(!valid_server_limit("2s", 1.0));
+    }
+
+    #[test]
+    fn supersede_preference_query_requires_one_owner_for_both_preferences() {
+        let query = q::SUPERSEDE_PREFERENCE;
+
+        assert!(query.contains(
+            "MATCH (u:User {identifier: $user_identifier})-[:HAS_PREFERENCE]->(old:Preference"
+        ));
+        assert!(query.contains("MATCH (u)-[:HAS_PREFERENCE]->(new:Preference"));
     }
 
     fn bolt_map(entries: &[(&str, BoltType)]) -> BoltType {
@@ -2295,6 +2328,11 @@ mod preference_lifecycle_tests {
         let new_id = new.id;
         superseder.create_preference(&new).await.unwrap();
         let owner = category.clone();
+        superseder
+            .link_user_to_preference(&owner, new_id)
+            .await
+            .unwrap();
+        let superseding_owner = owner.clone();
         let writing = tokio::spawn(async move {
             writer
                 .write_preference(&old, Some(&owner), &[target], &[], 0.95)
@@ -2302,24 +2340,25 @@ mod preference_lifecycle_tests {
         });
         blocked(&observer, "MERGE (p)-[:APPLIES_TO]").await;
         let replay = superseder.clone();
-        let superseding =
-            tokio::spawn(
-                async move { superseder.supersede_preference_atomic(old_id, new_id).await },
-            );
+        let superseding = tokio::spawn(async move {
+            superseder
+                .supersede_preference_atomic(&superseding_owner, old_id, new_id)
+                .await
+        });
         // Debe esperar al lock global, no fallar por el old aún no confirmado.
         blocked(&observer, "SET l.version = coalesce(l.version, 0) + 1").await;
         blocker.rollback().await.unwrap();
         assert_eq!(writing.await.unwrap().unwrap().id, old_id);
         superseding.await.unwrap().unwrap();
         replay
-            .supersede_preference_atomic(old_id, new_id)
+            .supersede_preference_atomic(&category, old_id, new_id)
             .await
             .unwrap();
         let rows = observer.execute("MATCH (p:Preference {id:$id})-[r:SUPERSEDED_BY]->(n) RETURN count(r) AS n, p.valid_until AS until", vec![("id", id_param(old_id))]).await.unwrap();
         assert_eq!(rows[0].get::<i64>("n").unwrap(), 1);
         let first_until = column(&rows[0], "until").unwrap();
         replay
-            .supersede_preference_atomic(old_id, new_id)
+            .supersede_preference_atomic(&category, old_id, new_id)
             .await
             .unwrap();
         let rows = observer
@@ -2347,7 +2386,7 @@ mod preference_lifecycle_tests {
         store.create_preference(&existing).await.unwrap();
         for (old, new) in [(existing.id, Uuid::new_v4()), (Uuid::new_v4(), existing.id)] {
             assert!(matches!(
-                store.supersede_preference_atomic(old, new).await,
+                store.supersede_preference_atomic("owner", old, new).await,
                 Err(MemoryError::NotFound(_))
             ));
         }

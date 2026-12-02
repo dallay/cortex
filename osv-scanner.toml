@@ -4,35 +4,35 @@
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2024-0384"
-effectiveUntil = 2027-03-01
-reason = "instant 0.1.13 unmaintained warning; permitted in cargo audit"
+reason = "instant 0.1.13 unmaintained warning; temporary exception pending dependency review"
+effectiveUntil = 2027-02-28
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2024-0436"
-effectiveUntil = 2027-03-01
-reason = "paste 1.0.15 unmaintained warning; permitted in cargo audit"
+reason = "paste 1.0.15 unmaintained warning; temporary exception pending dependency review"
+effectiveUntil = 2027-02-28
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2025-0012"
-effectiveUntil = 2027-03-01
-reason = "backoff 0.4.0 unmaintained warning; permitted in cargo audit"
+reason = "backoff 0.4.0 unmaintained warning; temporary exception pending dependency review"
+effectiveUntil = 2027-02-28
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2025-0134"
-effectiveUntil = 2027-03-01
-reason = "rustls-pemfile 2.2.0 unmaintained warning; permitted in cargo audit"
+reason = "rustls-pemfile 2.2.0 unmaintained warning; temporary exception pending dependency review"
+effectiveUntil = 2027-02-28
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"
-effectiveUntil = 2027-03-01
-reason = "chrono 0.4.45 advisory; permitted in cargo audit"
+reason = "chrono 0.4.45 unmaintained warning; temporary exception pending dependency review"
+effectiveUntil = 2027-02-28
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0555"
-effectiveUntil = 2027-03-01
-reason = "chrono-tz 0.8.6 advisory; permitted in cargo audit"
+reason = "chrono-tz 0.8.6 unmaintained warning; temporary exception pending dependency review"
+effectiveUntil = 2027-02-28
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0559"
-effectiveUntil = 2027-03-01
-reason = "chrono-tz-build 0.2.1 advisory; permitted in cargo audit"
+reason = "chrono-tz-build 0.2.1 unmaintained warning; temporary exception pending dependency review"
+effectiveUntil = 2027-02-28

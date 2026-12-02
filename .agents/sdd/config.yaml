@@ -88,10 +88,10 @@ observability:
     metrics crate (labels: provider, model, status)
   tracing: opentelemetry
 
-# No test directory pattern found — tests live inline with lib targets
+# Test targets include workspace integration tests and inline unit tests.
 testing:
-  strict_tdd: false
-  reason: "No inline #[cfg(test)] modules found in workspace scan; tests are cargo test targets only"
+  strict_tdd: true
+  reason: "TDD is mandatory for business and product behavior; this setting cannot disable the required RED-GREEN-REFACTOR evidence."
   test_command: "cargo test --workspace --all-features"
   coverage_command: "cargo llvm-cov --workspace --html"
 

@@ -1,4 +1,6 @@
 use huginn_core::connections::*;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
     io,
     process::{Output, Stdio},
@@ -70,6 +72,9 @@ async fn http_service() -> HttpService {
 }
 
 fn command(root: &std::path::Path) -> Command {
+    #[cfg(unix)]
+    std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700))
+        .expect("temporary session database directory must be private");
     let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));
     command
         .kill_on_drop(true)
@@ -188,6 +193,7 @@ async fn seed(root: &std::path::Path, endpoint: String) {
     store.save(0, &metadata).await.unwrap();
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn doctor_recovers_durable_selection_without_ui_or_network_calls() {
     let root = tempfile::tempdir().unwrap();
@@ -215,6 +221,7 @@ async fn doctor_recovers_durable_selection_without_ui_or_network_calls() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn run_resume_line_and_json_recover_the_same_durable_router() {
     use std::{
@@ -346,6 +353,7 @@ async fn run_resume_line_and_json_recover_the_same_durable_router() {
     assert_eq!(server.join().unwrap().len(), 12);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn doctor_continues_when_provider_store_writer_lease_is_held() {
     let root = tempfile::tempdir().unwrap();
@@ -361,6 +369,7 @@ async fn doctor_continues_when_provider_store_writer_lease_is_held() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn explicit_headless_model_does_not_open_or_merge_durable_metadata() {
     let root = tempfile::tempdir().unwrap();
@@ -379,6 +388,7 @@ async fn explicit_headless_model_does_not_open_or_merge_durable_metadata() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn restarted_ephemeral_selection_is_unconfigured_and_never_calls_inference() {
     let root = tempfile::tempdir().unwrap();
@@ -479,6 +489,7 @@ async fn restarted_ephemeral_selection_is_unconfigured_and_never_calls_inference
     assert!(unavailable.requests.lock().unwrap().is_empty());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn explicit_http_cli_precedence_uses_only_its_credential_and_never_durable_fallback() {
     let root = tempfile::tempdir().unwrap();

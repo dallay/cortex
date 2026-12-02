@@ -3,6 +3,8 @@
 //! follows `huginn-mock:` lines (see `huginn_runtime::model::MOCK_DIRECTIVE`)
 //! the way an instruction-following model would, so every effect it requests
 //! still has to pass HostPolicy.
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
     fs,
     io::Write,
@@ -26,6 +28,9 @@ impl Fixture {
             home: tempfile::tempdir().unwrap(),
             root: tempfile::tempdir().unwrap(),
         };
+        #[cfg(unix)]
+        fs::set_permissions(fixture.home(), fs::Permissions::from_mode(0o700))
+            .expect("temporary session database directory must be private");
         fs::create_dir_all(fixture.project()).unwrap();
         skill(fixture.home(), "lint", "Lint code", "GLOBAL LINT BODY");
         skill(
@@ -184,6 +189,7 @@ fn saved_events(saved: &serde_json::Value) -> Vec<serde_json::Value> {
 /// AC-001/AC-004: template expansion, model-requested lazy loading and
 /// explicit invocation compose identically in `run`/resume and line mode,
 /// and only the requested bodies ever reach the model.
+#[cfg(unix)]
 #[test]
 fn template_lazy_load_and_explicit_skill_compose_across_run_line_and_resume() {
     let fixture = Fixture::new();
@@ -245,6 +251,7 @@ fn template_lazy_load_and_explicit_skill_compose_across_run_line_and_resume() {
 
 /// AC-002/TR-003: skill Markdown asking for writes, shell or traversal cannot
 /// bypass HostPolicy, whether loaded lazily, invoked explicitly or granted.
+#[cfg(unix)]
 #[test]
 fn malicious_skills_cannot_escalate_effects_or_escape_the_workspace() {
     let fixture = Fixture::new();
@@ -394,9 +401,12 @@ fn oversized_stale_and_invalid_resources_fail_closed_and_resume_cleanly() {
 
 /// Regression: without skills or templates, plain turns are unchanged and
 /// resource commands fail before any session is stored.
+#[cfg(unix)]
 #[test]
 fn clean_workspace_without_resources_keeps_plain_turns_working() {
     let home = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(home.path(), fs::Permissions::from_mode(0o700)).unwrap();
     let project = tempfile::tempdir().unwrap();
     let command = |db: &Path| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));

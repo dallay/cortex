@@ -34,6 +34,7 @@ impl Tool for OutlineTool {
         Ok(PreparedAction {
             approval: None,
             payload: call.arguments.clone(),
+            resource: None,
         })
     }
     async fn execute(&self, action: PreparedAction, ctx: &ToolContext) -> Result<String> {

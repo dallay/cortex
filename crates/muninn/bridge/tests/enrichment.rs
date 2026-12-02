@@ -1,6 +1,8 @@
 //! Opt-in enrichment and geocoding controls. No network: the provider and
 //! geocoder ports are doubles, and the store never reaches a database.
 
+mod common;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -10,7 +12,7 @@ use axum::http::{Request, StatusCode};
 use chrono::Utc;
 use muninn_application::enrichment::{EnrichmentService, GeocodingService};
 use muninn_application::{MemoryClient, MemoryOptions, MemoryPorts};
-use muninn_bridge::{router, BridgeState};
+use muninn_bridge::{BridgeHttpConfig, BridgeState, BridgeStaticToken};
 use muninn_core::enrichment::{
     EnrichmentAttributes, EnrichmentConfig, EnrichmentFailure, EnrichmentProvider,
     EnrichmentResult, EnrichmentStatus, EntityEnrichmentStore, GeoCoordinates, GeocodeOutcome,
@@ -28,8 +30,9 @@ use muninn_core::ports::{
 };
 use muninn_core::{MemoryError, MemoryResult};
 use serde_json::{json, Value};
-use tower::ServiceExt;
 use uuid::Uuid;
+
+use common::send_request;
 
 struct Unused;
 
@@ -344,7 +347,7 @@ impl LongTermStore for CannedLongTerm {
     async fn link_preference_to_entity(&self, _: Uuid, _: Uuid) -> MemoryResult<()> {
         unimplemented!()
     }
-    async fn supersede_preference(&self, _: Uuid, _: Uuid) -> MemoryResult<()> {
+    async fn supersede_preference(&self, _: &str, _: Uuid, _: Uuid) -> MemoryResult<()> {
         unimplemented!()
     }
     async fn preferences_for(&self, _: &str, _: bool) -> MemoryResult<Vec<Preference>> {
@@ -543,17 +546,25 @@ fn state(client: MemoryClient) -> Arc<BridgeState> {
 }
 
 async fn call(state: Arc<BridgeState>, method: &str, args: Value) -> (StatusCode, Value) {
-    let response = router(state)
-        .oneshot(
-            Request::builder()
-                .method("POST")
-                .uri(format!("/{method}"))
-                .header("content-type", "application/json")
-                .body(Body::from(args.to_string()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let config = BridgeHttpConfig {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        auth: Some(
+            BridgeStaticToken::new("synthetic-bridge-token-123", "bridge-default-owner").unwrap(),
+        ),
+        admin_auth: None,
+    };
+    let response = send_request(
+        config,
+        state,
+        Request::builder()
+            .method("POST")
+            .uri(format!("/{method}"))
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer synthetic-bridge-token-123")
+            .body(Body::from(args.to_string()))
+            .unwrap(),
+    )
+    .await;
     let status = response.status();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await

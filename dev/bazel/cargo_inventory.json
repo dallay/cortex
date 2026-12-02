@@ -135,10 +135,31 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/huginn:wasm_hooks",
+      "manifest": "apps/huginn/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "target": "wasm_hooks"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/huginn:wasm_outline",
       "manifest": "apps/huginn/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
       "target": "wasm_outline"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/huginn:wasm_providers",
+      "manifest": "apps/huginn/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "target": "wasm_providers"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/huginn:wasm_tools",
+      "manifest": "apps/huginn/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "target": "wasm_tools"
     },
     {
       "kinds": "test",
@@ -617,6 +638,13 @@
       "target": "substitution"
     },
     {
+      "kinds": "test",
+      "label": "//crates/huginn/core:follow_up_queue",
+      "manifest": "crates/huginn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/core#huginn-core@0.0.1",
+      "target": "follow_up_queue"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/huginn/core:huginn_core",
       "manifest": "crates/huginn/core/Cargo.toml",
@@ -664,6 +692,13 @@
       "manifest": "crates/huginn/core/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/huginn/core#huginn-core@0.0.1",
       "target": "session_admission"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/huginn/core:session_branching",
+      "manifest": "crates/huginn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/core#huginn-core@0.0.1",
+      "target": "session_branching"
     },
     {
       "kinds": "test",
@@ -734,6 +769,27 @@
       "manifest": "crates/huginn/guards/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/huginn/guards#huginn-guards@0.0.1",
       "target": "shell_policy"
+    },
+    {
+      "kinds": "lib",
+      "label": "//crates/huginn/hook-bindings:huginn_tool_hook_bindings",
+      "manifest": "crates/huginn/hook-bindings/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/hook-bindings#huginn-tool-hook-bindings@0.0.1",
+      "target": "huginn_tool_hook_bindings"
+    },
+    {
+      "kinds": "cdylib,rlib",
+      "label": "//crates/huginn/hook-component:huginn_tool_hook_component",
+      "manifest": "crates/huginn/hook-component/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/hook-component#huginn-tool-hook-component@0.0.1",
+      "target": "huginn_tool_hook_component"
+    },
+    {
+      "kinds": "cdylib,rlib",
+      "label": "//crates/huginn/hook-failure-component:huginn_tool_hook_failure_component",
+      "manifest": "crates/huginn/hook-failure-component/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/hook-failure-component#huginn-tool-hook-failure-component@0.0.1",
+      "target": "huginn_tool_hook_failure_component"
     },
     {
       "kinds": "lib",
@@ -932,6 +988,20 @@
       "target": "workflows"
     },
     {
+      "kinds": "lib",
+      "label": "//crates/huginn/provider-bindings:huginn_provider_bindings",
+      "manifest": "crates/huginn/provider-bindings/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/provider-bindings#huginn-provider-bindings@0.0.1",
+      "target": "huginn_provider_bindings"
+    },
+    {
+      "kinds": "cdylib,rlib",
+      "label": "//crates/huginn/provider-component:huginn_provider_component",
+      "manifest": "crates/huginn/provider-component/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/provider-component#huginn-provider-component@0.0.1",
+      "target": "huginn_provider_component"
+    },
+    {
       "kinds": "test",
       "label": "//crates/huginn/reference-extension:approval",
       "manifest": "crates/huginn/reference-extension/Cargo.toml",
@@ -1114,6 +1184,13 @@
       "target": "verify_ollama"
     },
     {
+      "exclusion": "The hand-tuned Huginn runtime BUILD does not define this test target; required Rust CI runs it with the `experimental-wasm` feature.",
+      "kinds": "test",
+      "manifest": "crates/huginn/runtime/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/runtime#huginn-runtime@0.0.1",
+      "target": "wasm_hooks"
+    },
+    {
       "kinds": "test",
       "label": "//crates/huginn/runtime:wasm_outline",
       "manifest": "crates/huginn/runtime/Cargo.toml",
@@ -1128,6 +1205,20 @@
       "target": "wasm_output_validation"
     },
     {
+      "exclusion": "The hand-tuned Huginn runtime BUILD does not define this test target; required Rust CI runs it with the `experimental-wasm` feature.",
+      "kinds": "test",
+      "manifest": "crates/huginn/runtime/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/runtime#huginn-runtime@0.0.1",
+      "target": "wasm_providers"
+    },
+    {
+      "exclusion": "The hand-tuned Huginn runtime BUILD does not define this test target; required Rust CI runs it with the `experimental-wasm` feature.",
+      "kinds": "test",
+      "manifest": "crates/huginn/runtime/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/runtime#huginn-runtime@0.0.1",
+      "target": "wasm_tools"
+    },
+    {
       "kinds": "cdylib,rlib",
       "label": "//crates/huginn/rust-outline-component:huginn_rust_outline_component",
       "manifest": "crates/huginn/rust-outline-component/Cargo.toml",
@@ -1140,6 +1231,20 @@
       "manifest": "crates/huginn/rust-outline-component/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/huginn/rust-outline-component#huginn-rust-outline-component@0.0.1",
       "target": "outline"
+    },
+    {
+      "kinds": "lib",
+      "label": "//crates/huginn/tool-bindings:huginn_tool_bindings",
+      "manifest": "crates/huginn/tool-bindings/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/tool-bindings#huginn-tool-bindings@0.0.1",
+      "target": "huginn_tool_bindings"
+    },
+    {
+      "kinds": "cdylib,rlib",
+      "label": "//crates/huginn/tool-component:huginn_tool_component",
+      "manifest": "crates/huginn/tool-component/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/tool-component#huginn-tool-component@0.0.1",
+      "target": "huginn_tool_component"
     },
     {
       "kinds": "lib",

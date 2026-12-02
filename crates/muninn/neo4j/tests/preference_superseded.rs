@@ -122,7 +122,10 @@ async fn superseded_preferences_are_hidden_from_every_live_read_path() {
         .collect();
     assert!(live.contains(&old.id) && live.contains(&new.id));
 
-    store.supersede_preference(old.id, new.id).await.unwrap();
+    store
+        .supersede_preference(&user, old.id, new.id)
+        .await
+        .unwrap();
 
     // The superseded record is gone from every live read path.
     let active: Vec<Uuid> = store

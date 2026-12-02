@@ -34,6 +34,8 @@ toml.workspace = true
 tokio.workspace = true
 tokio-util = { version = "0.7", features = ["rt"] }
 reqwest = { workspace = true, features = ["stream"] }
+regex = "=1.13.1"
+globset = "0.4"
 bytes = "1"
 ring = "0.17.14"
 libc = "0.2"
@@ -48,6 +50,9 @@ wasmtime = { version = "=50.0.2", optional = true, default-features = false, fea
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring-core = "=1.0.1"
 apple-native-keyring-store = { version = "=1.0.2", features = ["keychain"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring-core = "=1.0.1"

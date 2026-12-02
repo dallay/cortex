@@ -1,3 +1,8 @@
+#![cfg(unix)]
+
+#[path = "support/session_storage.rs"]
+mod session_storage;
+
 use async_trait::async_trait;
 use futures::{stream::BoxStream, StreamExt};
 use huginn_core::{
@@ -112,6 +117,7 @@ async fn manual_compaction_summarizes_every_complete_turn_without_splitting_tool
     for turn_count in [1, 2, 3] {
         let workspace = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
+        session_storage::make_db_parent_private(&data.path().join("sessions.db"));
         let db = data.path().join("sessions.db");
         let store = Arc::new(CountingStore {
             inner: SqliteSessions::open(&db).unwrap(),
@@ -215,6 +221,7 @@ async fn text_deltas_are_live_only_with_bounded_saves_and_durable_resume() {
     for chunks in [1, 128] {
         let workspace = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
+        session_storage::make_db_parent_private(&data.path().join("sessions.db"));
         let db = data.path().join("sessions.db");
         let store = Arc::new(CountingStore {
             inner: SqliteSessions::open(&db).unwrap(),
@@ -313,6 +320,7 @@ async fn text_deltas_are_live_only_with_bounded_saves_and_durable_resume() {
 async fn manual_compaction_honors_cancellation_before_persisting_summary() {
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
+    session_storage::make_db_parent_private(&data.path().join("sessions.db"));
     let store = Arc::new(CountingStore {
         inner: SqliteSessions::open(&data.path().join("sessions.db")).unwrap(),
         snapshots: Mutex::new(vec![]),
@@ -375,6 +383,7 @@ async fn partial_text_is_not_persisted_on_incomplete_error_or_cancellation() {
     ] {
         let workspace = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
+        session_storage::make_db_parent_private(&data.path().join("sessions.db"));
         let db = data.path().join("sessions.db");
         let store = Arc::new(CountingStore {
             inner: SqliteSessions::open(&db).unwrap(),
@@ -476,6 +485,7 @@ async fn persisted_usage_preserves_partial_completeness_attribution_and_interrup
 
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
+    session_storage::make_db_parent_private(&data.path().join("sessions.db"));
     let db = data.path().join("sessions.db");
     let store = Arc::new(SqliteSessions::open(&db).unwrap());
     let attribution = UsageAttribution {
@@ -531,6 +541,7 @@ async fn persisted_usage_preserves_partial_completeness_attribution_and_interrup
 async fn manual_compaction_drops_raw_image_payloads_from_compacted_history() {
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
+    session_storage::make_db_parent_private(&data.path().join("sessions.db"));
     let db = data.path().join("sessions.db");
     let store = Arc::new(CountingStore {
         inner: SqliteSessions::open(&db).unwrap(),

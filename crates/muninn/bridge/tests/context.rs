@@ -4,6 +4,8 @@
 //! Neo4j adapter applies, so a document that leaked another owner's message or
 //! preference would fail here. Nothing reaches a database or a provider.
 
+mod common;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -12,7 +14,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use chrono::Utc;
 use muninn_application::{MemoryClient, MemoryOptions, MemoryPorts};
-use muninn_bridge::{router, BridgeState};
+use muninn_bridge::{BridgeHttpConfig, BridgeState, BridgeStaticToken};
 use muninn_core::model::{
     Conversation, Entity, EntityGraph, EntityMention, EntityRef, Fact, Message, MessageRole,
     Metadata, Observation, Preference, ReasoningStep, ReasoningStepWithContext, ReasoningTrace,
@@ -25,8 +27,9 @@ use muninn_core::ports::{
 };
 use muninn_core::MemoryResult;
 use serde_json::json;
-use tower::ServiceExt;
 use uuid::Uuid;
+
+use common::send_request;
 
 /// Deterministic embedder: one dimension, one fixed vector, every call counted.
 #[derive(Default)]
@@ -183,15 +186,36 @@ async fn post(
     method: &str,
     body: serde_json::Value,
 ) -> (StatusCode, String) {
-    let response = router(state)
-        .oneshot(
-            Request::post(format!("/{method}"))
-                .header("content-type", "application/json")
-                .body(Body::from(body.to_string()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+    let owner = body
+        .get("user_identifier")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("bridge-default-owner")
+        .to_owned();
+    post_for_principal(state, method, body, &owner).await
+}
+
+async fn post_for_principal(
+    state: Arc<BridgeState>,
+    method: &str,
+    body: serde_json::Value,
+    owner: &str,
+) -> (StatusCode, String) {
+    let token = "synthetic-bridge-token-123";
+    let config = BridgeHttpConfig {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        auth: Some(BridgeStaticToken::new(token, owner).unwrap()),
+        admin_auth: None,
+    };
+    let response = send_request(
+        config,
+        state,
+        Request::post(format!("/{method}"))
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::from(body.to_string()))
+            .unwrap(),
+    )
+    .await;
     let status = response.status();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
@@ -219,10 +243,11 @@ fn bridge(store: &Arc<ContextStore>, embedder: &Arc<FixedEmbedder>) -> Arc<Bridg
 async fn context_document_reproduces_the_pinned_section_order_and_fields() {
     let store = Arc::new(ContextStore::fixture());
     let embedder = Arc::new(FixedEmbedder::default());
-    let (status, body) = post(
+    let (status, body) = post_for_principal(
         bridge(&store, &embedder),
         "get_context",
-        json!({"query": "Ada", "user_identifier": "alice"}),
+        json!({"query": "Ada"}),
+        "alice",
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -306,10 +331,11 @@ async fn context_never_returns_another_owners_rows() {
     let store = Arc::new(ContextStore::fixture());
     let embedder = Arc::new(FixedEmbedder::default());
 
-    let (status, body) = post(
+    let (status, body) = post_for_principal(
         bridge(&store, &embedder),
         "get_context",
-        json!({"query": "Ada", "user_identifier": "alice"}),
+        json!({"query": "Ada"}),
+        "alice",
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -319,10 +345,11 @@ async fn context_never_returns_another_owners_rows() {
     }
     assert!(alice.contains("alice private note"), "{alice}");
 
-    let (status, body) = post(
+    let (status, body) = post_for_principal(
         bridge(&store, &embedder),
         "get_context",
-        json!({"query": "Ada", "user_identifier": "bob"}),
+        json!({"query": "Ada"}),
+        "bob",
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -624,7 +651,7 @@ impl LongTermStore for ContextStore {
     async fn link_preference_to_entity(&self, _: Uuid, _: Uuid) -> MemoryResult<()> {
         unimplemented!()
     }
-    async fn supersede_preference(&self, _: Uuid, _: Uuid) -> MemoryResult<()> {
+    async fn supersede_preference(&self, _: &str, _: Uuid, _: Uuid) -> MemoryResult<()> {
         unimplemented!()
     }
     async fn preferences_for(&self, _: &str, _: bool) -> MemoryResult<Vec<Preference>> {

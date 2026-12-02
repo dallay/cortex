@@ -5,7 +5,13 @@ mod support;
 #[path = "support/binary_path.rs"]
 mod binary_path;
 
+#[cfg(feature = "experimental-wasm")]
+#[path = "../../../crates/huginn/runtime/tests/support/wasm_component.rs"]
+mod wasm_component;
+
+use huginn_core::connections::{ConnectionRecord, ConnectionSettings, ConnectionStore, SecretMode};
 use portable_pty::CommandBuilder;
+use std::os::unix::fs::PermissionsExt;
 use std::{
     io::Write,
     path::Path,
@@ -13,15 +19,266 @@ use std::{
 };
 use support::Pty;
 
-const TUI_READY_FOOTER: &str = "Huginn — Enter sends / Shift+Enter (if supported) / /help";
+const TUI_READY_FOOTER: &str =
+    "Huginn — Enter sends / Alt+Enter follow-up / Shift+Enter newline / /help";
+
+#[tokio::test]
+async fn unavailable_persisted_provider_shows_explicit_component_loading_guidance() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let db = data.path().join("sessions.db");
+    private_database_parent(&db);
+    let provider_db = db.with_extension("providers.db");
+    {
+        let store = huginn_runtime::connections::SqliteConnections::open(&provider_db).unwrap();
+        let mut metadata = store.load().await.unwrap();
+        let id = uuid::Uuid::new_v4();
+        metadata.version = 1;
+        metadata.selected = Some(id);
+        metadata.connections.insert(
+            id,
+            ConnectionRecord {
+                id,
+                revision: uuid::Uuid::new_v4(),
+                settings: ConnectionSettings {
+                    provider: "fixture-provider".into(),
+                    endpoint: None,
+                    model: "fixture-model".into(),
+                    requires_secret: false,
+                    allow_loopback_http: false,
+                    reasoning_effort: None,
+                },
+                mode: SecretMode::Secure,
+                secret: None,
+            },
+        );
+        store.save(0, &metadata).await.unwrap();
+    }
+
+    let mut command = CommandBuilder::new(binary_path::huginn());
+    command.args(["--workspace"]);
+    command.arg(workspace.path());
+    command.args(["--db"]);
+    command.arg(&db);
+    command.env("HOME", home.path());
+    command.env("XDG_CONFIG_HOME", home.path());
+    for name in [
+        "HUGINN_BASE_URL",
+        "HUGINN_MODEL",
+        "HUGINN_API_KEY",
+        "AGENT_BASE_URL",
+        "AGENT_MODEL",
+        "AGENT_API_KEY",
+    ] {
+        command.env_remove(name);
+    }
+
+    let mut pty = Pty::start_sized(command, true, 30, 260);
+    pty.wait_for("Huginn");
+    pty.wait_for("No model configured");
+    pty.send("\x1b[200~hello\x1b[201~\r");
+    pty.wait_for("The persisted provider component is not loaded");
+    pty.wait_for("--experimental-wasm-provider <path>");
+
+    let screen = pty.screen_text();
+    assert!(
+        !screen.contains("No model configured. Use /login"),
+        "the TUI showed generic login recovery instead of component-loading guidance: {screen}"
+    );
+    pty.send("/quit\r");
+    let output = pty.finish(true);
+    assert!(
+        !output.contains("Offline mock:"),
+        "an unavailable persisted provider must not fall back to mock inference: {output}"
+    );
+}
 
 fn command(workspace: &Path, db: &Path) -> CommandBuilder {
+    private_database_parent(db);
     let mut command = CommandBuilder::new(binary_path::huginn());
     command.args(["--provider", "mock", "--workspace"]);
     command.arg(workspace);
     command.arg("--db");
     command.arg(db);
     command
+}
+
+fn private_database_parent(db: &Path) {
+    std::fs::set_permissions(
+        db.parent().expect("database parent"),
+        std::fs::Permissions::from_mode(0o700),
+    )
+    .expect("temporary database directory must be private");
+}
+
+fn wait_for_screen(pty: &Pty, text: &str, timeout: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if pty.screen_text().contains(text) {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+struct GatedChatServer {
+    base_url: String,
+    requests: tokio::sync::mpsc::UnboundedReceiver<(usize, serde_json::Value)>,
+    release_first: Option<tokio::sync::oneshot::Sender<()>>,
+    release_second: Option<tokio::sync::oneshot::Sender<()>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for GatedChatServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn gated_chat_server() -> GatedChatServer {
+    use axum::{routing::post, Json, Router};
+    use serde_json::{json, Value};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    };
+
+    let (request_tx, requests) = tokio::sync::mpsc::unbounded_channel();
+    let (release_first, first_gate) = tokio::sync::oneshot::channel();
+    let (release_second, second_gate) = tokio::sync::oneshot::channel();
+    let first_gate = Arc::new(Mutex::new(Some(first_gate)));
+    let second_gate = Arc::new(Mutex::new(Some(second_gate)));
+    let request_index = Arc::new(AtomicUsize::new(0));
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post({
+            let first_gate = first_gate.clone();
+            let second_gate = second_gate.clone();
+            let request_index = request_index.clone();
+            move |Json(request): Json<Value>| {
+                let index = request_index.fetch_add(1, Ordering::SeqCst);
+                let request_tx = request_tx.clone();
+                let gate = match index {
+                    0 => first_gate.lock().unwrap().take(),
+                    1 => second_gate.lock().unwrap().take(),
+                    _ => None,
+                };
+                async move {
+                    let _ = request_tx.send((index, request));
+                    if let Some(gate) = gate {
+                        let _ = gate.await;
+                    }
+                    let text = if index == 0 {
+                        "initial response"
+                    } else {
+                        "follow-up response"
+                    };
+                    let response = json!({
+                        "choices": [{
+                            "delta": {"content": text},
+                            "finish_reason": "stop"
+                        }]
+                    });
+                    let stream = format!("data: {response}\n\ndata: [DONE]\n\n");
+                    ([("content-type", "text/event-stream")], stream)
+                }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    GatedChatServer {
+        base_url,
+        requests,
+        release_first: Some(release_first),
+        release_second: Some(release_second),
+        task,
+    }
+}
+
+fn openai_tui_command(
+    config: &Path,
+    workspace: &Path,
+    db: &Path,
+    base_url: &str,
+) -> CommandBuilder {
+    private_database_parent(db);
+    let mut command = CommandBuilder::new(binary_path::huginn());
+    command.args(["--config"]);
+    command.arg(config);
+    command.args(["--provider", "openai", "--base-url"]);
+    command.arg(base_url);
+    command.args(["--model", "follow-up-test", "--workspace"]);
+    command.arg(workspace);
+    command.args(["--db"]);
+    command.arg(db);
+    command
+}
+
+fn isolate_model_environment(command: &mut CommandBuilder) {
+    command.env("HUGINN_API_KEY", "test-only-key");
+    for name in [
+        "HUGINN_BASE_URL",
+        "HUGINN_MODEL",
+        "AGENT_BASE_URL",
+        "AGENT_MODEL",
+        "AGENT_API_KEY",
+    ] {
+        command.env_remove(name);
+    }
+}
+
+#[cfg(feature = "experimental-wasm")]
+#[test]
+fn explicitly_selected_wasm_tool_runs_in_ratatui_chat() {
+    let workspace = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let db = home.path().join("sessions.db");
+    let component = wasm_component::tool_component();
+    let mut cmd = command(workspace.path(), &db);
+    cmd.env("HOME", home.path());
+    cmd.arg("--experimental-wasm-tool");
+    cmd.arg(component);
+    let mut pty = Pty::start(cmd, true);
+    pty.wait_for("Huginn");
+    pty.send("\x1b[200~huginn-mock: uppercase {\"value\":\"tui\"}\x1b[201~\r");
+    pty.wait_for("TUI");
+    pty.send("/quit\r");
+    pty.finish(true);
+}
+
+#[cfg(feature = "experimental-wasm")]
+#[test]
+fn wasm_tool_imports_are_rejected_before_interactive_startup() {
+    let workspace = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let component = wasm_component::component();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));
+    command
+        .env("HOME", home.path())
+        .args(["--provider", "mock", "--workspace"])
+        .arg(workspace.path())
+        .arg("--db")
+        .arg(home.path().join("sessions.db"))
+        .arg("--experimental-wasm-tool")
+        .arg(component)
+        .arg("chat");
+    let output = command.output().unwrap();
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("cannot import host interfaces"), "{stderr}");
+    assert!(
+        !stderr.contains("interactive mode needs a terminal"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -52,6 +309,391 @@ fn guard_block_is_visible_without_approval_and_releases_the_composer() {
     assert!(events
         .iter()
         .any(|event| event["type"] == "tool_finished" && event["is_error"] == true));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn steering_during_inference_is_injected_at_the_next_step_and_persisted() {
+    use axum::{routing::post, Json, Router};
+    use serde_json::{json, Value};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    };
+    use tokio::sync::oneshot;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let db = home.path().join("sessions.db");
+    private_database_parent(&db);
+
+    let (first_request_tx, first_request_rx) = oneshot::channel::<Value>();
+    let first_request_tx = Arc::new(Mutex::new(Some(first_request_tx)));
+    let (release_tx, release_rx) = oneshot::channel::<()>();
+    let release_rx = Arc::new(Mutex::new(Some(release_rx)));
+    let (second_request_tx, second_request_rx) = oneshot::channel::<Value>();
+    let second_request_tx = Arc::new(Mutex::new(Some(second_request_tx)));
+    let request_index = Arc::new(AtomicUsize::new(0));
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post({
+            let first_request_tx = first_request_tx.clone();
+            let release_rx = release_rx.clone();
+            let second_request_tx = second_request_tx.clone();
+            let request_index = request_index.clone();
+            move |Json(request): Json<Value>| {
+                let index = request_index.fetch_add(1, Ordering::SeqCst);
+                let first_request_tx = first_request_tx.clone();
+                let release_rx = release_rx.clone();
+                let second_request_tx = second_request_tx.clone();
+                async move {
+                    let stream = if index == 0 {
+                        if let Some(sender) = first_request_tx.lock().unwrap().take() {
+                            let _ = sender.send(request);
+                        }
+                        let release = release_rx.lock().unwrap().take().unwrap();
+                        let _ = release.await;
+                        let response = json!({
+                            "choices": [{
+                                "delta": {"tool_calls": [{
+                                    "index": 0,
+                                    "id": "call-list-files",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "list_files",
+                                        "arguments": "{\"path\":\".\"}"
+                                    }
+                                }]},
+                                "finish_reason": "tool_calls"
+                            }]
+                        });
+                        format!("data: {response}\n\ndata: [DONE]\n\n")
+                    } else {
+                        if let Some(sender) = second_request_tx.lock().unwrap().take() {
+                            let _ = sender.send(request);
+                        }
+                        let response = json!({
+                            "choices": [{
+                                "delta": {"content": "direction applied"},
+                                "finish_reason": "stop"
+                            }]
+                        });
+                        format!("data: {response}\n\ndata: [DONE]\n\n")
+                    };
+                    ([("content-type", "text/event-stream")], stream)
+                }
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    let config = home.path().join("config.toml");
+    std::fs::write(&config, "allow_loopback_http = true\n").unwrap();
+    let mut cmd = CommandBuilder::new(binary_path::huginn());
+    cmd.args(["--config"]);
+    cmd.arg(&config);
+    cmd.args(["--provider", "openai", "--base-url"]);
+    cmd.arg(&base_url);
+    cmd.args(["--model", "steering-test", "--workspace"]);
+    cmd.arg(workspace.path());
+    cmd.args(["--db"]);
+    cmd.arg(&db);
+    cmd.env("HOME", home.path());
+    cmd.env("HUGINN_API_KEY", "test-only-key");
+    for name in [
+        "HUGINN_BASE_URL",
+        "HUGINN_MODEL",
+        "AGENT_BASE_URL",
+        "AGENT_MODEL",
+        "AGENT_API_KEY",
+    ] {
+        cmd.env_remove(name);
+    }
+    let mut pty = Pty::start(cmd, true);
+    pty.wait_for("Huginn");
+    pty.send("\x1b[200~begin the task\x1b[201~\r");
+    let first_request = tokio::time::timeout(std::time::Duration::from_secs(10), first_request_rx)
+        .await
+        .expect("the first model request should reach the controlled endpoint")
+        .unwrap();
+    assert!(first_request["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|message| { message["role"] == "user" && message["content"] == "begin the task" }));
+    pty.send("\x1b[200~narrow the change\x1b[201~\r");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let queued = loop {
+        let screen = pty.screen_text();
+        if screen.contains("Steering queued") {
+            break true;
+        }
+        if screen.contains("Steering is unavailable") {
+            break false;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the TUI did not report steering delivery: {screen}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    release_tx.send(()).unwrap();
+    let second_request =
+        tokio::time::timeout(std::time::Duration::from_secs(10), second_request_rx)
+            .await
+            .expect("the second model request should reach the controlled endpoint")
+            .unwrap();
+    pty.wait_for("direction applied");
+    pty.wait_for(TUI_READY_FOOTER);
+    pty.send("\x03");
+    pty.finish(true);
+    server.abort();
+
+    assert!(queued, "the production TUI did not enqueue steering");
+    assert!(
+        second_request["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|message| {
+                message["role"] == "user" && message["content"] == "narrow the change"
+            }),
+        "the next inference request must include the queued steering: {second_request}"
+    );
+
+    let connection = rusqlite::Connection::open(db).unwrap();
+    let data: String = connection
+        .query_row("SELECT data FROM sessions LIMIT 1", [], |row| row.get(0))
+        .unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&data).unwrap();
+    let messages = saved["messages"].as_array().unwrap();
+    let users: Vec<_> = messages
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .map(|message| message["content"].as_str().unwrap())
+        .collect();
+    assert_eq!(users, ["begin the task", "narrow the change",]);
+    let events = saved["events"].as_array().unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event["type"] == "steered" && event["count"] == 1)
+            .count(),
+        1,
+        "the session must persist one steering event: {events:?}"
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event["type"] == "turn_started")
+            .count(),
+        1,
+        "steering must remain within the active turn: {events:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn follow_up_during_a_turn_runs_as_a_new_persisted_turn() {
+    use serde_json::Value;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let db = home.path().join("sessions.db");
+    let config = home.path().join("config.toml");
+    std::fs::write(&config, "allow_loopback_http = true\n").unwrap();
+    let mut server = gated_chat_server().await;
+    let mut cmd = openai_tui_command(&config, workspace.path(), &db, &server.base_url);
+    isolate_model_environment(&mut cmd);
+    let mut pty = Pty::start(cmd, true);
+    pty.wait_for("Huginn");
+    pty.send("\x1b[200~start the task\x1b[201~\r");
+
+    let (first_index, first_request) =
+        tokio::time::timeout(std::time::Duration::from_secs(10), server.requests.recv())
+            .await
+            .expect("initial request reaches the controlled provider")
+            .unwrap();
+    assert_eq!(first_index, 0);
+    assert!(!first_request["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|message| message["content"] == "queue this follow-up one"));
+
+    pty.send("\x1b[200~queue this follow-up one\x1b[201~\x1b\r");
+    let queued = wait_for_screen(&pty, "Follow-up queued", std::time::Duration::from_secs(2));
+    pty.send("\x1b[200~queue this follow-up two\x1b[201~");
+    pty.send("\x1b[13;2u");
+    pty.send("second line");
+    pty.send("\x1b[106;5u");
+    pty.send("third line");
+    pty.send("\x1b\r");
+    let both_queued = wait_for_screen(
+        &pty,
+        "Follow-up queued (2 waiting)",
+        std::time::Duration::from_secs(2),
+    );
+    server.release_first.take().unwrap().send(()).unwrap();
+
+    let mut second_user_present = false;
+    let mut third_user_present = false;
+    if queued {
+        let (second_index, second_request) =
+            tokio::time::timeout(std::time::Duration::from_secs(10), server.requests.recv())
+                .await
+                .expect("successful work should start the queued follow-up")
+                .unwrap();
+        assert_eq!(second_index, 1);
+        let second_users: Vec<_> = second_request["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|message| message["role"] == "user")
+            .map(|message| message["content"].as_str().unwrap())
+            .collect();
+        second_user_present = second_users == ["start the task", "queue this follow-up one"];
+        server.release_second.take().unwrap().send(()).unwrap();
+        if let Ok(Some((third_index, third_request))) =
+            tokio::time::timeout(std::time::Duration::from_secs(10), server.requests.recv()).await
+        {
+            assert_eq!(third_index, 2);
+            let third_users: Vec<_> = third_request["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|message| message["role"] == "user")
+                .map(|message| message["content"].as_str().unwrap())
+                .collect();
+            third_user_present = third_users
+                == [
+                    "start the task",
+                    "queue this follow-up one",
+                    "queue this follow-up two\nsecond line\nthird line",
+                ];
+            pty.wait_for("follow-up response");
+        }
+        pty.wait_for(TUI_READY_FOOTER);
+    }
+    let ready = wait_for_screen(&pty, TUI_READY_FOOTER, std::time::Duration::from_secs(10));
+    if !ready {
+        pty.send("\x03");
+        let _ = wait_for_screen(&pty, TUI_READY_FOOTER, std::time::Duration::from_secs(5));
+    }
+    pty.send("\x03");
+    pty.finish(true);
+
+    assert!(
+        queued && both_queued,
+        "Alt+Enter did not queue both follow-ups: {}",
+        pty.output()
+    );
+    assert!(
+        second_user_present,
+        "first follow-up was not sent in a new request"
+    );
+    assert!(
+        third_user_present,
+        "second follow-up was not sent after the first"
+    );
+    let connection = rusqlite::Connection::open(&db).unwrap();
+    let data: String = connection
+        .query_row("SELECT data FROM sessions LIMIT 1", [], |row| row.get(0))
+        .unwrap();
+    let saved: Value = serde_json::from_str(&data).unwrap();
+    let users: Vec<_> = saved["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .map(|message| message["content"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        users,
+        [
+            "start the task",
+            "queue this follow-up one",
+            "queue this follow-up two\nsecond line\nthird line"
+        ]
+    );
+    let events = saved["events"].as_array().unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event["type"] == "turn_started")
+            .count(),
+        3
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event["type"] == "turn_finished")
+            .count(),
+        3
+    );
+    assert!(!events.iter().any(|event| event["type"] == "steered"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn canceled_turn_restores_undelivered_follow_up_without_persisting_it() {
+    use serde_json::Value;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let db = home.path().join("sessions.db");
+    let config = home.path().join("config.toml");
+    std::fs::write(&config, "allow_loopback_http = true\n").unwrap();
+    let mut server = gated_chat_server().await;
+    let mut cmd = openai_tui_command(&config, workspace.path(), &db, &server.base_url);
+    isolate_model_environment(&mut cmd);
+    let mut pty = Pty::start(cmd, true);
+    pty.wait_for("Huginn");
+    pty.send("\x1b[200~start the task\x1b[201~\r");
+    let (index, _) =
+        tokio::time::timeout(std::time::Duration::from_secs(10), server.requests.recv())
+            .await
+            .expect("initial request reaches the controlled provider")
+            .unwrap();
+    assert_eq!(index, 0);
+
+    pty.send("\x1b[200~keep this follow-up\x1b[201~\x1b\r");
+    let queued = wait_for_screen(&pty, "Follow-up queued", std::time::Duration::from_secs(2));
+    pty.send("\x03");
+    let restored = wait_for_screen(
+        &pty,
+        "Undelivered follow-up restored",
+        std::time::Duration::from_secs(5),
+    ) && pty.screen_text().contains("keep this follow-up");
+    let _ = server.release_first.take().unwrap().send(());
+    if !wait_for_screen(&pty, TUI_READY_FOOTER, std::time::Duration::from_secs(5)) {
+        pty.send("\x03");
+        let _ = wait_for_screen(&pty, TUI_READY_FOOTER, std::time::Duration::from_secs(5));
+    }
+    pty.send("\x03");
+    pty.finish(true);
+
+    assert!(queued, "Alt+Enter did not queue a follow-up");
+    assert!(
+        restored,
+        "cancellation did not restore the pending follow-up; screen: {}\noutput: {}",
+        pty.screen_text(),
+        pty.output()
+    );
+    let connection = rusqlite::Connection::open(&db).unwrap();
+    let data: String = connection
+        .query_row("SELECT data FROM sessions LIMIT 1", [], |row| row.get(0))
+        .unwrap();
+    let saved: Value = serde_json::from_str(&data).unwrap();
+    let users: Vec<_> = saved["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] == "user")
+        .map(|message| message["content"].as_str().unwrap())
+        .collect();
+    assert_eq!(users, ["start the task"]);
 }
 
 #[test]
@@ -180,6 +822,7 @@ fn first_run_opens_tui_without_configured_model() {
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     let db = data.path().join("sessions.db");
+    private_database_parent(&db);
     let mut command = CommandBuilder::new(binary_path::huginn());
     command.args(["--workspace"]);
     command.arg(workspace.path());
@@ -284,6 +927,7 @@ fn non_tty_default_fails_clearly_and_explicit_line_recovery_works() {
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     let db = data.path().join("sessions.db");
+    private_database_parent(&db);
     let make = || {
         let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));
         command
@@ -323,6 +967,7 @@ fn json_chat_accepts_piped_stdin_without_tty_or_line_mode() {
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
     let db = data.path().join("sessions.db");
+    private_database_parent(&db);
     let mut child = Command::new(env!("CARGO_BIN_EXE_huginn"));
     child
         .args(["--provider", "mock", "--workspace"])
@@ -353,11 +998,13 @@ fn provider_onboarding_search_cancel_and_resize_restore_terminal() {
     let home = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
+    let db = data.path().join("sessions.db");
+    private_database_parent(&db);
     let mut command = CommandBuilder::new(binary_path::huginn());
     command.arg("--workspace");
     command.arg(workspace.path());
     command.arg("--db");
-    command.arg(data.path().join("sessions.db"));
+    command.arg(db);
     command.env("HOME", home.path());
     command.env("XDG_CONFIG_HOME", home.path());
     for key in [

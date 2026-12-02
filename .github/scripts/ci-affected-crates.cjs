@@ -254,17 +254,33 @@ function changedPathsFromDiff(base, head, cwd) {
   return parseNameStatusDiff(output);
 }
 
-function safePath(raw) {
-  if (typeof raw !== 'string' || !raw.trim() || raw.includes('\0')) {
-    return null;
+function appendRunnerFile(variable, prefix, contents) {
+  const raw = process.env[variable];
+  if (raw === undefined && process.env.GITHUB_ACTIONS !== 'true') return;
+  const temp = process.env.RUNNER_TEMP;
+  if (!temp || !path.isAbsolute(temp) || !raw || !path.isAbsolute(raw)
+      || !new RegExp(`^${prefix}[-a-zA-Z0-9_]+$`).test(path.basename(raw))) {
+    throw new Error(`${variable}: expected a GitHub runner file-command path`);
   }
-  const resolved = path.resolve(raw.trim());
-  const basename = path.basename(resolved);
-  // Match standard GitHub runner files (e.g. runner-file-*, workflow-file-*, or alphanumeric names)
-  if (!/^[-a-zA-Z0-9_.]+$/.test(basename)) {
-    return null;
+  try {
+    const runnerTemp = fs.realpathSync(temp);
+    const commands = path.join(runnerTemp, '_runner_file_commands');
+    if (fs.realpathSync(path.dirname(raw)) !== commands
+        || !fs.lstatSync(commands).isDirectory()) {
+      throw new Error('file is outside the runner file-command directory');
+    }
+    const flags = fs.constants.O_WRONLY | fs.constants.O_APPEND
+        | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
+    const fd = fs.openSync(path.join(commands, path.basename(raw)), flags);
+    try {
+      if (!fs.fstatSync(fd).isFile()) throw new Error('expected a regular file');
+      fs.writeFileSync(fd, contents);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch (error) {
+    throw new Error(`${variable}: cannot append runner file (${error.code ?? error.message})`);
   }
-  return resolved;
 }
 
 function main() {
@@ -284,33 +300,22 @@ function main() {
         `resolver error: ${error instanceof Error ? error.message : String(
             error)}`);
   }
-  const output = safePath(process.env.GITHUB_OUTPUT);
-  if (output) {
-    try {
-      fs.appendFileSync(output, `mode=${plan.mode}\n`);
-    } catch (error) {
-      process.stderr.write(
-          `Could not append affected-crate mode to job outputs: ${error.message}\n`);
-    }
-  }
-  const summary = safePath(process.env.GITHUB_STEP_SUMMARY);
   const markdown = `## Affected crates (shadow mode)\n\n- **Plan:** ${plan.packages.join(
       ', ')}\n- **Mode:** ${plan.mode}\n- **Reason:** ${plan.reason.replace(
       /[\r\n]/g,
       ' ')}\n\nThis plan is informational. Existing workspace checks remain unchanged.\n`;
-  if (summary) {
-    try {
-      fs.appendFileSync(summary, markdown);
-    } catch (error) {
-      process.stderr.write(
-          `Could not append affected-crate plan to job summary: ${error.message}\n`);
-    }
-  }
+  appendRunnerFile('GITHUB_OUTPUT', 'set_output_', `mode=${plan.mode}\n`);
+  appendRunnerFile('GITHUB_STEP_SUMMARY', 'step_summary_', markdown);
   process.stdout.write(markdown);
 }
 
 if (require.main === module) {
-  main();
+  try {
+    main();
+  } catch (error) {
+    process.stderr.write(`${error.message}\n`);
+    process.exitCode = 1;
+  }
 }
 module.exports = {
   changedPathsFromDiff,

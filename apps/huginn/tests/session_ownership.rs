@@ -1,5 +1,7 @@
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -7,9 +9,12 @@ use uuid::Uuid;
 #[path = "support/binary_path.rs"]
 mod binary_path;
 
+#[cfg(unix)]
 #[test]
 fn two_huginn_processes_contend_for_same_session_but_not_other_sessions() {
     let directory = tempfile::tempdir().expect("test directory");
+    #[cfg(unix)]
+    std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let db = directory.path().join("sessions.db");
     let workspace = tempfile::tempdir().expect("owner workspace");
     let setup = Command::new(env!("CARGO_BIN_EXE_huginn"))
@@ -109,6 +114,30 @@ fn two_huginn_processes_contend_for_same_session_but_not_other_sessions() {
     );
     let stderr = String::from_utf8_lossy(&same_session.stderr);
     assert!(stderr.contains("session is in use"), "stderr: {stderr}");
+
+    let active_branch = Command::new(env!("CARGO_BIN_EXE_huginn"))
+        .arg("--db")
+        .arg(&db)
+        .args(["branch", &id.to_string()])
+        .output()
+        .expect("branch an active session");
+    assert!(!active_branch.status.success());
+    let stderr = String::from_utf8_lossy(&active_branch.stderr);
+    assert!(stderr.contains("session is in use"), "stderr: {stderr}");
+    let sessions_after_rejection = Command::new(env!("CARGO_BIN_EXE_huginn"))
+        .args(["--provider", "mock", "--db"])
+        .arg(&db)
+        .args(["--json", "sessions"])
+        .output()
+        .expect("list sessions after rejected branch");
+    assert!(sessions_after_rejection.status.success());
+    let listed_after_rejection: Vec<serde_json::Value> =
+        String::from_utf8(sessions_after_rejection.stdout)
+            .expect("session JSON lines")
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("session JSON"))
+            .collect();
+    assert_eq!(listed_after_rejection.len(), 1);
 
     let second = Command::new(env!("CARGO_BIN_EXE_huginn"))
         .args(["--provider", "mock", "--workspace"])

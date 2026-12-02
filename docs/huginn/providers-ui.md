@@ -37,7 +37,7 @@ keyboard, or rendering capabilities to adapters.
   `gpt-4.1-nano`, `o1`, `o3`, `o4-mini`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`,
   and their verified dated snapshots on `https://api.openai.com/v1`; excluding
   `o3-mini`, Responses-only models such as `o3-pro` and `gpt-5-pro`, and
-  audio/realtime/TTS variants), are kept in memory for follow-up turns in the
+  audio/realtime/TTS variants), are kept in memory for subsequent turns in the
   active session only, and are never persisted as binary blobs in `sessions.db`.
 - `/logout`: confirm local revocation and credential cleanup; for `chatgpt-siwc`,
   also invoke the OIDC-discovered remote revocation endpoint and explicitly

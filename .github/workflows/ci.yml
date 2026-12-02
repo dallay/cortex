@@ -49,6 +49,8 @@ jobs:
           node-version: 26
       - name: Calculate affected crates (shadow mode)
         if: always()
+        # This output is informational and does not control path filtering.
+        continue-on-error: true
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -634,25 +636,20 @@ jobs:
             --sarif \
             --output reports/semgrep/semgrep-pr.sarif
       - name: Fail on findings
-        run: |
-          set -e
-          mkdir -p reports/semgrep
-          FINDINGS_COUNT=$(jq '[.runs[].results[] | select((.suppressions // []) | length == 0)] | length' reports/semgrep/semgrep-pr.sarif)
-          # Filter out suppressed in-source exceptions before uploading SARIF to GitHub Code Scanning
-          jq '.runs[].results |= map(select((.suppressions // []) | length == 0))' reports/semgrep/semgrep-pr.sarif > reports/semgrep/filtered.sarif
-          mv reports/semgrep/filtered.sarif reports/semgrep/semgrep-pr-filtered.sarif
-          if [ "$FINDINGS_COUNT" -eq 0 ]; then
-            echo "No high-severity findings"
-          else
-            echo "High-severity Semgrep findings detected: $FINDINGS_COUNT finding(s)"
-            exit 1
-          fi
+        run: bash .github/scripts/semgrep-pr-gate.sh
       - name: Upload Semgrep SARIF
         if: ${{ always() && hashFiles('reports/semgrep/semgrep-pr-filtered.sarif') != '' }}
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e
         with:
           sarif_file: reports/semgrep/semgrep-pr-filtered.sarif
           category: semgrep-pr
+      - name: Upload Semgrep artifact
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: semgrep-pr-original
+          path: reports/semgrep/semgrep-pr.sarif
+          retention-days: 14
 
   # === Coverage reports (required when matching source paths change) ===
   coverage:

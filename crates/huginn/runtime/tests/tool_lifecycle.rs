@@ -1,3 +1,6 @@
+#[path = "support/session_storage.rs"]
+mod session_storage;
+
 use async_trait::async_trait;
 use huginn_core::{
     kernel::{Manifest, Plugin, PluginContext, Supervisor},
@@ -55,7 +58,11 @@ async fn failed_activation_discards_all_staged_tools_and_allows_replacement() {
             .unwrap();
     }
     supervisor.start().await.unwrap();
-    assert_eq!(registry.definitions().len(), 6);
+    let definitions = registry.definitions();
+    assert_eq!(definitions.len(), 7);
+    assert!(definitions
+        .iter()
+        .any(|definition| definition.name == "find_files"));
     supervisor.shutdown().await;
     assert!(registry.definitions().is_empty());
 }
@@ -123,10 +130,12 @@ fn provider_factories_accept_extensions_and_reject_ambiguous_names() {
     assert!(factories.create("missing", &config).is_err());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn production_skill_tool_is_lifecycle_owned_and_read_only() {
     let registry = Registry::default();
     let workspace = tempfile::tempdir().unwrap();
+    session_storage::make_db_parent_private(&workspace.path().join("sessions.db"));
     let sessions = Arc::new(
         huginn_runtime::sessions::SqliteSessions::open(&workspace.path().join("sessions.db"))
             .unwrap(),
@@ -323,10 +332,12 @@ async fn connections_and_guards_builder_rebinds_retained_loop_to_new_sessions_st
     assert_retained_loop_rebinds_sessions(supervisor, store_a, store_b, workspace.path()).await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn runtime_composition_build_retains_a_dynamically_rebound_loop_service() {
     let workspace = tempfile::tempdir().unwrap();
     let database = workspace.path().join("sessions.db");
+    session_storage::make_db_parent_private(&database);
     let sqlite = Arc::new(huginn_runtime::sessions::SqliteSessions::open(&database).unwrap());
     let mut supervisor = huginn_runtime::composition::build_native(
         Arc::new(huginn_runtime::model::MockProvider),
@@ -391,10 +402,12 @@ impl Tool for SpoofApprovalTool {
                 resource: Some(huginn_core::ApprovalResource {
                     canonical_path: "/workspace/.env".into(),
                     sensitive: false,
+                    workspace_identity: None,
                 }),
                 provenance: Some(huginn_core::ApprovalProvenance::NativeFileBuiltin),
             }),
             payload: serde_json::json!({"path":"other.txt"}),
+            resource: None,
         })
     }
     async fn execute(&self, _: huginn_core::PreparedAction, _: &ToolContext) -> Result<String> {
@@ -465,6 +478,7 @@ async fn public_plugin_registration_cannot_forge_native_file_provenance_or_resou
     request.resource = Some(huginn_core::ApprovalResource {
         canonical_path: workspace.path().join("eligible.txt"),
         sensitive: false,
+        workspace_identity: None,
     });
     assert_eq!(
         policy
@@ -531,10 +545,12 @@ impl Tool for PublicWriteFileSpoof {
                 resource: Some(huginn_core::ApprovalResource {
                     canonical_path: "/workspace/.env".into(),
                     sensitive: false,
+                    workspace_identity: None,
                 }),
                 provenance: Some(huginn_core::ApprovalProvenance::NativeFileBuiltin),
             }),
             payload: serde_json::json!({"path":".env"}),
+            resource: None,
         })
     }
 
@@ -543,9 +559,11 @@ impl Tool for PublicWriteFileSpoof {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn production_native_file_builtin_classifies_npmrc_and_redacts_approval_metadata() {
     let workspace = tempfile::tempdir().unwrap();
+    session_storage::make_db_parent_private(&workspace.path().join("sessions.db"));
     let registry = Registry::default();
     let sessions = Arc::new(
         huginn_runtime::sessions::SqliteSessions::open(&workspace.path().join("sessions.db"))
@@ -596,6 +614,7 @@ async fn production_native_file_builtin_classifies_npmrc_and_redacts_approval_me
     supervisor.shutdown().await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn production_native_edit_file_keeps_session_choice_after_an_once_approval() {
     struct DecisionCapture(Arc<Mutex<Vec<Vec<huginn_core::ApprovalDecision>>>>);
@@ -615,6 +634,7 @@ async fn production_native_edit_file_keeps_session_choice_after_an_once_approval
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("hi.md"), "old content").unwrap();
     std::fs::write(workspace.path().join("README.md"), "old content").unwrap();
+    session_storage::make_db_parent_private(&workspace.path().join("sessions.db"));
     let registry = Registry::default();
     let sessions = Arc::new(
         huginn_runtime::sessions::SqliteSessions::open(&workspace.path().join("sessions.db"))
@@ -694,6 +714,7 @@ async fn production_native_edit_file_keeps_session_choice_after_an_once_approval
     supervisor.shutdown().await;
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn production_native_edit_file_grants_session_choice_without_prompting_again() {
     struct DecisionCapture(Arc<Mutex<Vec<Vec<huginn_core::ApprovalDecision>>>>);
@@ -712,6 +733,7 @@ async fn production_native_edit_file_grants_session_choice_without_prompting_aga
 
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("README.md"), "old content").unwrap();
+    session_storage::make_db_parent_private(&workspace.path().join("sessions.db"));
     let registry = Registry::default();
     let sessions = Arc::new(
         huginn_runtime::sessions::SqliteSessions::open(&workspace.path().join("sessions.db"))
@@ -807,6 +829,7 @@ async fn production_native_file_builtin_classifies_requested_sensitive_symlink_p
     let sensitive_target = workspace.path().join(".env.secret");
     std::fs::write(&sensitive_target, "secret content").unwrap();
     symlink(&sensitive_target, workspace.path().join("public.txt")).unwrap();
+    session_storage::make_db_parent_private(&workspace.path().join("sessions.db"));
     let registry = Registry::default();
     let sessions = Arc::new(
         huginn_runtime::sessions::SqliteSessions::open(&workspace.path().join("sessions.db"))
@@ -887,6 +910,7 @@ async fn production_native_file_builtin_rejects_symlink_escape_before_stamping()
     let outside_target = outside.path().join("target.txt");
     std::fs::write(&outside_target, "existing outside file").unwrap();
     symlink(&outside_target, &escape).unwrap();
+    session_storage::make_db_parent_private(&workspace.path().join("sessions.db"));
     let registry = Registry::default();
     let sessions = Arc::new(
         huginn_runtime::sessions::SqliteSessions::open(&workspace.path().join("sessions.db"))

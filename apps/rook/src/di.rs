@@ -2,6 +2,7 @@
 //
 // This is the ONLY place where all crates are assembled.
 
+use std::io::Read as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -570,6 +571,7 @@ fn is_in_memory_sqlite_target(path: &str) -> bool {
 }
 
 const MIN_API_KEY_HASH_SECRET_BYTES: usize = 32;
+const MAX_API_KEY_SECRET_FILE_BYTES: u64 = 4 * 1024;
 
 fn validate_api_key_secret(secret: String) -> anyhow::Result<String> {
     if secret.len() < MIN_API_KEY_HASH_SECRET_BYTES {
@@ -643,6 +645,36 @@ fn resolve_api_key_secret(db_path: &str) -> anyhow::Result<String> {
     load_or_create_persisted_secret(&secret_path)
 }
 
+#[cfg(test)]
+mod secret_file_tests {
+    use super::load_or_create_persisted_secret;
+
+    #[test]
+    fn api_key_secret_file_limit_accepts_exact_size_and_trims() {
+        const LIMIT: usize = 4096;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("api_key_secret.key");
+        let secret = "x".repeat(LIMIT - 2);
+        std::fs::write(&path, format!("{secret}\r\n")).unwrap();
+
+        assert_eq!(load_or_create_persisted_secret(&path).unwrap(), secret);
+    }
+
+    #[test]
+    fn api_key_secret_file_limit_rejects_oversize_without_replacing_the_secret() {
+        const LIMIT: usize = 4096;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("api_key_secret.key");
+        let bytes = vec![b'x'; LIMIT + 1];
+        std::fs::write(&path, &bytes).unwrap();
+
+        let error = load_or_create_persisted_secret(&path).expect_err("oversized secret must fail");
+        assert!(error.to_string().contains("maximum allowed size of 4 KiB"));
+        assert!(!format!("{error:#}").contains("xxxxxxxx"));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+}
+
 /// Load the persisted API key secret, generating and publishing it when absent.
 ///
 /// The lookup, the generation, and the publication run under an exclusive lock
@@ -705,8 +737,24 @@ fn load_or_create_persisted_secret(secret_path: &std::path::Path) -> anyhow::Res
                     })?;
             }
         }
-        let s = std::fs::read_to_string(secret_path) // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-            .map_err(|e| anyhow::anyhow!("failed to read api_key_secret.key: {e}"))?;
+        const SIZE_ERROR: &str = "api_key_secret.key exceeds maximum allowed size of 4 KiB";
+        let read_error = |error| anyhow::anyhow!("failed to read api_key_secret.key: {error}");
+        let file = std::fs::File::open(secret_path).map_err(read_error)?; // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
+        anyhow::ensure!(
+            file.metadata().map_err(read_error)?.len() <= MAX_API_KEY_SECRET_FILE_BYTES,
+            SIZE_ERROR
+        );
+        let mut bytes = Vec::new();
+        file.take(MAX_API_KEY_SECRET_FILE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(read_error)?;
+        anyhow::ensure!(
+            bytes.len() as u64 <= MAX_API_KEY_SECRET_FILE_BYTES,
+            SIZE_ERROR
+        );
+        let s = String::from_utf8(bytes).map_err(|error| {
+            anyhow::anyhow!("failed to read api_key_secret.key: {}", error.utf8_error())
+        })?;
         let s = s.trim().to_string();
         if !s.is_empty() {
             return validate_api_key_secret(s);

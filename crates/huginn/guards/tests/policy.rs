@@ -69,6 +69,23 @@ fn project_path_prefixes_ignore_ascii_case_without_losing_component_boundaries()
 }
 
 #[test]
+fn relative_path_checks_apply_guard_rules_without_filesystem_resolution() {
+    let policy = Guardrails::from_toml("block_paths=['private']").unwrap();
+
+    assert!(policy
+        .check_relative_path(std::path::Path::new("safe/file.txt"))
+        .is_ok());
+    for path in ["private/file.txt", ".env", "../outside.txt", "/etc/passwd"] {
+        assert!(
+            policy
+                .check_relative_path(std::path::Path::new(path))
+                .is_err(),
+            "{path}"
+        );
+    }
+}
+
+#[test]
 fn sensitive_paths_include_aliases_and_new_files_but_not_public_keys() {
     let root = tempfile::tempdir().unwrap();
     for name in [

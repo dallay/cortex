@@ -1,0 +1,10 @@
+package huginn:external-tools@0.1.0;
+
+interface tools {
+    tool-definitions: func() -> string;
+    invoke: func(name: string, arguments: string) -> result<string, string>;
+}
+
+world extension {
+    export tools;
+}

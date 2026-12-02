@@ -26,16 +26,20 @@ pub fn persist_seeded(ui: &UiConfig, target: &Path, seed: Option<&Path>) -> Resu
         DocumentMut::new()
     };
     write_ui(&mut doc, ui);
-    atomic_write(&doc.to_string(), target)
+    let text = doc.to_string();
+    crate::config::check_config_size(text.len() as u64)?;
+    atomic_write(&text, target)
 }
 
 fn load_or_init(path: &Path) -> Result<DocumentMut> {
     if path.exists() {
-        let text =
+        let file =
             // Host config/save path or migration seed; no model/UI filepath.
             // Evidence: docs/security/semgrep-path-exceptions.md#huginn-ui-settings
             // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-            fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+            fs::File::open(path).with_context(|| format!("cannot read {}", path.display()))?;
+        let text = crate::config::read_config_text(file)
+            .with_context(|| format!("cannot read {}", path.display()))?;
         text.parse::<DocumentMut>()
             .with_context(|| format!("invalid TOML in {}", path.display()))
     } else {

@@ -1,3 +1,7 @@
+#![cfg(unix)]
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
     fs,
     io::Write,
@@ -6,6 +10,12 @@ use std::{
 };
 
 fn command(home: &Path, project: &Path, db: &Path) -> Command {
+    #[cfg(unix)]
+    fs::set_permissions(
+        db.parent().expect("database parent"),
+        fs::Permissions::from_mode(0o700),
+    )
+    .expect("temporary database directory must be private");
     let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));
     command
         .env("HOME", home)

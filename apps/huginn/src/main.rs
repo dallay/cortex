@@ -5,7 +5,7 @@ mod terminal;
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use huginn::{
-    config::{Config, ModelReadiness},
+    config::{cortex_home_dir, Config, ModelReadiness},
     resolve_workspace, skill_completion, ui_settings,
 };
 use huginn_application::authorization::HostPolicy;
@@ -58,6 +58,20 @@ struct Cli {
     #[cfg(feature = "experimental-wasm")]
     #[arg(long, global = true)]
     experimental_wasm_outline: Option<PathBuf>,
+    /// Explicitly load one experimental external WASM inference provider.
+    /// Guest codecs receive conversation messages, images, tool definitions and results, and provider responses.
+    /// They do not receive the endpoint, credentials, workspace path, authorization state, or host capabilities.
+    #[cfg(feature = "experimental-wasm")]
+    #[arg(long = "experimental-wasm-provider", global = true)]
+    experimental_wasm_provider: Option<PathBuf>,
+    /// Explicitly load experimental external WASM components that provide tools.
+    #[cfg(feature = "experimental-wasm")]
+    #[arg(long = "experimental-wasm-tool", global = true)]
+    experimental_wasm_tool: Vec<PathBuf>,
+    /// Explicitly load experimental WASM hooks; selected components receive tool arguments.
+    #[cfg(feature = "experimental-wasm")]
+    #[arg(long = "experimental-wasm-tool-hook", global = true)]
+    experimental_wasm_tool_hook: Vec<PathBuf>,
     /// Explicit action grants for this invocation only (e.g. native.shell).
     #[arg(long, global = true, value_delimiter = ',')]
     allow: Vec<String>,
@@ -80,6 +94,13 @@ enum Commands {
         id: String,
         #[arg(long)]
         prompt: Option<String>,
+    },
+    /// Create an independent branch from a complete session turn.
+    Branch {
+        id: String,
+        /// Select a one-based completed-turn ordinal; defaults to the latest turn.
+        #[arg(long, value_name = "N")]
+        turn: Option<u64>,
     },
     /// List saved sessions without starting a model or MCP server.
     Sessions,
@@ -119,14 +140,17 @@ fn prepare_config(cli: &Cli) -> anyhow::Result<Config> {
     if let Some(db) = &cli.db {
         config.db = db.clone();
     }
-    let sessions_only = matches!(cli.command, Some(Commands::Sessions));
-    if !sessions_only {
+    let persistence_only = matches!(
+        cli.command,
+        Some(Commands::Sessions | Commands::Branch { .. })
+    );
+    if !persistence_only {
         config.fill_from_env();
         config.validate_common()?;
     }
     // Reject an invalid explicit winner before opening any database, but give
     // an unconfigured invocation a chance to recover its durable selection.
-    if !sessions_only && config.model_readiness() == ModelReadiness::Invalid {
+    if !persistence_only && config.model_readiness() == ModelReadiness::Invalid {
         config.require_model()?;
     }
     Ok(config)
@@ -182,6 +206,45 @@ async fn list_sessions_if_requested(
                 }
             );
         }
+    }
+    Ok(true)
+}
+
+async fn branch_session_if_requested(
+    cli: &Cli,
+    sessions: &Arc<SqliteSessions>,
+) -> anyhow::Result<bool> {
+    let Some(Commands::Branch { id, turn }) = &cli.command else {
+        return Ok(false);
+    };
+
+    // Lock before loading to prevent a stale snapshot while a conversation is active.
+    let _lease = sessions.lease(id)?;
+    let source = sessions.load(id).await?;
+    if let Some(workspace) = &cli.workspace {
+        anyhow::ensure!(
+            workspace.canonicalize()? == source.workspace,
+            "branch workspace differs from saved session"
+        );
+    }
+    anyhow::ensure!(source.workspace.is_dir(), "saved workspace is unavailable");
+
+    let branch = match turn {
+        Some(ordinal) => source.fork_completed_turn(*ordinal)?,
+        None => source.fork_completed_head()?,
+    };
+    sessions.create(&branch).await?;
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "id": branch.id,
+                "parent_id": source.id,
+                "forked_at_turn": branch.forked_at_turn
+            })
+        );
+    } else {
+        println!("{}", branch.id);
     }
     Ok(true)
 }
@@ -288,6 +351,14 @@ fn print_skills_report(cli: &Cli) -> anyhow::Result<()> {
     Ok(())
 }
 
+#[derive(Default)]
+struct ConnectionManagementStatus {
+    enabled: bool,
+    selected_provider_unavailable: bool,
+}
+
+const UNAVAILABLE_PROVIDER_GUIDANCE: &str = "The persisted provider component is not loaded. Build Huginn with `experimental-wasm` and pass `--experimental-wasm-provider <path>` to load it explicitly; no component is auto-loaded.";
+
 /// Registers durable connection management unless another process already owns it.
 async fn enable_connection_management(
     config: &Config,
@@ -295,7 +366,7 @@ async fn enable_connection_management(
     access: Arc<huginn_application::connections::ConnectionAccess>,
     tui: bool,
     is_doctor: bool,
-) -> anyhow::Result<bool> {
+) -> anyhow::Result<ConnectionManagementStatus> {
     use huginn_application::{
         connections::{ConnectionManager, ConnectionsPlugin},
         providers::{catalog_id, providers_id},
@@ -339,10 +410,21 @@ async fn enable_connection_management(
         Err(huginn_core::connections::ConnectionError::Conflict) if tui || is_doctor => {
             // Another process owns durable connection management. Keep
             // the TUI/doctor available; management is optional here.
-            return Ok(false);
+            return Ok(ConnectionManagementStatus::default());
         }
         Err(error) => return Err(error.into()),
     };
+    let metadata = store.load().await?;
+    let selected_provider_unavailable = metadata
+        .selected
+        .and_then(|selected| metadata.connections.get(&selected))
+        .is_some_and(|connection| {
+            !catalog
+                .0
+                .adapters()
+                .iter()
+                .any(|(_, descriptor)| descriptor.id == connection.settings.provider)
+        });
     let manager = Arc::new(
         ConnectionManager::open(store, access, providers.0.clone(), catalog.0.clone())
             .await?
@@ -359,12 +441,91 @@ async fn enable_connection_management(
     }
     supervisor.register(Box::new(ConnectionsPlugin(manager)))?;
     supervisor.start().await?;
-    Ok(true)
+    Ok(ConnectionManagementStatus {
+        enabled: true,
+        selected_provider_unavailable,
+    })
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    #[cfg(feature = "experimental-wasm")]
+    let selected_wasm_provider = if let Some(path) = &cli.experimental_wasm_provider {
+        if !matches!(
+            &cli.command,
+            None | Some(Commands::Chat | Commands::Run { .. } | Commands::Resume { .. })
+        ) {
+            anyhow::bail!("--experimental-wasm-provider is available only for chat, run or resume");
+        }
+        let timeout_secs = Config::load(cli.config.as_deref())?.timeout_secs;
+        Some(
+            huginn_runtime::wasm::WasmProviderPlugin::load_with_timeout_secs(path, timeout_secs)
+                .await
+                .context("failed to load selected WASM provider component")?,
+        )
+    } else {
+        None
+    };
+    #[cfg(feature = "experimental-wasm")]
+    let selected_wasm_tools = {
+        anyhow::ensure!(
+            cli.experimental_wasm_tool.len() <= 8,
+            "at most 8 external WASM tool components can be selected"
+        );
+        if !cli.experimental_wasm_tool.is_empty()
+            && !matches!(
+                &cli.command,
+                None | Some(Commands::Chat | Commands::Run { .. } | Commands::Resume { .. })
+            )
+        {
+            anyhow::bail!("--experimental-wasm-tool is available only for chat, run or resume");
+        }
+        let mut names = BTreeSet::new();
+        let mut plugins = Vec::with_capacity(cli.experimental_wasm_tool.len());
+        for path in &cli.experimental_wasm_tool {
+            let plugin = huginn_runtime::wasm::WasmToolPlugin::load(path)
+                .await
+                .context("failed to load selected WASM tool component")?;
+            for name in plugin.tool_names() {
+                anyhow::ensure!(
+                    names.insert(name.clone()),
+                    "selected WASM tool components declare a name collision: {name}"
+                );
+            }
+            plugins.push(plugin);
+        }
+        plugins
+    };
+    #[cfg(feature = "experimental-wasm")]
+    let selected_wasm_tool_hooks = {
+        anyhow::ensure!(
+            cli.experimental_wasm_tool_hook.len() <= 8,
+            "at most 8 external WASM tool hook components can be selected"
+        );
+        if !cli.experimental_wasm_tool_hook.is_empty()
+            && !matches!(
+                &cli.command,
+                None | Some(Commands::Chat | Commands::Run { .. } | Commands::Resume { .. })
+            )
+        {
+            anyhow::bail!(
+                "--experimental-wasm-tool-hook is available only for chat, run or resume"
+            );
+        }
+        let mut ids = BTreeSet::new();
+        let mut plugins = Vec::with_capacity(cli.experimental_wasm_tool_hook.len());
+        for path in &cli.experimental_wasm_tool_hook {
+            let plugin = huginn_runtime::wasm::WasmToolHookPlugin::load(path)
+                .context("failed to load selected WASM tool hook component")?;
+            anyhow::ensure!(
+                ids.insert(plugin.plugin_id().to_owned()),
+                "selected WASM tool hook components contain a duplicate component"
+            );
+            plugins.push(plugin);
+        }
+        plugins
+    };
     #[cfg(feature = "experimental-wasm")]
     if cli.experimental_wasm_outline.is_some()
         && !matches!(
@@ -388,8 +549,15 @@ async fn main() -> anyhow::Result<()> {
         return auth::login(prepare_config(&cli)?, cli.workspace.clone()).await;
     }
     let config = prepare_config(&cli)?;
-    let sessions = Arc::new(SqliteSessions::open(&config.db)?);
+    let sessions = Arc::new(if config.db == Config::default().db {
+        SqliteSessions::open_managed(&config.db, &cortex_home_dir())?
+    } else {
+        SqliteSessions::open_custom(&config.db)?
+    });
     if list_sessions_if_requested(&cli, &sessions).await? {
+        return Ok(());
+    }
+    if branch_session_if_requested(&cli, &sessions).await? {
         return Ok(());
     }
     let (mut session, prompt, lease) = prepare_session(&cli, &sessions).await?;
@@ -421,7 +589,7 @@ async fn main() -> anyhow::Result<()> {
     };
     let registry = Registry::default();
     let startup = CancellationToken::new();
-    let loop_config = LoopConfig {
+    let mut loop_config = LoopConfig {
         skills: None,
         hooks: None,
         inference_hooks: None,
@@ -433,6 +601,8 @@ async fn main() -> anyhow::Result<()> {
         context_tokens: config.context_tokens,
         max_output_tokens: config.max_output_tokens,
     };
+    let steering = tui.then(|| composition::shared_steering(&mut loop_config));
+    let follow_ups = tui.then(|| Arc::new(huginn_core::FollowUpQueue::default()));
     let access = huginn_application::connections::ConnectionAccess::new(Arc::new(
         huginn_runtime::connections::HostSecrets::default(),
     ));
@@ -447,12 +617,46 @@ async fn main() -> anyhow::Result<()> {
     )
     .await?;
     drop(model);
+    #[cfg(feature = "experimental-wasm")]
+    if let Some(plugin) = selected_wasm_provider {
+        if let Err(error) = supervisor.register(Box::new(plugin)) {
+            supervisor.shutdown().await;
+            return Err(error.into());
+        }
+    }
+    #[cfg(feature = "experimental-wasm")]
+    if !selected_wasm_tools.is_empty()
+        || !selected_wasm_tool_hooks.is_empty()
+        || cli.experimental_wasm_provider.is_some()
+    {
+        // Activate explicitly selected components before restoring durable connections.
+        for plugin in selected_wasm_tools {
+            if let Err(error) = supervisor.register(Box::new(plugin)) {
+                supervisor.shutdown().await;
+                return Err(error.into());
+            }
+        }
+        for plugin in selected_wasm_tool_hooks {
+            if let Err(error) = supervisor.register(Box::new(plugin)) {
+                supervisor.shutdown().await;
+                return Err(error.into());
+            }
+        }
+        if let Err(error) = supervisor.start().await {
+            supervisor.shutdown().await;
+            return Err(error.into());
+        }
+    }
     // Explicit headless configurations need neither durable metadata nor its
     // global writer lease. TUI always needs management for deliberate UI changes.
     let mut connection_management = false;
+    let mut selected_provider_unavailable = false;
     if tui || config.model_readiness() == ModelReadiness::Unconfigured {
         match enable_connection_management(&config, &mut supervisor, access, tui, is_doctor).await {
-            Ok(enabled) => connection_management = enabled,
+            Ok(status) => {
+                connection_management = status.enabled;
+                selected_provider_unavailable = status.selected_provider_unavailable;
+            }
             Err(error) => {
                 supervisor.shutdown().await;
                 return Err(error);
@@ -472,15 +676,20 @@ async fn main() -> anyhow::Result<()> {
         supervisor.shutdown().await;
         return Ok(());
     }
-    if tui {
+    if let Some(steering) = steering {
         let result = tui_chat(
             &config,
             cli.config.as_deref(),
             &mut session,
             &mut supervisor,
             policy_context,
-            model_readiness,
-            connection_management,
+            TuiContext {
+                model_readiness,
+                connection_management,
+                selected_provider_unavailable,
+                steering,
+                follow_ups: follow_ups.expect("TUI follow-up queue is initialized with steering"),
+            },
         )
         .await;
         supervisor.shutdown().await;
@@ -488,6 +697,9 @@ async fn main() -> anyhow::Result<()> {
     }
     if prompt.is_some() && !current_model_ready(&model_readiness) {
         supervisor.shutdown().await;
+        if selected_provider_unavailable {
+            anyhow::bail!("{UNAVAILABLE_PROVIDER_GUIDANCE}");
+        }
         config.require_model()?;
     }
     #[cfg(feature = "experimental-wasm")]
@@ -680,19 +892,38 @@ struct PolicyContext {
     effective: Arc<huginn_application::permission_policy::EffectivePolicy>,
 }
 
+struct TuiContext {
+    model_readiness: ServiceSlotHandle<ModelService>,
+    connection_management: bool,
+    selected_provider_unavailable: bool,
+    steering: Arc<huginn_core::SteeringQueue>,
+    follow_ups: Arc<huginn_core::FollowUpQueue>,
+}
+
+fn restore_undelivered_messages(
+    ui: &dyn huginn_presentation::Interaction,
+    messages: &[String],
+    queue_name: &str,
+) -> anyhow::Result<()> {
+    if !messages.is_empty() && !ui.restore_undelivered_messages(messages, queue_name) {
+        anyhow::bail!("presentation cannot restore undelivered {queue_name} input");
+    }
+    Ok(())
+}
+
 async fn tui_chat(
     config: &Config,
     cli_config: Option<&std::path::Path>,
     session: &mut Session,
     supervisor: &mut huginn_core::kernel::Supervisor,
     policy_context: PolicyContext,
-    model_readiness: ServiceSlotHandle<ModelService>,
-    connection_management: bool,
+    tui_context: TuiContext,
 ) -> anyhow::Result<()> {
     use huginn_presentation::{
         contributions::ConversationPlugin, presentation_id, PresentationService, RatatuiPlugin,
     };
-    let readiness = model_readiness.clone();
+    let _stale_steering = tui_context.steering.finish_turn();
+    let readiness = tui_context.model_readiness.clone();
     // Reading and writing share one path: an explicit --config, otherwise
     // ~/.cortex/huginn/config.toml. There is no legacy layout to seed from.
     let save_path =
@@ -702,6 +933,8 @@ async fn tui_chat(
         Arc::new(move |ui: &UiConfig| ui_settings::persist_seeded(ui, &save_path, None));
     supervisor.register(Box::new(
         RatatuiPlugin::with_readiness(Arc::new(move || current_model_ready(&readiness)))
+            .with_steering(tui_context.steering.clone())
+            .with_follow_ups(tui_context.follow_ups.clone())
             .with_connection(
                 supervisor
                     .resolve::<huginn_core::providers::ProvidersService>(
@@ -713,7 +946,7 @@ async fn tui_chat(
             .with_settings(ui_config, save_ui_config),
     ))?;
     supervisor.register(Box::new(ConversationPlugin))?;
-    if connection_management {
+    if tui_context.connection_management {
         supervisor.register(Box::new(huginn_presentation::providers::ProvidersUiPlugin))?;
     }
     #[cfg(feature = "reference-extension")]
@@ -761,8 +994,13 @@ async fn tui_chat(
         ui.finish_operation(startup_operation);
         let implementation = supervisor.resolve::<LoopService>(&composition::loop_id())?;
         while let Some((prompt, images)) = ui.prompt_submission().await {
-            if !current_model_ready(&model_readiness) {
-                ui.notification("No model configured. Use /login, then /model. No restart needed.".into());
+            if !current_model_ready(&tui_context.model_readiness) {
+                let message = if tui_context.selected_provider_unavailable {
+                    UNAVAILABLE_PROVIDER_GUIDANCE
+                } else {
+                    "No model configured. Use /login, then /model. No restart needed."
+                };
+                ui.notification(message.into());
                 ui.synchronize(session);
                 continue;
             }
@@ -781,56 +1019,150 @@ async fn tui_chat(
             let cancel = CancellationToken::new();
             let operation = ui.begin(cancel.clone());
             let scoped_events = huginn_core::ScopedEventSink { sink: ui.as_ref(), operation };
-            let result = if images.is_empty() && matches!(prompt.as_str(), "/compact" | "/summarize") {
-                let request = huginn_core::ApprovalRequest {
-                    id: uuid::Uuid::new_v4().to_string(),
-                    action: "session.compact".into(),
-                    preview: "Older history will be summarized by the model. Original messages stay in the database. No effects are replayed.".into(),
-                    resource: None,
-                    provenance: None,
-                };
-                match policy.approve(&request, cancel.clone()).await {
-                    Ok(huginn_core::ApprovalDecision::ApproveOnce) => {
-                        interruptible(
-                            cancel.clone(),
-                            implementation.0.compact(session, &scoped_events, cancel),
-                        )
+            if let Err(error) = tui_context.follow_ups.begin_operation() {
+                ui.notification(error.to_string());
+                restore_undelivered_messages(
+                    ui.as_ref(),
+                    &tui_context.follow_ups.cancel_and_drain(),
+                    "follow-up",
+                )?;
+                ui.finish_operation(operation);
+                continue;
+            }
+            if let Err(error) = tui_context.steering.begin_turn() {
+                ui.notification(error.to_string());
+                restore_undelivered_messages(
+                    ui.as_ref(),
+                    &tui_context.steering.finish_turn(),
+                    "steering",
+                )?;
+                restore_undelivered_messages(
+                    ui.as_ref(),
+                    &tui_context.follow_ups.cancel_and_drain(),
+                    "follow-up",
+                )?;
+                ui.finish_operation(operation);
+                continue;
+            }
+
+            let mut current_prompt = prompt;
+            let mut current_images = images;
+            let mut current_follow_up = None;
+            loop {
+                let message_start = session.messages.len();
+                let result = if current_follow_up.is_none()
+                    && current_images.is_empty()
+                    && matches!(current_prompt.as_str(), "/compact" | "/summarize")
+                {
+                    let request = huginn_core::ApprovalRequest {
+                        id: uuid::Uuid::new_v4().to_string(),
+                        action: "session.compact".into(),
+                        preview: "Older history will be summarized by the model. Original messages stay in the database. No effects are replayed.".into(),
+                        resource: None,
+                        provenance: None,
+                    };
+                    match policy.approve(&request, cancel.clone()).await {
+                        Ok(huginn_core::ApprovalDecision::ApproveOnce) => {
+                            interruptible(
+                                cancel.clone(),
+                                implementation.0.compact(session, &scoped_events, cancel.clone()),
+                            )
                             .await
+                        }
+                        Ok(_) => {
+                            ui.notification("Compaction skipped.".into());
+                            Ok(())
+                        }
+                        Err(error) => Err(error),
                     }
-                    Ok(_) => {
-                        ui.notification("Compaction skipped.".into());
-                        Ok(())
-                    }
-                    Err(error) => Err(error),
+                } else if current_images.is_empty() {
+                    interruptible(
+                        cancel.clone(),
+                        implementation.0.run(
+                            session,
+                            current_prompt.clone(),
+                            policy.as_ref(),
+                            &scoped_events,
+                            cancel.clone(),
+                        ),
+                    )
+                    .await
+                } else {
+                    interruptible(
+                        cancel.clone(),
+                        implementation.0.run_with_images(
+                            session,
+                            current_prompt.clone(),
+                            current_images,
+                            policy.as_ref(),
+                            &scoped_events,
+                            cancel.clone(),
+                        ),
+                    )
+                    .await
+                };
+                current_images = Vec::new();
+                ui.synchronize(session);
+                if let Err(error) = &result {
+                    scoped_events.emit(huginn_core::Event::Error {
+                        turn: huginn_core::TurnId::UNKNOWN,
+                        message: error.to_string(),
+                    });
                 }
-            } else if images.is_empty() {
-                interruptible(
-                    cancel.clone(),
-                    implementation
-                        .0
-                        .run(session, prompt, policy.as_ref(), &scoped_events, cancel),
-                )
-                    .await
-            } else {
-                interruptible(
-                    cancel.clone(),
-                    implementation.0.run_with_images(
-                        session,
-                        prompt,
-                        images,
-                        policy.as_ref(),
-                        &scoped_events,
-                        cancel,
-                    ),
-                )
-                    .await
-            };
-            ui.synchronize(session);
-            if let Err(error) = &result {
-                scoped_events.emit(huginn_core::Event::Error {
-                    turn: huginn_core::TurnId::UNKNOWN,
-                    message: error.to_string(),
-                });
+
+                restore_undelivered_messages(
+                    ui.as_ref(),
+                    &tui_context.steering.finish_turn(),
+                    "steering",
+                )?;
+                if let Err(error) = result {
+                    let mut undelivered = tui_context.follow_ups.cancel_and_drain();
+                    let prompt_was_persisted = session.messages[message_start..].iter().any(
+                        |message| {
+                            message.role == huginn_core::Role::User
+                                && current_follow_up.is_some()
+                                && message.content == current_prompt
+                        },
+                    );
+                    if let Some(prompt) = current_follow_up.take() {
+                        if !prompt_was_persisted {
+                            undelivered.insert(0, prompt);
+                        }
+                    }
+                    if undelivered.is_empty() {
+                        ui.notification(error.to_string());
+                    } else {
+                        ui.notification(format!(
+                            "{error} — Undelivered follow-up restored to composer ({})",
+                            undelivered.len()
+                        ));
+                    }
+                    restore_undelivered_messages(ui.as_ref(), &undelivered, "follow-up")?;
+                    break;
+                }
+
+                let Some(next_follow_up) = tui_context.follow_ups.next_or_close() else {
+                    break;
+                };
+                let expanded = match prompts::expand(session, next_follow_up.clone()) {
+                    Ok(prompt) => prompt,
+                    Err(error) => {
+                        let mut undelivered = vec![next_follow_up];
+                        undelivered.extend(tui_context.follow_ups.cancel_and_drain());
+                        ui.notification(error.to_string());
+                        restore_undelivered_messages(ui.as_ref(), &undelivered, "follow-up")?;
+                        break;
+                    }
+                };
+                if let Err(error) = tui_context.steering.begin_turn() {
+                    let mut undelivered = vec![next_follow_up];
+                    undelivered.extend(tui_context.follow_ups.cancel_and_drain());
+                    ui.notification(error.to_string());
+                    restore_undelivered_messages(ui.as_ref(), &undelivered, "follow-up")?;
+                    break;
+                }
+                current_prompt = expanded;
+                current_follow_up = Some(next_follow_up);
             }
             ui.finish_operation(operation);
         }

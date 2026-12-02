@@ -8,6 +8,7 @@
 //! `clear_all_data` wipes the whole graph, so it is refused unless the
 //! operator explicitly marks the backing database as disposable.
 
+mod auth;
 mod long_term;
 mod reasoning;
 mod short_term;
@@ -15,16 +16,22 @@ mod wire;
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use muninn_application::MemoryClient;
+use muninn_core::auth::{TokenVerifier, VerifiedPrincipal};
 use muninn_core::ports::GraphMaintenance;
 use muninn_core::MemoryError;
 use serde_json::{json, Map, Value};
 
+pub use auth::{
+    BoundBridge, BridgeAdminToken, BridgeBindError, BridgeConfigError, BridgeHttpConfig,
+    BridgeStaticToken,
+};
 pub use wire::Args;
 
 /// Bridge protocol version reported by `/setup`.
@@ -83,17 +90,32 @@ impl IntoResponse for BridgeError {
 
 pub type BridgeResult = Result<Reply, BridgeError>;
 
-pub fn router(state: Arc<BridgeState>) -> Router {
+pub(crate) fn router_with_verifier(
+    state: Arc<BridgeState>,
+    verifier: Arc<dyn TokenVerifier>,
+) -> Router {
     Router::new()
         .route("/{method}", post(handle))
+        .layer(middleware::from_fn_with_state(verifier, auth::authenticate))
         .with_state(state)
 }
 
 async fn handle(
     State(state): State<Arc<BridgeState>>,
     Path(method): Path<String>,
+    Extension(principal): Extension<VerifiedPrincipal>,
     body: Option<Json<Value>>,
 ) -> Response {
+    if method == "cypher_query"
+        && !principal
+            .scopes
+            .iter()
+            .any(|scope| scope == auth::ADMIN_SCOPE)
+    {
+        return BridgeError::Forbidden("cypher_query requires bridge:admin scope".into())
+            .into_response();
+    }
+
     let args = match body.map(|Json(value)| value) {
         None | Some(Value::Null) => Map::new(),
         Some(Value::Object(map)) => map,
@@ -102,7 +124,11 @@ async fn handle(
                 .into_response()
         }
     };
-    match dispatch(&state, &method, Args::new(args)).await {
+    let args = match bind_owner_scope(&method, args, &principal) {
+        Ok(args) => Args::new(args),
+        Err(error) => return error.into_response(),
+    };
+    match dispatch(&state, &method, args).await {
         Ok(Reply::Json(value)) => (StatusCode::OK, Json(value)).into_response(),
         Ok(Reply::NoContent) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => {
@@ -110,6 +136,82 @@ async fn handle(
             err.into_response()
         }
     }
+}
+
+fn bind_owner_scope(
+    method: &str,
+    mut args: Map<String, Value>,
+    principal: &VerifiedPrincipal,
+) -> Result<Map<String, Value>, BridgeError> {
+    if let Some(value) = args.get("user_identifier").filter(|value| !value.is_null()) {
+        let owner = value
+            .as_str()
+            .ok_or_else(|| BridgeError::BadRequest("'user_identifier' must be a string".into()))?;
+        if owner.trim().is_empty() {
+            return Err(BridgeError::BadRequest(
+                "'user_identifier' must not be blank".into(),
+            ));
+        }
+        if owner != principal.subject {
+            return Err(BridgeError::Forbidden(
+                "user_identifier must match the authenticated principal".into(),
+            ));
+        }
+    }
+
+    if method == "create_conversation" {
+        if let Some(value) = args.get("user_id") {
+            let owner = value
+                .as_str()
+                .ok_or_else(|| BridgeError::BadRequest("'user_id' must be a string".into()))?;
+            if owner != principal.subject {
+                return Err(BridgeError::Forbidden(
+                    "user_id must match the authenticated principal".into(),
+                ));
+            }
+        }
+    }
+
+    if private_owner_method(method) {
+        args.insert(
+            "user_identifier".into(),
+            Value::String(principal.subject.clone()),
+        );
+    }
+
+    Ok(args)
+}
+
+fn private_owner_method(method: &str) -> bool {
+    matches!(
+        method,
+        "start_trace"
+            | "record_tool_call"
+            | "add_message"
+            | "add_preference"
+            | "bulk_add_messages"
+            | "clear_session"
+            | "create_conversation"
+            | "create_observation"
+            | "create_session_conversation"
+            | "delete_conversation"
+            | "delete_message"
+            | "explain_step"
+            | "get_context"
+            | "get_conversation"
+            | "get_conversation_metadata"
+            | "get_entity_provenance"
+            | "get_observations"
+            | "get_preferences_for"
+            | "get_trace_by_conversation"
+            | "list_conversations"
+            | "list_sessions"
+            | "list_steps"
+            | "record_step"
+            | "search_messages"
+            | "search_preferences"
+            | "supersede_preference"
+    )
 }
 
 async fn dispatch(state: &BridgeState, method: &str, args: Args) -> BridgeResult {
@@ -148,6 +250,40 @@ async fn dispatch(state: &BridgeState, method: &str, args: Args) -> BridgeResult
                 return result;
             }
             Err(BridgeError::UnknownMethod(method.to_owned()))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owner_bound_routes_use_principal_and_global_trace_routes_stay_unscoped() {
+        let principal = VerifiedPrincipal {
+            subject: "owner-a".into(),
+            scopes: Vec::new(),
+            issuer: "test".into(),
+            audience: "test".into(),
+        };
+
+        for method in ["start_trace", "record_tool_call", "supersede_preference"] {
+            let args = bind_owner_scope(method, Map::new(), &principal).unwrap();
+            assert_eq!(args.get("user_identifier"), Some(&json!("owner-a")));
+
+            let args = serde_json::from_value(json!({"user_identifier":"owner-b"}))
+                .expect("valid owner arguments");
+            assert!(matches!(
+                bind_owner_scope(method, args, &principal),
+                Err(BridgeError::Forbidden(_))
+            ));
+        }
+
+        for method in ["list_traces", "get_similar_traces", "find_similar_traces"] {
+            assert!(
+                !private_owner_method(method),
+                "{method} is documented global"
+            );
         }
     }
 }

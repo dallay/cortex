@@ -2152,6 +2152,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "globset"
+version = "0.4.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f98b0d85522dc0a824cfebbc9594ff4a9b289c568bea0370319dfbdf20ccdd2d"
+dependencies = [
+ "aho-corasick",
+ "bstr",
+ "log",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "granit-parser"
 version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2446,6 +2459,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "huginn-provider-bindings"
+version = "0.0.1"
+dependencies = [
+ "wit-bindgen 0.63.0",
+]
+
+[[package]]
+name = "huginn-provider-component"
+version = "0.0.1"
+dependencies = [
+ "huginn-provider-bindings",
+]
+
+[[package]]
 name = "huginn-reference-extension"
 version = "0.0.1"
 dependencies = [
@@ -2472,6 +2499,7 @@ dependencies = [
  "dbus-secret-service-keyring-store",
  "fs2",
  "futures",
+ "globset",
  "huginn-application",
  "huginn-core",
  "huginn-guards",
@@ -2481,10 +2509,12 @@ dependencies = [
  "muninn-mcp",
  "process-wrap",
  "rcgen",
+ "regex",
  "reqwest",
  "ring",
  "rmcp",
  "rusqlite",
+ "rustix",
  "serde",
  "serde-saphyr",
  "serde_json",
@@ -2510,6 +2540,42 @@ dependencies = [
  "proc-macro2",
  "serde_json",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "huginn-tool-bindings"
+version = "0.0.1"
+dependencies = [
+ "wit-bindgen 0.63.0",
+]
+
+[[package]]
+name = "huginn-tool-component"
+version = "0.0.1"
+dependencies = [
+ "huginn-tool-bindings",
+ "serde_json",
+]
+
+[[package]]
+name = "huginn-tool-hook-bindings"
+version = "0.0.1"
+dependencies = [
+ "wit-bindgen 0.63.0",
+]
+
+[[package]]
+name = "huginn-tool-hook-component"
+version = "0.0.1"
+dependencies = [
+ "huginn-tool-hook-bindings",
+]
+
+[[package]]
+name = "huginn-tool-hook-failure-component"
+version = "0.0.1"
+dependencies = [
+ "huginn-tool-hook-bindings",
 ]
 
 [[package]]
@@ -3243,7 +3309,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "tower",
  "tracing",
  "uuid",
 ]
@@ -3284,6 +3349,7 @@ version = "0.0.1"
 dependencies = [
  "async-trait",
  "chrono",
+ "muninn-core",
  "serde_json",
  "tokio",
 ]

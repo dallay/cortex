@@ -209,6 +209,7 @@ const routeCases = [
   ['.github/scripts/check-huginn-architecture.py', ['backend']],
   ['.dockerignore', ['docker']],
   ['.semgrepignore', ['github']],
+  ['.github/code-scanning/codeql-config.yml', ['github']],
   ['dev/test-configs/rook.toml', ['docker']],
   ['.github/scripts/ci-quality-ruleset.cjs', ['github']],
   ['.github/scripts/ci-quality-ruleset.test.cjs', ['github']],
@@ -476,13 +477,19 @@ for (const eventName of ['pull_request', 'push']) {
       });
 }
 
-it('fails only on active Semgrep findings, not on SARIF exceptions in source',
-    () => {
-      const scan = jobBlock('semgrep-pr');
-      assert.match(scan, /FINDINGS_COUNT=.*suppressions/);
-      assert.match(scan,
-          /select\(\(\.suppressions \/\/ \[\]\) \| length == 0\)/);
-    });
+it('allows only the informational affected-crate calculation to fail', () => {
+  const shadow = namedStep('changes', 'Calculate affected crates \\(shadow mode\\)');
+  assert.match(shadow, /^        continue-on-error: true$/m);
+  assert.match(shadow, /ci-affected-crates\.cjs/);
+  const bazel = fs.readFileSync(path.join(__dirname, '../workflows/bazel.yml'),
+      'utf8');
+  const affected = bazel.split(/\n      - /)
+      .find((step) => step.includes('ci-affected-crates.cjs'));
+  assert.ok(affected);
+  assert.match(affected, /^        id: affected$/m);
+  assert.doesNotMatch(affected, /continue-on-error:/);
+  assert.match(bazel, /steps\.affected\.outputs\.mode/);
+});
 
 it('pins the Semgrep toolchain instead of inheriting the runner Python', () => {
   const scan = jobBlock('semgrep-pr');

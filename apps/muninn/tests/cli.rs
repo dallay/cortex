@@ -40,7 +40,17 @@ fn cli_rejects_ambient_geocoding_override_before_database_bootstrap() {
         "--geocoding-enabled",
         "bridge",
     ];
-    let output = run_cli(&arguments, &[("NAM_GEOCODING__RATE_LIMIT_PER_SECOND", "0")]);
+    let output = run_cli(
+        &arguments,
+        &[
+            ("NAM_GEOCODING__RATE_LIMIT_PER_SECOND", "0"),
+            (
+                "MUNINN_BRIDGE_HTTP_BEARER_TOKEN",
+                "synthetic-bridge-token-for-cli-tests",
+            ),
+            ("MUNINN_BRIDGE_OWNER_IDENTIFIER", "synthetic-cli-owner"),
+        ],
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
 
     assert!(!output.status.success());
@@ -63,7 +73,16 @@ fn cli_uses_geocoding_default_when_environment_is_cleared() {
         "--geocoding-enabled",
         "bridge",
     ];
-    let output = run_cli(&arguments, &[]);
+    let output = run_cli(
+        &arguments,
+        &[
+            (
+                "MUNINN_BRIDGE_HTTP_BEARER_TOKEN",
+                "synthetic-bridge-token-for-cli-tests",
+            ),
+            ("MUNINN_BRIDGE_OWNER_IDENTIFIER", "synthetic-cli-owner"),
+        ],
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
 
     assert!(!output.status.success());

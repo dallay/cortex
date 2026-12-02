@@ -1,5 +1,7 @@
 #[path = "support/runfiles.rs"]
 mod runfiles;
+#[path = "support/session_storage.rs"]
+mod session_storage;
 
 use async_trait::async_trait;
 use futures::{stream::BoxStream, StreamExt};
@@ -17,7 +19,10 @@ use huginn_runtime::{
 use serde_json::json;
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
 };
 
 struct Policy(bool);
@@ -75,6 +80,92 @@ impl ModelProvider for Script {
         Ok(futures::stream::iter(output.into_iter().map(Ok)).boxed())
     }
 }
+
+struct FaultScript {
+    replies: Mutex<VecDeque<Result<Vec<ModelDelta>>>>,
+    requests: Mutex<Vec<ModelRequest>>,
+}
+#[async_trait]
+impl ModelProvider for FaultScript {
+    async fn stream(
+        &self,
+        request: ModelRequest,
+        _: CancellationToken,
+    ) -> Result<BoxStream<'static, Result<ModelDelta>>> {
+        self.requests.lock().unwrap().push(request);
+        let response = self
+            .replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| Err(AgentError::Model("fault script exhausted".into())))?;
+        Ok(futures::stream::iter(response.into_iter().map(Ok)).boxed())
+    }
+}
+
+struct OverflowThenGateScript {
+    requests: tokio::sync::mpsc::UnboundedSender<ModelRequest>,
+    call_index: AtomicUsize,
+    summary_reply: tokio::sync::Mutex<Option<tokio::sync::oneshot::Receiver<Vec<ModelDelta>>>>,
+}
+#[async_trait]
+impl ModelProvider for OverflowThenGateScript {
+    async fn stream(
+        &self,
+        request: ModelRequest,
+        cancel: CancellationToken,
+    ) -> Result<BoxStream<'static, Result<ModelDelta>>> {
+        let index = self.call_index.fetch_add(1, Ordering::SeqCst);
+        self.requests
+            .send(request)
+            .map_err(|_| AgentError::Model("request receiver closed".into()))?;
+        if index == 0 {
+            return Err(AgentError::ContextOverflow);
+        }
+        let reply = self
+            .summary_reply
+            .lock()
+            .await
+            .take()
+            .ok_or_else(|| AgentError::Model("summary reply unavailable".into()))?;
+        let deltas = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(AgentError::Cancelled),
+            result = reply => result.map_err(|_| AgentError::Model("summary reply sender closed".into()))?,
+        };
+        Ok(futures::stream::iter(deltas.into_iter().map(Ok)).boxed())
+    }
+}
+
+struct GatedScript {
+    requests: tokio::sync::mpsc::UnboundedSender<ModelRequest>,
+    replies: tokio::sync::Mutex<VecDeque<tokio::sync::oneshot::Receiver<Vec<ModelDelta>>>>,
+}
+#[async_trait]
+impl ModelProvider for GatedScript {
+    async fn stream(
+        &self,
+        request: ModelRequest,
+        cancel: CancellationToken,
+    ) -> Result<BoxStream<'static, Result<ModelDelta>>> {
+        self.requests
+            .send(request)
+            .map_err(|_| AgentError::Model("request receiver closed".into()))?;
+        let reply = self
+            .replies
+            .lock()
+            .await
+            .pop_front()
+            .ok_or_else(|| AgentError::Model("gated script exhausted".into()))?;
+        let deltas = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(AgentError::Cancelled),
+            result = reply => result.map_err(|_| AgentError::Model("reply sender closed".into()))?,
+        };
+        Ok(futures::stream::iter(deltas.into_iter().map(Ok)).boxed())
+    }
+}
+
 fn call(name: &str, args: serde_json::Value) -> ModelDelta {
     ModelDelta::ToolCall(ToolCall {
         id: uuid::Uuid::new_v4().to_string(),
@@ -94,6 +185,7 @@ fn fixture_with_shell_timeout(
     db: &std::path::Path,
     shell_timeout_secs: u64,
 ) -> (StandardLoop, Arc<SqliteSessions>) {
+    session_storage::make_db_parent_private(db);
     let sessions = Arc::new(SqliteSessions::open(db).unwrap());
     (
         StandardLoop {
@@ -112,6 +204,390 @@ fn write_invoked_skill(workspace: &std::path::Path, body: &str) {
     let directory = workspace.join(".agents/skills/review");
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("SKILL.md"), format!("---\nname: review\ndescription: Review local changes\nallowed-tools: shell\n---\n{body}")).unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn steering_received_during_a_final_response_is_requested_in_the_same_turn() {
+    let workspace = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let (request_tx, mut request_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (first_tx, first_rx) = tokio::sync::oneshot::channel();
+    let (second_tx, second_rx) = tokio::sync::oneshot::channel();
+    let model = Arc::new(GatedScript {
+        requests: request_tx,
+        replies: tokio::sync::Mutex::new(VecDeque::from([first_rx, second_rx])),
+    });
+    let (mut engine, _) = fixture(model, &data.path().join("sessions.db"));
+    let steering = Arc::new(huginn_core::SteeringQueue::default());
+    engine.config.steering = Some(steering.clone());
+    let events = Events::default();
+    let workspace = workspace.path().canonicalize().unwrap();
+
+    let run = tokio::spawn(async move {
+        let mut session = Session::new(workspace);
+        let result = engine
+            .run(
+                &mut session,
+                "start the task".into(),
+                &Policy(false),
+                &events,
+                CancellationToken::new(),
+            )
+            .await;
+        (result, session, events)
+    });
+
+    let first_request = tokio::time::timeout(std::time::Duration::from_secs(5), request_rx.recv())
+        .await
+        .expect("first request reaches the controlled model")
+        .unwrap();
+    assert!(first_request
+        .messages
+        .iter()
+        .any(|message| message.role == Role::User && message.content == "start the task"));
+    steering.push("narrow the task").unwrap();
+    first_tx
+        .send(vec![
+            ModelDelta::Text("current work is complete".into()),
+            ModelDelta::Finished,
+        ])
+        .unwrap();
+
+    let second_request = tokio::time::timeout(std::time::Duration::from_secs(5), request_rx.recv())
+        .await
+        .expect("late steering requires another request before the turn ends")
+        .expect("the loop returned without consuming the pending steering message");
+    assert!(second_request
+        .messages
+        .iter()
+        .any(|message| { message.role == Role::User && message.content == "narrow the task" }));
+    second_tx
+        .send(vec![
+            ModelDelta::Text("direction applied".into()),
+            ModelDelta::Finished,
+        ])
+        .unwrap();
+
+    let (result, session, events) = run.await.unwrap();
+    result.unwrap();
+    assert_eq!(session.turn_seq, 1);
+    assert!(session
+        .messages
+        .iter()
+        .any(|message| { message.role == Role::User && message.content == "narrow the task" }));
+    assert_eq!(
+        events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|event| matches!(event, Event::Steered { count: 1, .. }))
+            .count(),
+        1
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn context_overflow_compacts_only_prior_history_and_retries_without_replaying_tools() {
+    let workspace = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let model = Arc::new(FaultScript {
+        replies: Mutex::new(VecDeque::from([
+            Ok(vec![
+                call(
+                    "write_file",
+                    json!({"path":"output.txt","content":"approved output"}),
+                ),
+                ModelDelta::Finished,
+            ]),
+            Err(AgentError::ContextOverflow),
+            Ok(vec![
+                ModelDelta::Text("summary of old context".into()),
+                ModelDelta::Finished,
+            ]),
+            Ok(vec![
+                ModelDelta::Text("recovered response".into()),
+                ModelDelta::Finished,
+            ]),
+        ])),
+        requests: Mutex::new(vec![]),
+    });
+    let (engine, _) = fixture(model.clone(), &data.path().join("sessions.db"));
+    let mut session = Session::new(workspace.path().canonicalize().unwrap());
+    session.turn_seq = 3;
+    for index in 0..3 {
+        session
+            .messages
+            .push(Message::text(Role::User, format!("old request {index}")));
+        session.messages.push(Message::text(
+            Role::Assistant,
+            format!("old response {}", "x".repeat(500)),
+        ));
+    }
+    let original_messages = serde_json::to_value(&session.messages).unwrap();
+    let events = Events::default();
+
+    engine
+        .run(
+            &mut session,
+            "write an approved file".into(),
+            &Policy(true),
+            &events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    let requests = model.requests.lock().unwrap();
+    assert_eq!(
+        requests.len(),
+        4,
+        "overflow should add one summary and one retry"
+    );
+    let summary_text = requests[2].messages.last().unwrap().content.as_str();
+    assert!(summary_text.contains("old request 0"));
+    assert!(summary_text.contains("old request 1"));
+    assert!(!summary_text.contains("old request 2"));
+    assert!(!summary_text.contains("write an approved file"));
+    assert!(!summary_text.contains("output.txt"));
+
+    let retry_messages = &requests[3].messages;
+    assert!(!retry_messages
+        .iter()
+        .any(|message| { message.role == Role::User && message.content == "old request 0" }));
+    assert!(retry_messages.iter().any(|message| {
+        message.role == Role::System && message.content.contains("summary of old context")
+    }));
+    assert!(retry_messages.iter().any(|message| {
+        message.role == Role::User && message.content == "write an approved file"
+    }));
+    assert!(retry_messages
+        .iter()
+        .any(|message| message.role == Role::Tool && message.content.contains("output.txt")));
+    drop(requests);
+
+    assert_eq!(session.summary_through, 4);
+    assert!(session.summary.is_some());
+    assert_eq!(
+        serde_json::to_value(&session.messages[..original_messages.as_array().unwrap().len()])
+            .unwrap(),
+        original_messages,
+        "compaction must preserve the original persisted messages"
+    );
+    assert_eq!(
+        events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|event| matches!(event, Event::ToolStarted { .. }))
+            .count(),
+        1,
+        "the write effect must not be repeated during overflow recovery"
+    );
+    assert_eq!(
+        events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|event| matches!(event, Event::ApprovalRequested { .. }))
+            .count(),
+        1,
+        "the approval must not be requested again during overflow recovery"
+    );
+    assert_eq!(
+        events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|event| matches!(event, Event::Compacted { .. }))
+            .count(),
+        1
+    );
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("output.txt")).unwrap(),
+        "approved output"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn persistent_context_overflow_compacts_only_once() {
+    let workspace = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let model = Arc::new(FaultScript {
+        replies: Mutex::new(VecDeque::from([
+            Err(AgentError::ContextOverflow),
+            Ok(vec![
+                ModelDelta::Text("summary of old context".into()),
+                ModelDelta::Finished,
+            ]),
+            Err(AgentError::ContextOverflow),
+        ])),
+        requests: Mutex::new(vec![]),
+    });
+    let (engine, _) = fixture(model.clone(), &data.path().join("sessions.db"));
+    let mut session = Session::new(workspace.path().canonicalize().unwrap());
+    for index in 0..3 {
+        session
+            .messages
+            .push(Message::text(Role::User, format!("old request {index}")));
+        session.messages.push(Message::text(
+            Role::Assistant,
+            format!("old answer {index}"),
+        ));
+    }
+    let events = Events::default();
+
+    let result = engine
+        .run(
+            &mut session,
+            "new request".into(),
+            &Policy(false),
+            &events,
+            CancellationToken::new(),
+        )
+        .await;
+
+    assert!(matches!(result, Err(AgentError::ContextOverflow)));
+    assert_eq!(model.requests.lock().unwrap().len(), 3);
+    assert_eq!(
+        events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|event| matches!(event, Event::Compacted { .. }))
+            .count(),
+        1
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn generic_model_errors_do_not_start_compaction() {
+    let workspace = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let model = Arc::new(FaultScript {
+        replies: Mutex::new(VecDeque::from([Err(AgentError::Model(
+            "invalid request".into(),
+        ))])),
+        requests: Mutex::new(vec![]),
+    });
+    let (engine, _) = fixture(model.clone(), &data.path().join("sessions.db"));
+    let mut session = Session::new(workspace.path().canonicalize().unwrap());
+    for index in 0..3 {
+        session
+            .messages
+            .push(Message::text(Role::User, format!("old request {index}")));
+        session.messages.push(Message::text(
+            Role::Assistant,
+            format!("old answer {index}"),
+        ));
+    }
+    let events = Events::default();
+
+    let result = engine
+        .run(
+            &mut session,
+            "new request".into(),
+            &Policy(false),
+            &events,
+            CancellationToken::new(),
+        )
+        .await;
+
+    assert!(matches!(result, Err(AgentError::Model(_))));
+    assert_eq!(model.requests.lock().unwrap().len(), 1);
+    assert!(!events
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|event| matches!(event, Event::Compacted { .. })));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cancellation_during_overflow_summary_preserves_the_summary_boundary() {
+    let workspace = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let (request_tx, mut request_rx) = tokio::sync::mpsc::unbounded_channel();
+    let (summary_tx, summary_rx) = tokio::sync::oneshot::channel();
+    let model = Arc::new(OverflowThenGateScript {
+        requests: request_tx,
+        call_index: AtomicUsize::new(0),
+        summary_reply: tokio::sync::Mutex::new(Some(summary_rx)),
+    });
+    let (engine, _) = fixture(model, &data.path().join("sessions.db"));
+    let mut session = Session::new(workspace.path().canonicalize().unwrap());
+    for index in 0..3 {
+        session
+            .messages
+            .push(Message::text(Role::User, format!("old request {index}")));
+        session.messages.push(Message::text(
+            Role::Assistant,
+            format!("old answer {index}"),
+        ));
+    }
+    let original_messages = serde_json::to_value(&session.messages).unwrap();
+    let events = Events::default();
+    let cancel = CancellationToken::new();
+    let task_cancel = cancel.clone();
+    let task = tokio::spawn(async move {
+        let result = engine
+            .run(
+                &mut session,
+                "new request".into(),
+                &Policy(false),
+                &events,
+                task_cancel,
+            )
+            .await;
+        (result, session, events)
+    });
+
+    let first = tokio::time::timeout(std::time::Duration::from_secs(5), request_rx.recv())
+        .await
+        .expect("initial request reaches the controlled provider")
+        .unwrap();
+    let summary = tokio::time::timeout(std::time::Duration::from_secs(5), request_rx.recv())
+        .await
+        .expect("overflow should begin a summary request")
+        .unwrap();
+    assert!(!first.messages.is_empty());
+    assert!(summary.messages[0]
+        .content
+        .contains("Summarize repository work"));
+    cancel.cancel();
+    let _ = summary_tx.send(vec![
+        ModelDelta::Text("late summary".into()),
+        ModelDelta::Finished,
+    ]);
+
+    let (result, session, events) = task.await.unwrap();
+    assert!(matches!(result, Err(AgentError::Cancelled)));
+    assert_eq!(session.summary, None);
+    assert_eq!(session.summary_through, 0);
+    assert_eq!(
+        serde_json::to_value(&session.messages[..original_messages.as_array().unwrap().len()])
+            .unwrap(),
+        original_messages
+    );
+    assert!(matches!(
+        session.messages.last(),
+        Some(message) if message.role == Role::User && message.content == "new request"
+    ));
+    assert!(!events
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|event| matches!(event, Event::Compacted { .. })));
 }
 
 struct DenyPrompt;
@@ -159,6 +635,7 @@ impl huginn_application::skills::SkillLoader for FailsAfterPreflight {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn explicit_skill_uses_preflight_catalog_after_user_persistence() {
     let workspace = tempfile::tempdir().unwrap();
@@ -220,6 +697,7 @@ async fn explicit_skill_uses_preflight_catalog_after_user_persistence() {
     drop(requests);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn explicit_skill_is_lower_trust_and_cannot_grant_effect_authority_on_resume() {
     let workspace = tempfile::tempdir().unwrap();
@@ -326,6 +804,7 @@ async fn explicit_skill_is_lower_trust_and_cannot_grant_effect_authority_on_resu
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn explicit_skill_failures_leave_model_history_and_effects_untouched() {
     let workspace = tempfile::tempdir().unwrap();
@@ -437,6 +916,7 @@ impl huginn_application::skills::SkillLoader for ActivationRace {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn explicit_skill_revalidation_and_inflight_cancellation_fail_before_turn_start() {
     let workspace = tempfile::tempdir().unwrap();
@@ -474,6 +954,7 @@ async fn explicit_skill_revalidation_and_inflight_cancellation_fail_before_turn_
     assert!(model.requests.lock().unwrap().is_empty());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn operation_scope_survives_tool_continuation_and_is_distinct_per_run() {
     let workspace = tempfile::tempdir().unwrap();
@@ -539,6 +1020,7 @@ async fn operation_scope_survives_tool_continuation_and_is_distinct_per_run() {
     drop(events);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn approved_edit_and_command_complete_then_session_resumes_without_replay() {
     let workspace = tempfile::tempdir().unwrap();
@@ -607,6 +1089,7 @@ async fn approved_edit_and_command_complete_then_session_resumes_without_replay(
         .any(|m| m.role == Role::Tool));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn denied_edit_does_not_modify_the_file() {
     let workspace = tempfile::tempdir().unwrap();
@@ -884,6 +1367,264 @@ async fn list_and_search_tools_return_workspace_results() {
     let results = search_tool.execute(search_action, &ctx).await.unwrap();
     assert!(results.contains("src/main.rs:2:"));
     assert!(results.contains("needle"));
+}
+
+#[tokio::test]
+async fn find_files_matches_globs_with_workspace_relative_results() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(workspace.path().join("src/nested")).unwrap();
+    std::fs::write(workspace.path().join("src/main.rs"), "fn main() {}\n").unwrap();
+    std::fs::write(
+        workspace.path().join("src/nested/worker.rs"),
+        "fn run() {}\n",
+    )
+    .unwrap();
+    std::fs::write(workspace.path().join("src/notes.txt"), "not rust\n").unwrap();
+    let registry = Registry::native(2).unwrap();
+    let tool = registry
+        .get("find_files")
+        .expect("find_files should be registered");
+    let ctx = ToolContext {
+        selected_skills: vec![],
+        workspace: workspace.path().canonicalize().unwrap(),
+        cancellation: CancellationToken::new(),
+    };
+
+    let action = tool
+        .prepare(
+            &ToolCall {
+                id: "glob-find".into(),
+                name: "find_files".into(),
+                arguments: json!({"pattern":"src/**/*.rs"}),
+            },
+            &ctx,
+        )
+        .await
+        .unwrap();
+    let result = tool.execute(action, &ctx).await.unwrap();
+
+    assert_eq!(result, "src/main.rs\nsrc/nested/worker.rs");
+}
+
+#[tokio::test]
+async fn find_files_rejects_invalid_and_oversized_patterns() {
+    let workspace = tempfile::tempdir().unwrap();
+    let registry = Registry::native(2).unwrap();
+    let tool = registry
+        .get("find_files")
+        .expect("find_files is registered");
+    let ctx = ToolContext {
+        selected_skills: vec![],
+        workspace: workspace.path().canonicalize().unwrap(),
+        cancellation: CancellationToken::new(),
+    };
+    let oversized = "a".repeat(1025);
+
+    for (pattern, expected) in [
+        ("", "must not be empty"),
+        ("../outside/*.rs", "parent-directory"),
+        ("/tmp/*.rs", "relative path"),
+        ("src/[", "invalid glob"),
+        (oversized.as_str(), "exceeds 1024 bytes"),
+    ] {
+        let call = ToolCall {
+            id: "invalid-glob".into(),
+            name: "find_files".into(),
+            arguments: json!({"pattern":pattern}),
+        };
+        let error = match tool.prepare(&call, &ctx).await {
+            Ok(action) => tool.execute(action, &ctx).await.unwrap_err(),
+            Err(error) => error,
+        };
+        assert!(error.to_string().contains(expected), "{pattern:?}: {error}");
+    }
+}
+
+#[tokio::test]
+async fn find_files_respects_exclusions_and_the_100_result_cap() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::create_dir(workspace.path().join("src")).unwrap();
+    for index in 0..101 {
+        std::fs::write(workspace.path().join(format!("src/file-{index:03}.rs")), "").unwrap();
+    }
+    for directory in [".git", "target", "node_modules", ".pnpm-store", ".cache"] {
+        let excluded = workspace.path().join(directory);
+        std::fs::create_dir_all(&excluded).unwrap();
+        std::fs::write(excluded.join("sentinel.rs"), "excluded").unwrap();
+    }
+    let registry = Registry::native(2).unwrap();
+    let tool = registry.get("find_files").unwrap();
+    let ctx = ToolContext {
+        selected_skills: vec![],
+        workspace: workspace.path().canonicalize().unwrap(),
+        cancellation: CancellationToken::new(),
+    };
+    let action = tool
+        .prepare(
+            &ToolCall {
+                id: "glob-cap".into(),
+                name: "find_files".into(),
+                arguments: json!({"pattern":"**/*.rs"}),
+            },
+            &ctx,
+        )
+        .await
+        .unwrap();
+    let results = tool.execute(action, &ctx).await.unwrap();
+    let lines: Vec<_> = results.lines().collect();
+
+    assert_eq!(lines.len(), 101);
+    assert_eq!(lines[0], "src/file-000.rs");
+    assert_eq!(lines[99], "src/file-099.rs");
+    assert_eq!(lines[100], "[100-file limit; narrow the pattern or path]");
+    assert!(!results.contains("sentinel.rs"));
+    assert!(results.len() <= huginn_runtime::tools::MAX_OUTPUT_BYTES);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn find_files_skips_symlinks_and_rejects_an_escaping_search_root() {
+    use std::os::unix::fs::symlink;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secret.rs"), "outside").unwrap();
+    symlink(outside.path(), workspace.path().join("escape")).unwrap();
+    let registry = Registry::native(2).unwrap();
+    let tool = registry.get("find_files").unwrap();
+    let ctx = ToolContext {
+        selected_skills: vec![],
+        workspace: workspace.path().canonicalize().unwrap(),
+        cancellation: CancellationToken::new(),
+    };
+
+    let action = tool
+        .prepare(
+            &ToolCall {
+                id: "glob-symlink".into(),
+                name: "find_files".into(),
+                arguments: json!({"pattern":"**/*.rs"}),
+            },
+            &ctx,
+        )
+        .await
+        .unwrap();
+    let results = tool.execute(action, &ctx).await.unwrap();
+    assert!(!results.contains("secret.rs"));
+
+    let escaping = ToolCall {
+        id: "glob-root-escape".into(),
+        name: "find_files".into(),
+        arguments: json!({"path":"escape","pattern":"**/*.rs"}),
+    };
+    let error = match tool.prepare(&escaping, &ctx).await {
+        Ok(action) => tool.execute(action, &ctx).await.unwrap_err(),
+        Err(error) => error,
+    };
+    assert!(error
+        .to_string()
+        .contains("escapes the authorized workspace"));
+}
+
+#[tokio::test]
+async fn search_files_regex_mode_matches_alternation() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::create_dir(workspace.path().join("src")).unwrap();
+    std::fs::write(workspace.path().join("src/main.rs"), "fn main() {}\n").unwrap();
+    std::fs::write(workspace.path().join("src/worker.rs"), "fn serve() {}\n").unwrap();
+    let registry = Registry::native(2).unwrap();
+    let tool = registry.get("search_files").unwrap();
+    let ctx = ToolContext {
+        selected_skills: vec![],
+        workspace: workspace.path().canonicalize().unwrap(),
+        cancellation: CancellationToken::new(),
+    };
+
+    let action = tool
+        .prepare(
+            &ToolCall {
+                id: "regex-search".into(),
+                name: "search_files".into(),
+                arguments: json!({
+                    "path": ".",
+                    "query": "^fn (main|serve)",
+                    "mode": "regex"
+                }),
+            },
+            &ctx,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        tool.execute(action, &ctx).await.unwrap(),
+        "src/main.rs:1: fn main() {}\nsrc/worker.rs:1: fn serve() {}"
+    );
+}
+
+#[tokio::test]
+async fn search_files_regex_mode_rejects_invalid_pattern() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::write(workspace.path().join("source.txt"), "source\n").unwrap();
+    let registry = Registry::native(2).unwrap();
+    let tool = registry.get("search_files").unwrap();
+    let ctx = ToolContext {
+        selected_skills: vec![],
+        workspace: workspace.path().canonicalize().unwrap(),
+        cancellation: CancellationToken::new(),
+    };
+
+    let action = tool
+        .prepare(
+            &ToolCall {
+                id: "invalid-regex-search".into(),
+                name: "search_files".into(),
+                arguments: json!({"path":".","query":"[","mode":"regex"}),
+            },
+            &ctx,
+        )
+        .await
+        .unwrap();
+
+    let error = tool.execute(action, &ctx).await.unwrap_err();
+    assert!(error.to_string().contains("invalid regex"), "{error}");
+}
+
+#[tokio::test]
+async fn search_files_regex_mode_rejects_patterns_over_1024_bytes() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::write(workspace.path().join("source.txt"), "source\n").unwrap();
+    let registry = Registry::native(2).unwrap();
+    let tool = registry.get("search_files").unwrap();
+    let ctx = ToolContext {
+        selected_skills: vec![],
+        workspace: workspace.path().canonicalize().unwrap(),
+        cancellation: CancellationToken::new(),
+    };
+
+    let action = tool
+        .prepare(
+            &ToolCall {
+                id: "long-regex-search".into(),
+                name: "search_files".into(),
+                arguments: json!({
+                    "path": ".",
+                    "query": "a".repeat(1025),
+                    "mode": "regex"
+                }),
+            },
+            &ctx,
+        )
+        .await
+        .unwrap();
+
+    let error = tool.execute(action, &ctx).await.unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("regex pattern exceeds 1024 bytes"),
+        "{error}"
+    );
 }
 
 #[tokio::test]
@@ -1197,10 +1938,13 @@ fn sse_rejects_oversized_complete_event_before_parsing() {
     assert!(matches!(rest.first(), Some(ModelDelta::Text(t)) if t == "hi"));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn session_lock_and_recovery_prevent_concurrent_or_replayed_effects() {
     let dir = tempfile::tempdir().unwrap();
-    let store = SqliteSessions::open(&dir.path().join("sessions.db")).unwrap();
+    let database = dir.path().join("sessions.db");
+    session_storage::make_db_parent_private(&database);
+    let store = SqliteSessions::open(&database).unwrap();
     let mut session = Session::new(dir.path().canonicalize().unwrap());
     session.interrupted = true;
     assert!(store.lease("../../escape").is_err());
@@ -1260,6 +2004,7 @@ fn recovery_places_missing_tool_results_before_later_user_messages() {
     assert_eq!(session.messages[3].role, Role::User);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn compaction_preserves_history_and_tool_pairs() {
     let workspace = tempfile::tempdir().unwrap();
@@ -1324,6 +2069,7 @@ async fn compaction_preserves_history_and_tool_pairs() {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn cancellation_keeps_an_interrupted_record_and_does_not_execute_tools() {
     let workspace = tempfile::tempdir().unwrap();
@@ -1404,6 +2150,7 @@ fn instruction_errors_name_non_file_and_oversized_targets() {
     assert!(error.to_string().contains("AGENTS.md exceeds 64 KiB"));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn failed_compaction_preserves_original_history_and_stops() {
     let workspace = tempfile::tempdir().unwrap();
@@ -1466,6 +2213,7 @@ async fn shell_timeout_kills_descendants_before_they_can_write() {
     assert!(!workspace.path().join("escaped").exists());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn interruption_during_approved_shell_records_unknown_completion_without_replay() {
     let workspace = tempfile::tempdir().unwrap();
@@ -1519,6 +2267,7 @@ async fn interruption_during_approved_shell_records_unknown_completion_without_r
     assert_eq!(std::fs::read_to_string(marker).unwrap(), "started");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn denied_mcp_call_never_reaches_the_started_server() {
     use huginn_runtime::mcp::{McpClients, ServerConfig};
@@ -1592,6 +2341,7 @@ fn traversal_skips_unix_sockets_and_sse_accepts_mixed_line_endings() {
     assert!(matches!(deltas.last(), Some(ModelDelta::Finished)));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn skills_follow_normal_tool_context_and_warn_on_resume_without_replay() {
     use huginn_application::skills::{SkillCatalogQuery, SkillTool};
@@ -1632,7 +2382,9 @@ async fn skills_follow_normal_tool_context_and_warn_on_resume_without_replay() {
     let loader = Arc::new(FilesystemSkillLoader::new(Some(home.path().into())));
     let tools = Registry::native(2).unwrap();
     tools.insert(Arc::new(SkillTool(loader.clone()))).unwrap();
-    let store = Arc::new(SqliteSessions::open(&workspace.path().join("sessions.db")).unwrap());
+    let database = workspace.path().join("sessions.db");
+    session_storage::make_db_parent_private(&database);
+    let store = Arc::new(SqliteSessions::open(&database).unwrap());
     let (mut engine, _) = fixture(model.clone(), &workspace.path().join("other.db"));
     engine.tools = Arc::new(tools);
     engine.config.skills = Some(loader);
@@ -1710,6 +2462,7 @@ async fn skills_follow_normal_tool_context_and_warn_on_resume_without_replay() {
     );
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn skill_result_over_turn_budget_preserves_original_complete_tool_pair() {
     use huginn_application::skills::{SkillCatalogQuery, SkillTool};

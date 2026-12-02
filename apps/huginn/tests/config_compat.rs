@@ -1,3 +1,7 @@
+#![cfg(unix)]
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -173,8 +177,12 @@ fn legacy_data_directory_is_ignored() {
 #[test]
 fn credential_fallback_respects_the_configured_environment_name() {
     let workspace = tempfile::tempdir().expect("workspace");
+    let data = tempfile::tempdir().expect("session database directory");
+    #[cfg(unix)]
+    std::fs::set_permissions(data.path(), std::fs::Permissions::from_mode(0o700))
+        .expect("session database directory must be private");
     let config = workspace.path().join("config.toml");
-    let db = workspace.path().join("sessions.db");
+    let db = data.path().join("sessions.db");
     // configured name, canonical key, legacy key, custom key, success, fallback warning
     for (name, canonical, legacy, custom, success, warning) in [
         (

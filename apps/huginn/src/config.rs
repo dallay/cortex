@@ -2,7 +2,31 @@ use anyhow::Context;
 use huginn_presentation::settings::UiConfig;
 use huginn_runtime::mcp::ServerConfig;
 use serde::Deserialize;
+use std::fs::File;
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
+
+const MAX_CONFIG_SIZE_BYTES: u64 = 10 * 1024 * 1024;
+
+pub(crate) fn check_config_size(size: u64) -> io::Result<()> {
+    if size > MAX_CONFIG_SIZE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "configuration file exceeds maximum allowed size of 10 MiB",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn read_config_text(file: File) -> io::Result<String> {
+    check_config_size(file.metadata()?.len())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_CONFIG_SIZE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    check_config_size(bytes.len() as u64)?;
+    String::from_utf8(bytes)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.utf8_error()))
+}
 
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -217,13 +241,15 @@ impl Config {
         // 1. Explicit --config (highest priority, never falls back).
         // 2. ~/.cortex/huginn/config.toml.
         let resolved = Self::resolve_path(path);
-        // The path comes from the explicit CLI option or a fixed home path;
-        // keep it as a PathBuf so it cannot be confused with shell input.
         // Operator --config or fixed host config; intentionally outside workspace.
         // Evidence: docs/security/semgrep-path-exceptions.md#huginn-config
         // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-        match std::fs::read_to_string(&resolved) {
-            Ok(text) => Self::parse(&text),
+        match File::open(&resolved) {
+            Ok(file) => {
+                let text = read_config_text(file)
+                    .with_context(|| format!("cannot read configuration {}", resolved.display()))?;
+                Self::parse(&text)
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound && path.is_none() => {
                 Ok(Self::default())
             }
@@ -233,11 +259,6 @@ impl Config {
     }
 
     fn parse(text: &str) -> anyhow::Result<Self> {
-        const MAX_CONFIG_SIZE_BYTES: usize = 10 * 1024 * 1024; // 10 MiB limit
-        anyhow::ensure!(
-            text.len() <= MAX_CONFIG_SIZE_BYTES,
-            "configuration file exceeds maximum allowed size of 10 MiB"
-        );
         let provider_explicit = toml::from_str::<toml::Value>(text)
             .ok()
             .and_then(|value| value.as_table().map(|table| table.contains_key("provider")))
@@ -314,6 +335,37 @@ impl Config {
 #[cfg(test)]
 mod permission_config_tests {
     use super::*;
+
+    #[test]
+    fn config_file_limit_accepts_exact_size() {
+        const LIMIT: usize = 10 * 1024 * 1024;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let mut text = "provider = 'mock'\n#".to_owned();
+        text.extend(std::iter::repeat_n(' ', LIMIT - text.len()));
+        std::fs::write(&path, text).unwrap();
+
+        let config = Config::load(Some(&path)).expect("10 MiB configuration must load");
+        assert_eq!(config.provider, "mock");
+    }
+
+    #[test]
+    fn config_file_limit_rejects_oversize_before_utf8_decoding() {
+        const LIMIT: usize = 10 * 1024 * 1024;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let mut bytes = vec![b' '; LIMIT + 1];
+        bytes[LIMIT] = 0xff;
+        std::fs::write(&path, bytes).unwrap();
+
+        let error = Config::load(Some(&path))
+            .err()
+            .expect("oversized configuration must fail");
+        assert!(
+            format!("{error:#}").contains("maximum allowed size of 10 MiB"),
+            "{error:#}"
+        );
+    }
 
     #[test]
     fn permission_defaults_are_restrictive_and_on_request() {

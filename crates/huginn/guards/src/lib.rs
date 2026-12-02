@@ -102,6 +102,20 @@ impl Guardrails {
             .map_err(|_| "guardrails: workspace unavailable")?;
         self.check_lexical_path(resolved.strip_prefix(&root).unwrap_or(&resolved))
     }
+    /// Checks guard rules for a path already resolved relative to an authorized workspace.
+    pub fn check_relative_path(&self, path: &Path) -> std::result::Result<(), &'static str> {
+        if path.is_absolute()
+            || path.components().any(|component| {
+                matches!(
+                    component,
+                    Component::ParentDir | Component::RootDir | Component::Prefix(_)
+                )
+            })
+        {
+            return Err("guardrails: path must be workspace-relative");
+        }
+        self.check_lexical_path(path)
+    }
     fn check_lexical_path(&self, path: &Path) -> std::result::Result<(), &'static str> {
         if paths::sensitive(path)
             || self.block_paths.iter().any(|blocked| {

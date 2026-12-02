@@ -164,7 +164,10 @@ async fn preference_filters_and_boundaries_distinct_history_and_unknowns() {
             .await
             .is_empty()
     );
-    store.supersede_preference(*bounded, *lower).await.unwrap();
+    store
+        .supersede_preference(&user, *bounded, *lower)
+        .await
+        .unwrap();
     // Superseding does not move an already-set valid_until; history remains half-open.
     assert_eq!(
         ids(&store, &user, true, Some(target.id), Some(start)).await,

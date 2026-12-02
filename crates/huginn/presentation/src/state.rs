@@ -996,6 +996,23 @@ impl Ui {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+    /// Restore undelivered host-queued text to the composer without submitting it.
+    pub fn restore_undelivered_messages(&self, messages: &[String], queue_name: &str) {
+        if messages.is_empty() {
+            return;
+        }
+        let text = messages.join("\n");
+        let mut state = self.lock();
+        if !state.editor.text.is_empty() {
+            state.insert_editor_text("\n");
+        }
+        state.insert_editor_text(&text);
+        state
+            .status
+            .set_notice(format!("Undelivered {queue_name} restored to composer"));
+        drop(state);
+        self.dirty.notify_one();
+    }
     pub(crate) fn enqueue_submitted_images(&self, images: Vec<huginn_core::ImageAttachment>) {
         self.submitted_images
             .lock()
@@ -2018,6 +2035,10 @@ impl ApprovalPrompt for Ui {
 impl Interaction for Ui {
     fn set_prompt_templates(&self, templates: Vec<(String, String)>) {
         Self::set_prompt_templates(self, templates);
+    }
+    fn restore_undelivered_messages(&self, messages: &[String], queue_name: &str) -> bool {
+        Ui::restore_undelivered_messages(self, messages, queue_name);
+        true
     }
     async fn prompt(&self) -> Option<String> {
         self.prompt_submission().await.map(|(text, _)| text)

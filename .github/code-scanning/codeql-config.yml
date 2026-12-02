@@ -1,6 +1,5 @@
 name: CodeQL Config
 
-# Disable default queries and use security-and-quality
 disable-default-queries: false
 queries:
   - uses: security-and-quality
@@ -15,7 +14,4 @@ paths-ignore:
   - '**/benches/**'
   - '**/examples/**'
   - 'dev/**'
-  - 'third_party/**'
-  - '**/*.spec.ts'
-  - '**/*.spec.tsx'
 

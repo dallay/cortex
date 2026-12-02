@@ -49,7 +49,7 @@ static MODIFY_OTHER_KEYS_ACTIVE: AtomicBool = AtomicBool::new(false);
 static KITTY_KEYBOARD_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Lines the transcript moves per page when scrolling the history.
 const HISTORY_PAGE: usize = 10;
-const HELP: &str = "Enter sends; Shift+Enter (on compatible terminals), Alt+Enter or Ctrl+J inserts a newline. PgUp/PgDn scroll the transcript. Arrows/Home/End edit. Esc cancels. Ctrl+C cancels a turn or exits when idle. /compact asks before summarizing; /quit exits. Approvals are inline: Left/Right selects, Enter confirms the visible choice once the request is armed, Esc rejects, Ctrl+F opens details; incomplete summaries require reviewing details through the end, and Enter on an unreviewed request keeps it open until you do; Up/Down or PgUp/PgDn scrolls the preview. Plugin dialogs use arrows/Enter; Esc dismisses and never grants permissions. / opens commands; @ searches workspace filenames. Tab completes; Enter runs commands but only completes files and arguments; Esc closes suggestions. Settings: Up/Down select; Tab changes section; Space changes value; Enter saves; Left/Right changes toast values. Help: Up/Down or PgUp/PgDn scroll. File references are text, not attachments.";
+const HELP: &str = "Enter sends; Alt+Enter queues a follow-up while busy; Shift+Enter (on compatible terminals) or Ctrl+J inserts a newline. PgUp/PgDn scroll the transcript. Arrows/Home/End edit. Esc cancels. Ctrl+C cancels a turn or exits when idle. /compact asks before summarizing; /quit exits. Approvals are inline: Left/Right selects, Enter confirms the visible choice once the request is armed, Esc rejects, Ctrl+F opens details; incomplete summaries require reviewing details through the end, and Enter on an unreviewed request keeps it open until you do; Up/Down or PgUp/PgDn scrolls the preview. Plugin dialogs use arrows/Enter; Esc dismisses and never grants permissions. / opens commands; @ searches workspace filenames. Tab completes; Enter runs commands but only completes files and arguments; Esc closes suggestions. Settings: Up/Down select; Tab changes section; Space changes value; Enter saves; Left/Right changes toast values. Help: Up/Down or PgUp/PgDn scroll. File references are text, not attachments.";
 
 #[cfg(unix)]
 fn begin_keyboard_protocol() -> std::io::Result<()> {
@@ -324,6 +324,7 @@ struct Driver {
     readiness: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     guard: Arc<TerminalGuard>,
     steering: Option<Arc<huginn_core::SteeringQueue>>,
+    follow_ups: Option<Arc<huginn_core::FollowUpQueue>>,
     ui: Arc<Ui>,
     _done: Completion,
 }
@@ -444,6 +445,8 @@ pub struct Ratatui {
     pub save_ui_config: Option<crate::settings::SaveUiConfig>,
     /// Host mailbox the composer writes into while a turn is busy.
     pub steering: Option<Arc<huginn_core::SteeringQueue>>,
+    /// Host mailbox for separate prompts submitted while work is active.
+    pub follow_ups: Option<Arc<huginn_core::FollowUpQueue>>,
 }
 #[async_trait]
 impl Presentation for Ratatui {
@@ -559,6 +562,7 @@ impl Ratatui {
             model_configured: self.model_configured,
             readiness: self.readiness.clone(),
             steering: self.steering.clone(),
+            follow_ups: self.follow_ups.clone(),
             _done: Completion(done),
         };
         // The driver is the ONLY reader, after stock inline cursor initialization.
@@ -598,6 +602,7 @@ pub async fn login(
         ui_config: None,
         save_ui_config: None,
         steering: None,
+        follow_ups: None,
     };
     // An in-memory rendering context only; never persisted or passed to inference.
     let mut connection = terminal
@@ -1607,7 +1612,7 @@ Enter save Esc close"
             .block(Block::bordered().title(if view.busy {
                 "Compose next prompt — Esc cancels turn"
             } else {
-                "Huginn — Enter sends / Shift+Enter (if supported) / /help"
+                "Huginn — Enter sends / Alt+Enter follow-up / Shift+Enter newline / /help"
             })),
             composer,
         );
@@ -1858,6 +1863,58 @@ Enter save Esc close"
         DraftDelivery::Steered
     }
 
+    fn queue_follow_up(&self, state: &mut crate::state::UiState) {
+        if !state.busy {
+            state
+                .status
+                .set_diagnostic("Follow-up is only available while work is active".into());
+            return;
+        }
+        if state.pending_image_reads != 0 {
+            state
+                .status
+                .set_notice("Reading image; finish before queuing a follow-up".into());
+            return;
+        }
+        if !state.attachments.is_empty() {
+            state.status.set_diagnostic(
+                "Follow-up messages cannot include image attachments; remove them or wait for the turn to finish".into(),
+            );
+            return;
+        }
+        let line = state.submitted_editor_text().trim().to_string();
+        if line.is_empty() {
+            state
+                .status
+                .set_notice("Type a follow-up before pressing Alt+Enter".into());
+            return;
+        }
+        let Some(follow_ups) = &self.follow_ups else {
+            state.status.set_diagnostic(
+                "Follow-up queue is unavailable; the draft stays in the composer".into(),
+            );
+            return;
+        };
+        match follow_ups.push(&line) {
+            Ok(waiting) => {
+                state.clear_editor();
+                state.status.set_notice(format!(
+                    "Follow-up queued ({} waiting); it will run after current work",
+                    waiting
+                ));
+            }
+            Err(error) => {
+                let reason = match &error {
+                    huginn_core::AgentError::Configuration(message) => message.clone(),
+                    other => other.to_string(),
+                };
+                state
+                    .status
+                    .set_diagnostic(format!("Follow-up refused: {reason}"));
+            }
+        }
+    }
+
     fn input(&self, event: Event, prompts: &tokio::sync::mpsc::Sender<String>, focus: u64) {
         self.ui.refresh_completion(self.model_configured());
         let mut state = self.ui.lock();
@@ -2003,12 +2060,11 @@ Enter save Esc close"
                     cancel.cancel();
                 }
             }
-            KeyCode::Enter
-                if key
-                    .modifiers
-                    .intersects(KeyModifiers::ALT | KeyModifiers::SHIFT) =>
-            {
+            KeyCode::Enter if key.modifiers.contains(KeyModifiers::SHIFT) => {
                 state.insert_editor_text("\n")
+            }
+            KeyCode::Enter if key.modifiers.contains(KeyModifiers::ALT) => {
+                self.queue_follow_up(&mut state)
             }
             KeyCode::Char('j') if ctrl => state.insert_editor_text("\n"),
             KeyCode::Char('v') if ctrl => {

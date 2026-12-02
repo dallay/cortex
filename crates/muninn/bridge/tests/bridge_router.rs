@@ -1,5 +1,7 @@
 //! Router-level behavior that does not need a graph database.
 
+mod common;
+
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -7,7 +9,10 @@ use async_trait::async_trait;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use muninn_application::{MemoryClient, MemoryOptions, MemoryPorts};
-use muninn_bridge::{router, BridgeState};
+use muninn_bridge::{
+    BridgeAdminToken, BridgeBindError, BridgeConfigError, BridgeHttpConfig, BridgeState,
+    BridgeStaticToken,
+};
 use muninn_core::model::{
     Conversation, Entity, EntityGraph, EntityMention, EntityRef, Fact, Message, Metadata,
     Observation, Preference, ReasoningStep, ReasoningStepWithContext, ReasoningTrace, Relationship,
@@ -20,8 +25,10 @@ use muninn_core::ports::{
 };
 use muninn_core::query::{CypherQuery, CypherResult};
 use muninn_core::{MemoryError, MemoryResult};
-use tower::ServiceExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use uuid::Uuid;
+
+use common::send_request;
 
 /// Store that must never be reached by these tests.
 enum UnreachableStore {
@@ -48,20 +55,6 @@ enum UnreachableStore {
 struct AddCalls {
     ensured: Vec<(String, Option<Uuid>, Option<String>)>,
     appended: Vec<(Uuid, OwnerScope, MessageRecord)>,
-}
-
-struct UnreachableEmbedder;
-#[async_trait]
-impl muninn_core::ports::Embedder for UnreachableEmbedder {
-    async fn embed(&self, _: &str) -> MemoryResult<Vec<f64>> {
-        unreachable!()
-    }
-    async fn embed_batch(&self, _: &[String]) -> MemoryResult<Vec<Vec<f64>>> {
-        unreachable!()
-    }
-    fn dimensions(&self) -> usize {
-        1
-    }
 }
 
 #[derive(Default)]
@@ -489,7 +482,7 @@ impl LongTermStore for UnreachableLongTerm {
     async fn link_preference_to_entity(&self, _: Uuid, _: Uuid) -> MemoryResult<()> {
         unreachable!()
     }
-    async fn supersede_preference(&self, _: Uuid, _: Uuid) -> MemoryResult<()> {
+    async fn supersede_preference(&self, _: &str, _: Uuid, _: Uuid) -> MemoryResult<()> {
         unreachable!()
     }
     async fn preferences_for(&self, _: &str, _: bool) -> MemoryResult<Vec<Preference>> {
@@ -719,20 +712,109 @@ fn state(
     })
 }
 
+fn owner_scope_state(
+    calls: Arc<Mutex<AddCalls>>,
+    conversation_id: Uuid,
+    multi_tenant: bool,
+) -> Arc<BridgeState> {
+    let memory = MemoryClient::read_only(
+        MemoryPorts {
+            short_term: Arc::new(UnreachableStore::Add {
+                calls,
+                conversation_id,
+            }),
+            long_term: Arc::new(UnreachableLongTerm),
+            reasoning: Arc::new(UnreachableReasoning),
+            embedder: None,
+            cypher_query: None,
+        },
+        &MemoryOptions { multi_tenant },
+    );
+    Arc::new(BridgeState {
+        memory: Arc::new(memory),
+        maintenance: None,
+    })
+}
+
 async fn post(state: Arc<BridgeState>, method: &str, body: &str) -> StatusCode {
     request(state, method, body).await.status()
 }
 
 async fn request(state: Arc<BridgeState>, method: &str, body: &str) -> axum::http::Response<Body> {
-    router(state)
-        .oneshot(
-            Request::post(format!("/{method}"))
-                .header("content-type", "application/json")
-                .body(Body::from(body.to_owned()))
-                .unwrap(),
-        )
-        .await
-        .unwrap()
+    let owner = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("user_identifier")
+                .or_else(|| value.get("user_id"))
+                .and_then(serde_json::Value::as_str)
+                .filter(|owner| !owner.trim().is_empty())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "bridge-default-owner".to_owned());
+    request_for_principal(
+        state,
+        method,
+        body,
+        &owner,
+        Some("Bearer synthetic-bridge-token-123"),
+    )
+    .await
+}
+
+async fn request_with_authorization(
+    state: Arc<BridgeState>,
+    method: &str,
+    body: &str,
+    authorization: Option<&str>,
+) -> axum::http::Response<Body> {
+    request_for_principal(state, method, body, "bridge-default-owner", authorization).await
+}
+
+async fn request_for_principal(
+    state: Arc<BridgeState>,
+    method: &str,
+    body: &str,
+    principal: &str,
+    authorization: Option<&str>,
+) -> axum::http::Response<Body> {
+    let mut request =
+        Request::post(format!("/{method}")).header("content-type", "application/json");
+    if let Some(authorization) = authorization {
+        request = request.header("authorization", authorization);
+    }
+    let config = BridgeHttpConfig {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        auth: Some(BridgeStaticToken::new("synthetic-bridge-token-123", principal).unwrap()),
+        admin_auth: None,
+    };
+    send_request(
+        config,
+        state,
+        request.body(Body::from(body.to_owned())).unwrap(),
+    )
+    .await
+}
+
+async fn request_with_admin_token(
+    state: Arc<BridgeState>,
+    method: &str,
+    body: &str,
+    principal: &str,
+) -> axum::http::Response<Body> {
+    let request = Request::post(format!("/{method}"))
+        .header("content-type", "application/json")
+        .header("authorization", "Bearer synthetic-bridge-admin-token-456")
+        .body(Body::from(body.to_owned()))
+        .unwrap();
+    let config = BridgeHttpConfig {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        auth: Some(BridgeStaticToken::new("synthetic-bridge-token-123", principal).unwrap()),
+        admin_auth: Some(
+            BridgeAdminToken::new("synthetic-bridge-admin-token-456", principal).unwrap(),
+        ),
+    };
+    send_request(config, state, request).await
 }
 
 #[tokio::test]
@@ -833,10 +915,11 @@ async fn cypher_query_reaches_read_only_port() {
     let port = Arc::new(RecordingCypherQuery {
         called: AtomicBool::new(false),
     });
-    let response = request(
+    let response = request_with_admin_token(
         state(None, Some(port.clone())),
         "cypher_query",
         r#"{"cypher":"RETURN 42 AS answer","params":{}}"#,
+        "bridge-admin",
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -851,19 +934,34 @@ async fn cypher_query_reaches_read_only_port() {
 }
 
 #[tokio::test]
+async fn cypher_query_rejects_an_ordinary_owner_token() {
+    let port = Arc::new(RecordingCypherQuery {
+        called: AtomicBool::new(false),
+    });
+    let response = request(
+        state(None, Some(port.clone())),
+        "cypher_query",
+        r#"{"cypher":"RETURN 42 AS answer","params":{}}"#,
+    )
+    .await;
+
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(!port.called.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
 async fn cypher_query_rejects_writes_before_reaching_port() {
     let port = Arc::new(RecordingCypherQuery {
         called: AtomicBool::new(false),
     });
-    assert_eq!(
-        post(
-            state(None, Some(port.clone())),
-            "cypher_query",
-            r#"{"cypher":"CREATE (n:Unsafe)","params":{}}"#,
-        )
-        .await,
-        StatusCode::BAD_REQUEST
-    );
+    let response = request_with_admin_token(
+        state(None, Some(port.clone())),
+        "cypher_query",
+        r#"{"cypher":"CREATE (n:Unsafe)","params":{}}"#,
+        "bridge-admin",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert!(!port.called.load(Ordering::SeqCst));
 }
 
@@ -998,7 +1096,7 @@ async fn add_message_rejects_invalid_generate_embedding_before_persistence() {
 }
 
 #[tokio::test]
-async fn add_message_propagates_owner_and_preserves_absent_owner() {
+async fn add_message_defaults_omitted_owner_to_authenticated_principal() {
     for (multi_tenant, owner) in [
         (false, Some("owner-a")),
         (true, Some("owner-a")),
@@ -1033,9 +1131,10 @@ async fn add_message_propagates_owner_and_preserves_absent_owner() {
         let response = request(state, "add_message", &args.to_string()).await;
         assert_eq!(response.status(), StatusCode::OK);
         let calls = calls.lock().unwrap();
+        let expected_owner = owner.unwrap_or("bridge-default-owner");
         assert_eq!(
             calls.ensured,
-            vec![("session-a".into(), None, owner.map(str::to_owned))]
+            vec![("session-a".into(), None, Some(expected_owner.to_owned()))]
         );
         assert_eq!(calls.appended.len(), 1);
         let (id, _, message) = &calls.appended[0];
@@ -1050,6 +1149,243 @@ async fn add_message_propagates_owner_and_preserves_absent_owner() {
         assert_eq!(payload["generate_embedding"], true);
         drop(calls);
     }
+}
+
+#[tokio::test]
+async fn unauthenticated_loopback_request_cannot_choose_owner() {
+    let calls = Arc::new(Mutex::new(AddCalls::default()));
+    let conversation_id = Uuid::new_v4();
+    let state = Arc::new(BridgeState {
+        memory: Arc::new(MemoryClient::read_only(
+            MemoryPorts {
+                short_term: Arc::new(UnreachableStore::Add {
+                    calls: calls.clone(),
+                    conversation_id,
+                }),
+                long_term: Arc::new(UnreachableLongTerm),
+                reasoning: Arc::new(UnreachableReasoning),
+                embedder: None,
+                cypher_query: None,
+            },
+            &MemoryOptions { multi_tenant: true },
+        )),
+        maintenance: None,
+    });
+    let bridge = BridgeHttpConfig {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        auth: Some(
+            BridgeStaticToken::new("synthetic-bridge-token-123", "synthetic-owner-b").unwrap(),
+        ),
+        admin_auth: None,
+    }
+    .bind(state)
+    .await
+    .unwrap();
+    let address = bridge.local_addr().unwrap();
+    let server = tokio::spawn(bridge.serve());
+
+    let body = serde_json::json!({
+        "session_id": "synthetic-session",
+        "role": "user",
+        "content": "synthetic message",
+        "user_identifier": "synthetic-owner-b"
+    })
+    .to_string();
+    let request = format!(
+        "POST /add_message HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).await.unwrap();
+    server.abort();
+    let _ = server.await;
+
+    let response = String::from_utf8(response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 401"), "{response}");
+    let calls = calls.lock().unwrap();
+    assert!(calls.ensured.is_empty());
+    assert!(calls.appended.is_empty());
+}
+
+#[tokio::test]
+async fn bridge_rejects_missing_and_invalid_bearer_before_dispatch() {
+    let state = state(None, None);
+    let cases = [
+        (None, "setup"),
+        (Some("Bearer invalid-synthetic-token"), "teardown"),
+        (Some("Basic invalid-synthetic-token"), "clear_all_data"),
+        (None, "unknown_method"),
+    ];
+    let mut statuses = Vec::new();
+
+    for (authorization, method) in cases {
+        let response = request_with_authorization(state.clone(), method, "{}", authorization).await;
+        statuses.push(response.status());
+    }
+    assert_eq!(statuses, vec![StatusCode::UNAUTHORIZED; cases.len()]);
+}
+
+#[tokio::test]
+async fn bridge_rejects_owner_mismatches_before_private_dispatch() {
+    let calls = Arc::new(Mutex::new(AddCalls::default()));
+    let state = owner_scope_state(calls.clone(), Uuid::new_v4(), true);
+    let body = serde_json::json!({
+        "session_id": "synthetic-session",
+        "role": "user",
+        "content": "synthetic message",
+        "generate_embedding": false,
+        "user_identifier": "owner-b"
+    })
+    .to_string();
+
+    let response = request_for_principal(
+        state,
+        "add_message",
+        &body,
+        "owner-a",
+        Some("Bearer synthetic-bridge-token-123"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let calls = calls.lock().unwrap();
+    assert!(calls.ensured.is_empty());
+    assert!(calls.appended.is_empty());
+}
+
+#[tokio::test]
+async fn private_add_message_defaults_omitted_owner_to_verified_principal() {
+    let calls = Arc::new(Mutex::new(AddCalls::default()));
+    let state = owner_scope_state(calls.clone(), Uuid::new_v4(), true);
+    let body = serde_json::json!({
+        "session_id": "synthetic-session",
+        "role": "user",
+        "content": "synthetic message",
+        "generate_embedding": false
+    })
+    .to_string();
+
+    let response = request_for_principal(
+        state,
+        "add_message",
+        &body,
+        "owner-a",
+        Some("Bearer synthetic-bridge-token-123"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.ensured[0].2.as_deref(), Some("owner-a"));
+    assert_eq!(calls.appended[0].1.as_str(), Some("owner-a"));
+}
+
+#[tokio::test]
+async fn create_conversation_rejects_user_id_that_conflicts_with_principal() {
+    let calls = Arc::new(Mutex::new(AddCalls::default()));
+    let state = owner_scope_state(calls.clone(), Uuid::new_v4(), false);
+    let body = serde_json::json!({"user_id":"owner-b"}).to_string();
+
+    let response = request_for_principal(
+        state,
+        "create_conversation",
+        &body,
+        "owner-a",
+        Some("Bearer synthetic-bridge-token-123"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(calls.lock().unwrap().ensured.is_empty());
+}
+
+#[tokio::test]
+async fn create_conversation_persists_principal_owner_and_keeps_user_id_wire_field() {
+    let calls = Arc::new(Mutex::new(AddCalls::default()));
+    let state = owner_scope_state(calls.clone(), Uuid::new_v4(), false);
+    let body = serde_json::json!({"user_id":"owner-a"}).to_string();
+
+    let response = request_for_principal(
+        state,
+        "create_conversation",
+        &body,
+        "owner-a",
+        Some("Bearer synthetic-bridge-token-123"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response_body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let response_body: serde_json::Value = serde_json::from_slice(&response_body).unwrap();
+    assert_eq!(response_body["user_id"], "owner-a");
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.ensured[0].2.as_deref(), Some("owner-a"));
+}
+
+#[tokio::test]
+async fn bridge_auth_and_listener_configuration_fail_before_binding() {
+    let state = state(None, None);
+    assert!(matches!(
+        BridgeStaticToken::new("short", "owner-a"),
+        Err(BridgeConfigError::StaticTokenTooShort)
+    ));
+    assert!(matches!(
+        BridgeStaticToken::new("synthetic-bridge-token-123", " \t"),
+        Err(BridgeConfigError::BlankOwnerIdentifier)
+    ));
+    let occupied = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = occupied.local_addr().unwrap().port();
+    let missing_auth = BridgeHttpConfig {
+        bind_addr: format!("127.0.0.1:{port}").parse().unwrap(),
+        auth: None,
+        admin_auth: None,
+    };
+    assert!(matches!(
+        missing_auth.bind(state.clone()).await,
+        Err(BridgeBindError::Config(
+            BridgeConfigError::MissingAuthentication
+        ))
+    ));
+
+    let token = BridgeStaticToken::new("synthetic-bridge-token-123", "owner-a").unwrap();
+    assert!(!format!("{token:?}").contains("synthetic-bridge-token-123"));
+    let admin_token = BridgeAdminToken::new("synthetic-bridge-admin-token-456", "owner-a").unwrap();
+    assert!(!format!("{admin_token:?}").contains("synthetic-bridge-admin-token-456"));
+    let non_loopback_config = BridgeHttpConfig {
+        bind_addr: format!("0.0.0.0:{port}").parse().unwrap(),
+        auth: Some(BridgeStaticToken::new("synthetic-bridge-token-123", "owner-a").unwrap()),
+        admin_auth: Some(
+            BridgeAdminToken::new("synthetic-bridge-admin-token-456", "owner-a").unwrap(),
+        ),
+    };
+    assert!(matches!(
+        non_loopback_config.validate(),
+        Err(BridgeConfigError::StaticTokenRequiresLoopback)
+    ));
+    let unsafe_bind = BridgeHttpConfig {
+        bind_addr: format!("0.0.0.0:{port}").parse().unwrap(),
+        auth: Some(token),
+        admin_auth: Some(
+            BridgeAdminToken::new("synthetic-bridge-admin-token-456", "owner-a").unwrap(),
+        ),
+    };
+    assert!(matches!(
+        unsafe_bind.bind(state.clone()).await,
+        Err(BridgeBindError::Config(
+            BridgeConfigError::StaticTokenRequiresLoopback
+        ))
+    ));
+
+    let same_credentials = BridgeHttpConfig {
+        bind_addr: "127.0.0.1:0".parse().unwrap(),
+        auth: Some(BridgeStaticToken::new("synthetic-same-token-123", "owner-a").unwrap()),
+        admin_auth: Some(BridgeAdminToken::new("synthetic-same-token-123", "owner-a").unwrap()),
+    };
+    assert!(matches!(
+        same_credentials.validate(),
+        Err(BridgeConfigError::AdminTokenMustDiffer)
+    ));
+    drop(occupied);
 }
 
 #[tokio::test]
@@ -1181,13 +1517,16 @@ async fn add_message_rejects_invalid_owner_types_before_store() {
 }
 
 #[tokio::test]
-async fn multi_tenant_search_requires_owner_before_dependencies() {
+async fn multi_tenant_search_defaults_owner_to_authenticated_principal() {
     let memory = MemoryClient::read_only(
         MemoryPorts {
-            short_term: Arc::new(UnreachableStore::Never),
+            short_term: Arc::new(UnreachableStore::Search {
+                owner: Some("owner-a".to_owned()),
+                session: None,
+            }),
             long_term: Arc::new(UnreachableLongTerm),
             reasoning: Arc::new(UnreachableReasoning),
-            embedder: Some(Arc::new(UnreachableEmbedder)),
+            embedder: Some(Arc::new(SearchEmbedder)),
             cypher_query: None,
         },
         &MemoryOptions { multi_tenant: true },
@@ -1196,34 +1535,27 @@ async fn multi_tenant_search_requires_owner_before_dependencies() {
         memory: Arc::new(memory),
         maintenance: None,
     });
-    for owner in [None, Some(""), Some("   \t\n")] {
-        let mut args = serde_json::json!({ "query": "private messages" });
-        if let Some(owner) = owner {
-            args["user_identifier"] = serde_json::json!(owner);
-        }
-        let response = request(state.clone(), "search_messages", &args.to_string()).await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        let body = String::from_utf8(body.to_vec()).unwrap();
-        assert!(body.contains("user_identifier"), "{body}");
-    }
+    let response = request_for_principal(
+        state,
+        "search_messages",
+        r#"{"query":"private messages"}"#,
+        "owner-a",
+        Some("Bearer synthetic-bridge-token-123"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
 }
 
 #[tokio::test]
 async fn search_passes_optional_owner_and_session_to_store() {
     for multi_tenant in [false, true] {
         for owner in [None, Some("owner-a")] {
-            if multi_tenant && owner.is_none() {
-                continue;
-            }
             for session in [None, Some("shared-session")] {
                 let state = Arc::new(BridgeState {
                     memory: Arc::new(MemoryClient::read_only(
                         MemoryPorts {
                             short_term: Arc::new(UnreachableStore::Search {
-                                owner: owner.map(str::to_owned),
+                                owner: Some(owner.unwrap_or("bridge-default-owner").to_owned()),
                                 session: session.map(str::to_owned),
                             }),
                             long_term: Arc::new(UnreachableLongTerm),
@@ -1322,7 +1654,6 @@ async fn multi_tenant_short_term_routes_reject_invalid_scope_before_store() {
     ];
     for (method, body) in cases {
         for owner in [
-            None,
             Some(serde_json::json!("")),
             Some(serde_json::json!(" \t")),
             Some(serde_json::json!(42)),
@@ -1928,6 +2259,7 @@ struct RecordingLongTerm {
     relationship: Mutex<Option<Relationship>>,
     facts: Mutex<Vec<Fact>>,
     preferences: Mutex<Vec<Preference>>,
+    user_preference_links: Mutex<Vec<(String, Uuid)>>,
     supersessions: Mutex<Vec<(Uuid, Uuid)>>,
     preferences_query: Mutex<Option<(String, bool)>>,
     preference_target: Mutex<Option<Uuid>>,
@@ -1974,6 +2306,10 @@ impl RecordingLongTerm {
 
     fn about_records(&self) -> Vec<(Uuid, Uuid)> {
         self.about.lock().unwrap().clone()
+    }
+
+    fn user_preference_links(&self) -> Vec<(String, Uuid)> {
+        self.user_preference_links.lock().unwrap().clone()
     }
 
     fn stored_preference(&self) -> Preference {
@@ -2459,8 +2795,12 @@ impl LongTermStore for RecordingLongTerm {
     ) -> MemoryResult<Option<Preference>> {
         unreachable!()
     }
-    async fn link_user_to_preference(&self, _: &str, _: Uuid) -> MemoryResult<()> {
-        unreachable!()
+    async fn link_user_to_preference(&self, user: &str, preference_id: Uuid) -> MemoryResult<()> {
+        self.user_preference_links
+            .lock()
+            .unwrap()
+            .push((user.to_owned(), preference_id));
+        Ok(())
     }
     async fn link_preference_to_entity(
         &self,
@@ -2488,11 +2828,16 @@ impl LongTermStore for RecordingLongTerm {
         drop(edges);
         Ok(())
     }
-    async fn supersede_preference_atomic(&self, old_id: Uuid, new_id: Uuid) -> MemoryResult<()> {
+    async fn supersede_preference_atomic(
+        &self,
+        _: &str,
+        old_id: Uuid,
+        new_id: Uuid,
+    ) -> MemoryResult<()> {
         self.supersessions.lock().unwrap().push((old_id, new_id));
         Ok(())
     }
-    async fn supersede_preference(&self, _: Uuid, _: Uuid) -> MemoryResult<()> {
+    async fn supersede_preference(&self, _: &str, _: Uuid, _: Uuid) -> MemoryResult<()> {
         panic!("el endpoint no debe usar la primitiva heredada")
     }
     async fn preferences_for(
@@ -2673,6 +3018,10 @@ async fn add_preference_forwards_confidence_and_metadata() {
         .unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let stored = store.stored_preference();
+    assert_eq!(
+        store.user_preference_links(),
+        vec![("bridge-default-owner".to_owned(), stored.id)]
+    );
     assert_eq!(stored.confidence, 0.8);
     assert_eq!(stored.metadata["source"], "gm05");
     assert_eq!(body["confidence"], 0.8);
@@ -2691,6 +3040,13 @@ async fn add_preference_links_applies_to_entities() {
     assert_eq!(
         store.applies_to_records(),
         vec![(store.stored_preference().id, entity)]
+    );
+    assert_eq!(
+        store.user_preference_links(),
+        vec![(
+            "bridge-default-owner".to_owned(),
+            store.stored_preference().id
+        )]
     );
 }
 
@@ -2715,6 +3071,13 @@ async fn add_preference_without_about_entities_leaves_the_payload_and_graph_unch
         store.applies_to_records(),
         vec![(store.stored_preference().id, entity)]
     );
+    assert_eq!(
+        store.user_preference_links(),
+        vec![(
+            "bridge-default-owner".to_owned(),
+            store.stored_preference().id
+        )]
+    );
     assert!(store.about_records().is_empty());
 }
 
@@ -2732,6 +3095,10 @@ async fn add_preference_creates_one_about_edge_only_when_requested() {
     // One property-free edge for the caller's own preference; ABOUT alone does
     // not imply the APPLIES_TO filter edge.
     assert_eq!(store.about_records(), vec![(preference.id, entity)]);
+    assert_eq!(
+        store.user_preference_links(),
+        vec![("bridge-default-owner".to_owned(), preference.id)]
+    );
     assert!(store.applies_to_records().is_empty());
 }
 

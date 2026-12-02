@@ -39,7 +39,7 @@ This section governs **new** interactive behavior. The first vertical slice is i
 
 ### Initial keymap and contribution surface
 
-- Enter submits when idle. Alt+Enter, Shift+Enter (where encoded by the terminal), Ctrl+J or bracketed paste insert newlines. Left/Right/Home/End/Up/Down, Backspace and Delete edit UTF-8 text. The three-line visible editor scrolls to its cursor; it is editable but cannot submit a second turn while a model is running.
+- Enter submits when idle and steers the active turn while work is running. Alt+Enter while busy queues a text-only follow-up for a new turn; each queue holds at most 8 messages of up to 4096 bytes. Follow-ups run FIFO only after successful completion. Cancellation or failure restores undelivered messages to the composer; they remain process-local and are lost after an abrupt exit. Shift+Enter (where encoded by the terminal), Ctrl+J or bracketed paste insert newlines. Left/Right/Home/End/Up/Down, Backspace and Delete edit UTF-8 text. The three-line visible editor scrolls to its cursor.
 - Esc cancels an active turn or denies a modal. Ctrl+C cancels an active turn (including MCP startup/compaction) and exits when idle. `/quit` and `/exit` exit. A modal has priority over the composer; when approval details are expanded, Up/Down/PgUp/PgDn scroll the wrapped preview and Home/End jump to its ends.
 - `/compact` and `/summarize` use the registered loop and a host-owned confirmation modal. The normal effect `--allow` grants remain invocation-scoped. Resume projects saved messages and warns about interrupted effects; nothing is automatically replayed.
 - `presentation.conversation` registers `/help` and a fallback tool-result renderer through `huginn-plugin-api::v1`: exact tool selectors win over a single `*` fallback, duplicate/reserved command names are rejected, and commit-gated visibility plus Drop-owned leases remove every registration on failure, removal, shutdown or supervisor drop. Retained handles fail closed. Contributions may use cheap synchronous callbacks for commands, per-tool views, selection dialogs and status widgets; the host sanitizes and bounds their output, converts callback panics into errors without disturbing the terminal, and keeps approval/TTY authority. See [DALLAY-666](https://linear.app/dallay/issue/DALLAY-666), the [authoring guide](authoring.md) and [ADR-0013](adr/0013-authorable-plugin-contract-and-loading.md).
@@ -107,20 +107,24 @@ provider response bodies and credential values. SSE parsing supports fragmented
 UTF-8 and function arguments. Tools are dispatched only after a valid finish marker
 and complete object arguments. Invalid or truncated streams fail the turn.
 
-JSON events use a `type` discriminator: turn_started, text, tool_started,
+JSON events use a `type` discriminator: turn_started, text, steered, tool_started,
 approval_requested, approval_resolved, tool_finished, usage, compacted,
-turn_finished and error. Event variants and fields are defined in `huginn-core`.
+turn_finished and error. Follow-ups are normal separate turns, not `steered`
+events. Event variants and fields are defined in `huginn-core`.
 Text is incremental; approval and tool events include their identifiers.
 Text deltas are emitted directly to the live sink, not appended to persisted events.
 
 ## Persistence and context
 
-SQLite schema version 1 uses `sessions(id TEXT PRIMARY KEY, data TEXT NOT NULL,
+SQLite format version 2 uses `sessions(id TEXT PRIMARY KEY, data TEXT NOT NULL,
 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`. `data` is a serialized Session
 with original messages, events, workspace, separate summary and exclusive summary
-boundary. Each update is an atomic UPSERT. Future migrations must be explicit;
-unknown higher user_version values are rejected. Cross-process advisory lock files
-protect an actively resumed session and release automatically after a crash.
+boundary, and optional `parent_id`/`forked_at_turn` lineage. Version 1 records load
+with absent lineage and migrate by advancing `user_version` transactionally. Unknown
+future and negative versions are rejected; version 1 binaries cannot open a version
+2 database after migration. `save` is an atomic UPSERT; branch creation uses
+insert-only `create`, which never replaces an existing ID. Cross-process advisory
+lock files protect active sessions and release automatically after a crash.
 
 Completed assistant responses are saved as messages before any tool execution;
 resume and context assembly use those messages, not replayed text events. Text
@@ -137,13 +141,20 @@ At 80% of the conservative budget, older complete turns are summarized by the sa
 provider with tools disabled. The last two user turns remain verbatim. Summary
 failure or overflow stops with original history intact. Serialized byte counts,
 including tool definitions and output reservation, are conservative token estimates.
+If an inference adapter recognizes the structured error code/type
+`context_length_exceeded`, the loop may summarize one safe prefix before the active
+turn and retry the same inference step once. The active prompt, tool calls/results,
+approvals and effects stay outside that summary. Non-2xx error bodies are read up to
+16 KiB; the body is not logged or returned. Unrecognized provider errors do not
+trigger compaction, and a missing overflow code is not inferred from message text.
 
 ## Native and MCP limits
 
 - UTF-8 file reads and writes: 1 MiB per file; complete approval diffs: 64 KiB.
-- Tool output: 64 KiB with a visible truncation marker; search: 100 matches.
+- Tool output: 64 KiB with a visible truncation marker; content search and glob find: 100 matches.
 - File listing: 100 entries with a visible limit marker; select a narrower path for more.
-- Traversal: 20,000 entries, skipping generated/dependency folders and directory symlinks.
+- Glob find: 1024-byte relative pattern; rejects absolute paths and `..` components. It does not apply `.gitignore` rules.
+- Traversal: at most 20,000 enumerated entries, counted while reading; skip `.git`, `target`, `node_modules`, `.pnpm-store`, `.cache`, and symlinks. Check cancellation during traversal.
 - Read tools resolve containment; new writes require an existing contained parent.
 - Writes compare prepared paths and original content, then use a temporary file and
   atomic rename. On Unix, existing destination permissions are read before opening
@@ -157,7 +168,7 @@ including tool definitions and output reservation, are conservative token estima
 flowchart TD
     A[Dispatch native operation] --> B{Operation kind}
     B -- read --> C[Read bounded file range]
-    B -- list/search --> D[Traverse workspace on blocking pool]
+    B -- list/find/search --> D[Traverse workspace on blocking pool]
     B -- write/edit --> E[Validate approved content and destination]
     E --> F{Destination exists?}
     F -- Yes --> G[Read and retain existing permissions]

@@ -90,6 +90,9 @@ class InventoryTests(unittest.TestCase):
     def test_exact_inventory_passes(self):
         gate.check_inventory(self.root)
 
+    def test_root_inventory_passes(self):
+        gate.check_inventory(gate.ROOT)
+
     def test_candle_inventory_is_exactly_the_seven_approved_apis(self):
         self.assertEqual(len(gate.CANDLE), 7)
         self.assertEqual([row[1] for row in gate.CANDLE], [
@@ -162,6 +165,21 @@ class InventoryTests(unittest.TestCase):
         (self.root / "extra.rs").write_text(f"// nosemgrep: {gate.RULE}\nfn extra() {{}}\n")
         with self.assertRaises(ValueError):
             gate.check_inventory(self.root)
+
+    def test_other_rule_suppression_is_rejected(self):
+        (self.root / "extra.rs").write_text("// nosemgrep: another.rule\nfn extra() {}\n")
+        with self.assertRaisesRegex(ValueError, "unapproved rule suppression"):
+            gate.check_inventory(self.root)
+
+    def test_dockerfile_and_yaml_suppressions_are_rejected(self):
+        for filename, source in [
+            ("Dockerfile", "FROM scratch\n# nosemgrep: another.rule\n"),
+            ("extra.yml", "name: workflow\n# nosemgrep: another.rule\n"),
+        ]:
+            with self.subTest(filename=filename):
+                (self.root / filename).write_text(source)
+                with self.assertRaisesRegex(ValueError, "non-Rust suppression"):
+                    gate.check_inventory(self.root)
 
     def test_unscoped_annotation_fails(self):
         (self.root / "extra.rs").write_text("// nosemgrep\nfn extra() {}\n")

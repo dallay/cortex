@@ -127,6 +127,7 @@ fn terminate(
     drop(master);
 }
 
+#[cfg(unix)]
 #[test]
 #[ignore = "requires CORTEX_AGENT_LEGACY_BIN pointing to a locally built pre-rename binary"]
 fn old_and_new_binaries_compete_for_the_shared_lock_in_both_directions() {

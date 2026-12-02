@@ -36,7 +36,7 @@ Top-level fields: `model`, `input`, `instructions`, `stream`, `max_output_tokens
   parts; assistant messages also support `output_text` for replay. Only empty
   annotations and logprobs are supported.
 - `function_call` requires `call_id`, `name`, and `arguments`, a string containing
-  a JSON object. IDs must be unique. Consecutive calls belong to the same assistant
+  a JSON object of at most 1 MiB per call. IDs must be unique. Consecutive calls belong to the same assistant
   turn. Assistant text interleaved between pending calls is also grouped before
   their results. Results and messages with other roles delimit turns.
 - `function_call_output` requires `call_id` and text `output`. The call must appear

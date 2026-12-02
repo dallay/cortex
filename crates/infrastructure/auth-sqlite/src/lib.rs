@@ -13,6 +13,11 @@ use rook_core::{
 };
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension, TransactionBehavior};
 
+const MAX_JSON_BYTES: usize = 1024 * 1024;
+const SCOPES_JSON_SIZE_ERROR: &str = "scopes JSON exceeds maximum allowed size";
+const MODELS_JSON_SIZE_ERROR: &str = "models JSON exceeds maximum allowed size";
+const PROVIDERS_JSON_SIZE_ERROR: &str = "providers JSON exceeds maximum allowed size";
+
 pub struct SqliteApiKeyRepository {
     conn: Mutex<Connection>,
 }
@@ -645,9 +650,8 @@ fn row_to_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<ApiKeyRecord> {
 }
 
 fn scopes_from_json(value: &str) -> Result<Vec<ApiKeyScope>, String> {
-    const MAX_JSON_BYTES: usize = 1024 * 1024;
     if value.len() > MAX_JSON_BYTES {
-        return Err("scopes JSON exceeds maximum allowed size".to_string());
+        return Err(SCOPES_JSON_SIZE_ERROR.to_string());
     }
     let values = serde_json::from_str::<Vec<String>>(value).map_err(|error| error.to_string())?;
     Ok(values
@@ -657,57 +661,52 @@ fn scopes_from_json(value: &str) -> Result<Vec<ApiKeyScope>, String> {
 }
 
 fn scopes_to_json(scopes: &[ApiKeyScope]) -> Result<String, ApiKeyRepositoryError> {
-    const MAX_JSON_BYTES: usize = 1024 * 1024;
     let values = scopes.iter().map(ApiKeyScope::as_str).collect::<Vec<_>>();
     let serialized = serde_json::to_string(&values)
         .map_err(|error| ApiKeyRepositoryError::Database(error.to_string()))?;
     if serialized.len() > MAX_JSON_BYTES {
         return Err(ApiKeyRepositoryError::Database(
-            "scopes JSON exceeds maximum allowed size".to_string(),
+            SCOPES_JSON_SIZE_ERROR.to_string(),
         ));
     }
     Ok(serialized)
 }
 
 fn models_from_json(value: &str) -> Result<Vec<ModelId>, String> {
-    const MAX_JSON_BYTES: usize = 1024 * 1024;
     if value.len() > MAX_JSON_BYTES {
-        return Err("models JSON exceeds maximum allowed size".to_string());
+        return Err(MODELS_JSON_SIZE_ERROR.to_string());
     }
     let values = serde_json::from_str::<Vec<String>>(value).map_err(|e| e.to_string())?;
     Ok(values.into_iter().map(ModelId::new).collect())
 }
 
 fn models_to_json(models: &[ModelId]) -> Result<String, ApiKeyRepositoryError> {
-    const MAX_JSON_BYTES: usize = 1024 * 1024;
     let values: Vec<&str> = models.iter().map(|m| m.as_str()).collect();
     let serialized = serde_json::to_string(&values)
         .map_err(|e| ApiKeyRepositoryError::Database(e.to_string()))?;
     if serialized.len() > MAX_JSON_BYTES {
         return Err(ApiKeyRepositoryError::Database(
-            "models JSON exceeds maximum allowed size".to_string(),
+            MODELS_JSON_SIZE_ERROR.to_string(),
         ));
     }
     Ok(serialized)
 }
 
 fn providers_from_json(value: &str) -> Result<Vec<ProviderId>, String> {
-    const MAX_JSON_BYTES: usize = 1024 * 1024;
     if value.len() > MAX_JSON_BYTES {
-        return Err("providers JSON exceeds maximum allowed size".to_string());
+        return Err(PROVIDERS_JSON_SIZE_ERROR.to_string());
     }
     let values = serde_json::from_str::<Vec<String>>(value).map_err(|e| e.to_string())?;
     Ok(values.into_iter().map(ProviderId::new).collect())
 }
 
 fn providers_to_json(providers: &[ProviderId]) -> Result<String, ApiKeyRepositoryError> {
-    const MAX_JSON_BYTES: usize = 1024 * 1024;
     let values: Vec<&str> = providers.iter().map(|p| p.as_str()).collect();
     let serialized = serde_json::to_string(&values)
         .map_err(|e| ApiKeyRepositoryError::Database(e.to_string()))?;
     if serialized.len() > MAX_JSON_BYTES {
         return Err(ApiKeyRepositoryError::Database(
-            "providers JSON exceeds maximum allowed size".to_string(),
+            PROVIDERS_JSON_SIZE_ERROR.to_string(),
         ));
     }
     Ok(serialized)
@@ -1967,13 +1966,16 @@ mod tests {
     }
 
     #[test]
-    fn create_and_update_reject_oversized_models_and_providers() {
+    fn create_and_update_reject_oversized_models() {
         use rook_core::{ApiKeyRepositoryError, ModelId};
         runtime().block_on(async {
             let repo = SqliteApiKeyRepository::new(":memory:").expect("repo");
             let mut oversized_models = Vec::new();
             for i in 0..25_000 {
-                oversized_models.push(ModelId::new(format!("model-{:08}-excessive-payload-name-padding", i)));
+                oversized_models.push(ModelId::new(format!(
+                    "model-{:08}-excessive-payload-name-padding",
+                    i
+                )));
             }
 
             let record = rook_core::ApiKeyRecord {
@@ -1993,8 +1995,13 @@ mod tests {
                 spending_budget: None,
             };
 
-            let err = repo.create(&record).await.expect_err("create should reject oversized models");
-            assert!(matches!(err, ApiKeyRepositoryError::Database(ref msg) if msg.contains("exceeds maximum allowed size")));
+            let err = repo
+                .create(&record)
+                .await
+                .expect_err("create should reject oversized models");
+            assert!(matches!(err, ApiKeyRepositoryError::Database(_)));
+
+            assert!(repo.find(&record.id).await.unwrap().is_none());
 
             let valid_record = rook_core::ApiKeyRecord {
                 allowed_models: vec![],
@@ -2004,8 +2011,18 @@ mod tests {
 
             let mut updated = valid_record;
             updated.allowed_models = oversized_models;
-            let err = repo.update(&updated).await.expect_err("update should reject oversized models");
-            assert!(matches!(err, ApiKeyRepositoryError::Database(ref msg) if msg.contains("exceeds maximum allowed size")));
+            let err = repo
+                .update(&updated)
+                .await
+                .expect_err("update should reject oversized models");
+            assert!(matches!(err, ApiKeyRepositoryError::Database(_)));
+            assert!(repo
+                .find(&updated.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .allowed_models
+                .is_empty());
         });
     }
 
