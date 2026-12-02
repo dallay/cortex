@@ -159,7 +159,7 @@ fn build_provider_component(feature: Option<&str>) -> PathBuf {
     assert!(variant
         .bytes()
         .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'));
-    let target = root.join("target/wasm-provider-component-tests");
+    let target = provider_build_target(root, variant);
     let mut command = Command::new(env!("CARGO"));
     isolate_guest_build(&mut command);
     let mut args = vec!["build", "--locked", "-p", "huginn-provider-component"];
@@ -197,6 +197,28 @@ fn build_provider_component(feature: Option<&str>) -> PathBuf {
         &format!("{PROVIDER_COMPONENT_PREFIX}-{variant}.component.wasm"),
         &bytes,
     )
+}
+
+fn provider_build_target(root: &Path, variant: &str) -> PathBuf {
+    root.join("target/wasm-provider-component-tests")
+        .join(variant)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::provider_build_target;
+    use std::path::Path;
+
+    #[test]
+    fn provider_build_directory_is_distinct_for_each_variant() {
+        let root = Path::new("/workspace");
+
+        assert_ne!(
+            provider_build_target(root, "default"),
+            provider_build_target(root, "metadata"),
+            "different provider variants must not share a Cargo target directory"
+        );
+    }
 }
 
 #[allow(dead_code)] // Different integration-test binaries use different guest fixtures.

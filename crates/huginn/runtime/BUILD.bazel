@@ -259,7 +259,7 @@ rust_test(
 rust_test(
     name = "tool_lifecycle",
     crate_name = "tool_lifecycle",
-    srcs = ['tests/tool_lifecycle.rs'],
+    srcs = ['tests/tool_lifecycle.rs', 'tests/support/session_storage.rs'],
     edition = crate_edition(),
     deps = [":huginn_runtime", '//crates/huginn/core:huginn_core'] + ['//crates/huginn/application:huginn_application', '//crates/huginn/guards:huginn_guards', '//crates/huginn/plugin-api:huginn_plugin_api'] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
