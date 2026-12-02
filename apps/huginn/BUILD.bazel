@@ -277,7 +277,11 @@ rust_test(
 rust_test(
     name = "wasm_tools",
     crate_name = "wasm_tools",
-    srcs = ["//crates/huginn/runtime:tests/support/wasm_component.rs", "tests/wasm_tools.rs"],
+    srcs = [
+        "//crates/huginn/runtime:tests/support/wasm_component.rs",
+        "tests/support/session_storage.rs",
+        "tests/wasm_tools.rs",
+    ],
     edition = crate_edition(),
     deps = ["//crates/huginn/application:huginn_application", "//crates/huginn/core:huginn_core", "//crates/huginn/plugin-api:huginn_plugin_api", "//crates/huginn/presentation:huginn_presentation", "//crates/huginn/reference-extension:huginn_reference_extension", "//crates/huginn/runtime:huginn_runtime", ":huginn", ":huginn_bin"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
