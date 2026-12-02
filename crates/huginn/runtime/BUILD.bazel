@@ -69,7 +69,7 @@ rust_test(
 rust_test(
     name = "coding_workflow",
     crate_name = "coding_workflow",
-    srcs = ['tests/coding_workflow.rs', 'tests/support/runfiles.rs'],
+    srcs = ['tests/coding_workflow.rs', 'tests/support/runfiles.rs', 'tests/support/session_storage.rs'],
     data = ["//crates/huginn/runtime:tests/fixtures/mcp_server.py"],
     edition = crate_edition(),
     # The shell tool applies its own macOS Seatbelt profile through
@@ -155,7 +155,7 @@ rust_test(
 rust_test(
     name = "providers_integration",
     crate_name = "providers_integration",
-    srcs = ['tests/providers_integration.rs'],
+    srcs = ['tests/providers_integration.rs', 'tests/support/session_storage.rs'],
     edition = crate_edition(),
     deps = [":huginn_runtime", '//crates/huginn/core:huginn_core'] + ['//crates/huginn/application:huginn_application', '//crates/huginn/guards:huginn_guards', '//crates/huginn/plugin-api:huginn_plugin_api'] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
@@ -184,7 +184,7 @@ rust_binary(
 rust_test(
     name = "session_locks",
     crate_name = "session_locks",
-    srcs = ['tests/session_locks.rs', 'tests/support/runfiles.rs'],
+    srcs = ['tests/session_locks.rs', 'tests/support/runfiles.rs', 'tests/support/session_storage.rs'],
     env = {"CARGO_BIN_EXE_session_lock_holder": "$(execpath :session_lock_holder)"},
     rustc_env = {"CARGO_BIN_EXE_session_lock_holder": "_main/crates/huginn/runtime/session_lock_holder"},
     data = [":session_lock_holder"],
@@ -196,7 +196,7 @@ rust_test(
 rust_test(
     name = "sessions_persistence",
     crate_name = "sessions_persistence",
-    srcs = ['tests/sessions_persistence.rs'],
+    srcs = ['tests/sessions_persistence.rs', 'tests/support/session_storage.rs'],
     edition = crate_edition(),
     deps = [":huginn_runtime", '//crates/huginn/core:huginn_core'] + ['//crates/huginn/application:huginn_application', '//crates/huginn/guards:huginn_guards', '//crates/huginn/plugin-api:huginn_plugin_api'] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
@@ -231,7 +231,7 @@ rust_test(
 rust_test(
     name = "stream_persistence",
     crate_name = "stream_persistence",
-    srcs = ['tests/stream_persistence.rs'],
+    srcs = ['tests/stream_persistence.rs', 'tests/support/session_storage.rs'],
     edition = crate_edition(),
     deps = [":huginn_runtime", '//crates/huginn/core:huginn_core'] + ['//crates/huginn/application:huginn_application', '//crates/huginn/guards:huginn_guards', '//crates/huginn/plugin-api:huginn_plugin_api'] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
