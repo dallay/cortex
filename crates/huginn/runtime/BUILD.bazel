@@ -55,8 +55,13 @@ rust_test(
     name = "approval_resource",
     crate_name = "approval_resource",
     # The test includes src/tools.rs directly and re-exports src/seatbelt.rs
-    # through #[path], so both sources must be staged for this target.
-    srcs = ['tests/approval_resource.rs', 'src/seatbelt.rs', 'src/tools.rs'],
+    # through #[path]; tools.rs also includes its test module by path.
+    srcs = [
+        'tests/approval_resource.rs',
+        'src/seatbelt.rs',
+        'src/tools.rs',
+        'src/workspace_traversal_tests.rs',
+    ],
     edition = crate_edition(),
     # The test covers the macOS Seatbelt shell sandbox, which cannot nest
     # inside Bazel's darwin-sandbox. See the note on :coding_workflow.
