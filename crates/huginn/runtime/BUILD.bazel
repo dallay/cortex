@@ -281,7 +281,12 @@ rust_library(
     crate_name = "huginn_runtime",
     crate_root = "src/lib.rs",
     crate_features = ["experimental-wasm"],
-    compile_data = ["//crates/huginn/plugin-api:wit/experimental-rust-outline/outline.wit"],
+    compile_data = [
+        "//crates/huginn/plugin-api:wit/experimental-providers/provider.wit",
+        "//crates/huginn/plugin-api:wit/experimental-rust-outline/outline.wit",
+        "//crates/huginn/plugin-api:wit/experimental-tool-extension/tools.wit",
+        "//crates/huginn/plugin-api:wit/experimental-tool-hooks/hooks.wit",
+    ],
     edition = crate_edition(),
     deps = ["//crates/huginn/application:huginn_application", "//crates/huginn/core:huginn_core", "//crates/huginn/guards:huginn_guards", "@crates//:wasmtime"] + all_crate_deps(normal = True),
     proc_macro_deps = all_crate_deps(proc_macro = True),

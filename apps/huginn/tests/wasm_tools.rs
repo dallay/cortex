@@ -3,6 +3,8 @@
 use serde_json::Value;
 use std::process::{Command, Stdio};
 
+#[path = "support/session_storage.rs"]
+mod session_storage;
 #[path = "../../../crates/huginn/runtime/tests/support/wasm_component.rs"]
 mod wasm_component;
 
@@ -127,6 +129,7 @@ fn selected_component_tools_are_available_in_chat_run_and_resume() {
     let workspace = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let database = home.path().join("sessions.db");
+    session_storage::make_db_parent_private(&database);
     let component = wasm_component::tool_component();
 
     let mut run = component_command(home.path(), workspace.path(), &database, &component);

@@ -3,7 +3,12 @@ load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files(["wit/experimental-rust-outline/outline.wit"])
+exports_files([
+    "wit/experimental-providers/provider.wit",
+    "wit/experimental-rust-outline/outline.wit",
+    "wit/experimental-tool-extension/tools.wit",
+    "wit/experimental-tool-hooks/hooks.wit",
+])
 
 rust_library(
     name = "huginn_plugin_api",
