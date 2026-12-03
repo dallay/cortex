@@ -4,6 +4,10 @@ set positional-arguments
 
 # === Bazel ===
 
+# Refresh tracked Bazel dependencies after a manifest or toolchain change.
+bazel-sync:
+    bash dev/bazel/sync_lockfiles.sh --write
+
 # Build the current Bazel bootstrap target from the root Bzlmod graph.
 bazel-build-core:
     bazel build //crates/huginn/core:huginn_core --lockfile_mode=error
