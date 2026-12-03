@@ -289,6 +289,30 @@
       "semanticCommitScope": "deps-bazel"
     },
     {
+      "description": "Review vendored Secret Service crypto API upgrades together. block-padding 0.4 removes the std feature currently requested by this manifest.",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchFileNames": [
+        "third_party/dbus-secret-service/Cargo.toml"
+      ],
+      "matchPackageNames": [
+        "aes",
+        "block-padding",
+        "cbc",
+        "hkdf",
+        "sha2"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "major"
+      ],
+      "groupName": "vendored secret service crypto",
+      "semanticCommitScope": "deps-rust",
+      "dependencyDashboardApproval": true,
+      "automerge": false
+    },
+    {
       "description": "The Semgrep gate pins semgrep==1.126.0, which aborts while importing protobuf on Python 3.14 and newer, so the setup-python interpreter must stay on the version that the just ci-semgrep recipe uses. Updating the interpreter requires updating the Semgrep pin in the same review.",
       "matchDatasources": [
         "python-version"

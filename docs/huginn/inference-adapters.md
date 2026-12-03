@@ -126,6 +126,9 @@ a turn, including tool continuations, in-turn context compaction, and retries.
   (`UsageSemantics::Cumulative`), so multiple usage chunks within one response
   stream supersede earlier snapshots for that request rather than double-counting.
   Incremental deltas (`UsageSemantics::Incremental`) are summed within a request.
+  This incremental-delta behavior does not apply to external WASM guests, which
+  must report cumulative usage; see
+  [Providers](providers.md#experimental-external-wasm-providers).
 - **Failed and interrupted attempts**: If an inference attempt reports usage before
   failing, being interrupted, or being cancelled, that reported consumption is
   retained and persisted.

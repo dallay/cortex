@@ -23,6 +23,7 @@ const SENTINEL: &str = "p02-sentinel-secret-never-present";
 #[derive(Default)]
 struct Metadata {
     value: Mutex<ConnectionMetadata>,
+    saves: AtomicUsize,
     fail: AtomicUsize,
     after: AtomicUsize,
     suspend: AtomicUsize,
@@ -47,6 +48,7 @@ impl ConnectionStore for Metadata {
         Ok(self.value.lock().unwrap().clone())
     }
     async fn save(&self, previous: u64, next: &ConnectionMetadata) -> ConnectionResult<()> {
+        self.saves.fetch_add(1, Ordering::SeqCst);
         let suspend = if self.suspend_at.load(Ordering::SeqCst) == 0 || hit(&self.suspend_at) {
             self.suspend.swap(0, Ordering::SeqCst)
         } else {
@@ -159,7 +161,9 @@ impl SecretStore for Secrets {
 }
 struct CredentialAdapter {
     seen: Arc<Mutex<Vec<String>>>,
+    validation_error_mode: Arc<AtomicUsize>,
 }
+const REJECTED_ENDPOINT: &str = "https://reject.adapter.invalid/v1";
 #[async_trait]
 impl ProviderAdapter for CredentialAdapter {
     fn descriptor(&self) -> ProviderDescriptor {
@@ -178,6 +182,27 @@ impl ProviderAdapter for CredentialAdapter {
             ],
             authentication: vec![AuthenticationMethod::ApiKey, AuthenticationMethod::None],
         }
+    }
+    fn validate_connection_settings(
+        &self,
+        settings: &ConnectionSettings,
+        model: &str,
+        reasoning_effort: Option<ReasoningEffort>,
+    ) -> huginn_core::Result<()> {
+        match self.validation_error_mode.load(Ordering::SeqCst) {
+            1 => return Err(ProviderError::Unavailable.into()),
+            2 => return Err(ProviderError::Revoked.into()),
+            3 => return Err(huginn_core::AgentError::Cancelled),
+            _ => {}
+        }
+        if settings.endpoint.as_deref() == Some(REJECTED_ENDPOINT)
+            || (model == "beta" && reasoning_effort.is_some())
+        {
+            return Err(huginn_core::AgentError::Configuration(
+                "adapter rejected connection settings".into(),
+            ));
+        }
+        Ok(())
     }
     async fn create_model(
         &self,
@@ -207,6 +232,7 @@ struct Harness {
     model: Arc<ModelService>,
     providers: Arc<ProvidersService>,
     seen: Arc<Mutex<Vec<String>>>,
+    validation_error_mode: Arc<AtomicUsize>,
 }
 struct PublicationFault {
     inner: Arc<dyn ProviderManagement>,
@@ -433,10 +459,14 @@ async fn open(store: Arc<Metadata>, secrets: Arc<Secrets>) -> Harness {
         .register(Box::new(ProvidersPlugin::with_credentials(access.clone())))
         .unwrap();
     let seen = Arc::new(Mutex::new(vec![]));
+    let validation_error_mode = Arc::new(AtomicUsize::new(0));
     supervisor
         .register(Box::new(AdapterPlugin::new(
             "test.secure",
-            Arc::new(CredentialAdapter { seen: seen.clone() }),
+            Arc::new(CredentialAdapter {
+                seen: seen.clone(),
+                validation_error_mode: validation_error_mode.clone(),
+            }),
         )))
         .unwrap();
     supervisor.start().await.unwrap();
@@ -464,6 +494,7 @@ async fn open(store: Arc<Metadata>, secrets: Arc<Secrets>) -> Harness {
         model,
         providers,
         seen,
+        validation_error_mode,
     }
 }
 fn settings() -> ConnectionSettings {
@@ -476,9 +507,305 @@ fn settings() -> ConnectionSettings {
         reasoning_effort: None,
     }
 }
+fn rejected_settings() -> ConnectionSettings {
+    ConnectionSettings {
+        endpoint: Some(REJECTED_ENDPOINT.into()),
+        ..settings()
+    }
+}
+fn unsupported_reasoning_settings() -> ConnectionSettings {
+    ConnectionSettings {
+        model: "beta".into(),
+        reasoning_effort: Some(ReasoningEffort::High),
+        ..settings()
+    }
+}
 fn secret(value: &str) -> Option<Secret> {
     Some(Secret::new(value.into()).unwrap())
 }
+
+#[tokio::test]
+async fn adapter_validation_rejects_explicit_settings_before_connecting() {
+    let store = Arc::new(Metadata::default());
+    let mut h = open(store, Secrets::new(SecretMode::Ephemeral)).await;
+    let before = h.providers.0.diagnostic().unwrap();
+
+    let result = h
+        .manager
+        .resolve(ConnectionInputs {
+            cli: Some(ConnectionChoice::Explicit {
+                settings: rejected_settings(),
+                secret: secret("ephemeral"),
+            }),
+            toml: None,
+            environment: None,
+        })
+        .await;
+
+    assert!(matches!(result, Err(ConnectionError::InvalidConfiguration)));
+    let after = h.providers.0.diagnostic().unwrap();
+    assert_eq!(after.connections, before.connections);
+    assert_eq!(after.selection, before.selection);
+    h.supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn adapter_validation_rejects_create_before_side_effects() {
+    let store = Arc::new(Metadata::default());
+    let secrets = Secrets::new(SecretMode::Secure);
+    let mut h = open(store.clone(), secrets.clone()).await;
+    let initial_metadata = store.load().await.unwrap();
+    let initial_saves = store.saves.load(Ordering::SeqCst);
+    let initial_secrets = secrets.value.lock().unwrap().clone();
+    let initial_connections = h.providers.0.diagnostic().unwrap().connections;
+
+    assert!(matches!(
+        h.manager
+            .create(rejected_settings(), secret("rejected"))
+            .await,
+        Err(ConnectionError::InvalidConfiguration)
+    ));
+    assert_eq!(store.load().await.unwrap(), initial_metadata);
+    assert_eq!(store.saves.load(Ordering::SeqCst), initial_saves);
+    assert_eq!(*secrets.value.lock().unwrap(), initial_secrets);
+    assert_eq!(
+        h.providers.0.diagnostic().unwrap().connections,
+        initial_connections
+    );
+    h.supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn adapter_validation_rejects_unsupported_effort_before_side_effects() {
+    let store = Arc::new(Metadata::default());
+    let secrets = Secrets::new(SecretMode::Secure);
+    let mut h = open(store.clone(), secrets.clone()).await;
+    let initial_metadata = store.load().await.unwrap();
+    let initial_saves = store.saves.load(Ordering::SeqCst);
+    let initial_secrets = secrets.value.lock().unwrap().clone();
+
+    assert!(matches!(
+        h.manager
+            .create(unsupported_reasoning_settings(), secret("rejected"))
+            .await,
+        Err(ConnectionError::InvalidConfiguration)
+    ));
+    assert_eq!(store.load().await.unwrap(), initial_metadata);
+    assert_eq!(store.saves.load(Ordering::SeqCst), initial_saves);
+    assert_eq!(*secrets.value.lock().unwrap(), initial_secrets);
+    h.supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn adapter_validation_preserves_provider_errors_before_persisting() {
+    let store = Arc::new(Metadata::default());
+    let mut h = open(store.clone(), Secrets::new(SecretMode::Secure)).await;
+    let record = h
+        .manager
+        .create(settings(), secret("accepted"))
+        .await
+        .unwrap();
+    let initial_metadata = store.load().await.unwrap();
+    let initial_saves = store.saves.load(Ordering::SeqCst);
+
+    for (mode, expected) in [
+        (1, ConnectionError::AdapterUnavailable),
+        (2, ConnectionError::Revoked),
+        (3, ConnectionError::Cancelled),
+    ] {
+        h.validation_error_mode.store(mode, Ordering::SeqCst);
+        assert_eq!(
+            h.manager
+                .select_reasoning_effort(record.id, Some(ReasoningEffort::High))
+                .await,
+            Err(expected)
+        );
+        assert_eq!(store.load().await.unwrap(), initial_metadata);
+        assert_eq!(store.saves.load(Ordering::SeqCst), initial_saves);
+    }
+
+    h.supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn invalid_saved_selection_does_not_prevent_repair_or_revocation() {
+    let store = Arc::new(Metadata::default());
+    let id = uuid::Uuid::new_v4();
+    let mut invalid_settings = rejected_settings();
+    invalid_settings.requires_secret = false;
+    store.value.lock().unwrap().connections.insert(
+        id,
+        ConnectionRecord {
+            id,
+            revision: uuid::Uuid::new_v4(),
+            settings: invalid_settings,
+            secret: None,
+            mode: SecretMode::Ephemeral,
+        },
+    );
+    store.value.lock().unwrap().selected = Some(id);
+
+    let access = ConnectionAccess::new(Secrets::new(SecretMode::Ephemeral));
+    let mut supervisor = Supervisor::default();
+    supervisor
+        .register(Box::new(ProvidersPlugin::with_credentials(access.clone())))
+        .unwrap();
+    let seen = Arc::new(Mutex::new(vec![]));
+    supervisor
+        .register(Box::new(AdapterPlugin::new(
+            "test.secure",
+            Arc::new(CredentialAdapter {
+                seen,
+                validation_error_mode: Arc::new(AtomicUsize::new(0)),
+            }),
+        )))
+        .unwrap();
+    supervisor.start().await.unwrap();
+    let catalog = supervisor
+        .resolve::<ProviderCatalogService>(&catalog_id())
+        .unwrap();
+    let providers = supervisor
+        .resolve::<ProvidersService>(&providers_id())
+        .unwrap();
+
+    let manager = ConnectionManager::open(
+        store.clone(),
+        access,
+        providers.0.clone(),
+        catalog.0.clone(),
+    )
+    .await
+    .expect("invalid saved settings must not prevent opening the manager");
+    assert_eq!(
+        manager.status(id).await,
+        Err(ConnectionError::InvalidConfiguration)
+    );
+    assert_eq!(
+        manager.select(id).await,
+        Err(ConnectionError::InvalidConfiguration)
+    );
+    assert_eq!(manager.list().await.unwrap().len(), 1);
+
+    manager.revoke(id).await.unwrap();
+    assert!(manager.list().await.unwrap().is_empty());
+    supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn adapter_validation_rejects_update_before_side_effects() {
+    let store = Arc::new(Metadata::default());
+    let secrets = Secrets::new(SecretMode::Secure);
+    let mut h = open(store.clone(), secrets.clone()).await;
+    let record = h
+        .manager
+        .create(settings(), secret("original"))
+        .await
+        .unwrap();
+    let selection = h.manager.select(record.id).await.unwrap();
+    let before_update = store.load().await.unwrap();
+    let saves_before_update = store.saves.load(Ordering::SeqCst);
+    let secrets_before_update = secrets.value.lock().unwrap().clone();
+    let connections_before_update = h.providers.0.diagnostic().unwrap().connections;
+
+    assert!(matches!(
+        h.manager
+            .update(record.id, rejected_settings(), secret("replacement"))
+            .await,
+        Err(ConnectionError::InvalidConfiguration)
+    ));
+    assert_eq!(store.load().await.unwrap(), before_update);
+    assert_eq!(store.saves.load(Ordering::SeqCst), saves_before_update);
+    assert_eq!(*secrets.value.lock().unwrap(), secrets_before_update);
+    assert_eq!(
+        h.providers.0.diagnostic().unwrap().connections,
+        connections_before_update
+    );
+    h.access
+        .resolve(&selection.connection, CancellationToken::new())
+        .await
+        .unwrap();
+    h.supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn adapter_validation_rejects_stored_selection_before_persisting() {
+    let store = Arc::new(Metadata::default());
+    let mut bad_settings = rejected_settings();
+    bad_settings.requires_secret = false;
+    let id = uuid::Uuid::new_v4();
+    store.value.lock().unwrap().connections.insert(
+        id,
+        ConnectionRecord {
+            id,
+            revision: uuid::Uuid::new_v4(),
+            settings: bad_settings,
+            secret: None,
+            mode: SecretMode::Ephemeral,
+        },
+    );
+    let mut h = open(store.clone(), Secrets::new(SecretMode::Ephemeral)).await;
+    let before = store.load().await.unwrap();
+    let saves_before = store.saves.load(Ordering::SeqCst);
+
+    assert_eq!(
+        h.manager.select(id).await,
+        Err(ConnectionError::InvalidConfiguration)
+    );
+    assert_eq!(store.load().await.unwrap(), before);
+    assert_eq!(store.saves.load(Ordering::SeqCst), saves_before);
+    h.supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn adapter_validation_rejects_model_preference_before_persisting() {
+    let store = Arc::new(Metadata::default());
+    let mut bad_settings = rejected_settings();
+    bad_settings.requires_secret = false;
+    let id = uuid::Uuid::new_v4();
+    store.value.lock().unwrap().connections.insert(
+        id,
+        ConnectionRecord {
+            id,
+            revision: uuid::Uuid::new_v4(),
+            settings: bad_settings,
+            secret: None,
+            mode: SecretMode::Ephemeral,
+        },
+    );
+    let mut h = open(store.clone(), Secrets::new(SecretMode::Ephemeral)).await;
+    let before = store.load().await.unwrap();
+    let saves_before = store.saves.load(Ordering::SeqCst);
+
+    assert_eq!(
+        h.manager.select_model(id, "beta".into()).await,
+        Err(ConnectionError::InvalidConfiguration)
+    );
+    assert_eq!(store.load().await.unwrap(), before);
+    assert_eq!(store.saves.load(Ordering::SeqCst), saves_before);
+    h.supervisor.shutdown().await;
+}
+
+#[tokio::test]
+async fn adapter_validation_accepts_custom_adapter_settings() {
+    let store = Arc::new(Metadata::default());
+    let mut h = open(store, Secrets::new(SecretMode::Secure)).await;
+    let custom_settings = ConnectionSettings {
+        endpoint: Some("https://custom.adapter.invalid/v1".into()),
+        reasoning_effort: Some(ReasoningEffort::High),
+        ..settings()
+    };
+
+    let record = h
+        .manager
+        .create(custom_settings, secret("accepted"))
+        .await
+        .unwrap();
+    let selection = h.manager.select(record.id).await.unwrap();
+    assert_eq!(selection.model, "alpha");
+    assert_eq!(selection.reasoning_effort, Some(ReasoningEffort::High));
+    h.supervisor.shutdown().await;
+}
+
 const fn empty() -> ConnectionInputs {
     ConnectionInputs {
         cli: None,

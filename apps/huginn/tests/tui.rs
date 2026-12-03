@@ -1058,6 +1058,7 @@ fn prompt_template_tui_submits_and_persists_expanded_user_text() {
     pty.wait_for("Huginn");
     pty.send("\x1b[200~/prompts:review src/lib.rs \"thread safety\"\x1b[201~\r");
     pty.wait_for("Offline mock: Review src/lib.rs");
+    pty.wait_for(TUI_READY_FOOTER);
     pty.send("\x03");
     pty.finish(true);
     let connection = rusqlite::Connection::open(db).unwrap();

@@ -198,8 +198,12 @@ describe('Bazel advisory workflow contract', () => {
         assert.doesNotMatch(workflow, /continue-on-error:\s*true/);
         assert.match(workflow, /name: Bazel \(non-blocking\)/);
         assert.match(workflow, /name: Bazel test \(Linux, advisory\)/);
-        assert.match(workflow,
-            /git ls-files --error-unmatch -- MODULE\.bazel\.lock\s+test -f MODULE\.bazel\.lock[^\n]*\s+bazel mod deps\s+git diff --exit-code -- MODULE\.bazel\.lock/);
+        const lockCheck = workflow.indexOf('bash dev/bazel/sync_lockfiles.sh --check');
+        assert.ok(lockCheck >= 0);
+        assert.ok(lockCheck < workflow.indexOf('python3 dev/bazel/check_inventory.py'));
+        assert.match(workflow, /if: failure\(\) && github\.event_name == 'pull_request' && steps\.lockfiles\.outputs\.repairable == 'true'/);
+        assert.match(workflow, /permissions:\s+contents: read/);
+        assert.doesNotMatch(workflow, /pull_request_target|git push|contents: write/);
         assert.match(workflow,
             /python3 dev\/bazel\/generate_build_files\.py --check/);
         assert.match(workflow, /python3 dev\/bazel\/check_inventory\.py/);
@@ -268,7 +272,7 @@ describe('affected crate shadow resolver', () => {
 
   it('falls back for global paths, unmapped files, and ambiguous paths', () => {
     for (const file of
-        ['Cargo.lock', 'rust-toolchain.toml', '.github/workflows/ci.yml',
+        ['Cargo.lock', 'Cargo.Bazel.lock', 'rust-toolchain.toml', '.github/workflows/ci.yml',
           '.cargo/config.toml', 'Cargo.toml', '.bazelrc', 'MODULE.bazel',
           'MODULE.bazel.lock', 'BUILD.bazel', 'crates/leaf/BUILD.bazel',
           'dev/bazel/defs.bzl', '.github/scripts/ci-workflow.test.cjs',

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const GLOBAL_PATHS = [
-  /^Cargo\.lock$/,
+  /^Cargo(?:\.Bazel)?\.lock$/,
   /^Cargo\.toml$/,
   /^rust-toolchain(?:\.toml)?$/,
   /^\.cargo(?:\/|$)/,
