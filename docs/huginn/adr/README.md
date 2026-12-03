@@ -38,7 +38,7 @@ living documentation treat Huginn as the canonical name.
 | [ADR-0019](0019-session-branch-snapshots.md)                        | Fork complete session turns as independent snapshots             | Accepted; historical cuts require aligned message and event boundaries                                                                         |
 | [ADR-0020](0020-context-overflow-recovery.md)                        | One-shot recovery for structured context overflow               | Accepted; only an explicit structured overflow code triggers compaction and retry                                                              |
 | [ADR-0021](0021-external-wasm-provider-adapters.md)                 | Adaptadores experimentales de providers WASM externos            | Accepted; carga explícita, sin imports y con codecs controlados por el host; la compilación conserva CPU sin límite temporal                     |
-| [ADR-0022](0022-context-authority-and-trust-model.md)               | Context authority and trust model                                | Proposed; privileged channels carry host policy only; repository guidance, skills and summaries travel as framed lower-authority context      |
+| [ADR-0022](0022-context-authority-and-trust-model.md)               | Context authority and trust model                                | Proposed; privileged channels carry only host policy and host-validated agent guidance; repository guidance, skills and summaries travel as framed lower-authority context      |
 
 ## Record format
 
