@@ -274,14 +274,23 @@ pub fn run_command_for_test(
     }
 }
 
-#[cfg(any(target_os = "linux", all(feature = "test-hooks", debug_assertions)))]
+#[cfg(target_os = "linux")]
 fn read_clipboard_commands(
     stop: &CancellationToken,
     commands: impl IntoIterator<Item = Command>,
 ) -> Result<Option<ImageAttachment>, String> {
+    read_clipboard_commands_with_timeout(stop, commands, CLIPBOARD_TIMEOUT)
+}
+
+#[cfg(any(target_os = "linux", all(feature = "test-hooks", debug_assertions)))]
+fn read_clipboard_commands_with_timeout(
+    stop: &CancellationToken,
+    commands: impl IntoIterator<Item = Command>,
+    timeout: Duration,
+) -> Result<Option<ImageAttachment>, String> {
     let mut any_tool_ran = false;
     for mut command in commands {
-        let output = match run_clipboard_command(&mut command, stop, CLIPBOARD_TIMEOUT) {
+        let output = match run_clipboard_command(&mut command, stop, timeout) {
             Ok(output) => {
                 any_tool_ran = true;
                 output
@@ -311,7 +320,7 @@ pub fn read_commands_for_test(
     stop: &CancellationToken,
     commands: Vec<Command>,
 ) -> Result<Option<ImageAttachment>, String> {
-    read_clipboard_commands(stop, commands)
+    read_clipboard_commands_with_timeout(stop, commands, Duration::from_secs(5))
 }
 
 #[cfg(target_os = "macos")]

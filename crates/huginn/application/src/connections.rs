@@ -446,6 +446,23 @@ impl ConnectionManager {
             None => Ok(()),
         }
     }
+    fn validate_adapter_settings(
+        &self,
+        record: &ConnectionRecord,
+        model: &str,
+        reasoning_effort: Option<huginn_core::providers::ReasoningEffort>,
+    ) -> ConnectionResult<()> {
+        let registration = self
+            .catalog
+            .adapters()
+            .into_iter()
+            .find(|(registration, _)| registration.provider == record.settings.provider)
+            .map(|(registration, _)| registration)
+            .ok_or(ConnectionError::AdapterUnavailable)?;
+        self.catalog
+            .validate_connection_settings(&registration, &record.settings, model, reasoning_effort)
+            .map_err(|_| ConnectionError::InvalidConfiguration)
+    }
     async fn check_ready(&self, record: &ConnectionRecord) -> ConnectionResult<()> {
         if !self
             .catalog
@@ -504,6 +521,7 @@ impl ConnectionManager {
             model: record.settings.model.clone(),
             reasoning_effort: record.settings.reasoning_effort,
         };
+        self.validate_adapter_settings(record, &selection.model, selection.reasoning_effort)?;
         let staged = self
             .providers
             .execute(
@@ -1066,12 +1084,18 @@ impl ConnectionManager {
                 .cloned()
                 .ok_or(ConnectionError::InvalidSelection)?;
             record.settings.model = model;
-            if !huginn_core::providers::supports_openai_reasoning_effort(
-                &record.settings.provider,
-                record.settings.endpoint.as_deref(),
-                &record.settings.model,
-            ) {
-                record.settings.reasoning_effort = None;
+            if record.settings.reasoning_effort.is_some() {
+                match self.validate_adapter_settings(
+                    &record,
+                    &record.settings.model,
+                    record.settings.reasoning_effort,
+                ) {
+                    Ok(()) => {}
+                    Err(ConnectionError::InvalidConfiguration) => {
+                        record.settings.reasoning_effort = None;
+                    }
+                    Err(error) => return Err(error),
+                }
             }
             record.settings.validate()?;
             let descriptor = self
@@ -1112,6 +1136,7 @@ impl ConnectionManager {
                 .ok_or(ConnectionError::InvalidSelection)?;
             record.settings.reasoning_effort = effort;
             record.settings.validate()?;
+            self.validate_adapter_settings(&record, &record.settings.model, effort)?;
             self.apply_selection_update(&mut state, id, record).await
         })
         .await

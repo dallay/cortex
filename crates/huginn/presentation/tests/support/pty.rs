@@ -8,6 +8,21 @@ use std::{
 
 const PTY_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
 
+fn openpty_with_retry(size: PtySize) -> portable_pty::PtyPair {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut delay = Duration::from_millis(10);
+    loop {
+        match native_pty_system().openpty(size) {
+            Ok(pair) => return pair,
+            Err(_error) if Instant::now() < deadline => {
+                std::thread::sleep(delay);
+                delay = delay.saturating_mul(2).min(Duration::from_millis(100));
+            }
+            Err(error) => panic!("failed to openpty after bounded retries: {error}"),
+        }
+    }
+}
+
 pub struct Pty {
     pub master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
@@ -26,14 +41,12 @@ impl Pty {
         rows: u16,
         cols: u16,
     ) -> Self {
-        let pair = native_pty_system()
-            .openpty(PtySize {
-                rows,
-                cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            })
-            .unwrap();
+        let pair = openpty_with_retry(PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        });
         command.env("TERM", "xterm-256color");
         let child = pair.slave.spawn_command(command).unwrap();
         drop(pair.slave);

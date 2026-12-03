@@ -313,6 +313,16 @@ pub trait ProviderAdapter: Send + Sync {
     fn has_connection_catalog(&self) -> bool {
         false
     }
+    /// Validate adapter-specific connection settings before the host persists
+    /// or publishes a selection. Implementations must not perform network I/O.
+    fn validate_connection_settings(
+        &self,
+        _settings: &crate::connections::ConnectionSettings,
+        _model: &str,
+        _reasoning_effort: Option<ReasoningEffort>,
+    ) -> Result<()> {
+        Ok(())
+    }
     /// Cancellation is scoped to factory work and ends on success too. The
     /// returned model must use the fresh token supplied to each stream call,
     /// not retain this token as the authorization/lifetime of the whole model.
@@ -345,6 +355,17 @@ pub trait ProviderCatalog: Send + Sync {
         _cancel: CancellationToken,
     ) -> Result<ModelCatalog> {
         Ok(ModelCatalog::Unsupported)
+    }
+    /// Validate adapter-owned settings synchronously without exposing secrets
+    /// or performing discovery/network work during selection.
+    fn validate_connection_settings(
+        &self,
+        _registration: &ProviderRegistration,
+        _settings: &crate::connections::ConnectionSettings,
+        _model: &str,
+        _reasoning_effort: Option<ReasoningEffort>,
+    ) -> Result<()> {
+        Ok(())
     }
     fn adapters(&self) -> Vec<(ProviderRegistration, ProviderDescriptor)>;
     /// Reserve invisibly, then publish only when the host commits activation.

@@ -126,6 +126,7 @@ huginn-wasm-test:
     cargo test --locked -p huginn-rust-outline-component
     cargo test --locked -p huginn-runtime --features experimental-wasm --test wasm_outline
     cargo test --locked -p huginn-runtime --features experimental-wasm --test wasm_output_validation
+    cargo test --locked -p huginn-runtime --features experimental-wasm --lib wasm::provider::tests
     cargo test --locked -p huginn-runtime --features experimental-wasm --test wasm_providers
     cargo test --locked -p huginn --features experimental-wasm --test wasm_outline
     cargo test --locked -p huginn --features experimental-wasm --test wasm_providers

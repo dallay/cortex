@@ -781,6 +781,8 @@ enum DecodedDelta {
     Usage {
         input_tokens: Option<u64>,
         output_tokens: Option<u64>,
+        #[serde(default)]
+        semantics: Option<String>,
     },
     Finish {
         reason: String,
@@ -906,10 +908,11 @@ impl WasmStreamState {
                 DecodedDelta::Usage {
                     input_tokens,
                     output_tokens,
+                    semantics,
                 } => pending.push(Ok(ModelDelta::Usage {
                     input_tokens,
                     output_tokens,
-                    semantics: UsageSemantics::Cumulative,
+                    semantics: parse_usage_semantics(semantics.as_deref())?,
                 })),
                 DecodedDelta::Finish { reason } if !self.finished => {
                     if !matches!(reason.as_str(), "stop" | "tool_calls") {
@@ -1000,6 +1003,15 @@ impl WasmStreamState {
     }
 }
 
+fn parse_usage_semantics(semantics: Option<&str>) -> Result<UsageSemantics> {
+    match semantics {
+        None | Some("cumulative") => Ok(UsageSemantics::Cumulative),
+        Some(_) => Err(error(
+            "external provider returned unsupported usage semantics",
+        )),
+    }
+}
+
 fn error(message: &str) -> AgentError {
     AgentError::Configuration(message.into())
 }
@@ -1039,6 +1051,41 @@ mod tests {
         assert!(validate_encoded_body("not-json".into()).is_err());
         assert!(validate_encoded_body("[]".into()).is_err());
         assert_eq!(validate_encoded_body("{}".into()).unwrap(), "{}");
+    }
+
+    #[test]
+    fn usage_delta_accepts_optional_cumulative_semantics_and_rejects_other_values() {
+        let omitted: DecodedDelta =
+            serde_json::from_str(r#"{"type":"usage","input_tokens":10,"output_tokens":5}"#)
+                .expect("omitted semantics must be accepted");
+        let DecodedDelta::Usage { semantics, .. } = omitted else {
+            panic!("expected usage delta");
+        };
+        assert_eq!(
+            parse_usage_semantics(semantics.as_deref()).unwrap(),
+            UsageSemantics::Cumulative
+        );
+
+        let cumulative: DecodedDelta = serde_json::from_str(
+            r#"{"type":"usage","input_tokens":10,"output_tokens":5,"semantics":"cumulative"}"#,
+        )
+        .expect("explicit cumulative semantics must be accepted");
+        let DecodedDelta::Usage { semantics, .. } = cumulative else {
+            panic!("expected usage delta");
+        };
+        assert_eq!(
+            parse_usage_semantics(semantics.as_deref()).unwrap(),
+            UsageSemantics::Cumulative
+        );
+
+        let incremental: DecodedDelta = serde_json::from_str(
+            r#"{"type":"usage","input_tokens":10,"output_tokens":5,"semantics":"incremental"}"#,
+        )
+        .expect("usage delta with string semantics deserializes before validation");
+        let DecodedDelta::Usage { semantics, .. } = incremental else {
+            panic!("expected usage delta");
+        };
+        assert!(parse_usage_semantics(semantics.as_deref()).is_err());
     }
 
     #[test]

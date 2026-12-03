@@ -247,6 +247,28 @@ impl ProviderAdapter for InferenceAdapter {
     fn has_connection_catalog(&self) -> bool {
         true
     }
+    fn validate_connection_settings(
+        &self,
+        settings: &huginn_core::connections::ConnectionSettings,
+        model: &str,
+        reasoning_effort: Option<huginn_core::providers::ReasoningEffort>,
+    ) -> Result<()> {
+        if settings.provider != self.id() {
+            return Err(ProviderError::InvalidModel.into());
+        }
+        if reasoning_effort.is_some()
+            && !huginn_core::providers::supports_openai_reasoning_effort(
+                &settings.provider,
+                settings.endpoint.as_deref(),
+                model,
+            )
+        {
+            return Err(AgentError::Configuration(
+                "reasoning effort is not supported for this model or endpoint".into(),
+            ));
+        }
+        Ok(())
+    }
     async fn create_model(
         &self,
         _: &ModelSelection,
@@ -268,6 +290,10 @@ impl ProviderAdapter for InferenceAdapter {
             return Err(ProviderError::InvalidModel.into());
         }
         let endpoint = self.endpoint(&material)?.to_owned();
+        let reasoning_effort = selection
+            .reasoning_effort
+            .or(material.settings.reasoning_effort);
+        self.validate_connection_settings(&material.settings, &selection.model, reasoning_effort)?;
         let models = match self.discover_models(&material, cancel.clone()).await? {
             ModelCatalog::Available(models) => models,
             ModelCatalog::Unsupported if matches!(self.kind, Kind::OpenAi) => {
@@ -331,20 +357,6 @@ impl ProviderAdapter for InferenceAdapter {
         } else {
             ToolSupport::Unknown
         };
-        let reasoning_effort = selection
-            .reasoning_effort
-            .or(material.settings.reasoning_effort);
-        if reasoning_effort.is_some()
-            && !huginn_core::providers::supports_openai_reasoning_effort(
-                &material.settings.provider,
-                material.settings.endpoint.as_deref(),
-                &selection.model,
-            )
-        {
-            return Err(AgentError::Configuration(
-                "reasoning effort is not supported for this model or endpoint".into(),
-            ));
-        }
         let base = match self.kind {
             Kind::OpenAi => endpoint,
             Kind::Ollama | Kind::OllamaCloud => format!("{}/v1", endpoint.trim_end_matches('/')),
