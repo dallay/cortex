@@ -266,7 +266,7 @@ fn cli_toml_environment_atomic_precedence_matrix() {
 }
 
 #[test]
-fn explicit_toml_reasoning_effort_parses_and_validates_boundaries() {
+fn explicit_toml_reasoning_effort_parses_and_leaves_support_to_adapter() {
     use huginn_core::providers::ReasoningEffort;
 
     let environment = BTreeMap::from([("OPENAI_KEY".into(), "sk-test".into())]);
@@ -288,23 +288,27 @@ fn explicit_toml_reasoning_effort_parses_and_validates_boundaries() {
     )
     .is_err());
 
-    // 3. Valid reasoning_effort on unsupported model fails in into_choice.
+    // 3. Core preserves a typed effort; the selected adapter owns model support.
     let unsupported_model = ExplicitConnectionConfig::parse_toml(
         "provider = 'openai'\nendpoint = 'https://api.openai.com/v1'\nmodel = 'gpt-4o'\ncredential_env = 'OPENAI_KEY'\nreasoning_effort = 'medium'",
     )
     .unwrap();
-    assert_eq!(
-        unsupported_model.into_choice(&environment).err(),
-        Some(ConnectionError::InvalidConfiguration)
-    );
+    let ConnectionChoice::Explicit { settings, .. } =
+        unsupported_model.into_choice(&environment).unwrap()
+    else {
+        panic!("expected explicit choice");
+    };
+    assert_eq!(settings.reasoning_effort, Some(ReasoningEffort::Medium));
 
-    // 4. Valid reasoning_effort on non-OpenAI endpoint fails in into_choice.
+    // 4. Core also preserves the enum for a provider-specific endpoint.
     let unsupported_endpoint = ExplicitConnectionConfig::parse_toml(
         "provider = 'openai'\nendpoint = 'https://custom.example.invalid/v1'\nmodel = 'o3-mini'\ncredential_env = 'OPENAI_KEY'\nreasoning_effort = 'low'",
     )
     .unwrap();
-    assert_eq!(
-        unsupported_endpoint.into_choice(&environment).err(),
-        Some(ConnectionError::InvalidConfiguration)
-    );
+    let ConnectionChoice::Explicit { settings, .. } =
+        unsupported_endpoint.into_choice(&environment).unwrap()
+    else {
+        panic!("expected explicit choice");
+    };
+    assert_eq!(settings.reasoning_effort, Some(ReasoningEffort::Low));
 }

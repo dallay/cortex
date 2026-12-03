@@ -328,6 +328,25 @@ impl ProviderCatalog for Providers {
         }
         Ok(result)
     }
+    fn validate_connection_settings(
+        &self,
+        registration: &ProviderRegistration,
+        settings: &huginn_core::connections::ConnectionSettings,
+        model: &str,
+        reasoning_effort: Option<ReasoningEffort>,
+    ) -> Result<()> {
+        self.check()?;
+        let entry = {
+            let state = self.lock()?;
+            Self::adapter(&state, registration)?
+        };
+        if settings.provider != registration.provider || !entry.active() {
+            return Err(ProviderError::InvalidModel.into());
+        }
+        entry
+            .implementation
+            .validate_connection_settings(settings, model, reasoning_effort)
+    }
     fn adapters(&self) -> Vec<(ProviderRegistration, ProviderDescriptor)> {
         if self.check().is_err() {
             return vec![];

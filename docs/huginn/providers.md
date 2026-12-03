@@ -81,3 +81,39 @@ Tests use doubles, signals, and barriers for selection during tools,
 compaction, factories, and concurrent turns; they cover rollback, cancellation,
 revocation, and obsolete handles. They do not certify secret backends, real
 HTTP providers, final onboarding, or human acceptance of the MVP.
+
+## Experimental external WASM providers
+
+When compiled with `experimental-wasm`, Huginn can load a local provider
+component via `--experimental-wasm-provider <path>` in `chat`, `run`, and
+`resume`. The flag is not available in `auth login`, and there is no automatic
+discovery, installation, auto-loading, or self-update. Persisted connections
+that target a WASM provider must explicitly load that component on each
+invocation. Explicit static configuration retains precedence.
+
+The component implements `huginn:external-providers/provider@0.1.0`, exposing a
+static model catalog plus JSON request and SSE event codecs. The host retains
+ownership of connections, endpoints, TLS, redirects, cancellation,
+authorization, and HTTP transport. The component receives no host imports,
+WASI capabilities, filesystem access, sockets, workspace paths, endpoints, or
+credentials.
+
+The guest processes conversation context, images, tool definitions and results,
+provider responses, and `reasoning_effort` when configured (`low`, `medium`, or
+`high`). For `api_key` connections, Huginn sends the `Bearer` header from the
+host without exposing the secret to the guest. OAuth and arbitrary custom
+headers are not supported. Tool calls remain governed by Huginn's approval
+policy; model output never authorizes side effects.
+
+Current limits: 16 MiB component size, single linear memory capped at 64 MiB,
+100,000,000 fuel units with cooperative yield every 10,000 units, one
+concurrent guest invocation per component, 5 s per guest call, stream timeout
+controlled by the connection, encoded request/body up to 24 MiB, HTTP response
+up to 16 MiB, SSE event up to 1 MiB, 16,384 SSE events per stream, and decoded
+JSON output up to 1 MiB per event and 16 MiB per stream. Synchronous
+compilation runs on `spawn_blocking` without a hard CPU or wall-clock limit.
+
+See [`inference-adapters.md`](inference-adapters.md) for the authoring contract
+and [ADR-0021](adr/0021-external-wasm-provider-adapters.md) for the trust
+boundary. This integration is experimental and does not imply exact parity with
+Pi.

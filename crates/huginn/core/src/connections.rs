@@ -112,15 +112,6 @@ impl ConnectionSettings {
                 return Err(ConnectionError::InvalidConfiguration);
             }
         }
-        if self.reasoning_effort.is_some()
-            && !crate::providers::supports_openai_reasoning_effort(
-                &self.provider,
-                self.endpoint.as_deref(),
-                &self.model,
-            )
-        {
-            return Err(ConnectionError::InvalidConfiguration);
-        }
         Ok(())
     }
 }
@@ -413,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn reasoning_effort_validation_accepts_verified_openai_api_models_only() {
+    fn reasoning_effort_support_remains_adapter_specific() {
         use crate::providers::{supports_openai_reasoning_effort, ReasoningEffort};
 
         assert!(supports_openai_reasoning_effort(
@@ -488,19 +479,29 @@ mod tests {
             model: "gpt-4o".into(),
             ..valid.clone()
         };
-        assert_eq!(
-            invalid_model.validate(),
-            Err(ConnectionError::InvalidConfiguration)
-        );
+        assert!(invalid_model.validate().is_ok());
 
         let invalid_endpoint = ConnectionSettings {
             endpoint: Some("https://proxy.example.com/v1".into()),
             ..valid
         };
-        assert_eq!(
-            invalid_endpoint.validate(),
-            Err(ConnectionError::InvalidConfiguration)
-        );
+        assert!(invalid_endpoint.validate().is_ok());
+    }
+
+    #[test]
+    fn custom_provider_can_store_a_typed_reasoning_effort_for_its_adapter() {
+        use crate::providers::ReasoningEffort;
+
+        let settings = ConnectionSettings {
+            provider: "fixture-provider".into(),
+            endpoint: Some("https://provider.example.com/v1".into()),
+            model: "fixture-model".into(),
+            requires_secret: false,
+            allow_loopback_http: false,
+            reasoning_effort: Some(ReasoningEffort::High),
+        };
+
+        assert!(settings.validate().is_ok());
     }
 
     #[test]

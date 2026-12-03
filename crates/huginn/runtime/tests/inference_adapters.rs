@@ -129,6 +129,51 @@ async fn both_adapters_preserve_fragmented_text_tools_and_finish() {
 }
 
 #[tokio::test]
+async fn openai_adapter_owns_reasoning_effort_allowlist_validation() {
+    use huginn_core::providers::ReasoningEffort;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let requests = Arc::new(AtomicUsize::new(0));
+    let count = requests.clone();
+    let router = Router::new().route(
+        "/v1/models",
+        get(move || {
+            let count = count.clone();
+            async move {
+                count.fetch_add(1, Ordering::SeqCst);
+                Json(json!({"data":[{"id":"gpt-4o"}]}))
+            }
+        }),
+    );
+    let (endpoint, task) = server(router).await;
+    let adapter = InferenceAdapter::openai_compatible(2);
+    let mut selection = selection("openai");
+    selection.model = "gpt-4o".into();
+    selection.reasoning_effort = Some(ReasoningEffort::High);
+    let mut connection = material("openai", &format!("{endpoint}/v1"));
+    connection.settings.model = "gpt-4o".into();
+    connection.settings.reasoning_effort = Some(ReasoningEffort::High);
+
+    let error = match adapter
+        .create_connection_model(&selection, connection, CancellationToken::new())
+        .await
+    {
+        Err(error) => error,
+        Ok(_) => panic!("the OpenAI adapter must reject unsupported reasoning effort"),
+    };
+
+    assert!(error
+        .to_string()
+        .contains("reasoning effort is not supported"));
+    assert_eq!(
+        requests.load(Ordering::SeqCst),
+        0,
+        "adapter must reject unsupported reasoning effort before network discovery"
+    );
+    task.abort();
+}
+
+#[tokio::test]
 async fn missing_failed_and_absent_catalogs_are_explicit_without_inference() {
     for (status, expected) in [
         (StatusCode::NOT_FOUND, ModelCatalog::Unsupported),

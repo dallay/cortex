@@ -1975,6 +1975,25 @@ async fn saved_connection_discovery_uses_host_secrets_respects_cancellation_and_
         fn has_connection_catalog(&self) -> bool {
             true
         }
+        fn validate_connection_settings(
+            &self,
+            settings: &ConnectionSettings,
+            model: &str,
+            reasoning_effort: Option<ReasoningEffort>,
+        ) -> huginn_core::Result<()> {
+            if reasoning_effort.is_some()
+                && !huginn_core::providers::supports_openai_reasoning_effort(
+                    &settings.provider,
+                    settings.endpoint.as_deref(),
+                    model,
+                )
+            {
+                return Err(huginn_core::AgentError::Configuration(
+                    "reasoning effort is not supported for this model or endpoint".into(),
+                ));
+            }
+            Ok(())
+        }
         async fn discover_models(
             &self,
             material: &ConnectionMaterial,
@@ -2146,6 +2165,25 @@ async fn discover_models_handles_static_catalog_no_auth_errors_and_pre_cancelled
         }
         fn has_connection_catalog(&self) -> bool {
             true
+        }
+        fn validate_connection_settings(
+            &self,
+            settings: &ConnectionSettings,
+            model: &str,
+            reasoning_effort: Option<ReasoningEffort>,
+        ) -> huginn_core::Result<()> {
+            if reasoning_effort.is_some()
+                && !huginn_core::providers::supports_openai_reasoning_effort(
+                    &settings.provider,
+                    settings.endpoint.as_deref(),
+                    model,
+                )
+            {
+                return Err(huginn_core::AgentError::Configuration(
+                    "reasoning effort is not supported for this model or endpoint".into(),
+                ));
+            }
+            Ok(())
         }
         async fn discover_models(
             &self,
@@ -2360,6 +2398,25 @@ async fn reasoning_effort_is_turn_pinned_validated_and_cleared_on_incompatible_m
         fn has_connection_catalog(&self) -> bool {
             true
         }
+        fn validate_connection_settings(
+            &self,
+            settings: &ConnectionSettings,
+            model: &str,
+            reasoning_effort: Option<ReasoningEffort>,
+        ) -> huginn_core::Result<()> {
+            if reasoning_effort.is_some()
+                && !huginn_core::providers::supports_openai_reasoning_effort(
+                    &settings.provider,
+                    settings.endpoint.as_deref(),
+                    model,
+                )
+            {
+                return Err(huginn_core::AgentError::Configuration(
+                    "reasoning effort is not supported for this model or endpoint".into(),
+                ));
+            }
+            Ok(())
+        }
         async fn create_model(
             &self,
             _: &ModelSelection,
@@ -2573,6 +2630,25 @@ async fn siwc_sign_in_enforces_secure_store_single_account_and_revocation_report
         }
         fn has_connection_catalog(&self) -> bool {
             true
+        }
+        fn validate_connection_settings(
+            &self,
+            settings: &ConnectionSettings,
+            model: &str,
+            reasoning_effort: Option<ReasoningEffort>,
+        ) -> huginn_core::Result<()> {
+            if reasoning_effort.is_some()
+                && !huginn_core::providers::supports_openai_reasoning_effort(
+                    &settings.provider,
+                    settings.endpoint.as_deref(),
+                    model,
+                )
+            {
+                return Err(huginn_core::AgentError::Configuration(
+                    "reasoning effort is not supported for this model or endpoint".into(),
+                ));
+            }
+            Ok(())
         }
         async fn create_model(
             &self,

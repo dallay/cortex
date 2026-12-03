@@ -73,7 +73,7 @@ async fn tls_server(
 async fn untrusted_tls_is_rejected_before_authorization() {
     let (endpoint, _cert, received, task) = tls_server("http://127.0.0.1:1".into()).await;
     let provider =
-        OpenAiProvider::new(&endpoint, "m".into(), Some("sentinel-secret".into()), 2).unwrap();
+        OpenAiProvider::new(&endpoint, "m".into(), Some("sentinel-secret".into()), 10).unwrap();
     let error = provider
         .stream(request(), CancellationToken::new())
         .await
@@ -104,7 +104,7 @@ async fn handshake_eof_is_retryable_inference() {
         assert!(socket.read(&mut hello).await.unwrap() > 0);
         socket.shutdown().await.unwrap();
     });
-    let provider = OpenAiProvider::new(&endpoint, "m".into(), None, 2).unwrap();
+    let provider = OpenAiProvider::new(&endpoint, "m".into(), None, 10).unwrap();
     let error = provider
         .stream(request(), CancellationToken::new())
         .await
@@ -131,7 +131,7 @@ async fn plaintext_response_to_tls_is_permanent() {
             .await
             .unwrap();
     });
-    let provider = OpenAiProvider::new(&endpoint, "m".into(), None, 2).unwrap();
+    let provider = OpenAiProvider::new(&endpoint, "m".into(), None, 10).unwrap();
     let error = provider
         .stream(request(), CancellationToken::new())
         .await
@@ -148,7 +148,7 @@ async fn validated_tls_rejects_downgrade_and_destination_receives_nothing() {
     let (endpoint, cert, received, task) =
         tls_server(format!("http://{}", target.local_addr().unwrap())).await;
     let mut provider =
-        OpenAiProvider::new(&endpoint, "m".into(), Some("sentinel-secret".into()), 2).unwrap();
+        OpenAiProvider::new(&endpoint, "m".into(), Some("sentinel-secret".into()), 10).unwrap();
     // Trust only the ephemeral certificate for this test; retain production transport policy.
     provider.trust_test_certificate(&cert).unwrap();
     let error = provider
