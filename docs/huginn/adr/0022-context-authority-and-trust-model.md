@@ -86,9 +86,11 @@ Four concepts stay distinct:
 
 ## Follow-up and evidence
 
-Refines ADR-0007 and ADR-0008 without changing their decisions. Implemented and
-validated by #446 S0-B through captured provider requests, adversarial fixtures,
-denied-effect tests and the agent-loop conformance suite.
+Refines ADR-0007 and ADR-0008 without changing their decisions. S0-B has not yet
+implemented or validated this proposal. If accepted, #807 (#446 S0-B) will
+implement and validate the decision through captured provider requests, adversarial
+fixtures, denied-effect tests and the agent-loop conformance suite. Acceptance
+alone does not establish implementation or verified runtime security guarantees.
 
 Not decided here, and left to later #446 slices: the exact message role per
 provider, instruction precedence and nested or global discovery (S5), provenance
