@@ -105,6 +105,12 @@ host without exposing the secret to the guest. OAuth and arbitrary custom
 headers are not supported. Tool calls remain governed by Huginn's approval
 policy; model output never authorizes side effects.
 
+WASM guests must report usage cumulatively. A usage event may omit the optional
+`semantics` field or set it to `"cumulative"`; any other value, including
+`"incremental"`, is rejected and fails the stream at that event. The incremental
+usage-delta summing behavior described in
+[`inference-adapters.md`](inference-adapters.md) does not apply to WASM guests.
+
 Current limits: 16 MiB component size, single linear memory capped at 64 MiB,
 100,000,000 fuel units with cooperative yield every 10,000 units, one
 concurrent guest invocation per component, 5 s per guest call, stream timeout

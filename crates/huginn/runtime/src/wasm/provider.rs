@@ -781,12 +781,21 @@ enum DecodedDelta {
     Usage {
         input_tokens: Option<u64>,
         output_tokens: Option<u64>,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "deserialize_usage_semantics")]
         semantics: Option<String>,
     },
     Finish {
         reason: String,
     },
+}
+
+fn deserialize_usage_semantics<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    String::deserialize(deserializer).map(Some)
 }
 
 impl WasmStreamState {
@@ -1086,6 +1095,14 @@ mod tests {
             panic!("expected usage delta");
         };
         assert!(parse_usage_semantics(semantics.as_deref()).is_err());
+
+        assert!(
+            serde_json::from_str::<DecodedDelta>(
+                r#"{"type":"usage","input_tokens":10,"output_tokens":5,"semantics":null}"#
+            )
+            .is_err(),
+            "explicit null semantics must be rejected"
+        );
     }
 
     #[test]
