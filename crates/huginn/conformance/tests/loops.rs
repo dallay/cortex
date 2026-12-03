@@ -341,7 +341,7 @@ async fn standard_loop_passes_the_suite() {
     );
     assert_eq!(
         report.outcomes.len(),
-        18,
+        20,
         "the suite must run every case:\n{}",
         report.describe()
     );

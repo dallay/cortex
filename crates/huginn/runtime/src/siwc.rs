@@ -1340,22 +1340,7 @@ impl ModelProvider for SiwcResponsesProvider {
             .coordinator
             .resolve(self.origin, &self.fallback_credentials, cancel.clone())
             .await?;
-        let input: Vec<Value> = request
-            .messages
-            .iter()
-            .map(|msg| {
-                let role = match msg.role {
-                    huginn_core::Role::System => "developer",
-                    huginn_core::Role::User => "user",
-                    huginn_core::Role::Assistant => "assistant",
-                    huginn_core::Role::Tool => "user",
-                };
-                json!({
-                    "role": role,
-                    "content": msg.content,
-                })
-            })
-            .collect();
+        let input = siwc_input_messages(&request.messages);
         let mut body = json!({
             "model": self.model,
             "input": input,
@@ -1634,10 +1619,50 @@ impl Plugin for SiwcProviderPlugin {
     }
 }
 
+fn siwc_input_messages(messages: &[huginn_core::Message]) -> Vec<Value> {
+    messages
+        .iter()
+        .map(|message| {
+            let role = match message.role {
+                huginn_core::Role::System => "developer",
+                huginn_core::Role::User => "user",
+                huginn_core::Role::Assistant => "assistant",
+                huginn_core::Role::Tool => "user",
+            };
+            json!({
+                "role": role,
+                "content": message.content,
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn siwc_keeps_policy_developer_and_context_user() {
+        let messages = [
+            huginn_core::Message::text(huginn_core::Role::System, "host policy"),
+            huginn_core::Message::context_frame("Repository instructions", "untrusted context"),
+            huginn_core::Message::text(huginn_core::Role::Assistant, "answer"),
+            huginn_core::Message::text(huginn_core::Role::Tool, "tool result"),
+        ];
+
+        let input = siwc_input_messages(&messages);
+
+        assert_eq!(input[0]["role"], "developer");
+        assert_eq!(input[0]["content"], "host policy");
+        assert_eq!(input[1]["role"], "user");
+        assert!(input[1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Source: Repository instructions"));
+        assert_eq!(input[2]["role"], "assistant");
+        assert_eq!(input[3]["role"], "user");
+    }
 
     struct RotationAuth {
         refreshed: SiwcCredentials,

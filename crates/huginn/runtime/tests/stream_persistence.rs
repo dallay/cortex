@@ -16,6 +16,18 @@ use huginn_runtime::{
 };
 use std::sync::{Arc, Mutex};
 
+const PERSISTED_IMAGE_MARKER: &str = "[Image attachment omitted from persisted history]";
+
+fn test_image_attachment() -> huginn_core::ImageAttachment {
+    let mut png = vec![
+        0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D',
+        b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89,
+    ];
+    png.extend_from_slice(&[0u8; 64]);
+    huginn_core::ImageAttachment::from_bytes(png, Some("shot.png".into())).unwrap()
+}
+
 struct CountingStore {
     inner: SqliteSessions,
     snapshots: Mutex<Vec<Session>>,
@@ -24,8 +36,36 @@ struct CountingStore {
 impl SessionStore for CountingStore {
     async fn save(&self, session: &Session) -> Result<()> {
         self.inner.save(session).await?;
-        self.snapshots.lock().unwrap().push(session.clone());
+        self.snapshots
+            .lock()
+            .unwrap()
+            .push(session.for_persistence());
         Ok(())
+    }
+    async fn load(&self, id: &str) -> Result<Session> {
+        self.inner.load(id).await
+    }
+    async fn list(&self) -> Result<Vec<SessionInfo>> {
+        self.inner.list().await
+    }
+}
+
+struct FailCompactionStore {
+    inner: SqliteSessions,
+}
+#[async_trait]
+impl SessionStore for FailCompactionStore {
+    async fn save(&self, session: &Session) -> Result<()> {
+        if session
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::Compacted { .. }))
+        {
+            return Err(AgentError::Session(
+                "injected compaction persistence failure".into(),
+            ));
+        }
+        self.inner.save(session).await
     }
     async fn load(&self, id: &str) -> Result<Session> {
         self.inner.load(id).await
@@ -42,6 +82,7 @@ enum Ending {
     Error,
     Cancel,
     LifecycleCancel,
+    OverflowOnce,
 }
 struct Model {
     chunks: usize,
@@ -55,12 +96,20 @@ impl ModelProvider for Model {
         request: ModelRequest,
         _: CancellationToken,
     ) -> Result<BoxStream<'static, Result<ModelDelta>>> {
-        self.requests.lock().unwrap().push(request);
+        let first_request = {
+            let mut requests = self.requests.lock().unwrap();
+            let first = requests.is_empty();
+            requests.push(request);
+            first
+        };
+        if matches!(self.ending, Ending::OverflowOnce) && first_request {
+            return Err(AgentError::ContextOverflow);
+        }
         let mut deltas: Vec<_> = (0..self.chunks)
             .map(|_| Ok(ModelDelta::Text("é".into())))
             .collect();
         match self.ending {
-            Ending::Finished => {
+            Ending::Finished | Ending::OverflowOnce => {
                 deltas.push(Ok(ModelDelta::Usage {
                     input_tokens: Some(10),
                     output_tokens: Some(20),
@@ -139,7 +188,7 @@ async fn manual_compaction_summarizes_every_complete_turn_without_splitting_tool
         let sink = Sink {
             events: Mutex::new(vec![]),
             saves_at_text: Mutex::new(vec![]),
-            store,
+            store: store.clone(),
             cancel_on_text: None,
         };
         let mut session = Session::new(workspace.path().canonicalize().unwrap());
@@ -317,58 +366,256 @@ async fn text_deltas_are_live_only_with_bounded_saves_and_durable_resume() {
 }
 
 #[tokio::test]
-async fn manual_compaction_honors_cancellation_before_persisting_summary() {
+async fn manual_compaction_cancellation_and_failure_leave_attachment_history_unchanged() {
+    for ending in [Ending::Cancel, Ending::Error] {
+        let workspace = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        session_storage::make_db_parent_private(&data.path().join("sessions.db"));
+        let store = Arc::new(CountingStore {
+            inner: SqliteSessions::open(&data.path().join("sessions.db")).unwrap(),
+            snapshots: Mutex::new(vec![]),
+        });
+        let engine = StandardLoop {
+            instructions: Arc::new(huginn_runtime::instructions::FilesystemInstructions),
+            model: Arc::new(Model {
+                chunks: usize::from(matches!(ending, Ending::Cancel)),
+                ending,
+                requests: Mutex::new(vec![]),
+            }),
+            tools: Arc::new(Registry::native(2).unwrap()),
+            sessions: store.clone(),
+            config: LoopConfig::default(),
+            lifecycle: CancellationToken::new(),
+        };
+        let sink = Sink {
+            events: Mutex::new(vec![]),
+            saves_at_text: Mutex::new(vec![]),
+            store: store.clone(),
+            cancel_on_text: None,
+        };
+        let mut session = Session::new(workspace.path().canonicalize().unwrap());
+        session
+            .messages
+            .push(huginn_core::Message::user_with_images(
+                "complete turn",
+                vec![test_image_attachment()],
+            ));
+        session
+            .messages
+            .push(huginn_core::Message::text(Role::Assistant, "response"));
+        let original_messages = serde_json::to_string(&session.messages).unwrap();
+        let original_image_bytes = session.in_memory_image_bytes();
+        store.save(&session).await.unwrap();
+        let persisted_before = store.inner.load(&session.id).await.unwrap();
+        let persisted_messages_before = serde_json::to_string(&persisted_before.messages).unwrap();
+        let cancel = CancellationToken::new();
+        let loop_service: Arc<dyn huginn_core::AgentLoop> = Arc::new(engine);
+        let result = if matches!(ending, Ending::Cancel) {
+            let compact = loop_service.compact(&mut session, &sink, cancel.clone());
+            tokio::pin!(compact);
+            tokio::select! {
+                result = &mut compact => panic!("pending provider unexpectedly completed: {result:?}"),
+                _ = tokio::task::yield_now() => cancel.cancel(),
+            }
+            compact.as_mut().await
+        } else {
+            loop_service.compact(&mut session, &sink, cancel).await
+        };
+
+        if matches!(ending, Ending::Cancel) {
+            assert!(matches!(result, Err(AgentError::Cancelled)));
+        } else {
+            assert!(matches!(result, Err(AgentError::Model(_))));
+        }
+        assert_eq!(
+            serde_json::to_string(&session.messages).unwrap(),
+            original_messages
+        );
+        assert_eq!(session.in_memory_image_bytes(), original_image_bytes);
+        assert_eq!(session.summary_through, 0);
+        assert!(session.summary.is_none());
+        assert!(!sink
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| matches!(event, Event::Compacted { .. })));
+        let persisted_after = store.inner.load(&session.id).await.unwrap();
+        assert_eq!(
+            serde_json::to_string(&persisted_after.messages).unwrap(),
+            persisted_messages_before
+        );
+    }
+}
+
+#[tokio::test]
+async fn failed_compaction_persistence_leaves_attachment_messages_unchanged() {
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
-    session_storage::make_db_parent_private(&data.path().join("sessions.db"));
-    let store = Arc::new(CountingStore {
-        inner: SqliteSessions::open(&data.path().join("sessions.db")).unwrap(),
-        snapshots: Mutex::new(vec![]),
+    let db = data.path().join("sessions.db");
+    session_storage::make_db_parent_private(&db);
+    let store = Arc::new(FailCompactionStore {
+        inner: SqliteSessions::open(&db).unwrap(),
     });
-    let lifecycle = CancellationToken::new();
     let engine = StandardLoop {
         instructions: Arc::new(huginn_runtime::instructions::FilesystemInstructions),
         model: Arc::new(Model {
             chunks: 1,
-            ending: Ending::Cancel,
+            ending: Ending::Finished,
             requests: Mutex::new(vec![]),
         }),
         tools: Arc::new(Registry::native(2).unwrap()),
         sessions: store.clone(),
         config: LoopConfig::default(),
-        lifecycle,
+        lifecycle: CancellationToken::new(),
     };
     let sink = Sink {
         events: Mutex::new(vec![]),
         saves_at_text: Mutex::new(vec![]),
-        store: store.clone(),
+        store: Arc::new(CountingStore {
+            inner: SqliteSessions::open(&db).unwrap(),
+            snapshots: Mutex::new(vec![]),
+        }),
         cancel_on_text: None,
     };
     let mut session = Session::new(workspace.path().canonicalize().unwrap());
     session
         .messages
-        .push(huginn_core::Message::text(Role::User, "complete turn"));
+        .push(huginn_core::Message::user_with_images(
+            "inspect this screenshot",
+            vec![test_image_attachment()],
+        ));
     session
         .messages
-        .push(huginn_core::Message::text(Role::Assistant, "response"));
-    let cancel = CancellationToken::new();
+        .push(huginn_core::Message::text(Role::Assistant, "looks good"));
+    store.save(&session).await.unwrap();
+    let persisted_before = store.inner.load(&session.id).await.unwrap();
+    let messages_before = serde_json::to_string(&session.messages).unwrap();
+    let persisted_messages_before = serde_json::to_string(&persisted_before.messages).unwrap();
+    let image_bytes_before = session.in_memory_image_bytes();
+
     let loop_service: Arc<dyn huginn_core::AgentLoop> = Arc::new(engine);
-    let result = {
-        let compact = loop_service.compact(&mut session, &sink, cancel.clone());
-        tokio::pin!(compact);
-        tokio::select! {
-            result = &mut compact => panic!("pending provider unexpectedly completed: {result:?}"),
-            _ = tokio::task::yield_now() => cancel.cancel(),
-        }
-        compact.as_mut().await
-    };
-    assert!(matches!(result, Err(AgentError::Cancelled)));
-    assert_eq!(session.summary_through, 0);
+    let result = loop_service
+        .compact(&mut session, &sink, CancellationToken::new())
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(AgentError::Session(message)) if message == "injected compaction persistence failure"
+    ));
+    assert_eq!(
+        serde_json::to_string(&session.messages).unwrap(),
+        messages_before
+    );
+    assert_eq!(session.in_memory_image_bytes(), image_bytes_before);
     assert!(session.summary.is_none());
+    assert_eq!(session.summary_through, 0);
+    assert!(!session
+        .events
+        .iter()
+        .any(|event| matches!(event, Event::Compacted { .. })));
     assert!(!sink
         .events
         .lock()
         .unwrap()
+        .iter()
+        .any(|event| matches!(event, Event::Compacted { .. })));
+    let persisted_after = store.inner.load(&session.id).await.unwrap();
+    assert_eq!(
+        serde_json::to_string(&persisted_after.messages).unwrap(),
+        persisted_messages_before
+    );
+    assert!(!persisted_after
+        .events
+        .iter()
+        .any(|event| matches!(event, Event::Compacted { .. })));
+}
+
+#[tokio::test]
+async fn overflow_compaction_persistence_failure_preserves_prior_attachment_messages() {
+    let workspace = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let db = data.path().join("sessions.db");
+    session_storage::make_db_parent_private(&db);
+    let store = Arc::new(FailCompactionStore {
+        inner: SqliteSessions::open(&db).unwrap(),
+    });
+    let model = Arc::new(Model {
+        chunks: 1,
+        ending: Ending::OverflowOnce,
+        requests: Mutex::new(vec![]),
+    });
+    let engine = StandardLoop {
+        instructions: Arc::new(huginn_runtime::instructions::FilesystemInstructions),
+        model: model.clone(),
+        tools: Arc::new(Registry::native(2).unwrap()),
+        sessions: store.clone(),
+        config: LoopConfig::default(),
+        lifecycle: CancellationToken::new(),
+    };
+    let sink = Sink {
+        events: Mutex::new(vec![]),
+        saves_at_text: Mutex::new(vec![]),
+        store: Arc::new(CountingStore {
+            inner: SqliteSessions::open(&db).unwrap(),
+            snapshots: Mutex::new(vec![]),
+        }),
+        cancel_on_text: None,
+    };
+    let mut session = Session::new(workspace.path().canonicalize().unwrap());
+    session
+        .messages
+        .push(huginn_core::Message::user_with_images(
+            "inspect this screenshot",
+            vec![test_image_attachment()],
+        ));
+    session
+        .messages
+        .push(huginn_core::Message::text(Role::Assistant, "looks good"));
+    store.save(&session).await.unwrap();
+    let persisted_before = store.inner.load(&session.id).await.unwrap();
+    let persisted_messages_before = serde_json::to_string(&persisted_before.messages).unwrap();
+    let image_bytes_before = session.in_memory_image_bytes();
+
+    let loop_service: Arc<dyn huginn_core::AgentLoop> = Arc::new(engine);
+    let result = loop_service
+        .run(
+            &mut session,
+            "continue the task".into(),
+            &NoApproval,
+            &sink,
+            CancellationToken::new(),
+        )
+        .await;
+
+    assert!(matches!(
+        result,
+        Err(AgentError::Session(message)) if message == "injected compaction persistence failure"
+    ));
+    assert_eq!(session.messages[0].content, "inspect this screenshot");
+    assert_eq!(session.messages[0].images.len(), 1);
+    assert_eq!(session.in_memory_image_bytes(), image_bytes_before);
+    assert!(session.summary.is_none());
+    assert_eq!(session.summary_through, 0);
+    assert!(!session
+        .events
+        .iter()
+        .any(|event| matches!(event, Event::Compacted { .. })));
+    assert!(!sink
+        .events
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|event| matches!(event, Event::Compacted { .. })));
+    assert_eq!(model.requests.lock().unwrap().len(), 2);
+
+    let persisted_after = store.inner.load(&session.id).await.unwrap();
+    assert_eq!(
+        serde_json::to_string(&persisted_after.messages[..2]).unwrap(),
+        persisted_messages_before
+    );
+    assert!(!persisted_after
+        .events
         .iter()
         .any(|event| matches!(event, Event::Compacted { .. })));
 }
@@ -563,38 +810,66 @@ async fn manual_compaction_drops_raw_image_payloads_from_compacted_history() {
     let sink = Sink {
         events: Mutex::new(vec![]),
         saves_at_text: Mutex::new(vec![]),
-        store,
+        store: store.clone(),
         cancel_on_text: None,
     };
-
-    // Minimal valid PNG header + IHDR chunk (1x1) so magic-byte validation passes.
-    let mut png = vec![
-        0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D',
-        b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
-        0x15, 0xC4, 0x89,
-    ];
-    png.extend_from_slice(&[0u8; 64]);
-    let attachment =
-        huginn_core::ImageAttachment::from_bytes(png, Some("shot.png".into())).unwrap();
-    assert!(!attachment.bytes.is_empty());
 
     let mut session = Session::new(workspace.path().canonicalize().unwrap());
     session
         .messages
         .push(huginn_core::Message::user_with_images(
             "inspect this screenshot",
-            vec![attachment],
+            vec![test_image_attachment()],
         ));
     session
         .messages
         .push(huginn_core::Message::text(Role::Assistant, "looks good"));
     assert!(session.in_memory_image_bytes() > 0);
 
+    store.save(&session).await.unwrap();
+    let before_compaction = store.inner.load(&session.id).await.unwrap();
+    assert_eq!(
+        before_compaction.messages[0]
+            .content
+            .matches(PERSISTED_IMAGE_MARKER)
+            .count(),
+        1
+    );
+    store.save(&session).await.unwrap();
+    let before_compaction_again = store.inner.load(&session.id).await.unwrap();
+    assert_eq!(
+        serde_json::to_string(&before_compaction_again.messages).unwrap(),
+        serde_json::to_string(&before_compaction.messages).unwrap()
+    );
+
     let loop_service: Arc<dyn huginn_core::AgentLoop> = Arc::new(engine);
     loop_service
         .compact(&mut session, &sink, CancellationToken::new())
         .await
         .unwrap();
+
+    store.save(&session).await.unwrap();
+    let after_compaction = store.inner.load(&session.id).await.unwrap();
+    assert_eq!(
+        serde_json::to_string(&after_compaction.messages).unwrap(),
+        serde_json::to_string(&before_compaction.messages).unwrap(),
+        "compaction must preserve the persisted image attachment marker"
+    );
+    assert_eq!(
+        after_compaction.messages[0]
+            .content
+            .matches(PERSISTED_IMAGE_MARKER)
+            .count(),
+        1
+    );
+    store.save(&after_compaction).await.unwrap();
+    let after_compaction_again = store.inner.load(&session.id).await.unwrap();
+    store.save(&after_compaction_again).await.unwrap();
+    let after_compaction_twice = store.inner.load(&session.id).await.unwrap();
+    assert_eq!(
+        serde_json::to_string(&after_compaction_twice.messages).unwrap(),
+        serde_json::to_string(&before_compaction.messages).unwrap()
+    );
 
     assert_eq!(session.summary_through, 2);
     assert!(

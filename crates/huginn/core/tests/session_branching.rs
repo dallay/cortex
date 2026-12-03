@@ -34,6 +34,55 @@ fn forked_head_has_new_identity_and_preserves_history_and_lineage() {
 }
 
 #[test]
+fn branches_persist_image_markers_without_mutating_the_source() {
+    let image = huginn_core::ImageAttachment::from_bytes(
+        vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A],
+        Some("shot.png".into()),
+    )
+    .unwrap();
+    let mut source = Session::new("/workspace".into());
+    source.turn_seq = 2;
+    source.messages = vec![
+        Message::user_with_images("question with image", vec![image]),
+        Message::text(Role::Assistant, "first answer"),
+        Message::text(Role::User, "second question"),
+        Message::text(Role::Assistant, "second answer"),
+    ];
+    source.events = vec![
+        Event::TurnStarted {
+            session_id: source.id.clone(),
+            turn: TurnId(1),
+        },
+        Event::TurnFinished { turn: TurnId(1) },
+        Event::TurnStarted {
+            session_id: source.id.clone(),
+            turn: TurnId(2),
+        },
+        Event::TurnFinished { turn: TurnId(2) },
+    ];
+    let source_before = serde_json::to_value(&source).unwrap();
+    let source_image_bytes = source.in_memory_image_bytes();
+
+    let head = source.fork_completed_head().unwrap();
+    let first_turn = source.fork_completed_turn(1).unwrap();
+
+    for branch in [&head, &first_turn] {
+        assert!(branch.messages[0].images.is_empty());
+        assert_eq!(
+            branch.messages[0]
+                .content
+                .matches("[Image attachment omitted from persisted history]")
+                .count(),
+            1
+        );
+    }
+    assert_eq!(head.messages.len(), 4);
+    assert_eq!(first_turn.messages.len(), 2);
+    assert_eq!(source.in_memory_image_bytes(), source_image_bytes);
+    assert_eq!(serde_json::to_value(source).unwrap(), source_before);
+}
+
+#[test]
 fn fork_rejects_interrupted_or_incomplete_history() {
     let mut interrupted = complete_session();
     interrupted.interrupted = true;

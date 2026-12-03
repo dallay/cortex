@@ -1,6 +1,6 @@
 # ADR-0022: Context authority and trust model
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
 - Product: Huginn
 - Decision basis: EPIC 05 (#446) S0 refinement; audit of `main` at `09f890c5`.
@@ -86,9 +86,9 @@ Four concepts stay distinct:
 
 ## Follow-up and evidence
 
-Refines ADR-0007 and ADR-0008 without changing their decisions. Implemented and
-validated by #446 S0-B through captured provider requests, adversarial fixtures,
-denied-effect tests and the agent-loop conformance suite.
+Refines ADR-0007 and ADR-0008 without changing their decisions. Implementation and
+validation are tracked by #446 S0-B through captured provider requests, adversarial
+fixtures, denied-effect tests and the agent-loop conformance suite.
 
 Not decided here, and left to later #446 slices: the exact message role per
 provider, instruction precedence and nested or global discovery (S5), provenance
