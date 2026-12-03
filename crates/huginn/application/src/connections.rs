@@ -341,6 +341,19 @@ impl ConnectionManager {
                 continue;
             }
             record.settings.validate()?;
+            match self.validate_adapter_settings(
+                record,
+                &record.settings.model,
+                record.settings.reasoning_effort,
+            ) {
+                Ok(()) => {}
+                Err(
+                    ConnectionError::InvalidConfiguration | ConnectionError::AdapterUnavailable,
+                ) => {
+                    continue;
+                }
+                Err(error) => return Err(error),
+            }
             // A locked/missing backend is not silently downgraded. Diagnosis can still list records.
             if self.check_ready(record).await.is_ok() {
                 // Adapter availability is per record, not a fatal metadata error.
@@ -461,7 +474,15 @@ impl ConnectionManager {
             .ok_or(ConnectionError::AdapterUnavailable)?;
         self.catalog
             .validate_connection_settings(&registration, &record.settings, model, reasoning_effort)
-            .map_err(|_| ConnectionError::InvalidConfiguration)
+            .map_err(|error| match error {
+                AgentError::Cancelled => ConnectionError::Cancelled,
+                AgentError::Provider(ProviderError::Revoked) => ConnectionError::Revoked,
+                AgentError::Provider(ProviderError::Unavailable) => {
+                    ConnectionError::AdapterUnavailable
+                }
+                AgentError::Connection(error) => error,
+                _ => ConnectionError::InvalidConfiguration,
+            })
     }
     async fn check_ready(&self, record: &ConnectionRecord) -> ConnectionResult<()> {
         if !self
@@ -774,6 +795,11 @@ impl ConnectionManager {
                 return Err(ConnectionError::InvalidConfiguration);
             }
             record.settings.validate()?;
+            self.validate_adapter_settings(
+                &record,
+                &record.settings.model,
+                record.settings.reasoning_effort,
+            )?;
             self.check_ready(&record).await
         })
         .await
@@ -1021,6 +1047,11 @@ impl ConnectionManager {
             secret: secret.as_ref().map(|_| SecretReference::new()),
             mode,
         };
+        self.validate_adapter_settings(
+            &record,
+            &record.settings.model,
+            record.settings.reasoning_effort,
+        )?;
         let mut intent = state.metadata.clone();
         if let Some(old) = &old {
             intent.connections.remove(&old.id);
@@ -1149,6 +1180,11 @@ impl ConnectionManager {
         id: Uuid,
         record: ConnectionRecord,
     ) -> ConnectionResult<ModelSelection> {
+        self.validate_adapter_settings(
+            &record,
+            &record.settings.model,
+            record.settings.reasoning_effort,
+        )?;
         self.check_secret(&record).await?;
         if self.access.identity(id).is_err() {
             self.install(&record).await?;
@@ -1223,6 +1259,11 @@ impl ConnectionManager {
             return Err(ConnectionError::InvalidConfiguration);
         }
         record.settings.validate()?;
+        self.validate_adapter_settings(
+            &record,
+            &record.settings.model,
+            record.settings.reasoning_effort,
+        )?;
         self.check_secret(&record).await?;
         if self.access.identity(id).is_err() {
             self.install(&record).await?;
@@ -1345,6 +1386,11 @@ impl ConnectionManager {
                         if settings.requires_secret != secret.is_some() {
                             return Err(ConnectionError::MissingSecret);
                         }
+                        self.validate_adapter_settings(
+                            &record,
+                            &settings.model,
+                            settings.reasoning_effort,
+                        )?;
                         let identity = self.install(&record).await?;
                         self.access
                             .bind_runtime(identity.clone(), settings.clone(), secret)?;
