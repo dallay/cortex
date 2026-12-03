@@ -36,20 +36,41 @@ bazel query //... --output=label --lockfile_mode=error
 bazel test //... --lockfile_mode=error --test_output=summary
 ```
 
-`--lockfile_mode=error` makes these commands fail if module resolution would change the tracked
-lockfile. To intentionally update Bazel dependencies, review changes to `MODULE.bazel.lock` and run
-`bazel mod deps --lockfile_mode=update`; do not update Cargo or pnpm lockfiles as a side effect of
-this bootstrap.
+## Keeping Bazel in sync
 
-For Cargo manifest changes, refresh the Crate Universe graph while keeping existing crate versions:
+Use [Bazelisk](https://github.com/bazelbuild/bazelisk) so CI and local runs use the same
+checked-in Bazel version. Keep both Bazel lockfiles tracked. The
+[Bzlmod lockfile](https://bazel.build/external/lockfile) also records inputs read by
+module extensions, so a Cargo manifest can invalidate it even if no crate versions change.
+
+On a branch that changes a Cargo manifest, a dependency lockfile, a Bazel module or toolchain,
+or the dashboard dependency graph, run:
 
 ```sh
-CARGO_BAZEL_REPIN=workspace bazel mod deps --lockfile_mode=update
-env -u CARGO_BAZEL_REPIN bazel mod deps --lockfile_mode=update
+just bazel-sync
+python3 dev/bazel/generate_build_files.py --check
+python3 dev/bazel/check_inventory.py
 ```
 
-Review `Cargo.Bazel.lock` and `MODULE.bazel.lock` after the refresh. The second command runs without
-the temporary repin setting so its value is not recorded in `MODULE.bazel.lock`.
+The sync recipe repins the Crate Universe workspace without a blanket crate upgrade, then
+regenerates and checks the module lockfile without the repin environment. It does not update
+`Cargo.lock` or `pnpm-lock.yaml` on your behalf. Review the diff and commit the required
+`Cargo.Bazel.lock` and `MODULE.bazel.lock` changes with their inputs. If the generator reports
+drift, run it without `--check` and review the generated files. New targets and hand-tuned
+BUILD files may also need updates to the inventory.
+
+CI runs the strict lockfile check before inventory or compilation. If it detects a stale lockfile
+in a pull request and can regenerate it, it uploads a candidate `bazel-lockfiles` patch. Rebase
+onto the tested base or rerun `just bazel-sync` on your checkout if the patch no longer applies.
+Review it before committing. CI does not push to PR branches, and a successful repair step does
+not turn a stale-lockfile check green. The full suite still uses `--lockfile_mode=error`.
+
+[Renovate's native Bazel lockfile update](https://docs.renovatebot.com/modules/manager/bazel-module/)
+needs the host-level `bazelModDeps` permission. That setting is not enabled for this repository
+and is not a setting a PR can grant. Native Bazel updates also do not replace the Crate Universe
+refresh when a Cargo or Release Please PR updates a manifest. Use the same recipe or reviewed
+CI patch for bot and human PRs. If regeneration reports an incompatible Cargo feature or
+version, correct that dependency update first; a lockfile refresh cannot repair it.
 
 ## What the graph models
 
