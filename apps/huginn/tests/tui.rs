@@ -470,9 +470,10 @@ async fn steering_during_inference_is_injected_at_the_next_step_and_persisted() 
         .unwrap();
     let saved: serde_json::Value = serde_json::from_str(&data).unwrap();
     let messages = saved["messages"].as_array().unwrap();
+    assert_no_persisted_context_frames(messages);
     let users: Vec<_> = messages
         .iter()
-        .filter(|message| message["role"] == "user")
+        .filter(|message| is_conversation_user(message))
         .map(|message| message["content"].as_str().unwrap())
         .collect();
     assert_eq!(users, ["begin the task", "narrow the change",]);
@@ -551,7 +552,7 @@ async fn follow_up_during_a_turn_runs_as_a_new_persisted_turn() {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|message| message["role"] == "user")
+            .filter(|message| is_conversation_user(message))
             .map(|message| message["content"].as_str().unwrap())
             .collect();
         second_user_present = second_users == ["start the task", "queue this follow-up one"];
@@ -564,7 +565,7 @@ async fn follow_up_during_a_turn_runs_as_a_new_persisted_turn() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .filter(|message| message["role"] == "user")
+                .filter(|message| is_conversation_user(message))
                 .map(|message| message["content"].as_str().unwrap())
                 .collect();
             third_user_present = third_users
@@ -603,11 +604,11 @@ async fn follow_up_during_a_turn_runs_as_a_new_persisted_turn() {
         .query_row("SELECT data FROM sessions LIMIT 1", [], |row| row.get(0))
         .unwrap();
     let saved: Value = serde_json::from_str(&data).unwrap();
-    let users: Vec<_> = saved["messages"]
-        .as_array()
-        .unwrap()
+    let messages = saved["messages"].as_array().unwrap();
+    assert_no_persisted_context_frames(messages);
+    let users: Vec<_> = messages
         .iter()
-        .filter(|message| message["role"] == "user")
+        .filter(|message| is_conversation_user(message))
         .map(|message| message["content"].as_str().unwrap())
         .collect();
     assert_eq!(
@@ -686,11 +687,11 @@ async fn canceled_turn_restores_undelivered_follow_up_without_persisting_it() {
         .query_row("SELECT data FROM sessions LIMIT 1", [], |row| row.get(0))
         .unwrap();
     let saved: Value = serde_json::from_str(&data).unwrap();
-    let users: Vec<_> = saved["messages"]
-        .as_array()
-        .unwrap()
+    let messages = saved["messages"].as_array().unwrap();
+    assert_no_persisted_context_frames(messages);
+    let users: Vec<_> = messages
         .iter()
-        .filter(|message| message["role"] == "user")
+        .filter(|message| is_conversation_user(message))
         .map(|message| message["content"].as_str().unwrap())
         .collect();
     assert_eq!(users, ["start the task"]);
@@ -732,9 +733,10 @@ fn rejected_template_expansion_releases_composer_without_starting_a_turn() {
         .unwrap();
     let saved: serde_json::Value = serde_json::from_str(&data).unwrap();
     let messages = saved["messages"].as_array().unwrap();
+    assert_no_persisted_context_frames(messages);
     let users: Vec<_> = messages
         .iter()
-        .filter(|message| message["role"] == "user")
+        .filter(|message| is_conversation_user(message))
         .map(|message| message["content"].as_str().unwrap())
         .collect();
     assert_eq!(
@@ -781,14 +783,14 @@ fn skills_complete_with_description_and_direct_unknown_requests_do_not_infer() {
     // Tab inserts only; task text remains literal, including trailing spaces.
     pty.send("\t");
     pty.send("\x1b[200~  \"quoted\" \\path  \x1b[201~\r");
-    pty.wait_for("Offline mock: Explicit user skill request");
+    pty.wait_for("Offline mock:  \"quoted\" \\path");
     pty.wait_for(TUI_READY_FOOTER);
     pty.send("\x1b[200~/skill:unknown task\x1b[201~\r");
     pty.wait_for("unknown or unavailable skill");
     pty.wait_for(TUI_READY_FOOTER);
     // An unknown command must release the composer for the next direct invocation.
     pty.send("\x1b[200~/skill:review direct\x1b[201~\r");
-    pty.wait_for(r#""task":"direct""#);
+    pty.wait_for("Offline mock: direct");
     pty.wait_for(TUI_READY_FOOTER);
     pty.send("/quit\r");
     pty.finish(true);
@@ -797,23 +799,17 @@ fn skills_complete_with_description_and_direct_unknown_requests_do_not_infer() {
         .query_row("SELECT data FROM sessions LIMIT 1", [], |row| row.get(0))
         .unwrap();
     let saved: serde_json::Value = serde_json::from_str(&data).unwrap();
-    let users: Vec<_> = saved["messages"]
-        .as_array()
-        .unwrap()
+    let messages = saved["messages"].as_array().unwrap();
+    assert_no_persisted_context_frames(messages);
+    let users: Vec<_> = messages
         .iter()
-        .filter(|m| m["role"] == "user")
+        .filter(|message| message["role"] == "user")
         .collect();
     assert_eq!(users.len(), 2);
-    let envelope: serde_json::Value = serde_json::from_str(
-        users[0]["content"]
-            .as_str()
-            .unwrap()
-            .lines()
-            .last()
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(envelope["task"], " \"quoted\" \\path  ");
+    assert_eq!(users[0]["content"], " \"quoted\" \\path  ");
+    assert_eq!(users[1]["content"], "direct");
+    assert!(!data.contains("Review safely"));
+    assert!(!data.contains("Source: Invoked skill"));
     assert!(!data.contains("unknown task"));
 }
 #[test]
@@ -1111,7 +1107,7 @@ fn skills_templates_denial_and_cancellation_release_the_tui_and_resume_cleanly()
     pty.wait_for("Workspace result");
     pty.wait_for(TUI_READY_FOOTER);
     pty.send("\x1b[200~/skill:review direct\x1b[201~\r");
-    pty.wait_for(r#""task":"direct""#);
+    pty.wait_for("Offline mock: direct");
     pty.wait_for(TUI_READY_FOOTER);
     // The inline selector defaults to Reject; Esc denies the write requested
     // by lazily loaded skill Markdown.
@@ -1236,18 +1232,17 @@ fn skills_templates_denial_and_cancellation_release_the_tui_and_resume_cleanly()
         .iter()
         .filter(|event| event["type"] == "approval_resolved")
         .all(|event| event["approved"] == false));
-    let users: Vec<_> = after["messages"]
-        .as_array()
-        .unwrap()
+    let messages = after["messages"].as_array().unwrap();
+    assert_no_persisted_context_frames(messages);
+    let users: Vec<_> = messages
         .iter()
-        .filter(|message| message["role"] == "user")
+        .filter(|message| is_conversation_user(message))
         .map(|message| message["content"].as_str().unwrap())
         .collect();
     assert_eq!(users.len(), 6);
     assert_eq!(users[5], "after restart");
     // Persisted tool calls keep their results, so the resumed history is
     // complete instead of truncated at a call boundary.
-    let messages = after["messages"].as_array().unwrap();
     let calls: Vec<&str> = messages
         .iter()
         .flat_map(|message| message["tool_calls"].as_array().into_iter().flatten())
@@ -1272,4 +1267,22 @@ fn skills_templates_denial_and_cancellation_release_the_tui_and_resume_cleanly()
         );
     }
     assert!(!workspace.path().join("pwned-shell").exists());
+}
+
+fn assert_no_persisted_context_frames(messages: &[serde_json::Value]) {
+    assert!(
+        messages.iter().all(|message| !is_context_frame(message)),
+        "host context frames must never be persisted as conversation messages: {messages:?}"
+    );
+}
+
+fn is_context_frame(message: &serde_json::Value) -> bool {
+    message["content"]
+        .as_str()
+        .is_some_and(|content| content.starts_with("<<<HUGINN_CONTEXT_START>>>"))
+}
+
+/// A conversation turn from the user, excluding host context frames in provider requests.
+fn is_conversation_user(message: &serde_json::Value) -> bool {
+    message["role"] == "user" && !is_context_frame(message)
 }

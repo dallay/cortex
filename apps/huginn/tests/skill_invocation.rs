@@ -55,7 +55,7 @@ fn assert_ndjson(output: &[u8]) -> Vec<serde_json::Value> {
 }
 
 #[test]
-fn run_line_json_and_resume_preserve_task_and_project_selection() {
+fn run_line_json_and_resume_persist_only_user_tasks_not_skill_content() {
     let home = tempfile::tempdir().unwrap();
     let project = tempfile::tempdir().unwrap();
     skill(home.path(), "GLOBAL OVERRIDDEN BODY");
@@ -98,25 +98,16 @@ fn run_line_json_and_resume_preserve_task_and_project_selection() {
             1
         );
         let saved = session(&db);
-        let user = saved["messages"]
-            .as_array()
-            .unwrap()
+        assert_no_context_frames(&saved);
+        let messages = saved["messages"].as_array().unwrap();
+        let user = messages
             .iter()
-            .find(|m| m["role"] == "user")
+            .find(|message| message["role"] == "user")
             .unwrap();
-        let envelope: serde_json::Value =
-            serde_json::from_str(user["content"].as_str().unwrap().lines().last().unwrap())
-                .unwrap();
-        assert_eq!(envelope["task"], task);
-        assert_eq!(envelope["skill"]["scope"], "project");
-        assert!(envelope["skill"]["instructions"]
-            .as_str()
-            .unwrap()
-            .contains("PROJECT BODY"));
-        assert!(!user["content"]
-            .as_str()
-            .unwrap()
-            .contains("GLOBAL OVERRIDDEN BODY"));
+        assert_eq!(user["content"], task);
+        let durable = saved.to_string();
+        assert!(!durable.contains("GLOBAL OVERRIDDEN BODY"));
+        assert!(!durable.contains("PROJECT BODY"));
         let id = saved["id"].as_str().unwrap();
         skill(project.path(), "UPDATED PROJECT BODY");
         let output = command(home.path(), project.path(), &db)
@@ -130,6 +121,7 @@ fn run_line_json_and_resume_preserve_task_and_project_selection() {
         );
         assert_ndjson(&output.stdout);
         let saved = session(&db);
+        assert_no_context_frames(&saved);
         assert_eq!(
             saved["messages"]
                 .as_array()
@@ -139,9 +131,27 @@ fn run_line_json_and_resume_preserve_task_and_project_selection() {
                 .count(),
             2
         );
-        assert!(saved.to_string().contains("UPDATED PROJECT BODY"));
+        let users: Vec<_> = saved["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|message| message["role"] == "user")
+            .map(|message| message["content"].as_str().unwrap())
+            .collect();
+        assert_eq!(users, [task, "resumed"]);
+        assert!(!saved.to_string().contains("UPDATED PROJECT BODY"));
         skill(project.path(), "PROJECT BODY");
     }
+}
+
+fn assert_no_context_frames(session: &serde_json::Value) {
+    assert!(session["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|message| !message["content"]
+            .as_str()
+            .is_some_and(|content| content.starts_with("<<<HUGINN_CONTEXT_START>>>"))));
 }
 
 #[test]

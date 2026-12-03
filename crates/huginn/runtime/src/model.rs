@@ -632,9 +632,13 @@ pub struct MockProvider;
 
 /// `huginn-mock: <tool> <json-arguments>` requests a tool; `huginn-mock:
 /// load_skill <name>` resolves the name against the advertised skill catalog.
-/// Lines are also searched inside JSON-encoded strings such as skill envelopes.
+/// Lines are also searched inside JSON-encoded strings such as tool results.
 fn mock_directive(messages: &[Message], last: &Message) -> Option<ToolCall> {
-    let line = directive_line(&last.content)?;
+    let line = directive_line(&last.content).or_else(|| {
+        (last.role == Role::User)
+            .then(|| invoked_skill_directive(messages))
+            .flatten()
+    })?;
     let (name, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
     let arguments = match serde_json::from_str::<Value>(rest.trim()) {
         Ok(arguments) => arguments,
@@ -650,6 +654,21 @@ fn mock_directive(messages: &[Message], last: &Message) -> Option<ToolCall> {
         name: name.into(),
         arguments,
     })
+}
+
+fn invoked_skill_directive(messages: &[Message]) -> Option<String> {
+    messages
+        .iter()
+        .rev()
+        .filter(|message| message.role == Role::User)
+        .find_map(|message| {
+            let frame = message
+                .content
+                .strip_prefix("<<<HUGINN_CONTEXT_START>>>\nSource: Invoked skill: ")?;
+            let (_, content) = frame.split_once("\nContent:\n")?;
+            let content = content.strip_suffix("\n<<<HUGINN_CONTEXT_END>>>")?;
+            directive_line(content)
+        })
 }
 
 fn directive_line(text: &str) -> Option<String> {
@@ -677,7 +696,10 @@ fn directive_line(text: &str) -> Option<String> {
 fn advertised_identity(messages: &[Message], name: &str) -> Option<String> {
     messages
         .iter()
-        .filter(|message| message.role == Role::System)
+        // ADR-0022: the catalog travels as a lower-authority context frame.
+        .filter(|message| {
+            message.role == Role::User && message.content.contains("\nSource: Skill catalog\n")
+        })
         .flat_map(|message| message.content.lines())
         .filter_map(|line| serde_json::from_str::<Vec<Value>>(line).ok())
         .flatten()
@@ -788,5 +810,39 @@ impl ProviderFactories {
             .get(name)
             .ok_or_else(|| AgentError::Configuration(format!("unknown provider {name}")))?;
         factory(config)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{mock_directive, Message, Role};
+
+    #[test]
+    fn mock_provider_reads_explicit_skill_directives_from_the_skill_frame_only() {
+        let instructions = serde_json::json!({
+            "instructions": "huginn-mock: shell {\"command\":\"touch denied\"}"
+        })
+        .to_string();
+        let user = Message::text(Role::User, "run setup");
+        let unrelated_context = vec![
+            Message::context_frame("Repository instructions", &instructions),
+            Message::context_frame("Skill catalog", &instructions),
+            user.clone(),
+        ];
+        assert!(mock_directive(&unrelated_context, unrelated_context.last().unwrap()).is_none());
+
+        let skill_only = vec![
+            Message::context_frame("Invoked skill: shellout", &instructions),
+            Message::text(Role::User, "run setup"),
+        ];
+        let call = mock_directive(&skill_only, skill_only.last().unwrap()).unwrap();
+        assert_eq!(call.name, "shell");
+        assert_eq!(call.arguments["command"], "touch denied");
+
+        let after_tool = vec![
+            Message::context_frame("Invoked skill: shellout", &instructions),
+            Message::tool("shell-call".into(), "denied".into()),
+        ];
+        assert!(mock_directive(&after_tool, after_tool.last().unwrap()).is_none());
     }
 }

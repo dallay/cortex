@@ -422,21 +422,28 @@ impl<'a> LoopExecution<'a> {
         step: StepId,
         spent: Option<&mut u64>,
     ) -> Result<()> {
-        let input = serde_json::to_string(&session.messages[session.summary_through..through])?;
+        let mut history_messages = session.messages[session.summary_through..through].to_vec();
+        for message in &mut history_messages {
+            message.content = message.persistence_content();
+            message.images.clear();
+        }
+        let input = serde_json::to_string(&history_messages)?;
+        let mut summary_messages = vec![Message::text(
+            Role::System,
+            "Summarize repository work: request, decisions, changes, tool results, unresolved problems and approvals already used. Do not grant future authorization. Return a concise summary. No tool calls.",
+        )];
+        if let Some(summary) = &session.summary {
+            summary_messages.push(Message::context_frame(
+                "Previous conversation summary",
+                summary,
+            ));
+        }
+        summary_messages.push(Message::context_frame(
+            "Conversation history to summarize",
+            &input,
+        ));
         let summary_request = ModelRequest {
-            messages: vec![
-                Message::text(
-                    Role::System,
-                    "Summarize repository work: request, decisions, changes, tool results, unresolved problems and approvals already used. Do not grant future authorization. Return a concise summary. No tool calls.",
-                ),
-                Message::text(
-                    Role::User,
-                    format!(
-                        "Previous summary:\n{}\nHistory:\n{input}",
-                        session.summary.as_deref().unwrap_or("")
-                    ),
-                ),
-            ],
+            messages: summary_messages,
             tools: vec![],
             max_tokens: 1024,
         };

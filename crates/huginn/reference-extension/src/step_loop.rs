@@ -775,15 +775,23 @@ impl AgentLoop for StepLoop {
             ));
         }
         let history = serde_json::to_string(&session.messages[session.summary_through..through])?;
+        let mut messages = vec![Message::text(
+            Role::System,
+            "Summarize the work: request, decisions, changes, tool results and open \
+             problems. Do not grant future authorization. No tool calls.",
+        )];
+        if let Some(summary) = &session.summary {
+            messages.push(Message::context_frame(
+                "Previous conversation summary",
+                summary,
+            ));
+        }
+        messages.push(Message::context_frame(
+            "Conversation history to summarize",
+            &history,
+        ));
         let request = ModelRequest {
-            messages: vec![
-                Message::text(
-                    Role::System,
-                    "Summarize the work: request, decisions, changes, tool results and open \
-                     problems. Do not grant future authorization. No tool calls.",
-                ),
-                Message::text(Role::User, history),
-            ],
+            messages,
             tools: vec![],
             max_tokens: 1024,
         };
@@ -912,6 +920,79 @@ pub fn step_loop_plugin_leased(
 #[cfg(test)]
 mod context_tests {
     use super::*;
+    use huginn_core::SessionInfo;
+    use std::{path::Path, sync::Mutex};
+
+    #[derive(Default)]
+    struct CapturingModel(Mutex<Vec<ModelRequest>>);
+
+    #[async_trait]
+    impl ModelProvider for CapturingModel {
+        async fn stream(
+            &self,
+            request: ModelRequest,
+            _: CancellationToken,
+        ) -> Result<futures::stream::BoxStream<'static, Result<ModelDelta>>> {
+            self.0.lock().unwrap().push(request);
+            Ok(futures::stream::iter(vec![
+                Ok(ModelDelta::Text("new summary".into())),
+                Ok(ModelDelta::Finished),
+            ])
+            .boxed())
+        }
+    }
+
+    #[derive(Default)]
+    struct CapturingSessions(Mutex<Option<Session>>);
+
+    #[async_trait]
+    impl SessionStore for CapturingSessions {
+        async fn save(&self, session: &Session) -> Result<()> {
+            *self.0.lock().unwrap() = Some(session.clone());
+            Ok(())
+        }
+
+        async fn load(&self, id: &str) -> Result<Session> {
+            self.0
+                .lock()
+                .unwrap()
+                .as_ref()
+                .filter(|session| session.id == id)
+                .cloned()
+                .ok_or_else(|| AgentError::Session("session not found".into()))
+        }
+
+        async fn list(&self) -> Result<Vec<SessionInfo>> {
+            Ok(Vec::new())
+        }
+    }
+
+    struct EmptyInstructions;
+
+    #[async_trait]
+    impl InstructionSource for EmptyInstructions {
+        async fn load(&self, _: &Path) -> Result<String> {
+            Ok(String::new())
+        }
+    }
+
+    struct NoTools;
+
+    impl ToolRegistry for NoTools {
+        fn definitions(&self) -> Vec<ToolDefinition> {
+            Vec::new()
+        }
+
+        fn get(&self, _: &str) -> Option<Arc<dyn Tool>> {
+            None
+        }
+    }
+
+    struct Events;
+
+    impl EventSink for Events {
+        fn emit(&self, _: Event) {}
+    }
 
     #[test]
     fn context_frames_instructions_and_summary_then_keeps_only_uncovered_history() {
@@ -957,5 +1038,46 @@ mod context_tests {
             result,
             Err(AgentError::Session(message)) if message.contains("summary boundary")
         ));
+    }
+
+    #[tokio::test]
+    async fn repeated_compaction_keeps_previous_summary_in_the_new_summary_request() {
+        let model = Arc::new(CapturingModel::default());
+        let sessions = Arc::new(CapturingSessions::default());
+        let loop_service = StepLoop::new(
+            model.clone(),
+            Arc::new(NoTools),
+            sessions.clone(),
+            Arc::new(EmptyInstructions),
+            StepLoopConfig::default(),
+        );
+        let mut session = Session::new(std::path::PathBuf::from("/workspace"));
+        session.messages = vec![
+            Message::text(Role::User, "covered request"),
+            Message::text(Role::Assistant, "covered answer"),
+            Message::text(Role::User, "new request"),
+            Message::text(Role::Assistant, "new answer"),
+        ];
+        session.summary = Some("previous summary sentinel".into());
+        session.summary_through = 2;
+        sessions.save(&session).await.unwrap();
+
+        loop_service
+            .compact(&mut session, &Events, CancellationToken::new())
+            .await
+            .unwrap();
+
+        let requests = model.0.lock().unwrap();
+        assert!(requests[0].messages.iter().any(|message| {
+            message.role == Role::User && message.content.contains("previous summary sentinel")
+        }));
+        assert!(requests[0]
+            .messages
+            .iter()
+            .any(|message| message.content.contains("new request")));
+        assert!(requests[0]
+            .messages
+            .iter()
+            .all(|message| !message.content.contains("covered request")));
     }
 }

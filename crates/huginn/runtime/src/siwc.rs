@@ -1340,7 +1340,7 @@ impl ModelProvider for SiwcResponsesProvider {
             .coordinator
             .resolve(self.origin, &self.fallback_credentials, cancel.clone())
             .await?;
-        let input = siwc_input_messages(&request.messages);
+        let input = siwc_input_messages(&request.messages)?;
         let mut body = json!({
             "model": self.model,
             "input": input,
@@ -1619,22 +1619,68 @@ impl Plugin for SiwcProviderPlugin {
     }
 }
 
-fn siwc_input_messages(messages: &[huginn_core::Message]) -> Vec<Value> {
-    messages
-        .iter()
-        .map(|message| {
-            let role = match message.role {
-                huginn_core::Role::System => "developer",
-                huginn_core::Role::User => "user",
-                huginn_core::Role::Assistant => "assistant",
-                huginn_core::Role::Tool => "user",
-            };
-            json!({
-                "role": role,
+fn siwc_input_messages(messages: &[huginn_core::Message]) -> Result<Vec<Value>> {
+    let mut input = Vec::with_capacity(messages.len());
+    let mut pending_tool_calls = HashSet::new();
+    for message in messages {
+        match message.role {
+            huginn_core::Role::System => input.push(json!({
+                "role": "developer",
                 "content": message.content,
-            })
-        })
-        .collect()
+            })),
+            huginn_core::Role::User => input.push(json!({
+                "role": "user",
+                "content": message.content,
+            })),
+            huginn_core::Role::Assistant => {
+                if message.tool_calls.is_empty() || !message.content.is_empty() {
+                    input.push(json!({
+                        "role": "assistant",
+                        "content": message.content,
+                    }));
+                }
+                for call in &message.tool_calls {
+                    if call.id.is_empty()
+                        || call.name.is_empty()
+                        || !pending_tool_calls.insert(call.id.as_str())
+                    {
+                        return Err(AgentError::Session(
+                            "invalid SIWC tool call correlation".into(),
+                        ));
+                    }
+                    input.push(json!({
+                        "type": "function_call",
+                        "call_id": call.id,
+                        "name": call.name,
+                        "arguments": call.arguments.to_string(),
+                    }));
+                }
+            }
+            huginn_core::Role::Tool => {
+                let Some(call_id) = message.tool_call_id.as_deref() else {
+                    return Err(AgentError::Session(
+                        "SIWC tool result is missing its correlation ID".into(),
+                    ));
+                };
+                if !pending_tool_calls.remove(call_id) {
+                    return Err(AgentError::Session(
+                        "SIWC tool result has no matching tool call".into(),
+                    ));
+                }
+                input.push(json!({
+                    "type": "function_call_output",
+                    "call_id": call_id,
+                    "output": message.content,
+                }));
+            }
+        }
+    }
+    if !pending_tool_calls.is_empty() {
+        return Err(AgentError::Session(
+            "SIWC tool call is missing its correlated result".into(),
+        ));
+    }
+    Ok(input)
 }
 
 #[cfg(test)]
@@ -1644,14 +1690,21 @@ mod tests {
 
     #[test]
     fn siwc_keeps_policy_developer_and_context_user() {
+        let mut assistant = huginn_core::Message::text(huginn_core::Role::Assistant, "");
+        assistant.tool_calls.push(huginn_core::ToolCall {
+            id: "call-123".into(),
+            name: "write_file".into(),
+            arguments: json!({"path":"output.txt"}),
+        });
         let messages = [
             huginn_core::Message::text(huginn_core::Role::System, "host policy"),
             huginn_core::Message::context_frame("Repository instructions", "untrusted context"),
+            assistant,
+            huginn_core::Message::tool("call-123".into(), "tool result".into()),
             huginn_core::Message::text(huginn_core::Role::Assistant, "answer"),
-            huginn_core::Message::text(huginn_core::Role::Tool, "tool result"),
         ];
 
-        let input = siwc_input_messages(&messages);
+        let input = siwc_input_messages(&messages).unwrap();
 
         assert_eq!(input[0]["role"], "developer");
         assert_eq!(input[0]["content"], "host policy");
@@ -1660,8 +1713,27 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("Source: Repository instructions"));
-        assert_eq!(input[2]["role"], "assistant");
-        assert_eq!(input[3]["role"], "user");
+        assert_eq!(input[2]["type"], "function_call");
+        assert_eq!(input[2]["call_id"], "call-123");
+        assert_eq!(input[2]["name"], "write_file");
+        assert_eq!(input[2]["arguments"], "{\"path\":\"output.txt\"}");
+        assert_eq!(input[3]["type"], "function_call_output");
+        assert_eq!(input[3]["call_id"], "call-123");
+        assert_eq!(input[3]["output"], "tool result");
+        assert_eq!(input[4]["role"], "assistant");
+        assert_eq!(input[4]["content"], "answer");
+    }
+
+    #[test]
+    fn siwc_rejects_unpaired_tool_results() {
+        let result = siwc_input_messages(&[huginn_core::Message::text(
+            huginn_core::Role::Tool,
+            "unpaired tool result",
+        )]);
+
+        assert!(
+            matches!(result, Err(AgentError::Session(message)) if message.contains("correlation"))
+        );
     }
 
     struct RotationAuth {
