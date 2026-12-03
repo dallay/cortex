@@ -1528,21 +1528,16 @@ async fn run_shell_with_launcher(
         }
         Ok(result)
     }
-    struct Readers {
-        stdout: tokio::task::JoinHandle<std::io::Result<Vec<u8>>>,
-        stderr: tokio::task::JoinHandle<std::io::Result<Vec<u8>>>,
-    }
-    impl Drop for Readers {
-        fn drop(&mut self) {
-            self.stdout.abort();
-            self.stderr.abort();
-        }
-    }
     let stream_cap = MAX_OUTPUT_BYTES.saturating_sub(1024) / 2;
-    let mut readers = Readers {
-        stdout: tokio::spawn(drain(stdout, stream_cap)),
-        stderr: tokio::spawn(drain(stderr, stream_cap)),
-    };
+    let mut readers = tokio::task::JoinSet::new();
+    readers.spawn(async move {
+        let bytes = drain(stdout, stream_cap).await?;
+        Ok::<_, AgentError>((ShellOutputPipe::Stdout, bytes))
+    });
+    readers.spawn(async move {
+        let bytes = drain(stderr, stream_cap).await?;
+        Ok::<_, AgentError>((ShellOutputPipe::Stderr, bytes))
+    });
     let status = tokio::select! {
         _=ctx.cancellation.cancelled()=>Err(AgentError::Cancelled),
         _=tokio::time::sleep(Duration::from_secs(timeout_secs))=>Err(AgentError::Tool("command timed out".into())),
@@ -1550,29 +1545,84 @@ async fn run_shell_with_launcher(
     };
     // Also terminate descendants that retained output pipes after their parent exited.
     let _ = child.0.start_kill();
-    let reads = tokio::time::timeout(Duration::from_secs(2), async {
-        let (out, err) = tokio::join!(&mut readers.stdout, &mut readers.stderr);
-        Ok::<_, AgentError>((
-            out.map_err(|_| AgentError::Tool("stdout reader failed".into()))??,
-            err.map_err(|_| AgentError::Tool("stderr reader failed".into()))??,
-        ))
-    })
-    .await;
-    let reads = match reads {
-        Ok(value) => value?,
-        Err(_) => {
-            readers.stdout.abort();
-            readers.stderr.abort();
-            let _ = tokio::join!(&mut readers.stdout, &mut readers.stderr);
-            return Err(AgentError::Tool("output pipes did not close".into()));
-        }
-    };
+    let reads = join_shell_output_readers(&mut readers, Duration::from_secs(2)).await?;
     let status = status?;
     Ok(bounded_text(format!(
         "Exit: {status}\nstdout:\n{}\nstderr:\n{}",
         String::from_utf8_lossy(&reads.0),
         String::from_utf8_lossy(&reads.1)
     )))
+}
+
+#[derive(Clone, Copy)]
+enum ShellOutputPipe {
+    Stdout,
+    Stderr,
+}
+
+async fn join_shell_output_readers(
+    readers: &mut tokio::task::JoinSet<Result<(ShellOutputPipe, Vec<u8>)>>,
+    timeout: Duration,
+) -> Result<(Vec<u8>, Vec<u8>)> {
+    let reads = tokio::time::timeout(timeout, async {
+        let mut stdout = None;
+        let mut stderr = None;
+        let mut failure = None;
+        while let Some(result) = readers.join_next().await {
+            let result = match result {
+                Ok(result) => result,
+                Err(error) => Err(AgentError::Tool(format!(
+                    "output reader task failed: {error}"
+                ))),
+            };
+            match result {
+                Ok((ShellOutputPipe::Stdout, bytes)) => stdout = Some(bytes),
+                Ok((ShellOutputPipe::Stderr, bytes)) => stderr = Some(bytes),
+                Err(error) if failure.is_none() => failure = Some(error),
+                Err(_) => {}
+            }
+        }
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        Ok((
+            stdout.ok_or_else(|| AgentError::Tool("stdout reader failed".into()))?,
+            stderr.ok_or_else(|| AgentError::Tool("stderr reader failed".into()))?,
+        ))
+    })
+    .await;
+    match reads {
+        Ok(result) => result,
+        Err(_) => {
+            readers.abort_all();
+            while readers.join_next().await.is_some() {}
+            Err(AgentError::Tool("output pipes did not close".into()))
+        }
+    }
+}
+
+#[cfg(test)]
+mod shell_reader_tests {
+    use super::join_shell_output_readers;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn timeout_after_one_reader_completes_does_not_poll_it_again() {
+        let mut readers = tokio::task::JoinSet::new();
+        readers.spawn(async {
+            Ok::<_, huginn_core::AgentError>((super::ShellOutputPipe::Stdout, Vec::new()))
+        });
+        readers.spawn(async {
+            std::future::pending::<huginn_core::Result<(super::ShellOutputPipe, Vec<u8>)>>().await
+        });
+
+        let result = join_shell_output_readers(&mut readers, Duration::from_millis(10)).await;
+
+        assert!(matches!(
+            result,
+            Err(huginn_core::AgentError::Tool(message)) if message == "output pipes did not close"
+        ));
+    }
 }
 
 #[cfg(target_os = "macos")]
