@@ -6,7 +6,10 @@ const path = require('node:path');
 
 const GLOBAL_PATHS = [
   /^Cargo(?:\.Bazel)?\.lock$/,
-  /^Cargo\.toml$/,
+  /(^|\/)Cargo\.toml$/,
+  /(^|\/)build\.rs$/,
+  /^third_party(?:\/|$)/,
+  /^REPO\.bazel$/,
   /^rust-toolchain(?:\.toml)?$/,
   /^\.cargo(?:\/|$)/,
   /^\.github\/workflows(?:\/|$)/,
@@ -292,7 +295,7 @@ function main() {
     plan = resolveAffected(paths, null, cwd);
     if (plan.mode !== 'docs-only') {
       const metadata = run('cargo',
-          ['metadata', '--format-version', '1', '--all-features'], cwd);
+          ['metadata', '--locked', '--format-version', '1', '--all-features'], cwd);
       plan = resolveAffected(paths, metadata, cwd);
     }
   } catch (error) {
@@ -300,11 +303,12 @@ function main() {
         `resolver error: ${error instanceof Error ? error.message : String(
             error)}`);
   }
-  const markdown = `## Affected crates (shadow mode)\n\n- **Plan:** ${plan.packages.join(
+  const markdown = `## Affected crates\n\n- **Plan:** ${plan.packages.join(
       ', ')}\n- **Mode:** ${plan.mode}\n- **Reason:** ${plan.reason.replace(
       /[\r\n]/g,
-      ' ')}\n\nThis plan is informational. Existing workspace checks remain unchanged.\n`;
-  appendRunnerFile('GITHUB_OUTPUT', 'set_output_', `mode=${plan.mode}\n`);
+      ' ')}\n\nOnly the opt-in Nextest filter uses package selection. Other workspace checks keep their full scope.\n`;
+  appendRunnerFile('GITHUB_OUTPUT', 'set_output_',
+      `mode=${plan.mode}\npackages=${JSON.stringify(plan.packages)}\n`);
   appendRunnerFile('GITHUB_STEP_SUMMARY', 'step_summary_', markdown);
   process.stdout.write(markdown);
 }
