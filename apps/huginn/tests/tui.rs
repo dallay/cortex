@@ -293,6 +293,11 @@ fn guard_block_is_visible_without_approval_and_releases_the_composer() {
     pty.wait_for("Huginn");
     pty.send("\x1b[200~huginn-mock: shell {\"command\":\"echo .env\"}\x1b[201~\r");
     pty.wait_for("blocked by hook guards.native");
+    // The guard block ends the turn, but the transcript can render before the
+    // host synchronizes the session. Enter during a turn is steering, not a
+    // new turn, so wait for the idle status before proving that the composer
+    // accepts a new message.
+    pty.wait_for("Idle|");
     pty.send("\x1b[200~after guard block\x1b[201~\r");
     pty.wait_for("Offline mock: after guard block");
     pty.send("/quit\r");

@@ -217,7 +217,15 @@ describe('Bazel advisory workflow contract', () => {
         const lockCheck = workflow.indexOf('bash dev/bazel/sync_lockfiles.sh --check');
         assert.ok(lockCheck >= 0);
         assert.ok(lockCheck < workflow.indexOf('python3 dev/bazel/check_inventory.py'));
-        assert.match(workflow, /if: failure\(\) && github\.event_name == 'pull_request' && steps\.lockfiles\.outputs\.repairable == 'true'/);
+        // A stale lockfile is reported instead of failing the job on a pull
+        // request, and only a push to main stays strict.
+        assert.match(workflow, /echo "stale=true" >> "\$GITHUB_OUTPUT"/);
+        assert.match(workflow, /echo "repairable=true" >> "\$GITHUB_OUTPUT"/);
+        assert.match(workflow, /if \[\[ "\$GITHUB_EVENT_NAME" == "push" \]\]; then/);
+        assert.match(workflow, /Bazel lockfiles are stale on main/);
+        assert.match(workflow, /if: steps\.lockfiles\.outputs\.repairable == 'true'/);
+        assert.doesNotMatch(workflow,
+            /if: failure\(\) && github\.event_name == 'pull_request' && steps\.lockfiles\.outputs\.repairable == 'true'/);
         assert.match(workflow, /permissions:\s+contents: read/);
         assert.doesNotMatch(workflow, /pull_request_target|git push|contents: write/);
         assert.match(workflow,
@@ -225,7 +233,8 @@ describe('Bazel advisory workflow contract', () => {
         assert.match(workflow, /python3 dev\/bazel\/check_inventory\.py/);
         assert.match(workflow,
             /python3 -m unittest dev\.bazel\.test_check_inventory dev\.bazel\.test_generate_build_files/);
-        assert.match(workflow, /bazel test \/\/\.\.\. --lockfile_mode=error/);
+        assert.match(workflow, /bazel test \/\/\.\.\. --lockfile_mode=update/);
+        assert.doesNotMatch(workflow, /bazel test \/\/\.\.\. --lockfile_mode=error/);
         assert.doesNotMatch(workflow, /paths-ignore:/);
       });
 });
