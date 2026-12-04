@@ -463,10 +463,14 @@ it('Gitleaks scans all push history and validates the PR range with redaction', 
     const git = (...args) => execFileSync('git', args, {cwd: dir, stdio: 'pipe'})
         .toString().trim();
     git('init', '-q');
-    git('-c', 'user.name=CI Test', '-c', 'user.email=ci@example.invalid',
+    // Never inherit the developer's global signing configuration. A test
+    // repository must commit without a passphrase prompt.
+    git('-c', 'commit.gpgsign=false', '-c', 'user.name=CI Test',
+        '-c', 'user.email=ci@example.invalid',
         'commit', '--allow-empty', '-qm', 'base');
     const base = git('rev-parse', 'HEAD');
-    git('-c', 'user.name=CI Test', '-c', 'user.email=ci@example.invalid',
+    git('-c', 'commit.gpgsign=false', '-c', 'user.name=CI Test',
+        '-c', 'user.email=ci@example.invalid',
         'commit', '--allow-empty', '-qm', 'head');
     const head = git('rev-parse', 'HEAD');
     const argsFile = path.join(dir, 'gitleaks-args');

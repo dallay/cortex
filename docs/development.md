@@ -75,7 +75,6 @@ For test selection and manual smoke checks by product, see the [Rook](developmen
 
 ## Pre-PR validation
 
-
 GitHub Actions runs the complete main and weekly suites. A PR can use the
 affected-package Nextest filter once the repository variable `CI_RUST_AFFECTED`
 is set to `true`. Leave it unset during the validation period. Compare eligible

@@ -63,6 +63,9 @@ jobs:
           key: ${{ env.CACHE_PREFIX }}-${{ github.sha }}
           restore-keys: ${{ env.CACHE_PREFIX }}-
 
+      # A stale lockfile is expected whenever a manifest changes, including when a
+      # branch merges main. Report it and keep going so the test suite still
+      # runs. Only a push to main is authoritative about lockfile freshness.
       - name: Verify Bazel lockfiles (read-only)
         id: lockfiles
         shell: bash
@@ -70,16 +73,41 @@ jobs:
         run: |
           status=0
           bash dev/bazel/sync_lockfiles.sh --check 2>&1 | tee "$RUNNER_TEMP/bazel-lockfile-check.log" || status=$?
-          if [[ "$status" -ne 0 ]] && grep -Eq 'MODULE\.bazel\.lock is no longer up-to-date|lockfile version' "$RUNNER_TEMP/bazel-lockfile-check.log"; then
+          if [[ "$status" -ne 0 ]]; then
+            if ! grep -Eq 'MODULE\.bazel\.lock is no longer up-to-date|lockfile version' "$RUNNER_TEMP/bazel-lockfile-check.log"; then
+              echo "::error::Bazel lockfile verification failed for a reason other than staleness."
+              cat "$RUNNER_TEMP/bazel-lockfile-check.log" >&2
+              exit "$status"
+            fi
+            echo "stale=true" >> "$GITHUB_OUTPUT"
             echo "repairable=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Bazel lockfiles are stale"
+              echo ""
+              echo "The recorded Bazel resolution no longer matches the current manifests."
+              echo "This job is advisory, so the test suite continues against a refreshed resolution."
+              echo ""
+              echo "Repair the branch locally:"
+              echo ""
+              echo '```bash'
+              echo "just bazel-sync"
+              echo "git add Cargo.Bazel.lock MODULE.bazel.lock"
+              echo "git commit -m 'chore(bazel): sync lockfiles'"
+              echo '```'
+              echo ""
+              echo "A ready-to-apply patch is attached as the \`bazel-lockfiles\` artifact."
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+              echo "::error::Bazel lockfiles are stale on main. Run 'just bazel-sync' and commit the result."
+              exit "$status"
+            fi
           fi
-          exit "$status"
 
       # PR code runs with read-only permissions. Publish a candidate patch, never
       # push to a contributor's branch or use a write token in this workflow.
       - name: Generate Bazel lockfile repair patch
         id: lockfile_patch
-        if: failure() && github.event_name == 'pull_request' && steps.lockfiles.outputs.repairable == 'true'
+        if: steps.lockfiles.outputs.repairable == 'true'
         timeout-minutes: 15
         run: |
           bash dev/bazel/sync_lockfiles.sh --write
@@ -89,7 +117,7 @@ jobs:
             echo "Bazel lockfiles need updating. Download the bazel-lockfiles artifact, review its diff, and apply it to the PR." >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Upload Bazel lockfile repair patch
-        if: failure() && steps.lockfile_patch.outputs.available == 'true'
+        if: steps.lockfile_patch.outputs.available == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bazel-lockfiles
@@ -110,7 +138,9 @@ jobs:
         id: bazel-tests
         if: steps.affected.outputs.mode != 'docs-only'
         run: |
-          bazel test //... --lockfile_mode=error --nocache_test_results --test_output=errors \
+          # The lockfile freshness verdict comes from the verification step above.
+          # Update the resolution here so a stale lockfile cannot abort the run.
+          bazel test //... --lockfile_mode=update --nocache_test_results --test_output=errors \
             --profile="$RUNNER_TEMP/bazel-profile.gz" \
             --build_event_json_file="$RUNNER_TEMP/bazel-events.json"
       - name: Retain Bazel diagnostics

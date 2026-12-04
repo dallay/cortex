@@ -38,7 +38,10 @@ fi
         bazel.chmod(0o755)
 
     def git(self, *args):
-        return subprocess.run(["git", *args], cwd=self.root, check=True,
+        # Never inherit the developer's global signing configuration. A test
+        # repository must commit without a passphrase prompt.
+        return subprocess.run(["git", "-c", "commit.gpgsign=false", *args],
+                              cwd=self.root, check=True,
                               capture_output=True, text=True).stdout
 
     def run_sync(self, mode):
