@@ -8,6 +8,10 @@ set positional-arguments
 bazel-sync:
     bash dev/bazel/sync_lockfiles.sh --write
 
+# Verify the tracked Bazel lockfiles still match the current manifests.
+bazel-check:
+    bash dev/bazel/sync_lockfiles.sh --check
+
 # Build the current Bazel bootstrap target from the root Bzlmod graph.
 bazel-build-core:
     bazel build //crates/huginn/core:huginn_core --lockfile_mode=error
