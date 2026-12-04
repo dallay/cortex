@@ -470,6 +470,9 @@ for (const eventName of ['pull_request', 'push']) {
         assert.match(script,
             /if \[ "\$GITHUB_EVENT_NAME" = "pull_request" \]; then/);
         assert.match(script, /LOG_OPTS="\$BASE_SHA\.\.\$HEAD_SHA"/);
+        assert.match(script, /LOG_OPTS="\$PUSH_BEFORE_SHA\.\.\$HEAD_SHA"/);
+        assert.match(script, /git cat-file -e "\$PUSH_BEFORE_SHA\^\{commit\}"/);
+        assert.match(script, /--redact=100/);
         assert.match(script, /--log-opts="\$LOG_OPTS"/);
         assert.match(script, /--config \.gitleaks\.toml/);
         assert.match(script, /--report-format sarif/);
