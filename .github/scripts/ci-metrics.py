@@ -150,7 +150,13 @@ def main():
                              percentile(queue, .95), round(usage / 60, 2),
                              bazel["success"], bazel["failure"]])
 
-    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+    summary_path = os.environ["GITHUB_STEP_SUMMARY"]
+    resolved_summary_path = os.path.realpath(summary_path)
+    allowed_summary_root = os.path.dirname(resolved_summary_path)
+    if os.path.commonpath([allowed_summary_root, resolved_summary_path]) != allowed_summary_root:
+        raise RuntimeError("Invalid GITHUB_STEP_SUMMARY path")
+
+    with open(resolved_summary_path, "a", encoding="utf-8") as summary:
         summary.write(f"### CI metrics for {start} through {end - timedelta(days=1)} (UTC)\n\n")
         summary.write(f"Collected {len(runs)} completed workflow runs, including their rerun jobs.\n\n")
         summary.write("Runner minutes sum job elapsed time. Queue percentiles use only jobs "
