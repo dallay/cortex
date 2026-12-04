@@ -108,7 +108,7 @@ async fn context_report_estimate_includes_tool_definitions_sent_to_the_provider(
     let host = Host::new(vec![Reply::Text("answer")]).await;
     let observer = Arc::new(Reports::default());
     let mut config = host.loop_config();
-    config.context_tokens = 500_000;
+    config.model_limits.global_context_window = Some(500_000);
     config.context_report_observer = Some(observer.clone());
     let implementation = StandardLoop {
         model: host.script.clone(),

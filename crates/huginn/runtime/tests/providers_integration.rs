@@ -456,8 +456,12 @@ async fn test_deferred_model_change(provider: &'static str, phase: &'static str)
     let mut fixture = Fixture::new(provider, replies, vec![]).await;
     let initial = fixture.manager.select(fixture.records[0].id).await.unwrap();
     let mut engine = fixture.engine((phase == "tool").then(|| gate.clone()));
-    engine.config.context_tokens = if phase == "automatic" { 5000 } else { 10000 };
-    engine.config.max_output_tokens = 100;
+    engine.config.model_limits.global_context_window =
+        Some(if phase == "automatic" { 2600 } else { 10000 });
+    engine.config.max_output_tokens = if phase == "automatic" { 1400 } else { 100 };
+    if phase == "automatic" {
+        engine.config.context_headroom = huginn_core::budget::HeadroomPolicy::Tokens(100);
+    }
     let mut session = if phase == "tool" {
         fixture.session()
     } else {
@@ -578,8 +582,12 @@ async fn automatic_and_manual_compaction_use_pinned_http_connection() {
             // tool still executes, but need not block a second time.
             tool_gate.release.notify_one();
             let mut engine = fixture.engine(Some(tool_gate));
-            engine.config.context_tokens = if manual { 10000 } else { 5000 };
-            engine.config.max_output_tokens = 100;
+            engine.config.model_limits.global_context_window =
+                Some(if manual { 10000 } else { 2600 });
+            engine.config.max_output_tokens = if manual { 100 } else { 1400 };
+            if !manual {
+                engine.config.context_headroom = huginn_core::budget::HeadroomPolicy::Tokens(100);
+            }
             let mut session = history(fixture.session());
             let task = tokio::spawn(async move {
                 if manual {

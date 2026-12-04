@@ -2063,7 +2063,7 @@ async fn compaction_preserves_history_and_tool_pairs() {
         requests: Mutex::new(vec![]),
     });
     let (mut engine, store) = fixture(model.clone(), &data.path().join("sessions.db"));
-    engine.config.context_tokens = 16000;
+    engine.config.model_limits.global_context_window = Some(5700);
     engine.config.max_output_tokens = 512;
     let mut session = Session::new(workspace.path().canonicalize().unwrap());
     for index in 0..6 {
@@ -2236,7 +2236,7 @@ async fn failed_compaction_preserves_original_history_and_stops() {
         requests: Mutex::new(vec![]),
     });
     let (mut engine, store) = fixture(model, &data.path().join("sessions.db"));
-    engine.config.context_tokens = 14_000;
+    engine.config.model_limits.global_context_window = Some(5147);
     engine.config.max_output_tokens = 512;
     let mut session = Session::new(workspace.path().canonicalize().unwrap());
     for _ in 0..6 {
@@ -2574,8 +2574,9 @@ async fn skill_result_over_turn_budget_preserves_original_complete_tool_pair() {
     let (mut engine, store) = fixture(model.clone(), &workspace.path().join("session.db"));
     engine.tools = Arc::new(registry);
     engine.config.skills = Some(loader);
-    engine.config.context_tokens = 10000;
+    engine.config.model_limits.global_context_window = Some(3000);
     engine.config.max_output_tokens = 100;
+    engine.config.context_headroom = huginn_core::budget::HeadroomPolicy::Tokens(1024);
     let mut session = Session::new(workspace.path().into());
     let result = engine
         .run(

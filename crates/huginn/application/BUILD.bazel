@@ -45,6 +45,15 @@ rust_test(
 )
 
 rust_test(
+    name = "context_budget_loop",
+    crate_name = "context_budget_loop",
+    srcs = ["tests/context_budget_loop.rs"],
+    edition = crate_edition(),
+    deps = [":huginn_application", "//crates/huginn/core:huginn_core"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "contracts",
     crate_name = "contracts",
     srcs = ['tests/contracts.rs'],

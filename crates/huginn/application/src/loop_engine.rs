@@ -35,11 +35,10 @@ pub struct LoopConfig {
     /// Bounded repeats of a retryable inference failure. Effects are never retried.
     pub max_model_retries: u32,
     pub max_iterations: usize,
-    pub context_tokens: usize,
     pub max_output_tokens: u32,
-    /// Per-model limits policy (ADR-0024). Not yet consulted by the loop.
+    /// Per-model limits policy (ADR-0024).
     pub model_limits: crate::model_limits::ModelLimitsPolicy,
-    /// Headroom kept below the window (ADR-0024 D3). Not yet consulted by the loop.
+    /// Headroom kept below the window (ADR-0024 D3).
     pub context_headroom: huginn_core::budget::HeadroomPolicy,
 }
 impl Default for LoopConfig {
@@ -53,7 +52,6 @@ impl Default for LoopConfig {
             max_turn_tokens: None,
             max_model_retries: 0,
             max_iterations: 20,
-            context_tokens: 32768,
             max_output_tokens: 4096,
             model_limits: Default::default(),
             context_headroom: huginn_core::budget::HeadroomPolicy::Default,
@@ -95,6 +93,33 @@ pub(crate) async fn skill_commands(
 /// The output budget for a request: the configured limit, capped by what the turn has
 /// left. Without a turn budget it is just the configured limit.
 impl LoopExecution<'_> {
+    fn context_budget(
+        &self,
+        model: &dyn ModelProvider,
+    ) -> Result<huginn_core::budget::ContextBudget> {
+        let attribution = model.attribution();
+        let model_name = attribution.as_ref().map_or_else(
+            || "unknown model".to_owned(),
+            |attribution| attribution.label(),
+        );
+        let limits = self
+            .config
+            .model_limits
+            .resolve(attribution.as_ref(), model.model_limits());
+        huginn_core::budget::ContextBudget::resolve(
+            &limits,
+            self.config.max_output_tokens,
+            self.config.context_headroom,
+        )
+        .map_err(|error| {
+            AgentError::Model(format!("invalid context limits for {model_name}: {error}"))
+        })
+    }
+
+    fn estimated_tokens(bytes: usize) -> usize {
+        huginn_core::budget::estimate_tokens_from_bytes(bytes)
+    }
+
     fn remaining_output_tokens(&self, spent: u64) -> u32 {
         self.config
             .max_turn_tokens
@@ -654,14 +679,13 @@ impl<'a> LoopExecution<'a> {
                 "active-turn context boundary is invalid".into(),
             ));
         }
-        // Serialized byte count is a deliberately conservative token upper estimate.
-        // Keep output reservation separate; never silently truncate a tool pair.
+        let budget = self.context_budget(model)?;
         let include_report = self.config.context_report_observer.is_some();
         let mut composition = Self::assemble_context(session, pinned, tools, include_report)?;
-        let size = serde_json::to_vec(&composition.messages)?.len()
-            + tool_bytes
-            + self.config.max_output_tokens as usize;
-        if size < self.config.context_tokens * 4 / 5 {
+        let used =
+            Self::estimated_tokens(serde_json::to_vec(&composition.messages)?.len() + tool_bytes);
+        // ADR-0024 D3: compact when estimated input reaches the model's input budget.
+        if used < budget.input_budget as usize {
             return Ok(composition);
         }
         let complete_turns = complete_turn_ends(
@@ -693,12 +717,10 @@ impl<'a> LoopExecution<'a> {
             .await?;
             composition = Self::assemble_context(session, pinned, tools, include_report)?;
         }
-        if serde_json::to_vec(&composition.messages)?.len()
-            + tool_bytes
-            + self.config.max_output_tokens as usize
-            > self.config.context_tokens
-        {
-            return Err(AgentError::Model("context cannot fit safely; shorten the request/tool output, start a new session, or increase context_tokens".into()));
+        let used =
+            Self::estimated_tokens(serde_json::to_vec(&composition.messages)?.len() + tool_bytes);
+        if used + budget.output_reserve as usize > budget.window as usize {
+            return Err(AgentError::Model("context cannot fit safely; shorten the request/tool output, start a new session, or increase context_tokens or set [model_limits]".into()));
         }
         Ok(composition)
     }
@@ -726,6 +748,7 @@ impl<'a> LoopExecution<'a> {
                 "active-turn context boundary is invalid".into(),
             ));
         }
+        let budget = self.context_budget(model)?;
         if !session.has_valid_tool_call_pairs() {
             return Err(AgentError::Model(
                 "tool history is not safe to compact".into(),
@@ -778,10 +801,14 @@ impl<'a> LoopExecution<'a> {
             tools,
             self.config.context_report_observer.is_some(),
         )?;
-        let size = serde_json::to_vec(&composition.messages)?.len()
-            + tool_bytes
-            + self.remaining_output_tokens(*spent) as usize;
-        if size > self.config.context_tokens {
+        let used =
+            Self::estimated_tokens(serde_json::to_vec(&composition.messages)?.len() + tool_bytes);
+        if used
+            + self
+                .remaining_output_tokens(*spent)
+                .min(budget.output_reserve) as usize
+            > budget.window as usize
+        {
             return Err(AgentError::Model(
                 "context still exceeds the configured limit after one compaction".into(),
             ));
@@ -800,6 +827,7 @@ impl<'a> LoopExecution<'a> {
         step: StepId,
         spent: Option<&mut u64>,
     ) -> Result<()> {
+        let budget = self.context_budget(model)?;
         let mut history_messages = session.messages[session.summary_through..through].to_vec();
         for message in &mut history_messages {
             message.content = message.persistence_content();
@@ -825,10 +853,11 @@ impl<'a> LoopExecution<'a> {
             tools: vec![],
             max_tokens: 1024,
         };
-        if serde_json::to_vec(&summary_request.messages)?.len() + 1024 > self.config.context_tokens
+        if Self::estimated_tokens(serde_json::to_vec(&summary_request.messages)?.len()) + 1024
+            > (budget.window - budget.headroom) as usize
         {
             return Err(AgentError::Model(
-                "history exceeds compaction budget; start a new session or increase context_tokens"
+                "history exceeds compaction budget; start a new session or increase context_tokens or set [model_limits]"
                     .into(),
             ));
         }
@@ -1491,12 +1520,15 @@ impl<'a> LoopExecution<'a> {
         spent: &mut u64,
         turn: huginn_core::TurnId,
     ) -> Result<Message> {
+        let budget = self.context_budget(model)?;
         let mut attempt = 0_u32;
         loop {
             let request = ModelRequest {
                 messages: context.to_vec(),
                 tools: tools.to_vec(),
-                max_tokens: self.remaining_output_tokens(*spent),
+                max_tokens: self
+                    .remaining_output_tokens(*spent)
+                    .min(budget.output_reserve),
             };
             self.observe_context_report(report);
             let mut unreported_output = false;
