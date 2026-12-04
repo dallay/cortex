@@ -76,12 +76,12 @@ impl SqliteSessions {
                 "session database has an invalid version".into(),
             ));
         }
-        if version > 2 {
+        if version > 3 {
             return Err(AgentError::Session(
                 "session database is from a newer version".into(),
             ));
         }
-        connection.execute_batch("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); PRAGMA user_version=2; COMMIT;")
+        connection.execute_batch("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); PRAGMA user_version=3; COMMIT;")
             .map_err(db_error)?;
         Ok(Self {
             connection: Mutex::new(connection),
@@ -555,14 +555,7 @@ impl SessionStore for SqliteSessions {
             .map_err(db_error)?;
         drop(connection);
         let session: Session = serde_json::from_str(&data)?;
-        if session.id != id
-            || session.summary_through > session.messages.len()
-            || (session.summary_through > 0 && session.summary.is_none())
-            || session
-                .messages
-                .get(session.summary_through)
-                .is_some_and(|m| m.role != huginn_core::Role::User)
-        {
+        if session.id != id || !session.has_valid_summary_boundary() {
             return Err(AgentError::Session(
                 "invalid session history or summary boundary".into(),
             ));

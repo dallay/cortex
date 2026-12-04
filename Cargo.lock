@@ -2366,6 +2366,7 @@ dependencies = [
  "futures",
  "huginn-core",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "uuid",
 ]
@@ -2380,6 +2381,7 @@ dependencies = [
  "huginn-core",
  "huginn-reference-extension",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tokio-util",

@@ -594,6 +594,7 @@ async fn main() -> anyhow::Result<()> {
         hooks: None,
         inference_hooks: None,
         steering: None,
+        context_report_observer: None,
         max_turn_tokens: None,
         // One transient inference failure is worth repeating; effects never are.
         max_model_retries: 1,
