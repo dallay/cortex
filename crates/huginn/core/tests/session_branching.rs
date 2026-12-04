@@ -1,4 +1,6 @@
-use huginn_core::{Event, Message, Role, Session, StepId, ToolCall, TurnId};
+use huginn_core::{
+    ContextCheckpointLineage, Event, Message, Role, Session, StepId, ToolCall, TurnId,
+};
 use serde_json::json;
 
 fn complete_session() -> Session {
@@ -9,6 +11,40 @@ fn complete_session() -> Session {
         Message::text(Role::Assistant, "answer"),
     ];
     session
+}
+
+fn session_with_checkpoint(covered_through: usize) -> Session {
+    let mut session = Session::new("/workspace".into());
+    session.turn_seq = 2;
+    session.messages = vec![
+        Message::text(Role::User, "first question"),
+        Message::text(Role::Assistant, "first answer"),
+        Message::text(Role::User, "second question"),
+        Message::text(Role::Assistant, "second answer"),
+    ];
+    session.events = vec![
+        Event::TurnStarted {
+            session_id: session.id.clone(),
+            turn: TurnId(1),
+        },
+        Event::TurnFinished { turn: TurnId(1) },
+        Event::TurnStarted {
+            session_id: session.id.clone(),
+            turn: TurnId(2),
+        },
+        Event::TurnFinished { turn: TurnId(2) },
+    ];
+    let mut value = serde_json::to_value(session).unwrap();
+    value["context_checkpoint"] = json!({
+        "summary": "recorded summary",
+        "covered_through": covered_through,
+        "checkpoint_id": "checkpoint-2",
+        "source_session_id": "source-session",
+        "source_from": 0,
+        "source_through": covered_through,
+        "source_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    });
+    serde_json::from_value(value).unwrap()
 }
 
 #[test]
@@ -219,6 +255,53 @@ fn fork_at_completed_turn_cuts_later_messages_events_and_summary() {
         serde_json::to_value(&source.events[..4]).unwrap()
     );
     assert_eq!(serde_json::to_value(source).unwrap(), source_before);
+}
+
+#[test]
+fn fork_cuts_keep_only_checkpoints_covered_by_the_selected_history() {
+    let retained = session_with_checkpoint(2).fork_completed_turn(1).unwrap();
+    let retained = serde_json::to_value(retained).unwrap();
+    assert_eq!(retained["context_checkpoint"]["covered_through"], 2);
+    assert_eq!(
+        retained["context_checkpoint"]["checkpoint_id"],
+        "checkpoint-2"
+    );
+
+    let cut = session_with_checkpoint(4).fork_completed_turn(1).unwrap();
+    let cut = serde_json::to_value(cut).unwrap();
+    assert!(cut.get("context_checkpoint").is_none());
+}
+
+#[test]
+fn invalid_checkpoint_lineage_cannot_be_serialized() {
+    let mut session = Session::new("/workspace".into());
+    session.messages = vec![
+        Message::text(Role::User, "covered"),
+        Message::text(Role::User, "current"),
+    ];
+    session.summary = Some("summary".into());
+    session.summary_through = 1;
+    session.context_checkpoint_lineage = Some(ContextCheckpointLineage {
+        checkpoint_id: Some("checkpoint-1".into()),
+        parent_checkpoint_id: None,
+        source_session_id: Some(session.id.clone()),
+        source_from: Some(0),
+        source_through: Some(2),
+        source_digest: Some(format!("sha256:{}", "0".repeat(64))),
+    });
+
+    assert!(serde_json::to_value(session).is_err());
+}
+
+#[test]
+fn session_without_checkpoint_can_persist_partial_interrupted_history() {
+    let mut session = Session::new("/workspace".into());
+    session.interrupted = true;
+    session
+        .messages
+        .push(Message::text(Role::Assistant, "unfinished tool-call turn"));
+
+    assert!(serde_json::to_value(session).is_ok());
 }
 
 #[test]

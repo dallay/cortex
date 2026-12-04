@@ -12,6 +12,11 @@ use futures::{stream::BoxStream, StreamExt};
 use huginn_application::{composition, loop_engine::LoopConfig};
 use huginn_core::{
     agent_loop_id,
+    context::{
+        ContextAuthorityClass, ContextCategory, ContextContribution, ContextContributionState,
+        ContextExclusionReason, ContextInclusionReason, ContextOrigin, ContextReport,
+        ContextRequestKind,
+    },
     hooks::{
         inference_hooks_id, tool_hooks_id, InferenceHook, InferenceHooks, InferenceHooksService,
         InferenceVerdict, ToolHook, ToolHooks, ToolHooksService,
@@ -34,6 +39,63 @@ use std::{
     },
     time::Duration,
 };
+
+/// A report fixture that covers included and excluded contributions.
+pub struct ContextReportFixture;
+
+impl ContextReportFixture {
+    pub fn valid() -> ContextReport {
+        ContextReport::new(
+            ContextRequestKind::Turn,
+            vec![
+                ContextContribution {
+                    category: ContextCategory::HostPolicy,
+                    origin: ContextOrigin::HostPolicy,
+                    authority: ContextAuthorityClass::HostPolicy,
+                    content_hash: format!("sha256:{}", "a".repeat(64)),
+                    state: ContextContributionState::Included {
+                        reason: ContextInclusionReason::RequiredHostPolicy,
+                    },
+                    estimated_tokens: 4,
+                },
+                ContextContribution {
+                    category: ContextCategory::ConversationMessage,
+                    origin: ContextOrigin::SessionMessage { index: 0 },
+                    authority: ContextAuthorityClass::ContextualData,
+                    content_hash:
+                        "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                            .into(),
+                    state: ContextContributionState::Excluded {
+                        reason: ContextExclusionReason::CoveredByCheckpoint,
+                    },
+                    estimated_tokens: 0,
+                },
+            ],
+        )
+    }
+}
+
+/// Checks the stable, client-neutral report contract without inspecting source content.
+pub fn assert_context_report_conforms(report: &ContextReport) -> std::result::Result<(), String> {
+    if report.estimator_id.trim().is_empty() || report.estimator_version == 0 {
+        return Err("context report must identify its estimator and version".into());
+    }
+    for contribution in &report.contributions {
+        let Some(digest) = contribution.content_hash.strip_prefix("sha256:") else {
+            return Err("context contribution must use a SHA-256 content hash".into());
+        };
+        if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err("context contribution has an invalid SHA-256 content hash".into());
+        }
+    }
+    let expected = ContextReport::new(report.request_kind, report.contributions.clone());
+    if expected.category_estimates != report.category_estimates
+        || expected.estimated_tokens != report.estimated_tokens
+    {
+        return Err("context report category estimates do not match its contributions".into());
+    }
+    Ok(())
+}
 
 /// One scripted model response.
 #[derive(Clone)]

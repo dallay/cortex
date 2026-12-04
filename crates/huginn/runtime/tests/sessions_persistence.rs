@@ -1,7 +1,7 @@
 #[path = "support/session_storage.rs"]
 mod session_storage;
 
-use huginn_core::{Message, Role, Session, SessionStore};
+use huginn_core::{ContextCheckpointLineage, Message, Role, Session, SessionStore};
 use huginn_runtime::sessions::SqliteSessions;
 
 fn private_tempdir() -> tempfile::TempDir {
@@ -308,7 +308,171 @@ async fn version_one_database_migrates_and_loads_sessions_without_branch_metadat
     let version: i64 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn version_one_and_two_records_rewrite_legacy_summaries_as_unprovenanced_checkpoints() {
+    for version in [1, 2] {
+        let directory = private_tempdir();
+        let database = directory.path().join("sessions.db");
+        let session_id = Session::new(directory.path().to_path_buf()).id;
+        let legacy_data = serde_json::json!({
+            "id": session_id.clone(),
+            "workspace": directory.path().to_string_lossy(),
+            "messages": [
+                {"role": "user", "content": "covered"},
+                {"role": "user", "content": "current"}
+            ],
+            "events": [],
+            "summary": "legacy summary",
+            "summary_through": 1,
+            "interrupted": false
+        })
+        .to_string();
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);",
+            )
+            .unwrap();
+        connection
+            .pragma_update(None, "user_version", version)
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO sessions(id, data) VALUES (?1, ?2)",
+                rusqlite::params![session_id, legacy_data],
+            )
+            .unwrap();
+        drop(connection);
+
+        let store = SqliteSessions::open(&database).unwrap();
+        let loaded = store.load(&session_id).await.unwrap();
+        assert_eq!(loaded.summary.as_deref(), Some("legacy summary"));
+        assert_eq!(loaded.summary_through, 1);
+        store.save(&loaded).await.unwrap();
+        drop(store);
+
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        let persisted: String = connection
+            .query_row(
+                "SELECT data FROM sessions WHERE id=?1",
+                [&session_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let persisted: serde_json::Value = serde_json::from_str(&persisted).unwrap();
+        assert_eq!(persisted["context_checkpoint"]["summary"], "legacy summary");
+        assert_eq!(persisted["context_checkpoint"]["covered_through"], 1);
+        assert!(persisted.get("summary").is_none());
+        assert!(persisted.get("summary_through").is_none());
+        for field in [
+            "checkpoint_id",
+            "parent_checkpoint_id",
+            "source_session_id",
+            "source_from",
+            "source_through",
+            "source_digest",
+        ] {
+            assert!(persisted["context_checkpoint"].get(field).is_none());
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn load_rejects_checkpoint_lineage_that_disagrees_with_its_exclusive_boundary() {
+    let directory = private_tempdir();
+    let mut session = Session::new(directory.path().to_path_buf());
+    session.messages = vec![
+        Message::text(Role::User, "covered"),
+        Message::text(Role::User, "current"),
+    ];
+    session.summary = Some("summary".into());
+    session.summary_through = 1;
+    session.context_checkpoint_lineage = Some(ContextCheckpointLineage {
+        checkpoint_id: Some("checkpoint-1".into()),
+        parent_checkpoint_id: None,
+        source_session_id: Some(session.id.clone()),
+        source_from: Some(0),
+        source_through: Some(1),
+        source_digest: Some(format!("sha256:{}", "0".repeat(64))),
+    });
+    let database = directory.path().join("sessions.db");
+    let store = SqliteSessions::open(&database).unwrap();
+    store.save(&session).await.unwrap();
+    drop(store);
+
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    let data: String = connection
+        .query_row(
+            "SELECT data FROM sessions WHERE id=?1",
+            [&session.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut data: serde_json::Value = serde_json::from_str(&data).unwrap();
+    data["context_checkpoint"]["source_through"] = serde_json::json!(2);
+    connection
+        .execute(
+            "UPDATE sessions SET data=?1 WHERE id=?2",
+            rusqlite::params![serde_json::to_string(&data).unwrap(), session.id.clone()],
+        )
+        .unwrap();
+    drop(connection);
+
+    let store = SqliteSessions::open(&database).unwrap();
+    assert!(store.load(&session.id).await.is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn version_three_round_trips_the_single_active_checkpoint_and_its_lineage() {
+    let directory = private_tempdir();
+    let database = directory.path().join("sessions.db");
+    let mut session = Session::new(directory.path().to_path_buf());
+    session.messages = vec![
+        Message::text(Role::User, "covered"),
+        Message::text(Role::User, "current"),
+    ];
+    session.summary = Some("active summary".into());
+    session.summary_through = 1;
+    session.context_checkpoint_lineage = Some(ContextCheckpointLineage {
+        checkpoint_id: Some("checkpoint-current".into()),
+        parent_checkpoint_id: Some("checkpoint-parent".into()),
+        source_session_id: Some(session.id.clone()),
+        source_from: Some(0),
+        source_through: Some(1),
+        source_digest: Some(format!("sha256:{}", "a".repeat(64))),
+    });
+    let store = SqliteSessions::open(&database).unwrap();
+    store.save(&session).await.unwrap();
+    let recovered = store.load(&session.id).await.unwrap();
+    assert_eq!(recovered.summary.as_deref(), Some("active summary"));
+    assert_eq!(recovered.summary_through, 1);
+    assert_eq!(
+        recovered.context_checkpoint_lineage,
+        session.context_checkpoint_lineage
+    );
+
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    let data: String = connection
+        .query_row(
+            "SELECT data FROM sessions WHERE id=?1",
+            [&session.id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let data: serde_json::Value = serde_json::from_str(&data).unwrap();
+    assert_eq!(data["context_checkpoint"]["covered_through"], 1);
+    assert_eq!(
+        data["context_checkpoint"]["parent_checkpoint_id"],
+        "checkpoint-parent"
+    );
+    assert!(data.get("summary").is_none());
+    assert!(data.get("summary_through").is_none());
 }
 
 #[cfg(unix)]
@@ -317,7 +481,7 @@ fn future_session_database_versions_are_rejected() {
     let directory = private_tempdir();
     let database = directory.path().join("sessions.db");
     let connection = rusqlite::Connection::open(&database).unwrap();
-    connection.pragma_update(None, "user_version", 3).unwrap();
+    connection.pragma_update(None, "user_version", 4).unwrap();
     drop(connection);
 
     let error = SqliteSessions::open(&database).err().unwrap();

@@ -17,6 +17,7 @@ tempfile.workspace = true
 
 [dev-dependencies]
 huginn-reference-extension = { path = "../reference-extension" }
+sha2.workspace = true
 
 [lints]
 workspace = true

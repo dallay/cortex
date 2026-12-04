@@ -94,3 +94,7 @@ adversarial fixtures, denied-effect tests and the agent-loop conformance suite
 Not decided here, and left to later #446 slices: the exact message role per
 provider, instruction precedence and nested or global discovery (S5), provenance
 contracts (S1), and the strategy extension API (S4).
+
+The S1 projection and checkpoint persistence model is resolved by
+[ADR-0023](0023-context-projection-and-checkpoint-model.md); ADR-0022 continues to
+govern authority, trust and model-facing framing.
