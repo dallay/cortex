@@ -34,18 +34,18 @@ toml.workspace = true
 tokio.workspace = true
 tokio-util = { version = "0.7", features = ["rt"] }
 reqwest = { workspace = true, features = ["stream"] }
-regex = "=1.13.1"
+regex = "=1.13.2"
 globset = "0.4"
 bytes = "1"
 ring = "0.17.14"
 libc = "0.2"
 rusqlite.workspace = true
 uuid.workspace = true
-rmcp = { version = "=3.9.0", default-features = false, features = ["client", "transport-child-process"] }
+rmcp = { version = "=3.11.0", default-features = false, features = ["client", "transport-child-process"] }
 similar = "3"
 fs2 = "0.4"
 process-wrap = { version = "10", features = ["tokio1", "process-group", "kill-on-drop"] }
-wasmtime = { version = "=50.0.2", optional = true, default-features = false, features = ["anyhow", "async", "component-model", "cranelift", "runtime", "std"] }
+wasmtime = { version = "=50.0.3", optional = true, default-features = false, features = ["anyhow", "async", "component-model", "cranelift", "runtime", "std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring-core = "=1.0.1"
@@ -57,7 +57,7 @@ rustix = { version = "1", features = ["process"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring-core = "=1.0.1"
 # Keep the keyring store on the workspace-patched CSPRNG implementation.
-dbus-secret-service = "=4.1.0"
+dbus-secret-service = "=4.2.0"
 dbus-secret-service-keyring-store = { version = "=1.0.1", default-features = false, features = ["crypto-rust"] }
 
 [[test]]
@@ -85,7 +85,7 @@ axum.workspace = true
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
 rcgen = "=0.14.10"
 muninn-mcp = { path = "../../muninn/mcp" }
-rmcp = { version = "=3.9.0", default-features = false, features = ["client", "transport-async-rw"] }
+rmcp = { version = "=3.11.0", default-features = false, features = ["client", "transport-async-rw"] }
 
 [lints]
 workspace = true
