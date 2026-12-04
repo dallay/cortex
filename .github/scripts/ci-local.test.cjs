@@ -62,7 +62,7 @@ describe('local CI contract', () => {
         'the workflow must declare a line coverage threshold');
     assert.equal(localThreshold[1], workflowThreshold[1],
         'the Rust coverage thresholds must match');
-    assert.match(workflow, /vitest run --coverage/);
+    assert.match(workflow, /vitest run .*--coverage/);
   });
 
   it('runs blocking local security gates and does not hide audit failures',
