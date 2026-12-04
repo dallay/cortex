@@ -75,6 +75,14 @@ For test selection and manual smoke checks by product, see the [Rook](developmen
 
 ## Pre-PR validation
 
+GitHub Actions runs the complete main and weekly suites. A PR can use the
+affected-package Nextest filter once the repository variable `CI_RUST_AFFECTED`
+is set to `true`. Leave it unset during the validation period. Compare eligible
+PRs against full workspace runs before enabling it. An invalid or ambiguous
+package plan runs the full Nextest suite. Cargo still builds the workspace with
+its existing features, and doctests and the specialized suites keep their
+existing validation.
+
 `just ci` is the complete local pull-request validation sequence. It runs the configured gates in order and stops at the first failure. The sequence includes dependency installation checks, CI contract tests, doctor and issue-labeler tests, dashboard build and lint, Markdown and skills validation, Rust formatting and Clippy, the Huginn architecture guard, workspace checks and tests, documentation, dependency audits, security scans, coverage, and E2E.
 
 ```bash

@@ -78,9 +78,14 @@ fi
 # Cleanup any existing container
 cleanup
 
-log_info "Building Docker image..."
 cd "$REPO_ROOT"
-docker build -f Dockerfile.dev -t rook:e2e-api-keys . 2>&1 | tail -5
+if [ "${E2E_USE_PREBUILT_IMAGE:-0}" = "1" ]; then
+    log_info "Using prebuilt Docker image..."
+    docker image inspect rook:e2e-api-keys >/dev/null
+else
+    log_info "Building Docker image..."
+    docker build -f Dockerfile.dev -t rook:e2e-api-keys . 2>&1 | tail -5
+fi
 
 log_info "Starting rook container..."
 docker run -d \

@@ -230,7 +230,7 @@ describe('Bazel advisory workflow contract', () => {
       });
 });
 
-describe('affected crate shadow resolver', () => {
+describe('affected crate resolver', () => {
   it('reports documentation-only changes without selecting Rust crates', () => {
     const result = resolve(
         ['docs/README.md', 'README.md', '.agents/rpi/plan/tasks/example.md']);
@@ -284,6 +284,24 @@ describe('affected crate shadow resolver', () => {
         ['build-consumer', 'dev-consumer']);
     assert.deepEqual(resolve(['crates/leaf/Cargo.toml']).packages,
         ['workspace']);
+  });
+
+  it('retains workspace dependents reached through non-member packages', () => {
+    const fixture = structuredClone(metadata);
+    const external = fixture.packages.find((pkg) => pkg.name === 'external');
+    const leaf = fixture.packages.find((pkg) => pkg.name === 'leaf');
+    const isolated = fixture.packages.find((pkg) => pkg.name === 'isolated');
+    fixture.resolve.nodes.find((node) => node.id === external.id).deps.push(
+        {pkg: leaf.id, dep_kinds: [{kind: null}]});
+    fixture.resolve.nodes.find((node) => node.id === isolated.id).deps.push(
+        {pkg: external.id, dep_kinds: [{kind: null}]});
+    assert.ok(resolve(['crates/leaf/src/lib.rs'], fixture).packages.includes('isolated'));
+  });
+
+  it('falls back when a workspace member resolves outside the repository', () => {
+    const fixture = structuredClone(metadata);
+    fixture.packages.find((pkg) => pkg.name === 'isolated').manifest_path = '/external/Cargo.toml';
+    assert.equal(resolve(['crates/leaf/src/lib.rs'], fixture).mode, 'workspace');
   });
 
   it('falls back for global paths, unmapped files, and ambiguous paths', () => {
@@ -344,7 +362,8 @@ describe('affected crate shadow resolver', () => {
   it('validates metadata structure and retains non-src package ownership',
       () => {
         assert.equal(parseMetadata(metadata).members.size, 5);
-        const result = resolve(['crates/leaf/build.rs']);
+        assert.equal(resolve(['crates/leaf/build.rs']).mode, 'workspace');
+        const result = resolve(['crates/leaf/fixtures/data.json']);
         assert.equal(result.mode, 'packages');
       });
 });
@@ -356,14 +375,14 @@ describe('affected crate executable contract', () => {
   it('writes workspace fallback for an initial push with an invalid base',
       () => {
         const result = runScript({head: validHead});
-        assert.equal(result.output, 'mode=workspace\n');
+        assert.equal(result.output, 'mode=workspace\npackages=["workspace"]\nunclassified_paths=true\n');
         assert.match(result.stdout, /\*\*Mode:\*\* workspace/);
       });
 
   it('writes workspace fallback for workflow_dispatch with an invalid head',
       () => {
         const result = runScript({base: validBase});
-        assert.equal(result.output, 'mode=workspace\n');
+        assert.equal(result.output, 'mode=workspace\npackages=["workspace"]\nunclassified_paths=true\n');
       });
 
   it('classifies a synthetic package diff using the real BASE and HEAD environment contract',
@@ -375,7 +394,7 @@ describe('affected crate executable contract', () => {
           cargo: `printf '%s' '${JSON.stringify(
               metadata)}' | sed "s|/repo|$PWD|g"`,
         });
-        assert.equal(result.output, 'mode=packages\n');
+        assert.equal(result.output, 'mode=packages\npackages=["isolated"]\nunclassified_paths=false\n');
         assert.match(result.stdout, /\*\*Mode:\*\* packages/);
         assert.match(result.stdout, /\*\*Plan:\*\* isolated/);
       });
@@ -383,7 +402,7 @@ describe('affected crate executable contract', () => {
   it('never classifies a git diff failure as docs-only', () => {
     const result = runScript(
         {base: validBase, head: validHead, git: 'echo failed >&2; exit 1'});
-    assert.equal(result.output, 'mode=workspace\n');
+    assert.equal(result.output, 'mode=workspace\npackages=["workspace"]\nunclassified_paths=true\n');
     assert.doesNotMatch(result.stdout, /\*\*Mode:\*\* docs-only/);
   });
 
@@ -394,7 +413,7 @@ describe('affected crate executable contract', () => {
       git: 'printf "M\\0crates/leaf/src/lib.rs\\0"',
       cargo: 'echo metadata failed >&2; exit 1',
     });
-    assert.equal(result.output, 'mode=workspace\n');
+    assert.equal(result.output, 'mode=workspace\npackages=["workspace"]\nunclassified_paths=false\n');
     assert.doesNotMatch(result.stdout, /\*\*Mode:\*\* docs-only/);
   });
 
@@ -404,8 +423,17 @@ describe('affected crate executable contract', () => {
       head: validHead,
       git: 'printf "M\\0docs/README.md\\0"',
     });
-    assert.equal(result.output, 'mode=docs-only\n');
+    assert.equal(result.output, 'mode=docs-only\npackages=[]\nunclassified_paths=false\n');
     assert.match(result.stdout, /\*\*Mode:\*\* docs-only/);
+  });
+
+  it('falls back when a routed change is mixed with an unclassified path', () => {
+    const result = runScript({
+      base: validBase, head: validHead,
+      git: 'printf "M\\0crates/leaf/src/lib.rs\\0M\\0unknown.file\\0"',
+      cargo: 'exit 1',
+    });
+    assert.match(result.output, /unclassified_paths=true/);
   });
 
   it('does not emit docs-only for non-documentation or malformed diff output',
@@ -416,7 +444,7 @@ describe('affected crate executable contract', () => {
         ]) {
           const result = runScript(
               {base: validBase, head: validHead, git, cargo: 'exit 1'});
-          assert.equal(result.output, 'mode=workspace\n');
+          assert.match(result.output, /^mode=workspace\npackages=\["workspace"\]/);
           assert.doesNotMatch(result.stdout, /\*\*Mode:\*\* docs-only/);
         }
       });

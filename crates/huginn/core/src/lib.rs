@@ -2,6 +2,7 @@
 mod admission;
 pub use admission::SessionOperation;
 pub mod connections;
+pub mod context;
 pub mod kernel;
 pub mod providers;
 pub use kernel::{ServiceHandle, ServiceLease, ServiceSlotHandle};
@@ -819,10 +820,59 @@ pub trait ToolRegistry: Send + Sync {
     fn get(&self, name: &str) -> Option<Arc<dyn Tool>>;
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextCheckpointLineage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_checkpoint_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_from: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_through: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_digest: Option<String>,
+}
+
+impl ContextCheckpointLineage {
+    fn is_valid_for(&self, through: usize) -> bool {
+        let (
+            Some(checkpoint_id),
+            Some(source_session_id),
+            Some(source_from),
+            Some(source_through),
+            Some(source_digest),
+        ) = (
+            self.checkpoint_id.as_deref(),
+            self.source_session_id.as_deref(),
+            self.source_from,
+            self.source_through,
+            self.source_digest.as_deref(),
+        )
+        else {
+            return false;
+        };
+        let Some(digest) = source_digest.strip_prefix("sha256:") else {
+            return false;
+        };
+        !checkpoint_id.is_empty()
+            && self
+                .parent_checkpoint_id
+                .as_deref()
+                .is_none_or(|parent| !parent.is_empty())
+            && !source_session_id.is_empty()
+            && source_from < source_through
+            && source_through == through
+            && digest.len() == 64
+            && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct Session {
     /// Versioned catalog snapshot metadata, never skill bodies or permission grants.
-    #[serde(default)]
     pub skill_catalog_fingerprint: Option<String>,
     pub id: String,
     pub workspace: PathBuf,
@@ -830,19 +880,204 @@ pub struct Session {
     pub events: Vec<Event>,
     pub summary: Option<String>,
     pub summary_through: usize,
+    /// Optional lineage for the active context checkpoint.
+    pub context_checkpoint_lineage: Option<ContextCheckpointLineage>,
     /// A persisted unfinished turn is recovered, never automatically replayed.
     pub interrupted: bool,
     /// Monotonic turn allocator. Zero on sessions written before turn identity.
-    #[serde(default)]
     pub turn_seq: u64,
     /// Parent session for a branch. Missing on sessions written before branching.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
     /// One-based completed-turn ordinal represented by this branch's starting snapshot.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_at_turn: Option<u64>,
 }
+
+#[derive(Serialize)]
+struct SessionCheckpointV3<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checkpoint_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_checkpoint_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_session_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_from: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_through: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_digest: Option<&'a str>,
+    summary: &'a str,
+    covered_through: usize,
+}
+
+#[derive(Serialize)]
+struct SessionV3<'a> {
+    skill_catalog_fingerprint: &'a Option<String>,
+    id: &'a str,
+    workspace: &'a PathBuf,
+    messages: &'a [Message],
+    events: &'a [Event],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    context_checkpoint: Option<SessionCheckpointV3<'a>>,
+    interrupted: bool,
+    turn_seq: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    forked_at_turn: Option<u64>,
+}
+
+impl Serialize for Session {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        if !self.has_valid_summary_boundary() {
+            return Err(serde::ser::Error::custom(
+                "session contains an invalid active context checkpoint",
+            ));
+        }
+        let checkpoint = self.summary.as_deref().map(|summary| {
+            let lineage = self.context_checkpoint_lineage.as_ref();
+            SessionCheckpointV3 {
+                checkpoint_id: lineage.and_then(|value| value.checkpoint_id.as_deref()),
+                parent_checkpoint_id: lineage
+                    .and_then(|value| value.parent_checkpoint_id.as_deref()),
+                source_session_id: lineage.and_then(|value| value.source_session_id.as_deref()),
+                source_from: lineage.and_then(|value| value.source_from),
+                source_through: lineage.and_then(|value| value.source_through),
+                source_digest: lineage.and_then(|value| value.source_digest.as_deref()),
+                summary,
+                covered_through: self.summary_through,
+            }
+        });
+        SessionV3 {
+            skill_catalog_fingerprint: &self.skill_catalog_fingerprint,
+            id: &self.id,
+            workspace: &self.workspace,
+            messages: &self.messages,
+            events: &self.events,
+            context_checkpoint: checkpoint,
+            interrupted: self.interrupted,
+            turn_seq: self.turn_seq,
+            parent_id: self.parent_id.as_deref(),
+            forked_at_turn: self.forked_at_turn,
+        }
+        .serialize(serializer)
+    }
+}
+
+#[derive(Deserialize)]
+struct SessionCheckpointStored {
+    summary: String,
+    covered_through: usize,
+    #[serde(default)]
+    checkpoint_id: Option<String>,
+    #[serde(default)]
+    parent_checkpoint_id: Option<String>,
+    #[serde(default)]
+    source_session_id: Option<String>,
+    #[serde(default)]
+    source_from: Option<usize>,
+    #[serde(default)]
+    source_through: Option<usize>,
+    #[serde(default)]
+    source_digest: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SessionStored {
+    #[serde(default)]
+    skill_catalog_fingerprint: Option<String>,
+    id: String,
+    workspace: PathBuf,
+    messages: Vec<Message>,
+    events: Vec<Event>,
+    #[serde(default)]
+    summary: Option<String>,
+    #[serde(default)]
+    summary_through: usize,
+    #[serde(default)]
+    context_checkpoint: Option<SessionCheckpointStored>,
+    interrupted: bool,
+    #[serde(default)]
+    turn_seq: u64,
+    #[serde(default)]
+    parent_id: Option<String>,
+    #[serde(default)]
+    forked_at_turn: Option<u64>,
+}
+
+impl<'de> Deserialize<'de> for Session {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let stored = SessionStored::deserialize(deserializer)?;
+        let (summary, summary_through, context_checkpoint_lineage) =
+            if let Some(checkpoint) = stored.context_checkpoint {
+                if stored.summary.is_some() || stored.summary_through != 0 {
+                    return Err(serde::de::Error::custom(
+                        "session contains both legacy summary and context checkpoint",
+                    ));
+                }
+                let lineage = ContextCheckpointLineage {
+                    checkpoint_id: checkpoint.checkpoint_id,
+                    parent_checkpoint_id: checkpoint.parent_checkpoint_id,
+                    source_session_id: checkpoint.source_session_id,
+                    source_from: checkpoint.source_from,
+                    source_through: checkpoint.source_through,
+                    source_digest: checkpoint.source_digest,
+                };
+                let lineage = (lineage.checkpoint_id.is_some()
+                    || lineage.parent_checkpoint_id.is_some()
+                    || lineage.source_session_id.is_some()
+                    || lineage.source_from.is_some()
+                    || lineage.source_through.is_some()
+                    || lineage.source_digest.is_some())
+                .then_some(lineage);
+                (
+                    Some(checkpoint.summary),
+                    checkpoint.covered_through,
+                    lineage,
+                )
+            } else {
+                (stored.summary, stored.summary_through, None)
+            };
+        Ok(Self {
+            skill_catalog_fingerprint: stored.skill_catalog_fingerprint,
+            id: stored.id,
+            workspace: stored.workspace,
+            messages: stored.messages,
+            events: stored.events,
+            summary,
+            summary_through,
+            context_checkpoint_lineage,
+            interrupted: stored.interrupted,
+            turn_seq: stored.turn_seq,
+            parent_id: stored.parent_id,
+            forked_at_turn: stored.forked_at_turn,
+        })
+    }
+}
+
 impl Session {
+    /// Whether the active checkpoint covers a valid exclusive message boundary.
+    pub fn has_valid_summary_boundary(&self) -> bool {
+        if self.summary.is_none() {
+            return self.summary_through == 0 && self.context_checkpoint_lineage.is_none();
+        }
+        self.summary_through <= self.messages.len()
+            && !self
+                .messages
+                .get(self.summary_through)
+                .is_some_and(|message| message.role != Role::User)
+            && self
+                .context_checkpoint_lineage
+                .as_ref()
+                .is_none_or(|lineage| lineage.is_valid_for(self.summary_through))
+    }
+
     /// Creates an independent copy of a complete session head.
     pub fn fork_completed_head(&self) -> Result<Self> {
         if self.interrupted {
@@ -862,13 +1097,7 @@ impl Session {
                 "cannot branch a session with incomplete tool-call history".into(),
             ));
         }
-        if self.summary_through > self.messages.len()
-            || (self.summary_through > 0 && self.summary.is_none())
-            || self
-                .messages
-                .get(self.summary_through)
-                .is_some_and(|message| message.role != Role::User)
-        {
+        if !self.has_valid_summary_boundary() {
             return Err(AgentError::Session(
                 "cannot branch a session with an invalid summary boundary".into(),
             ));
@@ -933,6 +1162,7 @@ impl Session {
         if branch.summary_through > message_end {
             branch.summary = None;
             branch.summary_through = 0;
+            branch.context_checkpoint_lineage = None;
         }
         if branch
             .events
@@ -1062,6 +1292,7 @@ impl Session {
             events: self.events.clone(),
             summary: self.summary.clone(),
             summary_through: self.summary_through,
+            context_checkpoint_lineage: self.context_checkpoint_lineage.clone(),
             interrupted: self.interrupted,
             turn_seq: self.turn_seq,
             parent_id: self.parent_id.clone(),
@@ -1078,6 +1309,7 @@ impl Session {
             events: vec![],
             summary: None,
             summary_through: 0,
+            context_checkpoint_lineage: None,
             interrupted: false,
             turn_seq: 0,
             parent_id: None,

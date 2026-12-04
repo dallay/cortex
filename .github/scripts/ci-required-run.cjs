@@ -15,7 +15,6 @@ const resultKeys = {
   'test-muninn-c1': 'TEST_MUNINN_C1',
   'test-frontend': 'TEST_FRONTEND',
   coverage: 'COVERAGE',
-  'coverage-frontend': 'COVERAGE_FRONTEND',
   'test-e2e': 'TEST_E2E',
   doc: 'DOC',
   audit: 'AUDIT',
@@ -31,6 +30,7 @@ const outputKeys = {
   docker: 'CHANGES_DOCKER',
   github: 'CHANGES_GITHUB',
   docs: 'CHANGES_DOCS',
+  docs_only: 'CHANGES_DOCS_ONLY',
   labeler: 'CHANGES_LABELER',
   muninn_c1: 'CHANGES_MUNINN_C1',
 };

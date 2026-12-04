@@ -6,7 +6,7 @@ const {spawnSync} = require('node:child_process');
 const {evaluateRequiredChecks} = require('./ci-required.cjs');
 
 const categories = ['backend', 'doctor', 'frontend', 'docker', 'github', 'docs',
-  'labeler', 'muninn_c1'];
+  'labeler', 'muninn_c1', 'docs_only'];
 const noChanges = Object.fromEntries(categories.map((key) => [key, 'false']));
 
 const successResults = {
@@ -29,7 +29,6 @@ const successResults = {
   'semgrep-pr': 'success',
   sonar: 'success',
   coverage: 'success',
-  'coverage-frontend': 'success',
   'test-muninn-c1': 'success',
   doctor: 'success',
 };
@@ -66,17 +65,17 @@ describe('required coverage checks', () => {
 
   it('fails the gate when applicable frontend coverage is missing', () => {
     const result = evaluateRequiredChecks(input({frontend: 'true'},
-        {...successResults, 'coverage-frontend': 'skipped'}));
+        {...successResults, 'test-frontend': 'skipped'}));
     assert.equal(result.ok, false);
     assert.ok(result.errors.includes(
-        'coverage-frontend: expected success, got skipped'));
+        'test-frontend: expected success, got skipped'));
   });
 
   it('accepts coverage jobs as skipped for documentation-only changes', () => {
-    const result = evaluateRequiredChecks(input({docs: 'true'}, {
+    const result = evaluateRequiredChecks(input({docs: 'true', docs_only: 'true'}, {
       ...successResults,
       coverage: 'skipped',
-      'coverage-frontend': 'skipped'
+      'test-frontend': 'skipped'
     }));
     assert.equal(result.ok, true);
   });
@@ -137,7 +136,7 @@ describe('applicable results', () => {
   }
 });
 
-describe('Sonar required in every PR', () => {
+describe('Sonar required in PRs with changes beyond documentation', () => {
   for (const changes of [{docs: 'true'}, {}]) {
     for (const identity of
         [{actor: 'developer', fork: false}, {actor: 'developer', fork: true},
@@ -168,6 +167,15 @@ describe('Sonar required in every PR', () => {
           });
     }
   }
+
+  it('allows Sonar and dashboard skips on a confirmed documentation PR', () => {
+    const candidate = input({docs: 'true', docs_only: 'true'}, {
+      ...successResults, sonar: 'skipped', 'build-dashboard': 'skipped',
+      coverage: 'skipped', 'test-frontend': 'skipped',
+    });
+    candidate.sonarTokenPresent = false;
+    assert.equal(evaluateRequiredChecks(candidate).ok, true);
+  });
 
   it('allows Sonar and dashboard skips on a documentation push', () => {
     const candidate = input({docs: 'true'},
@@ -213,7 +221,6 @@ describe('category contract', () => {
       RESULT_TEST: 'success',
       RESULT_TEST_FRONTEND: 'success',
       RESULT_COVERAGE: 'success',
-      RESULT_COVERAGE_FRONTEND: 'success',
       RESULT_TEST_E2E: 'success',
       RESULT_DOC: 'success',
       RESULT_AUDIT: 'success',
