@@ -18,7 +18,10 @@ use huginn_core::{
 use std::{
     collections::VecDeque,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
 };
 
 struct Instructions;
@@ -130,6 +133,7 @@ impl Reports {
 struct RecordingModel {
     attribution: UsageAttribution,
     limits: ModelLimits,
+    limit_calls: Arc<AtomicUsize>,
     requests: Arc<Mutex<Vec<ModelRequest>>>,
 }
 
@@ -139,6 +143,7 @@ impl RecordingModel {
         max_output_tokens: Option<u32>,
     ) -> (Arc<Self>, Arc<Mutex<Vec<ModelRequest>>>) {
         let requests = Arc::new(Mutex::new(Vec::new()));
+        let limit_calls = Arc::new(AtomicUsize::new(0));
         let model = Arc::new(Self {
             attribution: UsageAttribution {
                 provider: Some("fixture".into()),
@@ -150,6 +155,7 @@ impl RecordingModel {
                 max_output_tokens,
                 source: ModelLimitSource::Adapter,
             },
+            limit_calls,
             requests: requests.clone(),
         });
         (model, requests)
@@ -163,6 +169,7 @@ impl ModelProvider for RecordingModel {
     }
 
     fn model_limits(&self) -> Option<ModelLimits> {
+        self.limit_calls.fetch_add(1, Ordering::SeqCst);
         Some(self.limits)
     }
 
@@ -193,6 +200,7 @@ enum UsageResponse {
 
 struct UsageModel {
     attribution: UsageAttribution,
+    connection_generation: Mutex<Option<u64>>,
     limits: ModelLimits,
     requests: Arc<Mutex<Vec<ModelRequest>>>,
     outcomes: Mutex<VecDeque<UsageResponse>>,
@@ -206,6 +214,7 @@ impl UsageModel {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let model = Arc::new(Self {
             attribution,
+            connection_generation: Mutex::new(None),
             limits: ModelLimits {
                 context_window: 8_192,
                 max_output_tokens: None,
@@ -216,12 +225,20 @@ impl UsageModel {
         });
         (model, requests)
     }
+
+    fn set_connection_generation(&self, generation: Option<u64>) {
+        *self.connection_generation.lock().unwrap() = generation;
+    }
 }
 
 #[async_trait]
 impl ModelProvider for UsageModel {
     fn attribution(&self) -> Option<UsageAttribution> {
         Some(self.attribution.clone())
+    }
+
+    fn connection_generation(&self) -> Option<u64> {
+        *self.connection_generation.lock().unwrap()
     }
 
     fn model_limits(&self) -> Option<ModelLimits> {
@@ -637,6 +654,67 @@ async fn attached_images_count_toward_the_context_window_before_dispatch() {
 }
 
 #[tokio::test]
+async fn first_step_fit_rejection_clears_only_the_attempted_image_payload() {
+    let (model, requests) = RecordingModel::new(32_768, None);
+    let implementation = engine(model, config(4_096, 100));
+    let mut prior_image_bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    prior_image_bytes.resize(1024, 0);
+    let prior_image = ImageAttachment::from_bytes(prior_image_bytes, None).unwrap();
+    let mut session = Session::new(".".into());
+
+    implementation
+        .run_with_images(
+            &mut session,
+            "prior prompt".into(),
+            vec![prior_image],
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    let dispatched_before_rejection = requests.lock().unwrap().len();
+    assert_eq!(dispatched_before_rejection, 1);
+
+    let mut attempted_image_bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    attempted_image_bytes.resize(16 * 1024, 0);
+    let attempted_image = ImageAttachment::from_bytes(attempted_image_bytes, None).unwrap();
+    let error = implementation
+        .run_with_images(
+            &mut session,
+            "oversized image prompt".into(),
+            vec![attempted_image],
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+
+    assert!(matches!(&error, AgentError::Model(_)), "{error:?}");
+    assert_eq!(session.messages[0].content, "prior prompt");
+    assert_eq!(session.messages[0].images.len(), 1);
+    assert_eq!(session.messages[2].content, "oversized image prompt");
+    assert!(session.messages[2].images.is_empty());
+    assert_eq!(requests.lock().unwrap().len(), dispatched_before_rejection);
+
+    implementation
+        .run(
+            &mut session,
+            "continue with text only".into(),
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        requests.lock().unwrap().len(),
+        dispatched_before_rejection + 1
+    );
+}
+
+#[tokio::test]
 async fn provider_anchored_image_delta_counts_image_estimate_once() {
     let (model, requests) = UsageModel::new(
         usage_attribution("p", "c1", "m1"),
@@ -784,9 +862,14 @@ async fn oversized_tool_definition_fails_before_dispatch_with_category_and_sourc
     let AgentError::Model(message) = error else {
         panic!("expected a model fit error, got {error:?}");
     };
+    assert!(message.contains("mandatory content"), "{message}");
     assert!(message.contains("tool_definition"), "{message}");
     assert!(message.contains("source: config"), "{message}");
-    assert!(message.contains("compactable"), "{message}");
+    assert!(message.contains("compactable 0 tokens"), "{message}");
+    assert!(
+        message.contains("disable unused tools or reduce tool schemas"),
+        "{message}"
+    );
     assert!(requests.lock().unwrap().is_empty());
 }
 
@@ -923,6 +1006,28 @@ async fn context_report_budget_accounts_for_categories_reserve_and_headroom() {
 }
 
 #[tokio::test]
+async fn context_budget_is_resolved_once_per_step() {
+    let (model, requests) = RecordingModel::new(8_192, None);
+    let limit_calls = model.limit_calls.clone();
+    let implementation = engine(model, config(8_192, 100));
+    let mut session = Session::new(".".into());
+
+    implementation
+        .run(
+            &mut session,
+            "single step".into(),
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert_eq!(limit_calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn provider_usage_anchor_is_reported_and_triggers_compaction_at_budget() {
     let (model, _) = UsageModel::new(
         usage_attribution("p", "c1", "m1"),
@@ -1049,6 +1154,145 @@ async fn provider_usage_anchor_is_reported_and_triggers_compaction_at_budget() {
         .iter()
         .any(|event| matches!(event, Event::Compacted { .. })));
     assert!(session.context_usage_anchor.is_none());
+}
+
+#[tokio::test]
+async fn summary_context_budget_report_uses_exact_serialized_request_count() {
+    let (model, requests) = UsageModel::new(
+        usage_attribution("p", "c1", "m1"),
+        [
+            UsageResponse::Counted(5_950),
+            UsageResponse::Counted(5_950),
+            UsageResponse::Uncounted,
+        ],
+    );
+    let (implementation, observer) = reporting_engine(model, Arc::new(Instructions));
+    let mut session = Session::new(".".into());
+    session.summary = Some("seed checkpoint!".into());
+
+    for prompt in ["firstx".to_owned(), "second".to_owned(), "x".repeat(600)] {
+        implementation
+            .run(
+                &mut session,
+                prompt,
+                &AutoApprove,
+                &Events,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+    }
+
+    let reports = observer.snapshot();
+    let summary_report = reports
+        .iter()
+        .find(|report| report.request_kind == ContextRequestKind::Summary)
+        .expect("compaction should report its summary request");
+    let requests = requests.lock().unwrap();
+    let summary_request = requests
+        .iter()
+        .find(|request| {
+            request
+                .messages
+                .first()
+                .is_some_and(|message| message.content.starts_with("Summarize repository work"))
+        })
+        .expect("compaction should dispatch a summary request");
+    let expected_tokens = BytesDivFourCounter.count_bytes(
+        &serde_json::to_vec(&summary_request.messages).expect("summary request should serialize"),
+    );
+    assert_eq!(
+        report_accounting(summary_report),
+        ContextBudgetAccounting::Estimated {
+            estimated_tokens: expected_tokens,
+        }
+    );
+}
+
+#[tokio::test]
+async fn provider_anchored_fit_rejection_reports_anchor_and_output_reserve() {
+    let (model, requests) = UsageModel::new(
+        usage_attribution("p", "c1", "m1"),
+        [UsageResponse::Counted(8_100), UsageResponse::Uncounted],
+    );
+    let (implementation, _) = reporting_engine(model, Arc::new(Instructions));
+    let mut session = Session::new(".".into());
+
+    implementation
+        .run(
+            &mut session,
+            "first".into(),
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    let error = implementation
+        .run(
+            &mut session,
+            "second prompt".into(),
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+
+    let AgentError::Model(message) = error else {
+        panic!("expected a provider-anchored fit error, got {error:?}");
+    };
+    assert!(message.contains("provider-anchored input"), "{message}");
+    assert!(message.contains("output reserve"), "{message}");
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn provider_usage_anchor_is_rejected_when_connection_generation_changes() {
+    let (model, _) = UsageModel::new(
+        usage_attribution("p", "c1", "m1"),
+        [
+            UsageResponse::Counted(4_000),
+            UsageResponse::Counted(4_000),
+            UsageResponse::Uncounted,
+        ],
+    );
+    model.set_connection_generation(Some(1));
+    let (implementation, observer) = reporting_engine(model.clone(), Arc::new(Instructions));
+    let mut session = Session::new(".".into());
+
+    for prompt in ["first", "second"] {
+        implementation
+            .run(
+                &mut session,
+                prompt.into(),
+                &AutoApprove,
+                &Events,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+    }
+    let reports = turn_reports(&observer.snapshot());
+    assert!(matches!(
+        report_accounting(&reports[1]),
+        ContextBudgetAccounting::ProviderAnchored { .. }
+    ));
+
+    model.set_connection_generation(Some(2));
+    implementation
+        .run(
+            &mut session,
+            "third".into(),
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    let reports = turn_reports(&observer.snapshot());
+    assert_estimated(&reports[2]);
 }
 
 #[tokio::test]

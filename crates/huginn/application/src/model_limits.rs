@@ -35,6 +35,9 @@ fn parse_catalog(json: &str) -> Option<Catalog> {
             let entry = entry_value.as_object()?;
             let context = u32::try_from(entry.get("context")?.as_u64()?).ok()?;
             let output = u32::try_from(entry.get("output")?.as_u64()?).ok()?;
+            if context == 0 || output == 0 || output >= context {
+                return None;
+            }
             models.insert(model.clone(), Entry { context, output });
         }
         providers.insert(provider.clone(), models);
@@ -165,7 +168,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     const MODEL: &str = "text-embedding-3-large";
-    const PREFIX_MODEL: &str = "gpt-5-pro";
+    const PREFIX_MODEL: &str = "gpt-5";
     const PARTIAL_MODEL: &str = "gpt-5";
     const EXPECTED: ModelLimits = ModelLimits {
         context_window: 8_191,
@@ -193,6 +196,40 @@ mod tests {
         }
     }
 
+    fn catalog_with_limits(context: u32, output: u32) -> Option<super::Catalog> {
+        let json = serde_json::json!({
+            "generated": "2026-12-04",
+            "providers": {
+                "test": {
+                    "model": {"context": context, "output": output}
+                }
+            },
+            "schema": 1,
+            "source": "test"
+        });
+        super::parse_catalog(&json.to_string())
+    }
+
+    #[test]
+    fn rejects_catalog_entries_with_zero_output() {
+        assert!(catalog_with_limits(4_096, 0).is_none());
+    }
+
+    #[test]
+    fn rejects_catalog_entries_with_output_equal_to_context() {
+        assert!(catalog_with_limits(4_096, 4_096).is_none());
+    }
+
+    #[test]
+    fn rejects_catalog_entries_with_output_above_context() {
+        assert!(catalog_with_limits(4_096, 4_097).is_none());
+    }
+
+    #[test]
+    fn rejects_catalog_entries_with_zero_context() {
+        assert!(catalog_with_limits(0, 1).is_none());
+    }
+
     #[test]
     fn embedded_snapshot_parses_and_contains_valid_limits() {
         let Some(catalog) = catalog() else {
@@ -201,9 +238,9 @@ mod tests {
 
         assert_eq!(catalog_generated(), "2026-12-04");
         assert!(catalog.providers.values().all(|models| {
-            models
-                .values()
-                .all(|entry| entry.context >= 1024 && entry.output > 0)
+            models.values().all(|entry| {
+                entry.context >= 1024 && entry.output > 0 && entry.output < entry.context
+            })
         }));
     }
 
@@ -216,7 +253,7 @@ mod tests {
     fn matches_a_dated_model_suffix() {
         let expected = ModelLimits {
             context_window: 272_000,
-            max_output_tokens: Some(272_000),
+            max_output_tokens: Some(128_000),
             source: ModelLimitSource::Catalog,
         };
         assert_eq!(

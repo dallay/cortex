@@ -54,6 +54,8 @@ impl TokenCounter for BytesDivFourCounter {
 pub struct ContextUsageAnchor {
     /// Provider, connection, and model identity that produced this usage count.
     pub attribution: crate::UsageAttribution,
+    /// Provider registration generation that produced this usage count, when available.
+    pub connection_generation: Option<u64>,
     /// Provider-reported `input_tokens` for that request.
     pub input_tokens: u64,
     /// `session.messages.len()` at the time the anchored request was dispatched.
@@ -69,17 +71,20 @@ pub struct ContextUsageAnchor {
 impl ContextUsageAnchor {
     /// Returns `true` when this anchor is valid for the current request context:
     /// - same provider/connection/model attribution (non-None),
+    /// - same connection generation,
     /// - same `summary_through` (no compaction since),
     /// - same `projection_digest` (no projection change since),
     /// - session messages were not truncated below `message_count`.
     pub fn matches(
         &self,
         current_attribution: Option<&crate::UsageAttribution>,
+        current_connection_generation: Option<u64>,
         summary_through: usize,
         projection_digest: &str,
         current_message_count: usize,
     ) -> bool {
         current_attribution.is_some_and(|attr| attr == &self.attribution)
+            && self.connection_generation == current_connection_generation
             && self.summary_through == summary_through
             && self.projection_digest == projection_digest
             && current_message_count >= self.message_count

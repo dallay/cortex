@@ -244,6 +244,10 @@ pub trait ModelProvider: Send + Sync {
     fn attribution(&self) -> Option<UsageAttribution> {
         None
     }
+    /// Generation of the active connection backing this provider, if managed by a router.
+    fn connection_generation(&self) -> Option<u64> {
+        None
+    }
     /// Limits reported by the adapter for the model it serves (ADR-0024 D1, source `adapter`).
     /// `None` means the adapter does not know; callers fall back to catalog and defaults.
     fn model_limits(&self) -> Option<crate::budget::ModelLimits> {

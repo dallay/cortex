@@ -43,6 +43,15 @@ describe('buildSnapshot', () => {
     assert.deepEqual(snapshot.providers.openai, {});
   });
 
+  it('skips models whose output limit is equal to or above context', () => {
+    const snapshot = buildSnapshot(apiWithOpenAi({
+      'equal-output': {limit: {context: 8_192, output: 8_192}},
+      'larger-output': {limit: {context: 8_192, output: 8_193}}
+    }), GENERATED);
+
+    assert.deepEqual(snapshot.providers.openai, {});
+  });
+
   it('skips models whose resulting context is below 1024', () => {
     const snapshot = buildSnapshot(apiWithOpenAi({
       'small-model': {limit: {context: 512, output: 128}}

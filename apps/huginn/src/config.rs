@@ -380,7 +380,11 @@ impl Config {
             }
             let limits = ModelLimits {
                 context_window: configured.context_window,
-                max_output_tokens: configured.max_output_tokens,
+                max_output_tokens: configured.max_output_tokens.or_else(|| {
+                    let (provider, model) = key.split_once('/')?;
+                    huginn_application::model_limits::catalog_limits(provider, model)
+                        .and_then(|limits| limits.max_output_tokens)
+                }),
                 source: ModelLimitSource::Config,
             };
             ContextBudget::resolve(&limits, self.max_output_tokens, self.headroom_policy())

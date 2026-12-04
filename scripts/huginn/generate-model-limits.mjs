@@ -60,7 +60,7 @@ export function buildSnapshot(api, generated) {
       const context = Number.isInteger(limits.input) && limits.input > 0
         ? Math.min(limits.context, limits.input)
         : limits.context;
-      if (context < 1024) {
+      if (context < 1024 || limits.output >= context) {
         continue;
       }
 

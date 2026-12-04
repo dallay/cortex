@@ -88,3 +88,41 @@ fn per_model_budget_rejects_an_output_limit_that_leaves_too_little_input() {
 fn output_limit_uses_budget_formula_instead_of_half_window_rule() {
     assert!(validate("max_output_tokens = 20000\ncontext_tokens = 100000\n").is_ok());
 }
+
+#[test]
+fn per_model_catalog_output_cap_is_used_during_startup_validation() {
+    let config = validate(
+        r#"
+context_tokens = 100000
+max_output_tokens = 30000
+
+[model_limits."openai/gpt-4o"]
+context_window = 24000
+"#,
+    )
+    .expect("the catalog output cap should make the configured model budget valid");
+
+    let catalog_limits = huginn_application::model_limits::catalog_limits("openai", "gpt-4o")
+        .expect("gpt-4o should have catalog limits");
+    assert_eq!(catalog_limits.max_output_tokens, Some(16_384));
+    assert_eq!(
+        24_000 - catalog_limits.max_output_tokens.unwrap() - 2_400,
+        5_216
+    );
+    assert!(config.validate_common().is_ok());
+}
+
+#[test]
+fn context_budget_validation_rejects_or_accepts_the_minimum_input_boundary() {
+    let error = validate("context_tokens = 4096\nmax_output_tokens = 2000\n")
+        .err()
+        .expect("default headroom must leave too little input");
+    let message = format!("{error:#}");
+    assert!(message.contains("leaves only 48 input tokens"), "{message}");
+    assert!(message.contains("at least 1024 are required"), "{message}");
+
+    assert!(validate(
+        "context_tokens = 4096\nmax_output_tokens = 2000\ncontext_headroom_tokens = 1024\n"
+    )
+    .is_ok());
+}

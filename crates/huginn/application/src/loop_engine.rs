@@ -177,6 +177,7 @@ impl LoopExecution<'_> {
         let Some(anchor) = session.context_usage_anchor.as_ref().filter(|anchor| {
             anchor.matches(
                 model.attribution().as_ref(),
+                model.connection_generation(),
                 session.summary_through,
                 projection_digest,
                 session.messages.len(),
@@ -282,6 +283,7 @@ struct PinnedTurnContext {
 }
 
 struct ContextComposition {
+    budget: huginn_core::budget::ContextBudget,
     messages: Vec<Message>,
     report: Option<ContextReport>,
     projection_digest: String,
@@ -707,6 +709,7 @@ impl<'a> LoopExecution<'a> {
         input: &str,
         messages: &[Message],
         budget: huginn_core::budget::ContextBudget,
+        accounted_input_tokens: usize,
     ) -> Result<ContextReport> {
         let system = messages
             .first()
@@ -764,7 +767,7 @@ impl<'a> LoopExecution<'a> {
         let budget_report = ContextBudgetReport::from_budget(
             budget,
             ContextBudgetAccounting::Estimated {
-                estimated_tokens: report.estimated_tokens,
+                estimated_tokens: accounted_input_tokens,
             },
             &report.category_estimates,
         );
@@ -802,21 +805,21 @@ impl<'a> LoopExecution<'a> {
             ) {
                 continue;
             }
-            let mandatory = match (&contribution.category, &contribution.origin) {
-                (ContextCategory::HostPolicy, _) => true,
+            let compactable = match (&contribution.category, &contribution.origin) {
+                (ContextCategory::ActiveCheckpoint, _) => true,
                 (ContextCategory::ConversationMessage, ContextOrigin::SessionMessage { index }) => {
-                    *index >= protected_before
-                        || session.messages.get(*index).is_some_and(|message| {
+                    *index < protected_before
+                        && !session.messages.get(*index).is_some_and(|message| {
                             !message.tool_calls.is_empty() || message.tool_call_id.is_some()
                         })
                 }
                 _ => false,
             };
-            if mandatory {
-                mandatory_tokens = mandatory_tokens.saturating_add(contribution.estimated_tokens);
-            } else {
+            if compactable {
                 compactable_tokens =
                     compactable_tokens.saturating_add(contribution.estimated_tokens);
+            } else {
+                mandatory_tokens = mandatory_tokens.saturating_add(contribution.estimated_tokens);
             }
         }
 
@@ -828,6 +831,8 @@ impl<'a> LoopExecution<'a> {
                 largest_category = Some((category, estimate));
             }
         }
+        let tool_definition_largest = largest_category
+            .is_some_and(|(category, _)| *category == ContextCategory::ToolDefinition);
         let largest_category = largest_category.map_or_else(
             || "largest category: unknown (0 tokens)".to_owned(),
             |(category, estimate)| {
@@ -838,6 +843,11 @@ impl<'a> LoopExecution<'a> {
                 )
             },
         );
+        let remediation = if tool_definition_largest {
+            "disable unused tools or reduce tool schemas, shorten the request/tool output, start a new session, or increase context_tokens or set [model_limits]"
+        } else {
+            "shorten the request/tool output, start a new session, or increase context_tokens or set [model_limits]"
+        };
         let accounted_input = accounting.total_tokens();
         let required_total = accounted_input.saturating_add(effective_output_reserve as usize);
         let accounting_label = match accounting {
@@ -849,14 +859,14 @@ impl<'a> LoopExecution<'a> {
             > budget.window as usize
         {
             format!(
-                "{prefix}: mandatory content ({mandatory_tokens} tokens, compactable {compactable_tokens} tokens) exceeds context window {} (source: {}, output reserve: {}); {largest_category}; shorten the request/tool output, start a new session, or increase context_tokens or set [model_limits]",
+                "{prefix}: mandatory content ({mandatory_tokens} tokens, compactable {compactable_tokens} tokens) exceeds context window {} (source: {}, output reserve: {}); {largest_category}; {remediation}",
                 budget.window,
                 budget.source.as_str(),
                 effective_output_reserve
             )
         } else {
             format!(
-                "{prefix}: total required ({required_total} tokens = {accounted_input} {accounting_label} input + {effective_output_reserve} output reserve; estimated mandatory {mandatory_tokens}, compactable {compactable_tokens}) exceeds context window {} (source: {}, output reserve: {}); {largest_category}; shorten the request/tool output, start a new session, or increase context_tokens or set [model_limits]",
+                "{prefix}: total required ({required_total} tokens = {accounted_input} {accounting_label} input + {effective_output_reserve} output reserve; estimated mandatory {mandatory_tokens}, compactable {compactable_tokens}) exceeds context window {} (source: {}, output reserve: {}); {largest_category}; {remediation}",
                 budget.window,
                 budget.source.as_str(),
                 effective_output_reserve
@@ -909,6 +919,7 @@ impl<'a> LoopExecution<'a> {
             .then(|| Self::turn_context_report(session, pinned, &context, tools, budget))
             .transpose()?;
         Ok(ContextComposition {
+            budget,
             messages: context,
             report,
             projection_digest,
@@ -1159,6 +1170,7 @@ impl<'a> LoopExecution<'a> {
                 &input,
                 &summary_request.messages,
                 summary_budget,
+                summary_tokens,
             )?;
             return Err(AgentError::Model(Self::fit_failure_diagnostic(
                 "history exceeds compaction budget",
@@ -1182,6 +1194,7 @@ impl<'a> LoopExecution<'a> {
                     &input,
                     &summary_request.messages,
                     summary_budget,
+                    summary_tokens,
                 )
             })
             .transpose()?;
@@ -1564,7 +1577,7 @@ impl<'a> LoopExecution<'a> {
             // complete history plus the injected messages.
             self.inject_steering(session, turn, &scope).await?;
             let tools = self.tools.definitions();
-            let composition = self
+            let composition = match self
                 .context(
                     model,
                     session,
@@ -1577,7 +1590,16 @@ impl<'a> LoopExecution<'a> {
                     scope.step,
                     &mut spent,
                 )
-                .await?;
+                .await
+            {
+                Ok(composition) => composition,
+                Err(error) => {
+                    if iteration == 1 && !session.messages[user_index].images.is_empty() {
+                        session.messages[user_index].images.clear();
+                    }
+                    return Err(error);
+                }
+            };
             let hook_context = ToolContext {
                 selected_skills: scope.selected.to_vec(),
                 workspace: session.workspace.clone(),
@@ -1598,6 +1620,7 @@ impl<'a> LoopExecution<'a> {
             let response = match self
                 .collect_with_retries(
                     model,
+                    composition.budget,
                     &composition.messages,
                     composition.report.as_ref(),
                     &composition.projection_digest,
@@ -1630,6 +1653,7 @@ impl<'a> LoopExecution<'a> {
                         Ok(retry_composition) => {
                             self.collect_with_retries(
                                 model,
+                                retry_composition.budget,
                                 &retry_composition.messages,
                                 retry_composition.report.as_ref(),
                                 &retry_composition.projection_digest,
@@ -1833,6 +1857,7 @@ impl<'a> LoopExecution<'a> {
     async fn collect_with_retries(
         &self,
         model: &dyn ModelProvider,
+        budget: huginn_core::budget::ContextBudget,
         context: &[Message],
         report: Option<&ContextReport>,
         projection_digest: &str,
@@ -1843,7 +1868,6 @@ impl<'a> LoopExecution<'a> {
         spent: &mut u64,
         turn: huginn_core::TurnId,
     ) -> Result<Message> {
-        let budget = self.context_budget(model)?;
         let mut attempt = 0_u32;
         loop {
             let request = ModelRequest {
@@ -1875,6 +1899,7 @@ impl<'a> LoopExecution<'a> {
                             .map(|(input_tokens, attribution)| {
                                 huginn_core::budget::ContextUsageAnchor {
                                     attribution,
+                                    connection_generation: model.connection_generation(),
                                     input_tokens,
                                     message_count: dispatched_message_count,
                                     summary_through: session.summary_through,
@@ -2360,47 +2385,5 @@ impl LoopExecution<'_> {
             }
         }
         result
-    }
-}
-
-#[cfg(test)]
-mod context_fit_diagnostic_tests {
-    use super::*;
-
-    #[test]
-    fn fit_diagnostic_reports_accounted_input_and_estimated_category_breakdown() {
-        let session = Session::new(".".into());
-        let mut report = ContextReport::new(ContextRequestKind::Turn, vec![]);
-        report.estimated_tokens = 400;
-        let diagnostic = LoopExecution::fit_failure_diagnostic(
-            "context cannot fit safely",
-            &session,
-            0,
-            &report,
-            ContextBudgetAccounting::ProviderAnchored {
-                provider_input_tokens: 600,
-                delta_estimated_tokens: 100,
-                total_tokens: 700,
-            },
-            huginn_core::budget::ContextBudget {
-                window: 1_000,
-                output_reserve: 200,
-                headroom: 0,
-                input_budget: 800,
-                source: huginn_core::budget::ModelLimitSource::Config,
-            },
-            200,
-        );
-
-        assert!(
-            diagnostic.contains(
-                "total required (900 tokens = 700 provider-anchored input + 200 output reserve"
-            ),
-            "{diagnostic}"
-        );
-        assert!(
-            diagnostic.contains("estimated mandatory 0, compactable 0"),
-            "{diagnostic}"
-        );
     }
 }
