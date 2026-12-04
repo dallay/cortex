@@ -27,6 +27,7 @@ just bazel-build-core   # build huginn-core only
 just bazel-test-core    # unit and integration tests of huginn-core
 just bazel-build        # build every modeled target, dashboard assets included
 just bazel-test         # run every modeled test outside the manual tag, without cached results
+just bazel-check        # verify the tracked lockfiles still match the current manifests
 ```
 
 For direct inspection, use the same commands the recipes run:
@@ -59,11 +60,16 @@ regenerates and checks the module lockfile without the repin environment. It doe
 drift, run it without `--check` and review the generated files. New targets and hand-tuned
 BUILD files may also need updates to the inventory.
 
-CI runs the strict lockfile check before inventory or compilation. If it detects a stale lockfile
-in a pull request and can regenerate it, it uploads a candidate `bazel-lockfiles` patch. Rebase
-onto the tested base or rerun `just bazel-sync` on your checkout if the patch no longer applies.
-Review it before committing. CI does not push to PR branches, and a successful repair step does
-not turn a stale-lockfile check green. The full suite still uses `--lockfile_mode=error`.
+CI checks the lockfiles before inventory or compilation. A stale lockfile is expected whenever a
+manifest changes, including when a branch merges `main`, so on a pull request the advisory job
+reports the staleness, uploads a candidate `bazel-lockfiles` patch, and keeps running the test
+suite against a refreshed resolution. The job no longer turns red for a stale lockfile. A push to
+`main` stays strict and fails when the lockfiles do not match the manifests.
+
+Rebase onto the tested base or rerun `just bazel-sync` on your checkout if the patch no longer
+applies. Review it before committing. CI does not push to PR branches. The local `pre-push` hook
+runs the same check when Bazel is installed, so a stale lockfile is caught before the push instead
+of after it.
 
 [Renovate's native Bazel lockfile update](https://docs.renovatebot.com/modules/manager/bazel-module/)
 needs the host-level `bazelModDeps` permission. That setting is not enabled for this repository

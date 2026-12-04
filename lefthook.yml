@@ -41,6 +41,19 @@ pre-push:
     clippy:
       run: cargo clippy --workspace --all-targets -- -D warnings
 
+    bazel-lockfiles:
+      # The Bazel job is advisory in CI, so catch a stale lockfile before the
+      # push instead of after it. Skipped when Bazel is not installed locally.
+      run: |
+        if ! command -v bazel >/dev/null 2>&1; then
+          echo "bazel is not installed; skipping the Bazel lockfile check"
+          exit 0
+        fi
+        bash dev/bazel/sync_lockfiles.sh --check || {
+          echo "The Bazel lockfiles are stale. Run 'just bazel-sync' and commit the result." >&2
+          exit 1
+        }
+
     test:
       run: cargo test --workspace
 
