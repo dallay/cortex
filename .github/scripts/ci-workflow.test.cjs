@@ -3,7 +3,9 @@
 const {it} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const {execFileSync, spawnSync} = require('node:child_process');
 const {evaluateRequiredChecks} = require('./ci-required.cjs');
 
 const workflow = fs.readFileSync(path.join(__dirname, '../workflows/ci.yml'),
@@ -457,28 +459,62 @@ it('Gitleaks has the full history without persisting credentials', () => {
   assert.doesNotMatch(gitleaks, /--all -n 50|fetch-depth: 50/);
 });
 
-for (const eventName of ['pull_request', 'push']) {
-  it(`Gitleaks configures the full range on ${eventName} without remote operations`,
-      () => {
-        const scan = jobBlock('gitleaks-pr').match(
-            /^      - name: Analyze commit history\n([\s\S]*?)(?=^      - )/m)?.[1];
-        const script = scan?.match(
-            /^        run: \|\n((?:          .*\n)+)/m)?.[1];
-        assert.ok(script);
-        assert.doesNotMatch(script, /\bgit (?:fetch|push|pull)\b|curl|wget/);
-        assert.match(script, /^\s*LOG_OPTS="--all"\s*$/m);
-        assert.match(script,
-            /if \[ "\$GITHUB_EVENT_NAME" = "pull_request" \]; then/);
-        assert.match(script, /LOG_OPTS="\$BASE_SHA\.\.\$HEAD_SHA"/);
-        assert.match(script, /LOG_OPTS="\$PUSH_BEFORE_SHA\.\.\$HEAD_SHA"/);
-        assert.match(script, /git cat-file -e "\$PUSH_BEFORE_SHA\^\{commit\}"/);
-        assert.match(script, /--redact=100/);
-        assert.match(script, /--log-opts="\$LOG_OPTS"/);
-        assert.match(script, /--config \.gitleaks\.toml/);
-        assert.match(script, /--report-format sarif/);
-        assert.match(script, /--exit-code 1/);
+it('Gitleaks scans all push history and validates the PR range with redaction', () => {
+  const scan = jobBlock('gitleaks-pr').match(
+      /^      - name: Analyze commit history\n([\s\S]*?)(?=^      - )/m)?.[1];
+  const script = scan?.match(/^        run: \|\n((?:          .*\n)+)/m)?.[1];
+  assert.ok(script);
+  assert.doesNotMatch(script, /\bgit (?:fetch|push|pull)\b|curl|wget/);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gitleaks-ci-'));
+  try {
+    const git = (...args) => execFileSync('git', args, {cwd: dir, stdio: 'pipe'})
+        .toString().trim();
+    git('init', '-q');
+    git('-c', 'user.name=CI Test', '-c', 'user.email=ci@example.invalid',
+        'commit', '--allow-empty', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD');
+    git('-c', 'user.name=CI Test', '-c', 'user.email=ci@example.invalid',
+        'commit', '--allow-empty', '-qm', 'head');
+    const head = git('rev-parse', 'HEAD');
+    const argsFile = path.join(dir, 'gitleaks-args');
+    fs.writeFileSync(path.join(dir, 'gitleaks'),
+        '#!/bin/sh\nprintf "%s\\n" "$@" > "$GITLEAKS_ARGS_FILE"\n',
+        {mode: 0o755});
+
+    const run = (event, before, baseSha = base, headSha = head) => {
+      fs.rmSync(argsFile, {force: true});
+      const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], {
+        cwd: dir,
+        env: {...process.env, PATH: `${dir}:${process.env.PATH}`,
+          GITHUB_EVENT_NAME: event, PUSH_BEFORE_SHA: before,
+          BASE_SHA: baseSha, HEAD_SHA: headSha, GITLEAKS_ARGS_FILE: argsFile},
+        encoding: 'utf8',
       });
-}
+      return {result, args: fs.existsSync(argsFile) ?
+        fs.readFileSync(argsFile, 'utf8').trim().split('\n') : null};
+    };
+    for (const before of [base, '0'.repeat(40), '']) {
+      const {result, args} = run('push', before);
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(args.includes('--log-opts=--all'));
+      assert.ok(args.includes('--redact=100'));
+    }
+    const pr = run('pull_request', base);
+    assert.equal(pr.result.status, 0, pr.result.stderr);
+    for (const arg of [`--log-opts=${base}..${head}`, '--redact=100',
+      '--config', '.gitleaks.toml', '--report-format', 'sarif', '--exit-code', '1']) {
+      assert.ok(pr.args.includes(arg), `missing ${arg}`);
+    }
+    for (const [baseSha, headSha] of [['missing', head], [base, 'missing']]) {
+      const invalid = run('pull_request', base, baseSha, headSha);
+      assert.notEqual(invalid.result.status, 0);
+      assert.equal(invalid.args, null);
+    }
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
 
 it('allows only the informational affected-crate calculation to fail', () => {
   const shadow = namedStep('changes', 'Calculate affected crates \\(shadow mode\\)');

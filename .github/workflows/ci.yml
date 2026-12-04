@@ -534,7 +534,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: changes
-    # The whole PR range is scanned, with no commit limit and no path filters.
+    # Scan the whole PR range or all available history on pushes.
     permissions:
       contents: read
       security-events: write
@@ -567,7 +567,6 @@ jobs:
       - name: Analyze commit history
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           mkdir -p reports/gitleaks
@@ -576,10 +575,6 @@ jobs:
             git cat-file -e "$BASE_SHA^{commit}"
             git cat-file -e "$HEAD_SHA^{commit}"
             LOG_OPTS="$BASE_SHA..$HEAD_SHA"
-          elif [[ "$GITHUB_EVENT_NAME" == push && "$PUSH_BEFORE_SHA" =~ ^[0-9a-f]{40,64}$ ]] &&
-               git cat-file -e "$PUSH_BEFORE_SHA^{commit}" 2>/dev/null; then
-            git cat-file -e "$HEAD_SHA^{commit}"
-            LOG_OPTS="$PUSH_BEFORE_SHA..$HEAD_SHA"
           fi
           gitleaks git \
             --config .gitleaks.toml \
