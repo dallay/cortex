@@ -7,6 +7,7 @@ import os
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from statistics import mean
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -23,6 +24,10 @@ def percentile(values, fraction):
     if not values:
         return ""
     return round(sorted(values)[math.ceil(len(values) * fraction) - 1] / 60, 2)
+
+
+def average_minutes(values):
+    return round(mean(values) / 60, 2) if values else ""
 
 
 def request(resource, **params):
@@ -87,8 +92,8 @@ def main():
             groups[(run["name"], run["event"], cohort)].append((run, jobs))
 
     columns = ["workflow", "event", "route_by_jobs", "runs", "runs_cancelled",
-               "run_p50_min", "run_p95_min", "jobs_run", "jobs_failed",
-               "jobs_with_queue_timing", "queue_p50_min", "queue_p95_min",
+               "run_mean_min", "run_p50_min", "run_p95_min", "jobs_run", "jobs_failed", "job_failure_pct",
+               "jobs_with_queue_timing", "queue_mean_min", "queue_p50_min", "queue_p95_min",
                "runner_min", "bazel_test_steps_passed", "bazel_test_steps_failed"]
     with open("ci-metrics.csv", "w", newline="", encoding="utf-8") as output:
         writer = csv.writer(output)
@@ -108,9 +113,8 @@ def main():
                     if job["conclusion"] == "skipped":
                         continue
                     elapsed = duration(job.get("started_at"), job.get("completed_at"))
-                    if elapsed is None:
-                        continue
-                    usage += elapsed
+                    if elapsed is not None:
+                        usage += elapsed
                     counts["jobs_run"] += 1
                     counts["jobs_failed"] += job["conclusion"] in {"failure", "timed_out", "startup_failure"}
                     waiting = duration(job.get("created_at"), job.get("started_at"))
@@ -119,9 +123,11 @@ def main():
                     for step in job.get("steps", []):
                         if step["name"] == "Run Bazel test suite":
                             bazel[step["conclusion"]] += 1
-            writer.writerow([workflow, event, cohort, len(records), counts["runs_cancelled"],
-                             percentile(clock, .5), percentile(clock, .95), counts["jobs_run"],
-                             counts["jobs_failed"], len(queue), percentile(queue, .5),
+            safe_workflow = "'" + workflow if workflow.lstrip().startswith(("=", "+", "-", "@")) else workflow
+            failure_pct = round(100 * counts["jobs_failed"] / counts["jobs_run"], 2) if counts["jobs_run"] else ""
+            writer.writerow([safe_workflow, event, cohort, len(records), counts["runs_cancelled"],
+                             average_minutes(clock), percentile(clock, .5), percentile(clock, .95), counts["jobs_run"],
+                             counts["jobs_failed"], failure_pct, len(queue), average_minutes(queue), percentile(queue, .5),
                              percentile(queue, .95), round(usage / 60, 2),
                              bazel["success"], bazel["failure"]])
 
