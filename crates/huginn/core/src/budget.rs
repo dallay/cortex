@@ -46,6 +46,46 @@ impl TokenCounter for BytesDivFourCounter {
     }
 }
 
+/// Provider-reported input token count from the last successful turn request,
+/// used as an anchor for subsequent budget checks (ADR-0024 D2).
+///
+/// In-memory only: never persisted across process restarts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextUsageAnchor {
+    /// Provider, connection, and model identity that produced this usage count.
+    pub attribution: crate::UsageAttribution,
+    /// Provider-reported `input_tokens` for that request.
+    pub input_tokens: u64,
+    /// `session.messages.len()` at the time the anchored request was dispatched.
+    /// Messages at indices `>= message_count` are items added after the anchored request.
+    pub message_count: usize,
+    /// `session.summary_through` at the time the anchored request was dispatched.
+    pub summary_through: usize,
+    /// SHA-256 digest of the non-message projection prefix (host policy, repository instructions,
+    /// skill catalog, invoked skill, active checkpoint, and tool definitions) at dispatch time.
+    pub projection_digest: String,
+}
+
+impl ContextUsageAnchor {
+    /// Returns `true` when this anchor is valid for the current request context:
+    /// - same provider/connection/model attribution (non-None),
+    /// - same `summary_through` (no compaction since),
+    /// - same `projection_digest` (no projection change since),
+    /// - session messages were not truncated below `message_count`.
+    pub fn matches(
+        &self,
+        current_attribution: Option<&crate::UsageAttribution>,
+        summary_through: usize,
+        projection_digest: &str,
+        current_message_count: usize,
+    ) -> bool {
+        current_attribution.is_some_and(|attr| attr == &self.attribution)
+            && self.summary_through == summary_through
+            && self.projection_digest == projection_digest
+            && current_message_count >= self.message_count
+    }
+}
+
 /// Origin of the model limits used to resolve a context budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ModelLimitSource {

@@ -124,9 +124,120 @@ impl LoopExecution<'_> {
         )
     }
 
-    fn estimate_request_tokens(messages: &[Message], tool_bytes: &[u8]) -> Result<usize> {
+    fn projection_digest(
+        session: &Session,
+        pinned: &PinnedTurnContext,
+        host_policy: &Message,
+        tools: &[ToolDefinition],
+    ) -> Result<String> {
+        let host_policy = Self::serialized_context_message(host_policy)?;
+        let invoked_skill = pinned
+            .invoked_skill
+            .as_ref()
+            .map(serde_json::to_vec)
+            .transpose()?
+            .unwrap_or_default();
+        let summary = session.summary.as_deref().unwrap_or_default().as_bytes();
+        let tools = serde_json::to_vec(tools)?;
+        let fields = [
+            host_policy.as_slice(),
+            pinned.repository_instructions().as_bytes(),
+            pinned.skill_catalog().as_bytes(),
+            invoked_skill.as_slice(),
+            summary,
+            tools.as_slice(),
+        ];
+        let mut bytes = Vec::new();
+        for field in fields {
+            bytes.extend_from_slice(&(field.len() as u64).to_be_bytes());
+            bytes.extend_from_slice(field);
+        }
+        Ok(Self::sha256(&bytes))
+    }
+
+    fn account_input_tokens(
+        session: &Session,
+        model: &dyn ModelProvider,
+        projection_digest: &str,
+        messages: &[Message],
+        tools: &[ToolDefinition],
+    ) -> Result<ContextBudgetAccounting> {
         let message_bytes = serde_json::to_vec(messages)?;
-        Ok(Self::count_bytes(&message_bytes).saturating_add(Self::count_bytes(tool_bytes)))
+        let tool_bytes = serde_json::to_vec(tools)?;
+        let estimated_tokens =
+            Self::count_bytes(&message_bytes).saturating_add(Self::count_bytes(&tool_bytes));
+        let Some(anchor) = session.context_usage_anchor.as_ref().filter(|anchor| {
+            anchor.matches(
+                model.attribution().as_ref(),
+                session.summary_through,
+                projection_digest,
+                session.messages.len(),
+            )
+        }) else {
+            return Ok(ContextBudgetAccounting::Estimated { estimated_tokens });
+        };
+        let mut delta_estimated_tokens = 0_usize;
+        for message in &session.messages[anchor.message_count..] {
+            delta_estimated_tokens = delta_estimated_tokens.saturating_add(Self::count_bytes(
+                &Self::serialized_context_message(message)?,
+            ));
+        }
+        let total_tokens = (anchor.input_tokens as usize).saturating_add(delta_estimated_tokens);
+        Ok(ContextBudgetAccounting::ProviderAnchored {
+            provider_input_tokens: anchor.input_tokens,
+            delta_estimated_tokens,
+            total_tokens,
+        })
+    }
+
+    fn apply_context_accounting(
+        report: &mut ContextReport,
+        budget: huginn_core::budget::ContextBudget,
+        accounting: ContextBudgetAccounting,
+    ) {
+        report.budget = Some(ContextBudgetReport::from_budget(
+            budget,
+            accounting,
+            &report.category_estimates,
+        ));
+    }
+
+    fn account_composition(
+        session: &Session,
+        model: &dyn ModelProvider,
+        budget: huginn_core::budget::ContextBudget,
+        tools: &[ToolDefinition],
+        composition: &mut ContextComposition,
+    ) -> Result<ContextBudgetAccounting> {
+        let accounting = Self::account_input_tokens(
+            session,
+            model,
+            &composition.projection_digest,
+            &composition.messages,
+            tools,
+        )?;
+        if let Some(report) = composition.report.as_mut() {
+            Self::apply_context_accounting(report, budget, accounting);
+        }
+        Ok(accounting)
+    }
+
+    fn context_fit_report(
+        session: &Session,
+        pinned: &PinnedTurnContext,
+        tools: &[ToolDefinition],
+        budget: huginn_core::budget::ContextBudget,
+        composition: &ContextComposition,
+        accounting: ContextBudgetAccounting,
+    ) -> Result<ContextReport> {
+        let mut report = match &composition.report {
+            Some(report) => report.clone(),
+            None => {
+                Self::turn_context_report(session, pinned, &composition.messages, tools, budget)?
+            }
+        };
+        Self::apply_context_accounting(&mut report, budget, accounting);
+        Ok(report)
     }
 
     fn remaining_output_tokens(&self, spent: u64) -> u32 {
@@ -162,6 +273,8 @@ struct PinnedTurnContext {
 struct ContextComposition {
     messages: Vec<Message>,
     report: Option<ContextReport>,
+    projection_digest: String,
+    dispatched_message_count: usize,
 }
 
 impl PinnedTurnContext {
@@ -771,12 +884,18 @@ impl<'a> LoopExecution<'a> {
             context.push(Message::context_frame("Conversation summary", summary));
         }
         context.extend(session.messages[session.summary_through..].iter().cloned());
+        let host_policy = context
+            .first()
+            .ok_or_else(|| AgentError::Model("context projection omitted host policy".into()))?;
+        let projection_digest = Self::projection_digest(session, pinned, host_policy, tools)?;
         let report = include_report
             .then(|| Self::turn_context_report(session, pinned, &context, tools, budget))
             .transpose()?;
         Ok(ContextComposition {
             messages: context,
             report,
+            projection_digest,
+            dispatched_message_count: session.messages.len(),
         })
     }
 
@@ -788,7 +907,6 @@ impl<'a> LoopExecution<'a> {
         protected_before: usize,
         pinned: &PinnedTurnContext,
         tools: &[ToolDefinition],
-        tool_bytes: &[u8],
         cancel: CancellationToken,
         sink: &dyn EventSink,
         turn: huginn_core::TurnId,
@@ -804,9 +922,10 @@ impl<'a> LoopExecution<'a> {
         let include_report = self.config.context_report_observer.is_some();
         let mut composition =
             Self::assemble_context(session, pinned, tools, budget, include_report)?;
-        let used = Self::estimate_request_tokens(&composition.messages, tool_bytes)?;
-        // ADR-0024 D3: compact when estimated input reaches the model's input budget.
-        if used < budget.input_budget as usize {
+        let mut accounting =
+            Self::account_composition(session, model, budget, tools, &mut composition)?;
+        // ADR-0024 D3: compact when accounted input reaches the model's input budget.
+        if accounting.total_tokens() < budget.input_budget as usize {
             return Ok(composition);
         }
         let complete_turns = complete_turn_ends(
@@ -837,19 +956,13 @@ impl<'a> LoopExecution<'a> {
             )
             .await?;
             composition = Self::assemble_context(session, pinned, tools, budget, include_report)?;
+            accounting =
+                Self::account_composition(session, model, budget, tools, &mut composition)?;
         }
-        let used = Self::estimate_request_tokens(&composition.messages, tool_bytes)?;
+        let used = accounting.total_tokens();
         if used.saturating_add(budget.output_reserve as usize) > budget.window as usize {
-            let report = match composition.report.as_ref() {
-                Some(report) => report.clone(),
-                None => Self::turn_context_report(
-                    session,
-                    pinned,
-                    &composition.messages,
-                    tools,
-                    budget,
-                )?,
-            };
+            let report =
+                Self::context_fit_report(session, pinned, tools, budget, &composition, accounting)?;
             return Err(AgentError::Model(Self::fit_failure_diagnostic(
                 "context cannot fit safely",
                 session,
@@ -870,7 +983,6 @@ impl<'a> LoopExecution<'a> {
         protected_before: usize,
         pinned: &PinnedTurnContext,
         tools: &[ToolDefinition],
-        tool_bytes: &[u8],
         cancel: CancellationToken,
         sink: &dyn EventSink,
         turn: huginn_core::TurnId,
@@ -932,28 +1044,22 @@ impl<'a> LoopExecution<'a> {
                 )));
             }
         }
-        let composition = Self::assemble_context(
+        let mut composition = Self::assemble_context(
             session,
             pinned,
             tools,
             budget,
             self.config.context_report_observer.is_some(),
         )?;
-        let used = Self::estimate_request_tokens(&composition.messages, tool_bytes)?;
+        let accounting =
+            Self::account_composition(session, model, budget, tools, &mut composition)?;
+        let used = accounting.total_tokens();
         let effective_output_reserve = self
             .remaining_output_tokens(*spent)
             .min(budget.output_reserve);
         if used.saturating_add(effective_output_reserve as usize) > budget.window as usize {
-            let report = match composition.report.as_ref() {
-                Some(report) => report.clone(),
-                None => Self::turn_context_report(
-                    session,
-                    pinned,
-                    &composition.messages,
-                    tools,
-                    budget,
-                )?,
-            };
+            let report =
+                Self::context_fit_report(session, pinned, tools, budget, &composition, accounting)?;
             return Err(AgentError::Model(Self::fit_failure_diagnostic(
                 "context still exceeds the configured limit after one compaction",
                 session,
@@ -1117,6 +1223,7 @@ impl<'a> LoopExecution<'a> {
         }
         session.summary = Some(summary.content);
         session.summary_through = through;
+        session.context_usage_anchor = None;
         session.context_checkpoint_lineage = Some(lineage);
         session.events.push(event.clone());
         sink.emit(event);
@@ -1133,7 +1240,7 @@ impl<'a> LoopExecution<'a> {
         spent: &mut u64,
         turn: huginn_core::TurnId,
         unreported_output: &mut bool,
-    ) -> Result<Message> {
+    ) -> Result<(Message, Option<u64>)> {
         let model_request = model.stream(request, scope.cancel.clone());
         let mut stream = tokio::select! {
             _ = scope.cancel.cancelled() => return Err(AgentError::Cancelled),
@@ -1227,8 +1334,9 @@ impl<'a> LoopExecution<'a> {
             }
         }
         *unreported_output = produced_output && !usage.observed();
+        let input_tokens = usage.reported().input_tokens;
         outcome?;
-        Ok(response)
+        Ok((response, input_tokens))
     }
 
     async fn execute_tool(
@@ -1423,7 +1531,6 @@ impl<'a> LoopExecution<'a> {
             // complete history plus the injected messages.
             self.inject_steering(session, turn, &scope).await?;
             let tools = self.tools.definitions();
-            let tool_bytes = serde_json::to_vec(&tools)?;
             let composition = self
                 .context(
                     model,
@@ -1431,7 +1538,6 @@ impl<'a> LoopExecution<'a> {
                     user_index,
                     &pinned,
                     &tools,
-                    &tool_bytes,
                     cancel.clone(),
                     sink,
                     turn,
@@ -1461,6 +1567,8 @@ impl<'a> LoopExecution<'a> {
                     model,
                     &composition.messages,
                     composition.report.as_ref(),
+                    &composition.projection_digest,
+                    composition.dispatched_message_count,
                     &tools,
                     session,
                     &scope,
@@ -1478,7 +1586,6 @@ impl<'a> LoopExecution<'a> {
                             user_index,
                             &pinned,
                             &tools,
-                            &tool_bytes,
                             cancel.clone(),
                             sink,
                             turn,
@@ -1492,6 +1599,8 @@ impl<'a> LoopExecution<'a> {
                                 model,
                                 &retry_composition.messages,
                                 retry_composition.report.as_ref(),
+                                &retry_composition.projection_digest,
+                                retry_composition.dispatched_message_count,
                                 &tools,
                                 session,
                                 &scope,
@@ -1693,6 +1802,8 @@ impl<'a> LoopExecution<'a> {
         model: &dyn ModelProvider,
         context: &[Message],
         report: Option<&ContextReport>,
+        projection_digest: &str,
+        dispatched_message_count: usize,
         tools: &[ToolDefinition],
         session: &mut Session,
         scope: &StepScope<'_>,
@@ -1711,6 +1822,7 @@ impl<'a> LoopExecution<'a> {
             };
             self.observe_context_report(report);
             let mut unreported_output = false;
+            session.context_usage_anchor = None;
             match self
                 .collect_response(
                     model,
@@ -1723,7 +1835,21 @@ impl<'a> LoopExecution<'a> {
                 )
                 .await
             {
-                Ok(response) => return Ok(response),
+                Ok((response, input_tokens)) => {
+                    session.context_usage_anchor =
+                        input_tokens
+                            .zip(model.attribution())
+                            .map(|(input_tokens, attribution)| {
+                                huginn_core::budget::ContextUsageAnchor {
+                                    attribution,
+                                    input_tokens,
+                                    message_count: dispatched_message_count,
+                                    summary_through: session.summary_through,
+                                    projection_digest: projection_digest.to_owned(),
+                                }
+                            });
+                    return Ok(response);
+                }
                 Err(error) if matches!(&error, AgentError::ContextOverflow) => {
                     if unreported_output {
                         self.record(
