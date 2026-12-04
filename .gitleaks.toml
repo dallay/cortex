@@ -41,6 +41,13 @@ regexTarget = "match"
 paths = ['''^crates/infrastructure/providers-anthropic/tests/provider\.rs$''']
 regexes = ['''sk-ant-api12345secret''']
 
+[[rules.allowlists]]
+description = "Documentation placeholder for a nonfunctional local Ollama API key in the former deployment guide"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^docs/deployment\.md$''']
+regexes = ['''(?i)^api_key["']?\s*:\s*"ollama-xxxxxxxxxxxxxxxx$''']
+
 [[rules]]
 id = "aws_access_key"
 description = "AWS Access Key"
@@ -137,6 +144,7 @@ paths = ['''^apps/rook/src/di\.rs$''']
 regexes = [
   '''(?i)^secret\s*=\s*resolve_api_key_secret$''',
   '''(?i)^secret\s*=\s*generate_setup_token$''',
+  '''(?i)^token\s*=\s*generate_setup_token$''',
 ]
 
 [[rules.allowlists]]
@@ -164,18 +172,25 @@ paths = ['''^crates/infrastructure/transport-axum/tests/csrf_session_binding\.rs
 regexes = ['''(?i)^token\s*=\s*fetch_pre_login_token$''']
 
 [[rules.allowlists]]
-description = "Random password generator calls in bootstrap route tests"
+description = "Random password generator calls and synthetic password fixtures in bootstrap route tests"
 condition = "AND"
 regexTarget = "match"
 paths = ['''^crates/infrastructure/transport-axum/tests/bootstrap_routes\.rs$''']
-regexes = ['''(?i)^password["']?\s*:\s*random_strong_password$''']
+regexes = [
+  '''(?i)^password["']?\s*:\s*random_strong_password$''',
+  '''(?i)^password"\s*:\s*TEST_FIXTURE_PASSWORD$''',
+  '''(?i)^token"\s*:\s*"rk-setup-wrong-token$''',
+]
 
 [[rules.allowlists]]
 description = "Synthetic API-key hash secret in the Rook end-to-end Docker test"
 condition = "AND"
 regexTarget = "match"
 paths = ['''^dev/e2e/run-api-keys-e2e\.sh$''']
-regexes = ['''(?i)^secret\s*=\s*"cortex-e2e-api-key-secret-00000000000000000000000000000000$''']
+regexes = [
+  '''(?i)^secret\s*=\s*"cortex-e2e-api-key-secret-00000000000000000000000000000000$''',
+  '''(?i)^SECRET="test-secret-for-e2e-testing-only$''',
+]
 
 [[rules.allowlists]]
 description = "Synthetic hash secret in the test-server Docker image"
@@ -189,7 +204,10 @@ description = "Synthetic API-key hash secret in the Docker Compose test service"
 condition = "AND"
 regexTarget = "match"
 paths = ['''^dev/docker-compose\.test\.yml$''']
-regexes = ['''(?i)^secret=cortex-test-api-key-secret-000000000000000000000000000000$''']
+regexes = [
+  '''(?i)^secret=cortex-test-api-key-secret-000000000000000000000000000000$''',
+  '''(?i)^SECRET=test-secret-for-dev-only-do-not-use-in-production$''',
+]
 
 [[rules.allowlists]]
 description = "Synthetic passwords and setup token in the dashboard auth-store tests"
@@ -197,8 +215,8 @@ condition = "AND"
 regexTarget = "match"
 paths = ['''^apps/rook/dashboard/src/stores/auth\.spec\.ts$''']
 regexes = [
-  '''(?i)^password\s*:\s*"test-fixture-password$''',
-  '''(?i)^token\s*:\s*"rk-setup-token-from-logs$''',
+  '''(?i)^password\s*:\s*['"]test-fixture-password$''',
+  '''(?i)^token\s*:\s*['"]rk-setup-token-from-logs$''',
 ]
 
 [[rules.allowlists]]
@@ -207,8 +225,8 @@ condition = "AND"
 regexTarget = "match"
 paths = ['''^apps/rook/dashboard/src/lib/api\.spec\.ts$''']
 regexes = [
-  '''(?i)^password\s*:\s*"test-fixture-password$''',
-  '''(?i)^token\s*:\s*"csrf-from-login-body$''',
+  '''(?i)^password\s*:\s*['"]test-fixture-password$''',
+  '''(?i)^token\s*:\s*['"]csrf-from-login-body$''',
 ]
 
 [[rules.allowlists]]
@@ -217,6 +235,76 @@ condition = "AND"
 regexTarget = "match"
 paths = ['''^crates/muninn/bridge/tests/context\.rs$''']
 regexes = ['''(?i)^token\s*=\s*"synthetic-bridge-token-123$''']
+
+[[rules.allowlists]]
+description = "Publishable SonarCloud project badge token in the historical README badge URL; project badge tokens grant no project access and are meant to be public"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^README\.md$''']
+regexes = ['''^token=fefb3503ebdc74104af9a848d3444ba86008c9b0$''']
+
+[[rules.allowlists]]
+description = "Synthetic verification token in the vendored Playwright authentication-flows example"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^\.agents/skills/testing/playwright-best-practices/advanced/authentication-flows\.md$''']
+regexes = ['''(?i)^Token\s*=\s*'test-verification-abc123$''']
+
+[[rules.allowlists]]
+description = "Synthetic payment-intent client secret in the vendored Playwright third-party example"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^\.agents/skills/testing/playwright-best-practices/advanced/third-party\.md$''']
+regexes = ['''(?i)^Secret:\s*"pi_mock_123_secret_mock$''']
+
+[[rules.allowlists]]
+description = "Synthetic admin password fixture in Rook dependency-injection tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/tests/di_tests\.rs$''']
+regexes = ['''(?i)^password\s*:\s*"Test-fixture-password-123$''']
+
+[[rules.allowlists]]
+description = "Synthetic strong-password constant in the set-admin-password use-case tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^crates/application/rook-usecases/src/auth/set_admin_password\.rs$''']
+regexes = ['''(?i)^password\s*:\s*STRONG_TEST_PASSWORD$''']
+
+[[rules.allowlists]]
+description = "Synthetic Google access-token fixture declared in the connection use-case test helper"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^crates/application/rook-usecases/src/manage_connections\.rs$''']
+regexes = ['''(?i)^token\s*:\s*"fake_google_access_token_data$''']
+
+[[rules.allowlists]]
+description = "Synthetic password fixtures in the HTTP authentication integration tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^crates/infrastructure/transport-axum/tests/auth_integration_tests\.rs$''']
+regexes = ['''(?i)^password\s*:\s*TEST_FIXTURE_PASSWORD(?:_WRONG|_ANY)?$''']
+
+[[rules.allowlists]]
+description = "Synthetic password assignment in the Muninn product-chain fixture security tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^dev/muninn/tests/test_product_chain_fixture_security\.py$''']
+regexes = ['''(?i)^password\s*=\s*product_chain_fixture$''']
+
+[[rules.allowlists]]
+description = "Documentation placeholder for the hash secret in the former deployment guide"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^docs/deployment\.md$''']
+regexes = ['''(?i)^SECRET="?your-hash-secret-here$''']
+
+[[rules.allowlists]]
+description = "Documentation placeholder for the generated hash secret in the API-key troubleshooting guide"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^docs/api-key-troubleshooting\.md$''']
+regexes = ['''(?i)^SECRET="your-generated-secret-here$''']
 
 [[rules]]
 id = "openai_gcp_hf_api_key"
