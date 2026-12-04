@@ -15,18 +15,38 @@ fn default_data_dir(home: &Path) -> PathBuf {
     home.join(".cortex").join("huginn")
 }
 
+/// Create a secure temporary directory that satisfies Huginn's permission
+/// requirements. Creates a subdirectory under a temporary root with mode 0o700,
+/// ensuring the parent permission check passes.
+/// Create a secure temporary directory that satisfies Huginn's permission
+/// requirements. Huginn rejects any ancestor of the session directory that is
+/// writable by group or others without the sticky bit, so the whole chain under
+/// the temporary root must be private. `tempfile` creates its root with the
+/// process umask, which can be group-writable, so permissions are set
+/// explicitly here.
+fn secure_tempdir() -> std::io::Result<(tempfile::TempDir, PathBuf)> {
+    use std::fs;
+
+    let root = tempfile::tempdir()?;
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700))?;
+    let secure = root.path().join("secure");
+    fs::create_dir(&secure)?;
+    fs::set_permissions(&secure, fs::Permissions::from_mode(0o700))?;
+    Ok((root, secure))
+}
+
 #[test]
 fn canonical_environment_values_take_precedence_over_legacy_values() {
-    let home = tempfile::tempdir().expect("home directory");
-    let workspace = tempfile::tempdir().expect("workspace");
-    let data_root = default_data_dir(home.path());
+    let (_root_home, home) = secure_tempdir().expect("secure home directory");
+    let (_root_workspace, workspace) = secure_tempdir().expect("secure workspace");
+    let data_root = default_data_dir(&home);
     let canonical_db = data_root.join("sessions.db");
     let _ = std::fs::remove_file(&canonical_db);
     let output = huginn()
         .args(["--provider", "mock", "--workspace"])
-        .arg(workspace.path())
+        .arg(&workspace)
         .arg("doctor")
-        .env("HOME", home.path())
+        .env("HOME", &home)
         .env_remove("HUGINN_API_KEY")
         .env_remove("AGENT_API_KEY")
         .env("HUGINN_BASE_URL", "http://canonical.invalid/v1")
@@ -57,13 +77,13 @@ fn canonical_environment_values_take_precedence_over_legacy_values() {
 
 #[test]
 fn legacy_credential_variables_fill_canonical_and_default_key_name() {
-    let home = tempfile::tempdir().expect("home directory");
-    let workspace = tempfile::tempdir().expect("workspace");
+    let (_root_home, home) = secure_tempdir().expect("secure home directory");
+    let (_root_workspace, workspace) = secure_tempdir().expect("secure workspace");
     let output = huginn()
         .args(["--provider", "mock", "--workspace"])
-        .arg(workspace.path())
+        .arg(&workspace)
         .arg("doctor")
-        .env("HOME", home.path())
+        .env("HOME", &home)
         .env_remove("HUGINN_API_KEY")
         .env("AGENT_API_KEY", "legacy-key")
         .env("AGENT_BASE_URL", "http://legacy.invalid/v1")
@@ -91,18 +111,18 @@ fn legacy_credential_variables_fill_canonical_and_default_key_name() {
 
 #[test]
 fn custom_api_key_env_is_not_migrated_from_legacy_name() {
-    let home = tempfile::tempdir().expect("home directory");
-    let workspace = tempfile::tempdir().expect("workspace");
-    let config_toml = home.path().join("custom-huginn.toml");
+    let (_root_home, home) = secure_tempdir().expect("secure home directory");
+    let (_root_workspace, workspace) = secure_tempdir().expect("secure workspace");
+    let config_toml = home.join("custom-huginn.toml");
     std::fs::write(&config_toml, "api_key_env = \"MY_PROVIDER_KEY\"\n")
         .expect("write custom config");
     let output = huginn()
         .args(["--provider", "mock", "--workspace"])
-        .arg(workspace.path())
+        .arg(&workspace)
         .arg("--config")
         .arg(&config_toml)
         .arg("doctor")
-        .env("HOME", home.path())
+        .env("HOME", &home)
         .env_remove("HUGINN_API_KEY")
         .env("AGENT_API_KEY", "legacy-key")
         .env("MY_PROVIDER_KEY", "custom-key")
@@ -127,19 +147,15 @@ fn custom_api_key_env_is_not_migrated_from_legacy_name() {
 
 #[test]
 fn legacy_data_directory_is_ignored() {
-    let home = tempfile::tempdir().expect("home directory");
-    let workspace = tempfile::tempdir().expect("workspace");
+    let (_root_home, home) = secure_tempdir().expect("secure home directory");
+    let (_root_workspace, workspace) = secure_tempdir().expect("secure workspace");
     // A database left at either historical location must not be picked up.
     for legacy_dir in [
-        home.path()
-            .join("Library/Application Support")
+        home.join("Library/Application Support")
             .join("cortex")
             .join("agent"),
-        home.path()
-            .join(".local/share")
-            .join("cortex")
-            .join("agent"),
-        home.path().join(".config").join("cortex").join("agent"),
+        home.join(".local/share").join("cortex").join("agent"),
+        home.join(".config").join("cortex").join("agent"),
     ] {
         std::fs::create_dir_all(&legacy_dir).expect("create legacy data directory");
         std::fs::write(legacy_dir.join("sessions.db"), b"not a database")
@@ -148,9 +164,9 @@ fn legacy_data_directory_is_ignored() {
 
     let output = huginn()
         .args(["--provider", "mock", "--workspace"])
-        .arg(workspace.path())
+        .arg(&workspace)
         .arg("doctor")
-        .env("HOME", home.path())
+        .env("HOME", &home)
         .env_remove("HUGINN_API_KEY")
         .env_remove("AGENT_API_KEY")
         .env_remove("HUGINN_BASE_URL")
@@ -167,7 +183,7 @@ fn legacy_data_directory_is_ignored() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("doctor JSON");
     assert_eq!(
         report["database"],
-        default_data_dir(home.path())
+        default_data_dir(&home)
             .join("sessions.db")
             .to_string_lossy()
             .as_ref()
