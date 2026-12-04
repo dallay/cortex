@@ -469,6 +469,8 @@ jobs:
           cache-from: type=gha,scope=rook-e2e-api-keys
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=rook-e2e-api-keys,mode=max,ignore-error=true' || '' }}
       - name: Run E2E tests
+        env:
+          E2E_USE_PREBUILT_IMAGE: "1"
         run: ./dev/e2e/run-api-keys-e2e.sh --test
       - name: Cleanup
         if: always()
