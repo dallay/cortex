@@ -730,6 +730,9 @@ impl ModelProvider for PinnedModel {
             model: self.selection.model.clone(),
         })
     }
+    fn model_limits(&self) -> Option<huginn_core::budget::ModelLimits> {
+        self.inner.model_limits()
+    }
     async fn pin_turn(&self, _: CancellationToken) -> Result<Option<Arc<dyn ModelProvider>>> {
         self.check()?;
         Ok(Some(Arc::new(self.clone())))

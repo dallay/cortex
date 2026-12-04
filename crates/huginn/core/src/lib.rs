@@ -244,6 +244,11 @@ pub trait ModelProvider: Send + Sync {
     fn attribution(&self) -> Option<UsageAttribution> {
         None
     }
+    /// Limits reported by the adapter for the model it serves (ADR-0024 D1, source `adapter`).
+    /// `None` means the adapter does not know; callers fall back to catalog and defaults.
+    fn model_limits(&self) -> Option<crate::budget::ModelLimits> {
+        None
+    }
     /// Fix the inference identity for one entire turn, including compaction.
     /// Static providers keep their existing implementation. Routers return a
     /// revocable snapshot; callers must reuse it rather than pin each request.

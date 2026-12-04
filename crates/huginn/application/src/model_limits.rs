@@ -82,10 +82,87 @@ pub fn catalog_limits(provider: &str, model: &str) -> Option<ModelLimits> {
     })
 }
 
+/// Per-model configuration override (ADR-0024 D1, source `config`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelLimitOverride {
+    pub context_window: u32,
+    pub max_output_tokens: Option<u32>,
+}
+
+/// Host policy that resolves the limits of the model pinned for a turn.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelLimitsPolicy {
+    /// Keys are `"<provider>/<model>"` or a bare `"<model>"`.
+    pub per_model: std::collections::BTreeMap<String, ModelLimitOverride>,
+    /// Explicit global `context_tokens` from configuration; applies to every model.
+    pub global_context_window: Option<u32>,
+}
+
+impl ModelLimitsPolicy {
+    /// Resolve limits with precedence: per-model config, global config, adapter, catalog, fallback.
+    pub fn resolve(
+        &self,
+        attribution: Option<&huginn_core::UsageAttribution>,
+        adapter: Option<ModelLimits>,
+    ) -> ModelLimits {
+        let catalog = attribution.and_then(|a| {
+            a.provider
+                .as_deref()
+                .and_then(|provider| catalog_limits(provider, &a.model))
+        });
+        let known_output = adapter
+            .and_then(|limits| limits.max_output_tokens)
+            .or_else(|| catalog.and_then(|limits| limits.max_output_tokens));
+
+        if let Some(attribution) = attribution {
+            if let Some(provider) = attribution.provider.as_deref() {
+                if let Some(override_) = self
+                    .per_model
+                    .get(&format!("{provider}/{}", attribution.model))
+                {
+                    return ModelLimits {
+                        context_window: override_.context_window,
+                        max_output_tokens: override_.max_output_tokens.or(known_output),
+                        source: ModelLimitSource::Config,
+                    };
+                }
+            }
+            if let Some(override_) = self.per_model.get(&attribution.model) {
+                return ModelLimits {
+                    context_window: override_.context_window,
+                    max_output_tokens: override_.max_output_tokens.or(known_output),
+                    source: ModelLimitSource::Config,
+                };
+            }
+        }
+
+        if let Some(context_window) = self.global_context_window {
+            return ModelLimits {
+                context_window,
+                max_output_tokens: known_output,
+                source: ModelLimitSource::Config,
+            };
+        }
+
+        if let Some(mut limits) = adapter {
+            limits.source = ModelLimitSource::Adapter;
+            return limits;
+        }
+
+        catalog.unwrap_or_else(ModelLimits::fallback)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{catalog, catalog_generated, catalog_limits};
-    use huginn_core::budget::{ModelLimitSource, ModelLimits};
+    use super::{
+        catalog, catalog_generated, catalog_limits, ModelLimitOverride, ModelLimitsPolicy,
+    };
+    use huginn_core::{
+        budget::{ModelLimitSource, ModelLimits},
+        UsageAttribution,
+    };
+    use std::collections::BTreeMap;
 
     const MODEL: &str = "text-embedding-3-large";
     const PREFIX_MODEL: &str = "gpt-5-pro";
@@ -95,6 +172,26 @@ mod tests {
         max_output_tokens: Some(3_072),
         source: ModelLimitSource::Catalog,
     };
+
+    fn attribution(provider: Option<&str>, model: &str) -> UsageAttribution {
+        UsageAttribution {
+            provider: provider.map(str::to_owned),
+            connection: None,
+            model: model.to_owned(),
+        }
+    }
+
+    fn limits(
+        context_window: u32,
+        max_output_tokens: Option<u32>,
+        source: ModelLimitSource,
+    ) -> ModelLimits {
+        ModelLimits {
+            context_window,
+            max_output_tokens,
+            source,
+        }
+    }
 
     #[test]
     fn embedded_snapshot_parses_and_contains_valid_limits() {
@@ -144,6 +241,134 @@ mod tests {
         assert_eq!(
             catalog_limits("chatgpt-siwc", MODEL),
             catalog_limits("openai", MODEL)
+        );
+    }
+
+    #[test]
+    fn provider_model_override_beats_global_adapter_and_catalog_limits() {
+        let mut policy = ModelLimitsPolicy {
+            per_model: BTreeMap::new(),
+            global_context_window: Some(16_000),
+        };
+        policy.per_model.insert(
+            "openai/text-embedding-3-large".into(),
+            ModelLimitOverride {
+                context_window: 12_000,
+                max_output_tokens: Some(2_000),
+            },
+        );
+
+        assert_eq!(
+            policy.resolve(
+                Some(&attribution(Some("openai"), "text-embedding-3-large")),
+                Some(limits(64_000, Some(8_000), ModelLimitSource::Adapter)),
+            ),
+            limits(12_000, Some(2_000), ModelLimitSource::Config)
+        );
+    }
+
+    #[test]
+    fn bare_model_override_is_used_when_provider_key_is_absent() {
+        let policy = ModelLimitsPolicy {
+            per_model: BTreeMap::from([(
+                "model".into(),
+                ModelLimitOverride {
+                    context_window: 12_000,
+                    max_output_tokens: Some(2_000),
+                },
+            )]),
+            global_context_window: None,
+        };
+
+        assert_eq!(
+            policy.resolve(Some(&attribution(Some("unknown"), "model")), None),
+            limits(12_000, Some(2_000), ModelLimitSource::Config)
+        );
+    }
+
+    #[test]
+    fn model_override_inherits_catalog_output_limit_when_unspecified() {
+        let policy = ModelLimitsPolicy {
+            per_model: BTreeMap::from([(
+                "openai/text-embedding-3-large".into(),
+                ModelLimitOverride {
+                    context_window: 12_000,
+                    max_output_tokens: None,
+                },
+            )]),
+            global_context_window: None,
+        };
+
+        assert_eq!(
+            policy.resolve(
+                Some(&attribution(Some("openai"), "text-embedding-3-large")),
+                None,
+            ),
+            limits(12_000, Some(3_072), ModelLimitSource::Config)
+        );
+    }
+
+    #[test]
+    fn global_context_window_precedes_adapter_and_catalog_and_keeps_known_output() {
+        let policy = ModelLimitsPolicy {
+            per_model: BTreeMap::new(),
+            global_context_window: Some(16_000),
+        };
+
+        assert_eq!(
+            policy.resolve(
+                Some(&attribution(Some("openai"), "text-embedding-3-large")),
+                Some(limits(64_000, Some(8_000), ModelLimitSource::Config)),
+            ),
+            limits(16_000, Some(8_000), ModelLimitSource::Config)
+        );
+    }
+
+    #[test]
+    fn adapter_precedes_catalog_and_its_source_is_forced_to_adapter() {
+        let resolved = ModelLimitsPolicy::default().resolve(
+            Some(&attribution(Some("openai"), "text-embedding-3-large")),
+            Some(limits(12_000, Some(1_000), ModelLimitSource::Config)),
+        );
+
+        assert_eq!(
+            resolved,
+            limits(12_000, Some(1_000), ModelLimitSource::Adapter)
+        );
+    }
+
+    #[test]
+    fn catalog_limits_are_used_without_config_or_adapter() {
+        assert_eq!(
+            ModelLimitsPolicy::default().resolve(
+                Some(&attribution(Some("openai"), "text-embedding-3-large")),
+                None,
+            ),
+            EXPECTED
+        );
+    }
+
+    #[test]
+    fn unknown_provider_and_model_use_fallback_limits() {
+        assert_eq!(
+            ModelLimitsPolicy::default()
+                .resolve(Some(&attribution(Some("unknown"), "model")), None,),
+            ModelLimits::fallback()
+        );
+    }
+
+    #[test]
+    fn missing_attribution_uses_fallback_or_global_context_window() {
+        let policy = ModelLimitsPolicy::default();
+        assert_eq!(policy.resolve(None, None), ModelLimits::fallback());
+
+        let global_policy = ModelLimitsPolicy {
+            per_model: BTreeMap::new(),
+            global_context_window: Some(16_000),
+        };
+        assert_eq!(
+            global_policy.resolve(None, None),
+            limits(16_000, None, ModelLimitSource::Config)
         );
     }
 }

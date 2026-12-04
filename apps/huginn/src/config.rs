@@ -1,7 +1,10 @@
 use anyhow::Context;
+use huginn_application::model_limits::{ModelLimitOverride, ModelLimitsPolicy};
+use huginn_core::budget::{ContextBudget, HeadroomPolicy, ModelLimitSource, ModelLimits};
 use huginn_presentation::settings::UiConfig;
 use huginn_runtime::mcp::ServerConfig;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
@@ -40,8 +43,10 @@ pub struct Config {
     pub timeout_secs: u64,
     pub tool_timeout_secs: u64,
     pub max_iterations: usize,
-    pub context_tokens: usize,
+    pub context_tokens: Option<usize>,
     pub max_output_tokens: u32,
+    pub context_headroom_tokens: Option<u32>,
+    pub model_limits: BTreeMap<String, ModelLimitConfig>,
     pub mcp: Vec<ServerConfig>,
     #[serde(default)]
     pub permissions: PermissionConfig,
@@ -52,6 +57,14 @@ pub struct Config {
     pub ui: UiConfig,
     #[serde(skip)]
     pub provider_explicit: bool,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ModelLimitConfig {
+    pub context_window: u32,
+    #[serde(default)]
+    pub max_output_tokens: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -125,8 +138,10 @@ impl Default for Config {
             timeout_secs: 120,
             tool_timeout_secs: 60,
             max_iterations: 20,
-            context_tokens: 32768,
+            context_tokens: None,
             max_output_tokens: 4096,
+            context_headroom_tokens: None,
+            model_limits: BTreeMap::new(),
             mcp: vec![],
             permissions: PermissionConfig::default(),
             ui: UiConfig::defaults(),
@@ -135,6 +150,30 @@ impl Default for Config {
     }
 }
 impl Config {
+    pub fn headroom_policy(&self) -> HeadroomPolicy {
+        self.context_headroom_tokens
+            .map_or(HeadroomPolicy::Default, HeadroomPolicy::Tokens)
+    }
+
+    pub fn model_limits_policy(&self) -> ModelLimitsPolicy {
+        ModelLimitsPolicy {
+            global_context_window: self.context_tokens.map(|value| value as u32),
+            per_model: self
+                .model_limits
+                .iter()
+                .map(|(key, limits)| {
+                    (
+                        key.clone(),
+                        ModelLimitOverride {
+                            context_window: limits.context_window,
+                            max_output_tokens: limits.max_output_tokens,
+                        },
+                    )
+                })
+                .collect(),
+        }
+    }
+
     pub fn effective_policy(&self) -> huginn_application::permission_policy::EffectivePolicy {
         use huginn_application::permission_policy::{
             ApprovalMode, EffectivePolicy, PolicySettings, ProcessProfile, ProjectTrust,
@@ -309,11 +348,52 @@ impl Config {
             "max_iterations must be between 1 and 100"
         );
         anyhow::ensure!(
-            (1024..=1_000_000).contains(&self.context_tokens)
-                && self.max_output_tokens > 0
-                && (self.max_output_tokens as usize) < self.context_tokens / 2,
-            "invalid context/output token limits"
+            self.max_output_tokens > 0,
+            "max_output_tokens must be greater than zero"
         );
+        if let Some(context_tokens) = self.context_tokens {
+            anyhow::ensure!(
+                (1024..=1_000_000).contains(&context_tokens),
+                "context_tokens must be between 1024 and 1000000"
+            );
+            let limits = ModelLimits {
+                context_window: context_tokens as u32,
+                max_output_tokens: None,
+                source: ModelLimitSource::Config,
+            };
+            ContextBudget::resolve(&limits, self.max_output_tokens, self.headroom_policy())
+                .map_err(|error| {
+                    anyhow::anyhow!("invalid context limits for context_tokens: {error}")
+                })?;
+        }
+
+        for (key, configured) in &self.model_limits {
+            anyhow::ensure!(
+                (1024..=10_000_000).contains(&configured.context_window),
+                "model_limits.\"{key}\" context_window must be between 1024 and 10000000"
+            );
+            if let Some(max_output_tokens) = configured.max_output_tokens {
+                anyhow::ensure!(
+                    max_output_tokens > 0,
+                    "model_limits.\"{key}\" max_output_tokens must be greater than zero"
+                );
+            }
+            let limits = ModelLimits {
+                context_window: configured.context_window,
+                max_output_tokens: configured.max_output_tokens,
+                source: ModelLimitSource::Config,
+            };
+            ContextBudget::resolve(&limits, self.max_output_tokens, self.headroom_policy())
+                .map_err(|error| {
+                    anyhow::anyhow!("invalid context limits for model_limits.\"{key}\": {error}")
+                })?;
+        }
+
+        let fallback = ModelLimits::fallback();
+        ContextBudget::resolve(&fallback, self.max_output_tokens, self.headroom_policy()).map_err(
+            |error| anyhow::anyhow!("invalid context limits for fallback window: {error}"),
+        )?;
+
         Ok(())
     }
 

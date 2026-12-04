@@ -1,0 +1,90 @@
+use huginn::config::Config;
+use huginn_application::model_limits::ModelLimitOverride;
+use huginn_core::budget::HeadroomPolicy;
+
+fn parse_config(text: &str) -> anyhow::Result<Config> {
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("config.toml");
+    std::fs::write(&path, text)?;
+    Config::load(Some(&path))
+}
+
+fn validate(text: &str) -> anyhow::Result<Config> {
+    let config = parse_config(text)?;
+    config.validate_common()?;
+    Ok(config)
+}
+
+fn assert_error_mentions(result: anyhow::Result<Config>, key: &str) {
+    let error = result.err().expect("configuration should be invalid");
+    assert!(format!("{error:#}").contains(key), "{error:#}");
+}
+
+#[test]
+fn empty_config_uses_model_resolution_defaults() {
+    let config = parse_config("").expect("empty configuration should parse");
+
+    assert_eq!(config.context_tokens, None);
+    assert!(config.model_limits.is_empty());
+    assert!(config.validate_common().is_ok());
+}
+
+#[test]
+fn toml_model_limits_example_builds_the_expected_policies() {
+    let config = validate(
+        r#"
+context_tokens = 16000
+max_output_tokens = 4096
+context_headroom_tokens = 3000
+
+[model_limits."openai/gpt-5-nano"]
+context_window = 200000
+max_output_tokens = 32000
+"#,
+    )
+    .expect("the documented TOML example should validate");
+
+    let expected_override = ModelLimitOverride {
+        context_window: 200_000,
+        max_output_tokens: Some(32_000),
+    };
+    let policy = config.model_limits_policy();
+    assert_eq!(policy.global_context_window, Some(16_000));
+    assert_eq!(
+        policy.per_model.get("openai/gpt-5-nano"),
+        Some(&expected_override)
+    );
+    assert_eq!(config.headroom_policy(), HeadroomPolicy::Tokens(3_000));
+}
+
+#[test]
+fn unknown_model_limit_fields_are_rejected() {
+    let error = parse_config("[model_limits.\"x\"]\ncontext_window = 4096\nunknown = 1\n")
+        .err()
+        .expect("unknown model limit fields should fail to parse");
+
+    assert!(format!("{error:#}").contains("unknown"), "{error:#}");
+}
+
+#[test]
+fn context_tokens_below_the_minimum_are_rejected_by_key() {
+    assert_error_mentions(validate("context_tokens = 512\n"), "context_tokens");
+}
+
+#[test]
+fn fallback_budget_rejects_an_output_limit_that_leaves_too_little_input() {
+    assert_error_mentions(validate("max_output_tokens = 30000\n"), "fallback window");
+}
+
+#[test]
+fn per_model_budget_rejects_an_output_limit_that_leaves_too_little_input() {
+    assert_error_mentions(
+        validate("max_output_tokens = 4000\n[model_limits.\"m\"]\ncontext_window = 4096\n"),
+        "model_limits.\"m\"",
+    );
+}
+
+#[test]
+fn output_limit_uses_budget_formula_instead_of_half_window_rule() {
+    assert!(validate("max_output_tokens = 20000\ncontext_tokens = 100000\n").is_ok());
+}

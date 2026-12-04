@@ -37,6 +37,10 @@ pub struct LoopConfig {
     pub max_iterations: usize,
     pub context_tokens: usize,
     pub max_output_tokens: u32,
+    /// Per-model limits policy (ADR-0024). Not yet consulted by the loop.
+    pub model_limits: crate::model_limits::ModelLimitsPolicy,
+    /// Headroom kept below the window (ADR-0024 D3). Not yet consulted by the loop.
+    pub context_headroom: huginn_core::budget::HeadroomPolicy,
 }
 impl Default for LoopConfig {
     fn default() -> Self {
@@ -51,6 +55,8 @@ impl Default for LoopConfig {
             max_iterations: 20,
             context_tokens: 32768,
             max_output_tokens: 4096,
+            model_limits: Default::default(),
+            context_headroom: huginn_core::budget::HeadroomPolicy::Default,
         }
     }
 }
