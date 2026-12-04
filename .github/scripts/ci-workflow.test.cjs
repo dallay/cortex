@@ -936,3 +936,12 @@ it('define componentes de cobertura por producto con estados informativos',
             `target de ${blockPath}`);
       }
     });
+
+it('runs E2E using the locally loaded BuildKit image', () => {
+  const e2e = jobBlock('test-e2e');
+  assert.match(e2e, /tags: rook:e2e-api-keys\n\s+load: true/);
+  assert.match(e2e, /E2E_USE_PREBUILT_IMAGE: "1"/);
+  const script = fs.readFileSync(path.resolve(__dirname,
+      '../../dev/e2e/run-api-keys-e2e.sh'), 'utf8');
+  assert.match(script, /if \[ "\$\{E2E_USE_PREBUILT_IMAGE:-0\}" = "1" \]; then[\s\S]+?docker image inspect rook:e2e-api-keys >\/dev\/null\nelse\n[\s\S]+?docker build /);
+});
