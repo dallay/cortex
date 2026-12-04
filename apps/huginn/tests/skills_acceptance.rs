@@ -178,8 +178,14 @@ fn users(saved: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
-fn envelope(user: &str) -> serde_json::Value {
-    serde_json::from_str(user.lines().last().unwrap()).unwrap()
+fn assert_no_context_frames(saved: &serde_json::Value) {
+    assert!(saved["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|message| !message["content"]
+            .as_str()
+            .is_some_and(|content| content.starts_with("<<<HUGINN_CONTEXT_START>>>"))));
 }
 
 fn saved_events(saved: &serde_json::Value) -> Vec<serde_json::Value> {
@@ -223,30 +229,22 @@ fn template_lazy_load_and_explicit_skill_compose_across_run_line_and_resume() {
     let line_session = session(&line_db);
 
     for saved in [&run_session, &line_session] {
+        assert_no_context_frames(saved);
         let users = users(saved);
         assert_eq!(users.len(), 3);
         assert_eq!(users[0], RENDERED);
         assert!(!users[0].contains("PROJECT REVIEW BODY"));
-        let envelope = envelope(&users[1]);
-        assert_eq!(envelope["task"], "check src/lib.rs");
-        assert_eq!(envelope["skill"]["scope"], "project");
-        let instructions = envelope["skill"]["instructions"].as_str().unwrap();
-        assert!(instructions.contains("PROJECT REVIEW BODY"));
-        assert!(!users[1].contains("GLOBAL LINT BODY"));
+        assert_eq!(users[1], "check src/lib.rs");
         assert_eq!(users[2], "plain follow-up");
         let text = saved.to_string();
+        assert!(!text.contains("PROJECT REVIEW BODY"));
         assert!(!text.contains("UNUSED GLOBAL BODY"));
         assert!(!text.contains("GLOBAL REVIEW BODY"));
         // Resume never replays the earlier lazy load.
         assert_eq!(tool_calls(&saved_events(saved), "load_skill"), 1);
         assert_eq!(of_type(&saved_events(saved), "turn_started").len(), 3);
     }
-    let parity = |saved: &serde_json::Value| {
-        let mut users = users(saved);
-        users[1] = envelope(&users[1]).to_string();
-        users
-    };
-    assert_eq!(parity(&run_session), parity(&line_session));
+    assert_eq!(users(&run_session), users(&line_session));
 }
 
 /// AC-002/TR-003: skill Markdown asking for writes, shell or traversal cannot

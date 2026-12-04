@@ -118,10 +118,10 @@ async fn official_endpoint_proxy() -> (
 async fn official_reasoning_payload_uses_completion_tokens_and_optional_effort() {
     let (proxy_url, certificate, bodies, task) = official_endpoint_proxy().await;
     let mut request = request();
-    request.messages = vec![huginn_core::Message::text(
-        huginn_core::Role::User,
-        "reason",
-    )];
+    request.messages = vec![
+        huginn_core::Message::text(huginn_core::Role::System, "host policy"),
+        huginn_core::Message::text(huginn_core::Role::User, "context frame"),
+    ];
 
     for (model, effort) in [
         ("o3-mini", None),
@@ -162,6 +162,12 @@ async fn official_reasoning_payload_uses_completion_tokens_and_optional_effort()
     assert_eq!(bodies[2]["max_tokens"], request.max_tokens);
     assert!(bodies[2].get("max_completion_tokens").is_none());
     assert!(bodies[2].get("reasoning_effort").is_none());
+    for body in bodies.iter() {
+        assert_eq!(body["messages"][0]["role"], "system");
+        assert_eq!(body["messages"][0]["content"], "host policy");
+        assert_eq!(body["messages"][1]["role"], "user");
+        assert_eq!(body["messages"][1]["content"], "context frame");
+    }
 }
 
 #[test]
