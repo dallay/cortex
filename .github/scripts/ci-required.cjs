@@ -4,7 +4,7 @@ const EXPECTED = [
   {job: 'doctor', when: (c) => c.doctor || c.github},
   {
     job: 'build-dashboard',
-    when: (c) => c.pullRequest || c.backend || c.frontend || c.github
+    when: (c) => c.sonar
   },
   {job: 'fmt', when: (c) => c.backend || c.github},
   {job: 'markdown', when: (c) => c.docs || c.github},
@@ -14,9 +14,8 @@ const EXPECTED = [
   {job: 'test', when: (c) => c.backend || c.github},
   {job: 'test-huginn-seatbelt', when: (c) => c.backend || c.github},
   {job: 'test-muninn-c1', when: (c) => c.muninnC1},
-  {job: 'test-frontend', when: (c) => c.frontendTests},
-  {job: 'coverage', when: (c) => c.backend || c.github},
-  {job: 'coverage-frontend', when: (c) => c.frontend || c.github},
+  {job: 'test-frontend', when: (c) => c.sonar},
+  {job: 'coverage', when: (c) => c.sonar},
   {
     job: 'test-e2e',
     when: (c) => c.backend || c.frontend || c.docker || c.github
@@ -31,7 +30,7 @@ const EXPECTED = [
   {job: 'semgrep-pr', when: (c) => c.backend || c.docker || c.github},
   {
     job: 'sonar',
-    when: (c) => c.pullRequest || c.backend || c.frontend || c.github
+    when: (c) => c.sonar
   },
 ];
 
@@ -41,7 +40,7 @@ function evaluateRequiredChecks(input) {
   const selected = {};
   for (const key of
       ['backend', 'doctor', 'frontend', 'docker', 'github', 'docs',
-        'labeler', 'muninn_c1']) {
+        'labeler', 'muninn_c1', 'docs_only']) {
     if (!Object.hasOwn(changes, key) || (changes[key] !== 'true' && changes[key]
         !== 'false')) {
       errors.push(`changes.${key}: expected true or false, got ${String(
@@ -50,8 +49,8 @@ function evaluateRequiredChecks(input) {
     selected[key] = changes[key] === 'true';
   }
   selected.muninnC1 = selected.muninn_c1;
-  selected.frontendTests = selected.frontend || selected.github;
-  selected.pullRequest = input.eventName === 'pull_request';
+  selected.sonar = (input.eventName === 'pull_request' && !selected.docs_only)
+      || selected.backend || selected.frontend || selected.github;
 
   for (const {job, when} of EXPECTED) {
     const result = input.results?.[job] || 'missing';
@@ -64,9 +63,7 @@ function evaluateRequiredChecks(input) {
     }
   }
 
-  const sonarRequired = selected.pullRequest || selected.backend
-      || selected.frontend || selected.github;
-  if (sonarRequired && !input.sonarTokenPresent) {
+  if (selected.sonar && !input.sonarTokenPresent) {
     errors.push('sonar: SONAR_TOKEN is required for this analysis');
   }
 

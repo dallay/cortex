@@ -62,7 +62,7 @@ describe('local CI contract', () => {
         'the workflow must declare a line coverage threshold');
     assert.equal(localThreshold[1], workflowThreshold[1],
         'the Rust coverage thresholds must match');
-    assert.match(workflow, /vitest run --coverage/);
+    assert.match(workflow, /vitest run .*--coverage/);
   });
 
   it('runs blocking local security gates and does not hide audit failures',
@@ -87,12 +87,12 @@ describe('local CI contract', () => {
         assert.match(workflow, /--exit-code 1/);
       });
 
-  it('documents SonarCloud and push-only builds as non-local or separate checks',
+  it('documents SonarCloud and scheduled and push builds as non-local or separate checks',
       () => {
         const local = recipeBlock('ci-local');
         assert.match(local, /SonarCloud/);
         assert.match(workflow,
-            /Cross-compile validation \(only on main\/develop push, not PRs\)/);
+            /Cross-compile validation on pushes and scheduled runs/);
         assert.match(workflow, /Windows validation/);
         assert.match(recipeBlock('ci-gitleaks'), /CI_BASE_REF/);
         assert.match(recipeBlock('ci-gitleaks'),

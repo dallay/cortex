@@ -192,7 +192,7 @@ function condition(id, selected, eventName = 'pull_request') {
   const resolved = expression.trim()
       .replaceAll('github.event_name', JSON.stringify(eventName))
       .replace(/needs\.changes\.outputs\.(\w+)/g,
-          (_, key) => JSON.stringify(selected[key]))
+          (_, key) => JSON.stringify(selected[key] ?? 'false'))
       .replaceAll('always()', 'true')
       .replace(/needs\.[\w-]+\.result/g, '"success"');
   return evaluateBooleanExpression(resolved);
@@ -285,12 +285,13 @@ for (const [file, expected] of routeCases) {
             selected[key], 'false');
       }
     }
+    selected.docs_only = String(file === 'docs/development.md');
     for (const eventName of ['push', 'pull_request']) {
       for (const id of
           ['doctor', 'build-dashboard', 'fmt', 'markdown', 'test-labeler',
             'clippy', 'check', 'test', 'test-muninn-c1', 'test-frontend',
             'coverage',
-            'coverage-frontend', 'test-e2e', 'doc', 'audit', 'trivy-fs',
+            'test-e2e', 'doc', 'audit', 'trivy-fs',
             'semgrep-pr', 'sonar']) {
         const applicable = condition(id, selected, eventName);
         const outcome = evaluateRequiredChecks({
@@ -315,26 +316,24 @@ it('uses the filters tested by the detector', () => {
   assert.match(jobBlock('changes'),
       /filters:\s*\.github\/ci-path-filters\.json\s*$/m);
   for (const category of categories) {
-    assert.ok(jobBlock('changes').includes(
-        `${category}: \${{ steps.filter.outputs.${category} }}`));
+    const output = jobBlock('changes').split('\n').find(
+        (line) => line.startsWith(`      ${category}:`));
+    assert.ok(output?.endsWith(`steps.filter.outputs.${category} }}`));
     assert.ok(jobBlock('required').includes(
         `CHANGES_${category.toUpperCase()}: \${{ needs.changes.outputs.${category} }}`));
   }
 });
 
-it('runs Sonar and its dashboard input for documentation or metadata PRs',
-    () => {
-      for (const selected of
-          [Object.fromEntries(categories.map((key) => [key, 'false'])),
-            Object.fromEntries(categories.map(
-                (key) => [key, key === 'docs' ? 'true' : 'false']))]) {
-        for (const id of ['sonar', 'build-dashboard']) {
-          assert.equal(condition(id, selected), true, `${id} on PR`);
-          assert.equal(condition(id, selected, 'push'), false,
-              `${id} on push without code`);
-        }
-      }
-    });
+it('omits Sonar and its coverage producers only for confirmed documentation PRs', () => {
+  const selected = Object.fromEntries(categories.map((key) => [key, 'false']));
+  for (const id of ['sonar', 'build-dashboard', 'coverage', 'test-frontend']) {
+    assert.equal(condition(id, {...selected, docs: 'true', docs_only: 'true'}), false);
+    assert.equal(condition(id, {...selected, docs: 'true', docs_only: 'false'}), true);
+    assert.equal(condition(id, {...selected, github: 'true', docs_only: 'true'}), true);
+  }
+  assert.match(jobBlock('changes'), /docs_only:.*steps\.affected\.outputs\.mode == 'docs-only'/);
+  assert.match(jobBlock('required'), /CHANGES_DOCS_ONLY:.*needs\.changes\.outputs\.docs_only/);
+});
 
 it('validates SONAR_TOKEN before running PR actions and has no exceptions',
     () => {
@@ -349,16 +348,18 @@ it('validates SONAR_TOKEN before running PR actions and has no exceptions',
       assert.doesNotMatch(sonar, /sonar_exempt|continue-on-error:/);
     });
 
-it('waits for the quality gate for 300 seconds and keeps both coverage reports',
+it('imports both LCOV reports without compiling or running tests',
     () => {
       const sonar = jobBlock('sonar');
-      assert.match(sonar, /^    timeout-minutes: 60\s*$/m);
+      assert.match(sonar, /^    timeout-minutes: 15\s*$/m);
       assert.doesNotMatch(sonar, /-Dsonar\.qualitygate\.wait=true/,
           'quality gate wait removed so SonarCloud does not block CI');
       assert.match(sonar, /-Dsonar\.qualitygate\.timeout=300/);
-      assert.match(sonar, /pnpm exec vitest run --coverage/);
-      assert.match(sonar,
-          /cargo llvm-cov report --lcov --output-path coverage\/rust-lcov\.info/);
+      assert.doesNotMatch(sonar, /vitest|cargo llvm-cov|pnpm install/);
+      assert.match(sonar, /needs: \[ changes, coverage, test-frontend \]/);
+      assert.match(sonar, /name: coverage-sonar-rust/);
+      assert.match(sonar, /name: coverage-frontend/);
+      assert.match(sonar, /ci-lcov\.cjs coverage\/rust-lcov\.info apps\/rook\/dashboard\/coverage\/lcov\.info/);
       const scan = sonar.slice(sonar.indexOf('      - name: SonarQube Scan'));
       assert.doesNotMatch(scan, /^        if:/m);
       assert.doesNotMatch(workflow, /pull_request_target/);
@@ -374,17 +375,11 @@ it('keeps the Rust threshold and includes the Muninn product packages', () => {
       /cargo llvm-cov -p muninn-providers -p muninn --no-report/);
   assert.match(coverage,
       /cargo llvm-cov report --fail-under-lines 82 --lcov --output-path lcov\.info/);
-  const sonar = jobBlock('sonar');
-  assert.match(sonar, /cargo llvm-cov clean --workspace/);
-  assert.match(sonar,
-      /cargo llvm-cov --workspace --all-features --exclude muninn-c1-exporter --exclude muninn-providers --exclude muninn --no-report/);
-  assert.match(sonar,
-      /cargo llvm-cov -p muninn-providers -p muninn --no-report/);
-  assert.match(sonar,
-      /cargo llvm-cov report --lcov --output-path coverage\/rust-lcov\.info/);
+  assert.match(coverage, /cargo llvm-cov -p huginn --all-features --no-report/);
+  assert.match(coverage, /cargo llvm-cov report --lcov --output-path coverage\/rust-lcov\.info/);
 });
 
-it('includes isolated Neo4j preference atomic tests in the 87% Rust coverage profile',
+it('includes isolated Neo4j preference atomic tests in the 82% Rust coverage profile',
     () => {
       const coverage = jobBlock('coverage');
       assert.match(coverage,
@@ -413,10 +408,7 @@ it('includes isolated Neo4j preference atomic tests in the 87% Rust coverage pro
           'do not enable ignored tests workspace-wide');
       assert.match(generate, /cargo llvm-cov report --fail-under-lines 82/);
 
-      // Sonar does not run preference_atomic tests; those require Neo4j
-      // transaction/lock timeout configuration not available in community Docker.
-      assert.doesNotMatch(namedStep('sonar', 'Generate Rust coverage'),
-          /preference_atomic|include-ignored/);
+      assert.doesNotMatch(jobBlock('sonar'), /cargo llvm-cov|include-ignored/);
     });
 
 it('retains Rust LCOV after a failed gate and prints totals before enforcing the threshold',
@@ -516,10 +508,10 @@ it('Gitleaks scans all push history and validates the PR range with redaction', 
   }
 });
 
-it('allows only the informational affected-crate calculation to fail', () => {
-  const shadow = namedStep('changes', 'Calculate affected crates \\(shadow mode\\)');
-  assert.match(shadow, /^        continue-on-error: true$/m);
-  assert.match(shadow, /ci-affected-crates\.cjs/);
+it('fails CI if classifier runner outputs cannot be produced', () => {
+  const classifier = namedStep('changes', 'Calculate affected crates');
+  assert.doesNotMatch(classifier, /continue-on-error:/);
+  assert.match(classifier, /ci-affected-crates\.cjs/);
   const bazel = fs.readFileSync(path.join(__dirname, '../workflows/bazel.yml'),
       'utf8');
   const affected = bazel.split(/\n      - /)
@@ -613,9 +605,6 @@ it('combines default providers and app coverage in the same 87% Rust gate',
       const local = fs.readFileSync(path.join(root, 'justfile'), 'utf8');
       const recipe = local.split('ci-coverage-rust:\n')[1].split('\n# ')[0];
       const coverage = jobBlock('coverage');
-      const sonar = jobBlock('sonar');
-      // Coverage job may exclude additional crates (e.g., huginn TUI tests are flaky in CI).
-      // Verify the base excludes are present, and that sonar/justfile match exactly.
       assert.match(coverage, /cargo llvm-cov clean --workspace/);
       assert.match(coverage,
           /cargo llvm-cov --workspace --all-features --exclude muninn-c1-exporter --exclude muninn-providers --exclude muninn/);
@@ -623,7 +612,8 @@ it('combines default providers and app coverage in the same 87% Rust gate',
           /cargo llvm-cov -p muninn-providers -p muninn --no-report/);
       assert.match(coverage, /cargo llvm-cov report[^\n]*--lcov/);
       assert.doesNotMatch(coverage, /cargo llvm-cov report[^\n]*--exclude/);
-      for (const block of [sonar, recipe]) {
+      {
+        const block = recipe;
         assert.match(block, /cargo llvm-cov clean --workspace/);
         assert.match(block,
             /cargo llvm-cov --workspace --all-features --exclude muninn-c1-exporter --exclude muninn-providers --exclude muninn --no-report/);
@@ -894,9 +884,9 @@ it('enables Bundle Analysis only for frontend changes and scopes the token',
     () => {
       const build = namedStep('build-dashboard', 'Build dashboard');
       assert.match(build,
-          /CODECOV_BUNDLE_ANALYSIS: \$\{\{ needs\.changes\.outputs\.frontend == 'true' && github\.actor != 'dependabot\[bot\]' \}\}/);
+          /CODECOV_BUNDLE_ANALYSIS: \$\{\{ needs\.changes\.outputs\.frontend_changed == 'true' && github\.actor != 'dependabot\[bot\]' \}\}/);
       assert.match(build,
-          /CODECOV_TOKEN: \$\{\{ needs\.changes\.outputs\.frontend == 'true' && github\.actor != 'dependabot\[bot\]' && \(github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository\) && secrets\.CODECOV_TOKEN \|\| '' \}\}/);
+          /CODECOV_TOKEN: \$\{\{ needs\.changes\.outputs\.frontend_changed == 'true' && github\.actor != 'dependabot\[bot\]' && \(github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository\) && secrets\.CODECOV_TOKEN \|\| '' \}\}/);
 
       const viteConfig = fs.readFileSync(
           path.join(__dirname, '../../apps/rook/dashboard/vite.config.ts'),
@@ -985,3 +975,12 @@ it('define componentes de cobertura por producto con estados informativos',
             `target de ${blockPath}`);
       }
     });
+
+it('runs E2E using the locally loaded BuildKit image', () => {
+  const e2e = jobBlock('test-e2e');
+  assert.match(e2e, /tags: rook:e2e-api-keys\n\s+load: true/);
+  assert.match(e2e, /E2E_USE_PREBUILT_IMAGE: "1"/);
+  const script = fs.readFileSync(path.resolve(__dirname,
+      '../../dev/e2e/run-api-keys-e2e.sh'), 'utf8');
+  assert.match(script, /if \[ "\$\{E2E_USE_PREBUILT_IMAGE:-0\}" = "1" \]; then[\s\S]+?docker image inspect rook:e2e-api-keys >\/dev\/null\nelse\n[\s\S]+?docker build /);
+});
