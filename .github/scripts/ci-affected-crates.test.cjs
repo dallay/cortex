@@ -187,10 +187,26 @@ describe('Bazel advisory workflow contract', () => {
       () => {
         const workflow = readFileSync(join(__dirname, '../workflows/bazel.yml'),
             'utf8');
-        const stepConditions = [...workflow.matchAll(
-            /if: steps\.affected\.outputs\.mode != 'docs-only'/g)];
-        assert.equal(stepConditions.length, 6,
-            'all Bazel setup/check/test steps must retain the conservative condition');
+        const steps = workflow.split(/^      - /m);
+        for (const prefix of [
+          'name: Install Linux Secret Service build dependencies',
+          'uses: bazel-contrib/setup-bazel',
+          'name: Restore Bazel repository cache',
+          'name: Restore Bazel disk cache',
+          'name: Verify Bazel lockfiles',
+          'name: Run Bazel tooling tests',
+          'name: Check generated Bazel files',
+          'name: Check Bazel inventory',
+          'name: Run Bazel test suite',
+        ]) {
+          const step = steps.find((candidate) => candidate.startsWith(prefix));
+          assert.ok(step, prefix);
+          assert.match(step, /if: steps\.affected\.outputs\.mode != 'docs-only'/);
+        }
+        for (const step of steps.filter((candidate) => candidate.includes('uses: actions/cache/save'))) {
+          assert.match(step, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+        }
+        assert.match(workflow, /schedule:\n\s+- cron:/);
         assert.match(workflow,
             /BASE: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.before \}\}/);
         assert.match(workflow,
