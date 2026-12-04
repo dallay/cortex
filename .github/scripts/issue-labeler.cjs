@@ -16,6 +16,10 @@
  *   - exactly one type/* when determinable, else triage
  *   - at least one area/* when determinable, else triage
  *   - product is NEVER inferred from body keywords (avoids "Agent integration with Rook" doubles)
+ *   - keyword inference for areas only runs on initial classification
+ *     (`opened` / `workflow_dispatch`) and only when the issue has no valid
+ *     `area/*`. Later events (`edited`, `reopened`, `labeled`, `unlabeled`)
+ *     never re-derive areas from the body, so a manual removal sticks.
  *   - only managed prefixes are touched: product/, type/, area/, triage/
  *     preserved: priority/*, security, stale, and anything unmanaged.
  *   - idempotent: second run with same inputs produces no add/remove.
@@ -203,6 +207,20 @@ function inferAreas(title, body, rules) {
   return found;
 }
 
+// Area inference is only valid during initial classification. Later workflow
+// events exist to reconcile triage, not to re-derive areas from the body: a
+// manual removal must stick. `workflow_dispatch` is an explicit reclassify.
+// A pure `classify()` call without event data keeps the historical behaviour.
+function isInitialClassification(eventName, eventAction) {
+  if (!eventName && !eventAction) {
+    return true;
+  }
+  if (eventName === 'workflow_dispatch') {
+    return true;
+  }
+  return eventAction === 'opened';
+}
+
 function splitExisting(existingLabels, rules) {
   const existing = (existingLabels || []).map(String);
   const productsAll = existing.filter((l) => l.startsWith('product/'));
@@ -259,9 +277,16 @@ function isAllowedRenovateActor(login, rules) {
 }
 
 function classify(input, rules) {
-  const {title = '', body = '', existingLabels = [], author = null} = input
-  || {};
+  const {
+    title = '',
+    body = '',
+    existingLabels = [],
+    author = null,
+    eventName = null,
+    eventAction = null,
+  } = input || {};
   const split = splitExisting(existingLabels, rules);
+  const initial = isInitialClassification(eventName, eventAction);
 
   // Special case: Renovate bot maintenance -> shared + dependencies + chore.
   // Requires BOTH title match and allowlisted bot login so human issues
@@ -301,7 +326,13 @@ function classify(input, rules) {
   const formProduct = parseFormProduct(body, rules, split.validProducts);
   const formArea = parseFormArea(body, rules);
   const conv = parseConventionalTitle(title, rules);
-  const inferredAreas = inferAreas(title, body, rules);
+  // Existing valid areas and the form's Technical Area are human decisions:
+  // keyword inference never overrides them, and it never runs on later events.
+  const hasAuthoritativeArea = split.validAreas.length > 0
+      || (formArea.present && !!formArea.value);
+  const inferredAreas = initial && !hasAuthoritativeArea
+      ? inferAreas(title, body, rules)
+      : new Set();
 
   // --- Product: form > title scope > existing single --- never body keywords.
   // Explicit but invalid scope (e.g. fix(rook,agent):) must triage, never inherit stale product.
@@ -448,7 +479,14 @@ async function run({github, context, issueNumber, rulesPath} = {}) {
       (l) => (typeof l === 'string' ? l : l.name));
   const author = (issue.user && issue.user.login) || null;
 
-  const result = classify({title, body: ibody, existingLabels, author}, rules);
+  const result = classify({
+    title,
+    body: ibody,
+    existingLabels,
+    author,
+    eventName: context.eventName || context.event_name || null,
+    eventAction: (context.payload && context.payload.action) || null,
+  }, rules);
 
   const toAdd = [...result.add].filter((l) => !existingLabels.includes(l));
   const toRemove = [...result.remove].filter((l) => existingLabels.includes(l));
