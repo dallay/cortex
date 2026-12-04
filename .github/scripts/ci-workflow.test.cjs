@@ -314,8 +314,9 @@ it('uses the filters tested by the detector', () => {
   assert.match(jobBlock('changes'),
       /filters:\s*\.github\/ci-path-filters\.json\s*$/m);
   for (const category of categories) {
-    assert.ok(jobBlock('changes').includes(
-        `${category}: \${{ steps.filter.outputs.${category} }}`));
+    const output = jobBlock('changes').split('\n').find(
+        (line) => line.startsWith(`      ${category}:`));
+    assert.ok(output?.endsWith(`steps.filter.outputs.${category} }}`));
     assert.ok(jobBlock('required').includes(
         `CHANGES_${category.toUpperCase()}: \${{ needs.changes.outputs.${category} }}`));
   }
@@ -468,10 +469,10 @@ for (const eventName of ['pull_request', 'push']) {
       });
 }
 
-it('allows only the informational affected-crate calculation to fail', () => {
-  const shadow = namedStep('changes', 'Calculate affected crates \\(shadow mode\\)');
-  assert.match(shadow, /^        continue-on-error: true$/m);
-  assert.match(shadow, /ci-affected-crates\.cjs/);
+it('fails CI if classifier runner outputs cannot be produced', () => {
+  const classifier = namedStep('changes', 'Calculate affected crates');
+  assert.doesNotMatch(classifier, /continue-on-error:/);
+  assert.match(classifier, /ci-affected-crates\.cjs/);
   const bazel = fs.readFileSync(path.join(__dirname, '../workflows/bazel.yml'),
       'utf8');
   const affected = bazel.split(/\n      - /)
@@ -844,9 +845,9 @@ it('enables Bundle Analysis only for frontend changes and scopes the token',
     () => {
       const build = namedStep('build-dashboard', 'Build dashboard');
       assert.match(build,
-          /CODECOV_BUNDLE_ANALYSIS: \$\{\{ needs\.changes\.outputs\.frontend == 'true' && github\.actor != 'dependabot\[bot\]' \}\}/);
+          /CODECOV_BUNDLE_ANALYSIS: \$\{\{ needs\.changes\.outputs\.frontend_changed == 'true' && github\.actor != 'dependabot\[bot\]' \}\}/);
       assert.match(build,
-          /CODECOV_TOKEN: \$\{\{ needs\.changes\.outputs\.frontend == 'true' && github\.actor != 'dependabot\[bot\]' && \(github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository\) && secrets\.CODECOV_TOKEN \|\| '' \}\}/);
+          /CODECOV_TOKEN: \$\{\{ needs\.changes\.outputs\.frontend_changed == 'true' && github\.actor != 'dependabot\[bot\]' && \(github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository\) && secrets\.CODECOV_TOKEN \|\| '' \}\}/);
 
       const viteConfig = fs.readFileSync(
           path.join(__dirname, '../../apps/rook/dashboard/vite.config.ts'),
