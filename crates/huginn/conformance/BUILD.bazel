@@ -23,6 +23,15 @@ rust_test(
 )
 
 rust_test(
+    name = "context_report",
+    crate_name = "context_report",
+    srcs = ['tests/context_report.rs'],
+    edition = crate_edition(),
+    deps = [":huginn_conformance"] + ['//crates/huginn/application:huginn_application', '//crates/huginn/core:huginn_core', '//crates/huginn/reference-extension:huginn_reference_extension'] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "loops",
     crate_name = "loops",
     srcs = ['tests/loops.rs'],

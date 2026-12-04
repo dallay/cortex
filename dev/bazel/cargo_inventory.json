@@ -30,6 +30,13 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/huginn:config_limits",
+      "manifest": "apps/huginn/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "target": "config_limits"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/huginn:config_resolution",
       "manifest": "apps/huginn/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
@@ -527,6 +534,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/huginn/application:context_budget_loop",
+      "manifest": "crates/huginn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/application#huginn-application@0.0.1",
+      "target": "context_budget_loop"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/huginn/application:contracts",
       "manifest": "crates/huginn/application/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/huginn/application#huginn-application@0.0.1",
@@ -617,6 +631,13 @@
       "target": "usage_accounting"
     },
     {
+      "kinds": "test",
+      "label": "//crates/huginn/conformance:context_report",
+      "manifest": "crates/huginn/conformance/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/conformance#huginn-conformance@0.0.1",
+      "target": "context_report"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/huginn/conformance:huginn_conformance",
       "manifest": "crates/huginn/conformance/Cargo.toml",
@@ -636,6 +657,20 @@
       "manifest": "crates/huginn/conformance/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/huginn/conformance#huginn-conformance@0.0.1",
       "target": "substitution"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/huginn/core:context_budget",
+      "manifest": "crates/huginn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/core#huginn-core@0.0.1",
+      "target": "context_budget"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/huginn/core:context_reports",
+      "manifest": "crates/huginn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/core#huginn-core@0.0.1",
+      "target": "context_reports"
     },
     {
       "kinds": "test",
