@@ -40,6 +40,7 @@ jobs:
           gitleaks git \
             --config .gitleaks.toml \
             --log-opts="--all" \
+            --redact=100 \
             --report-format sarif \
             --report-path reports/gitleaks/gitleaks-history.sarif \
             --exit-code 0

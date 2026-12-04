@@ -5,10 +5,12 @@ on:
     branches: [ main ]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 1"
 
 concurrency:
-  group: bazel-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: bazel-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -24,26 +26,43 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install Linux Secret Service build dependencies
-        run: sudo apt-get update && sudo apt-get install --yes libdbus-1-dev pkg-config
-
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
       - name: Classify changed paths
         id: affected
+        if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node .github/scripts/ci-affected-crates.cjs
 
-      # The dashboard is now built hermetically by Bazel (Vite 7 + Rollup).
-      # No pnpm install or pnpm build step is needed.
+      - name: Install Linux Secret Service build dependencies
+        if: steps.affected.outputs.mode != 'docs-only'
+        run: sudo apt-get update && sudo apt-get install --yes libdbus-1-dev pkg-config
 
       - uses: bazel-contrib/setup-bazel@e1614ab8b64f375e8e1d6885bc7d47f72e8bd0b1 # 0.19.2
         if: steps.affected.outputs.mode != 'docs-only'
         with:
           bazelisk-cache: true
+      - name: Restore Bazel repository cache
+        if: steps.affected.outputs.mode != 'docs-only'
+        id: bazel-repository-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cortex/bazel-repository
+          key: bazel-repository-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion', 'MODULE.bazel*', 'Cargo*.lock', 'pnpm-lock.yaml', 'dev/bazel/*.patch') }}
+      - name: Restore Bazel disk cache
+        if: steps.affected.outputs.mode != 'docs-only'
+        id: bazel-disk-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env:
+          CACHE_PREFIX: bazel-disk-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.bazelversion', '.bazelrc', 'rust-toolchain.toml', 'MODULE.bazel*', 'Cargo*.lock', 'pnpm-lock.yaml', 'dev/bazel/*.patch') }}
+        with:
+          path: ~/.cache/cortex/bazel-disk
+          key: ${{ env.CACHE_PREFIX }}-${{ github.sha }}
+          restore-keys: ${{ env.CACHE_PREFIX }}-
+
       - name: Verify Bazel lockfiles (read-only)
         id: lockfiles
         shell: bash
@@ -88,5 +107,31 @@ jobs:
         if: steps.affected.outputs.mode != 'docs-only'
         run: python3 dev/bazel/check_inventory.py
       - name: Run Bazel test suite
+        id: bazel-tests
         if: steps.affected.outputs.mode != 'docs-only'
-        run: bazel test //... --lockfile_mode=error --test_output=errors
+        run: |
+          bazel test //... --lockfile_mode=error --nocache_test_results --test_output=errors \
+            --profile="$RUNNER_TEMP/bazel-profile.gz" \
+            --build_event_json_file="$RUNNER_TEMP/bazel-events.json"
+      - name: Retain Bazel diagnostics
+        if: ${{ !cancelled() && steps.affected.outputs.mode != 'docs-only' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bazel-diagnostics
+          path: |
+            ${{ runner.temp }}/bazel-lockfile-check.log
+            ${{ runner.temp }}/bazel-profile.gz
+            ${{ runner.temp }}/bazel-events.json
+          retention-days: 7
+      - name: Save Bazel repository cache on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.bazel-repository-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cortex/bazel-repository
+          key: ${{ steps.bazel-repository-cache.outputs.cache-primary-key }}
+      - name: Save Bazel disk cache on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.bazel-disk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cortex/bazel-disk
+          key: ${{ steps.bazel-disk-cache.outputs.cache-primary-key }}
