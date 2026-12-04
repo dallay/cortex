@@ -18,8 +18,6 @@ The AI Infrastructure Stack for Production
 [![Contributors](https://img.shields.io/github/contributors/dallay/cortex?color=4A4A4A)](https://github.com/dallay/cortex/graphs/contributors)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/dallay/cortex)
-
 **Rook** — AI Proxy & Router · **Huginn** — Local Coding Agent · **Muninn** — Persistent Memory
 
 </div>
@@ -603,3 +601,17 @@ MIT License. See [LICENSE](LICENSE). By contributing to Cortex, you agree that y
 **Built with Rust** · **Designed for Production** · **Ready for Your AI Stack**
 
 </div>
+
+---
+
+<details>
+<summary><b>Ask DeepWiki</b> — AI-powered Q&amp;A over this repository</summary>
+
+<br />
+
+[![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-0B5FFF?logo=readthedocs&logoColor=white)](https://deepwiki.com/dallay/cortex)
+
+DeepWiki indexes Cortex and answers questions about the codebase in natural language:
+[deepwiki.com/dallay/cortex](https://deepwiki.com/dallay/cortex).
+
+</details>
