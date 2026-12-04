@@ -3,6 +3,7 @@
 const {spawnSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const routedPaths = Object.values(require('../ci-path-filters.json')).flat();
 
 const GLOBAL_PATHS = [
   /^Cargo(?:\.Bazel)?\.lock$/,
@@ -275,9 +276,12 @@ function appendRunnerFile(variable, prefix, contents) {
 function main() {
   const cwd = process.cwd();
   let plan;
+  let unclassified = true;
   try {
     const {BASE: base, HEAD: head} = process.env;
     const paths = changedPathsFromDiff(base, head, cwd);
+    unclassified = paths.length === 0 || paths.some((file) =>
+      !routedPaths.some((pattern) => path.matchesGlob(file, pattern)));
     plan = resolveAffected(paths, null, cwd);
     if (plan.mode !== 'docs-only') {
       const metadata = run('cargo',
@@ -294,7 +298,7 @@ function main() {
       /[\r\n]/g,
       ' ')}\n\nOnly the opt-in Nextest filter uses package selection. Other workspace checks keep their full scope.\n`;
   appendRunnerFile('GITHUB_OUTPUT', 'set_output_',
-      `mode=${plan.mode}\npackages=${JSON.stringify(plan.packages)}\n`);
+      `mode=${plan.mode}\npackages=${JSON.stringify(plan.packages)}\nunclassified_paths=${unclassified}\n`);
   appendRunnerFile('GITHUB_STEP_SUMMARY', 'step_summary_', markdown);
   process.stdout.write(markdown);
 }

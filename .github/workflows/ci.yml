@@ -38,9 +38,9 @@ jobs:
       frontend_changed: ${{ steps.filter.outputs.frontend }}
       docs_only: ${{ steps.affected.outputs.mode == 'docs-only' }}
       docs: ${{ steps.filter.outputs.docs }}
-      backend: ${{ (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && 'true' || steps.filter.outputs.backend }}
-      frontend: ${{ (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && 'true' || steps.filter.outputs.frontend }}
-      docker: ${{ (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && 'true' || steps.filter.outputs.docker }}
+      backend: ${{ (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.affected.outputs.unclassified_paths == 'true') && 'true' || steps.filter.outputs.backend }}
+      frontend: ${{ (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.affected.outputs.unclassified_paths == 'true') && 'true' || steps.filter.outputs.frontend }}
+      docker: ${{ (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.affected.outputs.unclassified_paths == 'true') && 'true' || steps.filter.outputs.docker }}
       github: ${{ steps.filter.outputs.github }}
       labeler: ${{ steps.filter.outputs.labeler }}
       doctor: ${{ steps.filter.outputs.doctor }}
