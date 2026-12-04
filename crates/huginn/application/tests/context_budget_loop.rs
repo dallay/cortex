@@ -11,8 +11,9 @@ use huginn_core::{
         ContextRequestKind,
     },
     AgentError, AgentLoop, ApprovalDecision, ApprovalPolicy, ApprovalRequest, CancellationToken,
-    Event, EventSink, InstructionSource, Message, ModelDelta, ModelProvider, ModelRequest, Result,
-    Role, Session, SessionInfo, SessionStore, ToolDefinition, ToolRegistry, UsageAttribution,
+    Event, EventSink, ImageAttachment, InstructionSource, Message, ModelDelta, ModelProvider,
+    ModelRequest, Result, Role, Session, SessionInfo, SessionStore, ToolDefinition, ToolRegistry,
+    UsageAttribution,
 };
 use std::{
     collections::VecDeque,
@@ -454,6 +455,74 @@ async fn token_estimate_triggers_compaction_at_approximately_six_thousand_five_h
 }
 
 #[tokio::test]
+async fn compaction_summary_uses_the_adapter_output_cap_in_request_and_report() {
+    let (model, requests) = RecordingModel::new(32_768, Some(256));
+    let reports = Arc::new(Reports::default());
+    let mut limits = config(8_192, 1_024);
+    limits.context_report_observer = Some(reports.clone());
+    let implementation = engine(model, limits);
+    let mut session = Session::new(".".into());
+    add_complete_turns(&mut session, 2, 6_500);
+
+    implementation
+        .run(
+            &mut session,
+            "continue".into(),
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    let requests = requests.lock().unwrap();
+    assert!(requests[0].messages[0]
+        .content
+        .starts_with("Summarize repository work"));
+    assert_eq!(requests[0].max_tokens, 256);
+    let summary_report = reports
+        .snapshot()
+        .into_iter()
+        .find(|report| report.request_kind == ContextRequestKind::Summary)
+        .unwrap();
+    assert_eq!(summary_report.budget.unwrap().output_reserve, 256);
+}
+
+#[tokio::test]
+async fn zero_adapter_output_cap_uses_the_summary_ceiling() {
+    let (model, requests) = RecordingModel::new(32_768, Some(0));
+    let reports = Arc::new(Reports::default());
+    let mut limits = config(8_192, 1_024);
+    limits.context_report_observer = Some(reports.clone());
+    let implementation = engine(model, limits);
+    let mut session = Session::new(".".into());
+    add_complete_turns(&mut session, 2, 6_500);
+
+    implementation
+        .run(
+            &mut session,
+            "continue".into(),
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    let requests = requests.lock().unwrap();
+    assert!(requests[0].messages[0]
+        .content
+        .starts_with("Summarize repository work"));
+    assert_eq!(requests[0].max_tokens, 1_024);
+    let summary_report = reports
+        .snapshot()
+        .into_iter()
+        .find(|report| report.request_kind == ContextRequestKind::Summary)
+        .unwrap();
+    assert_eq!(summary_report.budget.unwrap().output_reserve, 1_024);
+}
+
+#[tokio::test]
 async fn adapter_window_and_output_limit_cap_the_turn_request() {
     let (model, requests) = RecordingModel::new(4_096, Some(256));
     let mut limits = config(32_768, 1_024);
@@ -499,6 +568,136 @@ async fn invalid_adapter_window_fails_before_a_model_request() {
     assert!(error.contains("window-1000"), "{error}");
     assert!(error.contains("context window 1000"), "{error}");
     assert!(requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn context_uses_remaining_turn_output_reserve_for_hard_window_check() {
+    let (model, requests) = RecordingModel::new(32_768, None);
+    let mut limits = config(8_192, 6_000);
+    limits.context_headroom = huginn_core::budget::HeadroomPolicy::Tokens(256);
+    limits.max_turn_tokens = Some(100);
+    let implementation = engine(model, limits);
+    let mut session = Session::new(".".into());
+
+    implementation
+        .run(
+            &mut session,
+            "x".repeat(10_000),
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].max_tokens, 100);
+}
+
+#[tokio::test]
+async fn attached_images_count_toward_the_context_window_before_dispatch() {
+    let (model, requests) = RecordingModel::new(32_768, None);
+    let implementation = engine(model, config(4_096, 100));
+    let mut image_bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    image_bytes.resize(16 * 1024, 0);
+    let image = ImageAttachment::from_bytes(image_bytes, None).unwrap();
+    let mut image_session = Session::new(".".into());
+    image_session
+        .messages
+        .push(Message::user_with_images("same prompt", vec![image]));
+
+    assert!(implementation
+        .run(
+            &mut image_session,
+            "continue".into(),
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .is_err());
+    assert!(requests.lock().unwrap().is_empty());
+
+    let mut text_session = Session::new(".".into());
+    text_session
+        .messages
+        .push(Message::text(Role::User, "same prompt"));
+    implementation
+        .run(
+            &mut text_session,
+            "continue".into(),
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn provider_anchored_image_delta_counts_image_estimate_once() {
+    let (model, requests) = UsageModel::new(
+        usage_attribution("p", "c1", "m1"),
+        [UsageResponse::Counted(1_000), UsageResponse::Uncounted],
+    );
+    let (implementation, observer) = reporting_engine(model, Arc::new(Instructions));
+    let mut session = Session::new(".".into());
+    implementation
+        .run(
+            &mut session,
+            "first".into(),
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    let anchor = session.context_usage_anchor.as_ref().unwrap();
+    assert_eq!(anchor.input_tokens, 1_000);
+
+    let mut image_bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    image_bytes.resize(16 * 1024, 0);
+    let image = ImageAttachment::from_bytes(image_bytes, None).unwrap();
+    session
+        .messages
+        .push(Message::user_with_images("attached image", vec![image]));
+    let anchor = session.context_usage_anchor.as_ref().unwrap();
+    let mut delta_messages = session.messages[anchor.message_count..].to_vec();
+    delta_messages.push(Message::text(Role::User, "continue"));
+    let counter = BytesDivFourCounter;
+    let expected_delta = delta_messages
+        .iter()
+        .map(|message| counter.count_bytes(&serde_json::to_vec(message).unwrap()))
+        .sum::<usize>()
+        + delta_messages
+            .iter()
+            .flat_map(|message| &message.images)
+            .map(|image| counter.count_bytes(&image.bytes).max(256))
+            .sum::<usize>();
+
+    implementation
+        .run(
+            &mut session,
+            "continue".into(),
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(requests.lock().unwrap().len(), 2);
+    let reports = turn_reports(&observer.snapshot());
+    let ContextBudgetAccounting::ProviderAnchored {
+        delta_estimated_tokens,
+        ..
+    } = report_accounting(&reports[1])
+    else {
+        panic!("expected provider-anchored accounting");
+    };
+    assert_eq!(delta_estimated_tokens, expected_delta);
 }
 
 #[tokio::test]

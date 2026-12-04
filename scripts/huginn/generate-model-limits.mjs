@@ -51,7 +51,9 @@ export function buildSnapshot(api, generated) {
       const limits = model?.limit;
       if (!isRecord(limits)
           || !Number.isInteger(limits.context) || limits.context <= 0
-          || !Number.isInteger(limits.output) || limits.output <= 0) {
+          || limits.context > 0xffffffff
+          || !Number.isInteger(limits.output) || limits.output <= 0
+          || limits.output > 0xffffffff) {
         continue;
       }
 

@@ -389,10 +389,13 @@ impl Config {
                 })?;
         }
 
-        let fallback = ModelLimits::fallback();
-        ContextBudget::resolve(&fallback, self.max_output_tokens, self.headroom_policy()).map_err(
-            |error| anyhow::anyhow!("invalid context limits for fallback window: {error}"),
-        )?;
+        if self.context_tokens.is_none() {
+            let fallback = ModelLimits::fallback();
+            ContextBudget::resolve(&fallback, self.max_output_tokens, self.headroom_policy())
+                .map_err(|error| {
+                    anyhow::anyhow!("invalid context limits for fallback window: {error}")
+                })?;
+        }
 
         Ok(())
     }
@@ -480,6 +483,27 @@ mod permission_config_tests {
             policy.approval_mode(),
             huginn_application::permission_policy::ApprovalMode::OnRequest
         );
+    }
+
+    #[test]
+    fn explicit_context_window_is_not_rejected_by_fallback_limit() {
+        let explicit_config = Config {
+            context_tokens: Some(100_000),
+            max_output_tokens: 40_000,
+            ..Config::default()
+        };
+        assert!(explicit_config.validate_common().is_ok());
+
+        let fallback_config = Config {
+            context_tokens: None,
+            max_output_tokens: 30_000,
+            ..Config::default()
+        };
+        assert!(fallback_config
+            .validate_common()
+            .unwrap_err()
+            .to_string()
+            .contains("fallback window"));
     }
 
     #[test]

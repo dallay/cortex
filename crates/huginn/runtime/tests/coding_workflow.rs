@@ -2235,9 +2235,10 @@ async fn failed_compaction_preserves_original_history_and_stops() {
         replies: Mutex::new(VecDeque::from([vec![ModelDelta::Finished]])),
         requests: Mutex::new(vec![]),
     });
-    let (mut engine, store) = fixture(model, &data.path().join("sessions.db"));
-    engine.config.model_limits.global_context_window = Some(5147);
-    engine.config.max_output_tokens = 512;
+    let (mut engine, store) = fixture(model.clone(), &data.path().join("sessions.db"));
+    engine.config.model_limits.global_context_window = Some(4096);
+    engine.config.max_output_tokens = 2000;
+    engine.config.context_headroom = huginn_core::budget::HeadroomPolicy::Tokens(256);
     let mut session = Session::new(workspace.path().canonicalize().unwrap());
     for _ in 0..6 {
         session
@@ -2247,16 +2248,23 @@ async fn failed_compaction_preserves_original_history_and_stops() {
             .messages
             .push(Message::text(Role::Assistant, "answer"));
     }
-    assert!(engine
+    let error = engine
         .run(
             &mut session,
             "continue".into(),
             &Policy(true),
             &Events::default(),
-            CancellationToken::new()
+            CancellationToken::new(),
         )
         .await
-        .is_err());
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("compaction returned an invalid summary"),
+        "unexpected error: {error}"
+    );
+    assert_eq!(model.requests.lock().unwrap().len(), 1);
     assert!(session.summary.is_none());
     assert_eq!(session.summary_through, 0);
     assert_eq!(session.messages.len(), 13);

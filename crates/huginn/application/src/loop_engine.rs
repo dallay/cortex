@@ -124,6 +124,11 @@ impl LoopExecution<'_> {
         )
     }
 
+    fn estimate_image_tokens(image: &huginn_core::ImageAttachment) -> usize {
+        const MIN_IMAGE_TOKENS: usize = 256;
+        Self::count_bytes(&image.bytes).max(MIN_IMAGE_TOKENS)
+    }
+
     fn projection_digest(
         session: &Session,
         pinned: &PinnedTurnContext,
@@ -164,8 +169,11 @@ impl LoopExecution<'_> {
     ) -> Result<ContextBudgetAccounting> {
         let message_bytes = serde_json::to_vec(messages)?;
         let tool_bytes = serde_json::to_vec(tools)?;
-        let estimated_tokens =
+        let mut estimated_tokens =
             Self::count_bytes(&message_bytes).saturating_add(Self::count_bytes(&tool_bytes));
+        for image in messages.iter().flat_map(|message| &message.images) {
+            estimated_tokens = estimated_tokens.saturating_add(Self::estimate_image_tokens(image));
+        }
         let Some(anchor) = session.context_usage_anchor.as_ref().filter(|anchor| {
             anchor.matches(
                 model.attribution().as_ref(),
@@ -178,9 +186,12 @@ impl LoopExecution<'_> {
         };
         let mut delta_estimated_tokens = 0_usize;
         for message in &session.messages[anchor.message_count..] {
-            delta_estimated_tokens = delta_estimated_tokens.saturating_add(Self::count_bytes(
-                &Self::serialized_context_message(message)?,
-            ));
+            delta_estimated_tokens = delta_estimated_tokens
+                .saturating_add(Self::count_bytes(&serde_json::to_vec(message)?));
+            for image in &message.images {
+                delta_estimated_tokens =
+                    delta_estimated_tokens.saturating_add(Self::estimate_image_tokens(image));
+            }
         }
         let total_tokens = (anchor.input_tokens as usize).saturating_add(delta_estimated_tokens);
         Ok(ContextBudgetAccounting::ProviderAnchored {
@@ -765,6 +776,7 @@ impl<'a> LoopExecution<'a> {
         session: &Session,
         protected_before: usize,
         report: &ContextReport,
+        accounting: ContextBudgetAccounting,
         budget: huginn_core::budget::ContextBudget,
         effective_output_reserve: u32,
     ) -> String {
@@ -826,6 +838,12 @@ impl<'a> LoopExecution<'a> {
                 )
             },
         );
+        let accounted_input = accounting.total_tokens();
+        let required_total = accounted_input.saturating_add(effective_output_reserve as usize);
+        let accounting_label = match accounting {
+            ContextBudgetAccounting::Estimated { .. } => "estimated",
+            ContextBudgetAccounting::ProviderAnchored { .. } => "provider-anchored",
+        };
 
         if mandatory_tokens.saturating_add(effective_output_reserve as usize)
             > budget.window as usize
@@ -838,8 +856,7 @@ impl<'a> LoopExecution<'a> {
             )
         } else {
             format!(
-                "{prefix}: total content ({} tokens: mandatory {mandatory_tokens}, compactable {compactable_tokens}) exceeds context window {} (source: {}, output reserve: {}); {largest_category}; shorten the request/tool output, start a new session, or increase context_tokens or set [model_limits]",
-                report.estimated_tokens,
+                "{prefix}: total required ({required_total} tokens = {accounted_input} {accounting_label} input + {effective_output_reserve} output reserve; estimated mandatory {mandatory_tokens}, compactable {compactable_tokens}) exceeds context window {} (source: {}, output reserve: {}); {largest_category}; shorten the request/tool output, start a new session, or increase context_tokens or set [model_limits]",
                 budget.window,
                 budget.source.as_str(),
                 effective_output_reserve
@@ -960,7 +977,10 @@ impl<'a> LoopExecution<'a> {
                 Self::account_composition(session, model, budget, tools, &mut composition)?;
         }
         let used = accounting.total_tokens();
-        if used.saturating_add(budget.output_reserve as usize) > budget.window as usize {
+        let effective_output_reserve = self
+            .remaining_output_tokens(*spent)
+            .min(budget.output_reserve);
+        if used.saturating_add(effective_output_reserve as usize) > budget.window as usize {
             let report =
                 Self::context_fit_report(session, pinned, tools, budget, &composition, accounting)?;
             return Err(AgentError::Model(Self::fit_failure_diagnostic(
@@ -968,8 +988,9 @@ impl<'a> LoopExecution<'a> {
                 session,
                 protected_before,
                 &report,
+                accounting,
                 budget,
-                budget.output_reserve,
+                effective_output_reserve,
             )));
         }
         Ok(composition)
@@ -1065,6 +1086,7 @@ impl<'a> LoopExecution<'a> {
                 session,
                 protected_before,
                 &report,
+                accounting,
                 budget,
                 effective_output_reserve,
             )));
@@ -1084,6 +1106,14 @@ impl<'a> LoopExecution<'a> {
         spent: Option<&mut u64>,
     ) -> Result<()> {
         let budget = self.context_budget(model)?;
+        let limits = self
+            .config
+            .model_limits
+            .resolve(model.attribution().as_ref(), model.model_limits());
+        let summary_output_cap = limits
+            .max_output_tokens
+            .filter(|&max_output| max_output > 0)
+            .map_or(1024, |max_output| 1024_u32.min(max_output));
         let mut history_messages = session.messages[session.summary_through..through].to_vec();
         for message in &mut history_messages {
             message.content = message.persistence_content();
@@ -1107,21 +1137,21 @@ impl<'a> LoopExecution<'a> {
         let summary_request = ModelRequest {
             messages: summary_messages,
             tools: vec![],
-            max_tokens: 1024,
+            max_tokens: summary_output_cap,
         };
         let summary_budget = huginn_core::budget::ContextBudget {
             window: budget.window,
-            output_reserve: 1024,
+            output_reserve: summary_output_cap,
             headroom: budget.headroom,
             input_budget: budget
                 .window
                 .saturating_sub(budget.headroom)
-                .saturating_sub(1024),
+                .saturating_sub(summary_output_cap),
             source: budget.source,
         };
         let summary_message_bytes = serde_json::to_vec(&summary_request.messages)?;
         let summary_tokens = Self::count_bytes(&summary_message_bytes);
-        if summary_tokens.saturating_add(1024)
+        if summary_tokens.saturating_add(summary_output_cap as usize)
             > budget.window.saturating_sub(budget.headroom) as usize
         {
             let report = Self::summary_context_report(
@@ -1135,8 +1165,11 @@ impl<'a> LoopExecution<'a> {
                 session,
                 through,
                 &report,
+                ContextBudgetAccounting::Estimated {
+                    estimated_tokens: summary_tokens,
+                },
                 summary_budget,
-                1024,
+                summary_output_cap,
             )));
         }
         let report = self
@@ -2327,5 +2360,47 @@ impl LoopExecution<'_> {
             }
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod context_fit_diagnostic_tests {
+    use super::*;
+
+    #[test]
+    fn fit_diagnostic_reports_accounted_input_and_estimated_category_breakdown() {
+        let session = Session::new(".".into());
+        let mut report = ContextReport::new(ContextRequestKind::Turn, vec![]);
+        report.estimated_tokens = 400;
+        let diagnostic = LoopExecution::fit_failure_diagnostic(
+            "context cannot fit safely",
+            &session,
+            0,
+            &report,
+            ContextBudgetAccounting::ProviderAnchored {
+                provider_input_tokens: 600,
+                delta_estimated_tokens: 100,
+                total_tokens: 700,
+            },
+            huginn_core::budget::ContextBudget {
+                window: 1_000,
+                output_reserve: 200,
+                headroom: 0,
+                input_budget: 800,
+                source: huginn_core::budget::ModelLimitSource::Config,
+            },
+            200,
+        );
+
+        assert!(
+            diagnostic.contains(
+                "total required (900 tokens = 700 provider-anchored input + 200 output reserve"
+            ),
+            "{diagnostic}"
+        );
+        assert!(
+            diagnostic.contains("estimated mandatory 0, compactable 0"),
+            "{diagnostic}"
+        );
     }
 }
