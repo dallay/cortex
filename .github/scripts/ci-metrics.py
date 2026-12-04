@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from statistics import mean
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -30,10 +30,29 @@ def average_minutes(values):
     return round(mean(values) / 60, 2) if values else ""
 
 
+def validate_repository(value):
+    parts = value.split("/", 1)
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        raise ValueError(f"Invalid GITHUB_REPOSITORY format: {value!r}")
+    allowed = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
+    if any(ch not in allowed for ch in parts[0]) or any(ch not in allowed for ch in parts[1]):
+        raise ValueError(f"Invalid characters in GITHUB_REPOSITORY: {value!r}")
+    return parts[0], parts[1]
+
+
+def validate_base_url(value):
+    parsed = urlsplit(value)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise ValueError(f"Invalid GITHUB_API_URL: {value!r}")
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
 def request(resource, **params):
-    repository = os.environ["GITHUB_REPOSITORY"]
-    base_url = os.environ.get("GITHUB_API_URL", "https://api.github.com")
-    url = f"{base_url}/repos/{repository}/actions/{resource}?{urlencode(params)}"
+    owner, repo = validate_repository(os.environ["GITHUB_REPOSITORY"])
+    base_url = validate_base_url(os.environ.get("GITHUB_API_URL", "https://api.github.com"))
+    safe_owner = quote(owner, safe="")
+    safe_repo = quote(repo, safe="")
+    url = f"{base_url}/repos/{safe_owner}/{safe_repo}/actions/{resource}?{urlencode(params)}"
     headers = {
         "Accept": "application/vnd.github+json",
         "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
