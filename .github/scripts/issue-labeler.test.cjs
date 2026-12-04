@@ -381,6 +381,179 @@ describe('explicit ambiguity requires triage', () => {
       });
 });
 
+describe('manual area removal and inference gating', () => {
+  const issueEvent = (action) => ({eventName: 'issues', eventAction: action});
+
+  it('does not re-add an inferred area removed by hand on unlabeled', () => {
+    const r = classify(
+        {
+          title: 'fix(huginn): MCP session + dashboard polish',
+          body: 'dashboard frontend',
+          existingLabels: ['product/huginn', 'type/bug', 'area/runtime'],
+          ...issueEvent('unlabeled'),
+        },
+        rules
+    );
+    assert.ok(!r.add.has('area/dashboard'),
+        'manual removal of area/dashboard must stick');
+    assert.ok(![...r.remove].some((l) => l.startsWith('area/')),
+        'areas are never removed');
+  });
+
+  it('does not resurrect inferred areas when every area was removed',
+      () => {
+        const r = classify(
+            {
+              title: 'fix(huginn): MCP session + dashboard polish',
+              body: 'dashboard frontend',
+              existingLabels: ['product/huginn', 'type/bug'],
+              ...issueEvent('unlabeled'),
+            },
+            rules
+        );
+        assert.deepEqual([...r.add].filter((l) => l.startsWith('area/')),
+            [], 'later events never infer areas from the body');
+      });
+
+  it('infers areas for a new issue without areas on opened', () => {
+    const r = classify(
+        {
+          title: 'fix(huginn): MCP session + dashboard polish',
+          body: 'dashboard frontend',
+          existingLabels: ['product/huginn', 'type/bug'],
+          ...issueEvent('opened'),
+        },
+        rules
+    );
+    assert.ok(r.add.has('area/runtime'));
+    assert.ok(r.add.has('area/dashboard'));
+  });
+
+  it('keyword inference never overrides an existing valid area on opened',
+      () => {
+        const r = classify(
+            {
+              title: 'fix(huginn): MCP session + dashboard polish',
+              body: 'dashboard frontend',
+              existingLabels: ['product/huginn', 'type/bug', 'area/runtime'],
+              ...issueEvent('opened'),
+            },
+            rules
+        );
+        assert.ok(!r.add.has('area/dashboard'),
+            'existing human area classification wins over keywords');
+      });
+
+  it('keyword inference never overrides the form Technical Area on opened',
+      () => {
+        const r = classify(
+            {
+              title: 'fix(huginn): MCP session + dashboard polish',
+              body: '### Product\n\nHuginn\n\n### Technical Area\n\nruntime\n\n'
+                  + 'dashboard frontend',
+              existingLabels: ['product/huginn', 'type/bug'],
+              ...issueEvent('opened'),
+            },
+            rules
+        );
+        assert.ok(r.add.has('area/runtime'), 'form area is applied');
+        assert.ok(!r.add.has('area/dashboard'),
+            'form area wins over body keywords');
+      });
+
+  it('form Technical Area is not re-added on later events', () => {
+    const r = classify(
+        {
+          title: 'fix(huginn): MCP session',
+          body: '### Product\n\nHuginn\n\n### Technical Area\n\nruntime\n\n'
+              + 'Some description.',
+          existingLabels: ['product/huginn', 'type/bug'],
+          ...issueEvent('unlabeled'),
+        },
+        rules
+    );
+    assert.ok(!r.add.has('area/runtime'),
+        'form Technical Area must not be re-added on later events');
+  });
+
+  it('workflow_dispatch infers areas when the issue has none', () => {
+    const r = classify(
+        {
+          title: 'fix(huginn): MCP session + dashboard polish',
+          body: 'dashboard frontend',
+          existingLabels: ['product/huginn', 'type/bug'],
+          eventName: 'workflow_dispatch',
+        },
+        rules
+    );
+    assert.ok(r.add.has('area/runtime'));
+    assert.ok(r.add.has('area/dashboard'));
+  });
+
+  it('later events preserve existing areas without adding or removing', () => {
+    const r = classify(
+        {
+          title: 'fix(huginn): MCP session + dashboard polish',
+          body: 'dashboard frontend',
+          existingLabels: ['product/huginn', 'type/bug', 'area/runtime',
+            'area/ci'],
+          ...issueEvent('labeled'),
+        },
+        rules
+    );
+    assert.deepEqual([...r.add].filter((l) => l.startsWith('area/')), []);
+    assert.deepEqual([...r.remove].filter((l) => l.startsWith('area/')), []);
+  });
+
+  it('later events do not restore form-derived areas after removal', () => {
+    const r = classify(
+        {
+          title: 'feat(rook): new proxy feature',
+          body: '### Technical Area\nruntime',
+          existingLabels: ['product/rook', 'type/feature'],
+          ...issueEvent('unlabeled'),
+        },
+        rules
+    );
+    assert.ok(!r.add.has('area/runtime'));
+    assert.deepEqual([...r.add].filter((l) => l.startsWith('area/')), []);
+  });
+});
+
+describe('run() event wiring', () => {
+  it('reads the event action and does not re-add a removed area', async () => {
+    const {run} = require('./issue-labeler.cjs');
+    const added = [];
+    const fakeGithub = {
+      rest: {
+        issues: {
+          get: async () => ({
+            data: {
+              title: 'fix(huginn): MCP session + dashboard polish',
+              body: 'dashboard frontend',
+              labels: ['product/huginn', 'type/bug', 'area/runtime'],
+              user: {login: 'maintainer'},
+            }
+          }),
+          addLabels: async ({labels}) => {
+            added.push(...labels);
+          },
+          removeLabel: async () => {},
+        },
+      },
+    };
+    const fakeContext = {
+      repo: {owner: 'o', repo: 'r'},
+      issue: {number: 1},
+      eventName: 'issues',
+      payload: {action: 'unlabeled'},
+    };
+    await run({github: fakeGithub, context: fakeContext, issueNumber: 1});
+    assert.ok(!added.includes('area/dashboard'),
+        'run() must pass the event action to classify()');
+  });
+});
+
 describe('run() guards', () => {
   it('rejects pull requests before classification', async () => {
     const {run} = require('./issue-labeler.cjs');
