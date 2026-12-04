@@ -3,7 +3,8 @@ use futures::StreamExt;
 use huginn_core::{
     complete_turn_ends,
     context::{
-        ContextAuthorityClass, ContextCategory, ContextContribution, ContextContributionState,
+        ContextAuthorityClass, ContextBudgetAccounting, ContextBudgetReport, ContextCategory,
+        ContextCategoryEstimate, ContextContribution, ContextContributionState,
         ContextExclusionReason, ContextInclusionReason, ContextOrigin, ContextReport,
         ContextReportObserver, ContextRequestKind,
     },
@@ -116,8 +117,16 @@ impl LoopExecution<'_> {
         })
     }
 
-    fn estimated_tokens(bytes: usize) -> usize {
-        huginn_core::budget::estimate_tokens_from_bytes(bytes)
+    fn count_bytes(bytes: &[u8]) -> usize {
+        huginn_core::budget::TokenCounter::count_bytes(
+            &huginn_core::budget::BytesDivFourCounter,
+            bytes,
+        )
+    }
+
+    fn estimate_request_tokens(messages: &[Message], tool_bytes: &[u8]) -> Result<usize> {
+        let message_bytes = serde_json::to_vec(messages)?;
+        Ok(Self::count_bytes(&message_bytes).saturating_add(Self::count_bytes(tool_bytes)))
     }
 
     fn remaining_output_tokens(&self, spent: u64) -> u32 {
@@ -322,17 +331,20 @@ impl<'a> LoopExecution<'a> {
         projected: Option<&Message>,
         state: ContextContributionState,
     ) -> Result<ContextContribution> {
-        let estimated_bytes = projected
+        let projected_bytes = projected
             .map(Self::serialized_context_message)
-            .transpose()?
-            .map_or(content.len(), |bytes| bytes.len());
+            .transpose()?;
+        let estimated_bytes = projected_bytes.as_deref().unwrap_or(content.as_bytes());
         Ok(ContextContribution {
             category,
             origin,
             authority,
             content_hash: Self::sha256(content.as_bytes()),
             state,
-            estimated_tokens: estimated_bytes.div_ceil(4),
+            estimated_tokens: huginn_core::budget::TokenCounter::count_bytes(
+                &huginn_core::budget::BytesDivFourCounter,
+                estimated_bytes,
+            ),
         })
     }
 
@@ -345,17 +357,20 @@ impl<'a> LoopExecution<'a> {
         state: ContextContributionState,
     ) -> Result<ContextContribution> {
         let source_bytes = Self::serialized_context_message(source)?;
-        let estimated_bytes = projected
+        let projected_bytes = projected
             .map(Self::serialized_context_message)
-            .transpose()?
-            .map_or(source_bytes.len(), |bytes| bytes.len());
+            .transpose()?;
+        let estimated_bytes = projected_bytes.as_deref().unwrap_or(&source_bytes);
         Ok(ContextContribution {
             category,
             origin,
             authority,
             content_hash: Self::sha256(&source_bytes),
             state,
-            estimated_tokens: estimated_bytes.div_ceil(4),
+            estimated_tokens: huginn_core::budget::TokenCounter::count_bytes(
+                &huginn_core::budget::BytesDivFourCounter,
+                estimated_bytes,
+            ),
         })
     }
 
@@ -371,7 +386,10 @@ impl<'a> LoopExecution<'a> {
             state: ContextContributionState::Included {
                 reason: ContextInclusionReason::AvailableSource,
             },
-            estimated_tokens: bytes.len().div_ceil(4),
+            estimated_tokens: huginn_core::budget::TokenCounter::count_bytes(
+                &huginn_core::budget::BytesDivFourCounter,
+                &bytes,
+            ),
         })
     }
 
@@ -380,6 +398,7 @@ impl<'a> LoopExecution<'a> {
         pinned: &PinnedTurnContext,
         context: &[Message],
         tools: &[ToolDefinition],
+        budget: huginn_core::budget::ContextBudget,
     ) -> Result<ContextReport> {
         let mut context_index = 0;
         let system = context
@@ -548,13 +567,22 @@ impl<'a> LoopExecution<'a> {
         for definition in tools {
             contributions.push(Self::tool_definition_contribution(definition)?);
         }
-        Ok(ContextReport::new(ContextRequestKind::Turn, contributions))
+        let report = ContextReport::new(ContextRequestKind::Turn, contributions);
+        let budget_report = ContextBudgetReport::from_budget(
+            budget,
+            ContextBudgetAccounting::Estimated {
+                estimated_tokens: report.estimated_tokens,
+            },
+            &report.category_estimates,
+        );
+        Ok(report.with_budget(budget_report))
     }
 
     fn summary_context_report(
         session: &Session,
         input: &str,
         messages: &[Message],
+        budget: huginn_core::budget::ContextBudget,
     ) -> Result<ContextReport> {
         let system = messages
             .first()
@@ -608,10 +636,102 @@ impl<'a> LoopExecution<'a> {
                 reason: ContextInclusionReason::SummarySource,
             },
         )?);
-        Ok(ContextReport::new(
-            ContextRequestKind::Summary,
-            contributions,
-        ))
+        let report = ContextReport::new(ContextRequestKind::Summary, contributions);
+        let budget_report = ContextBudgetReport::from_budget(
+            budget,
+            ContextBudgetAccounting::Estimated {
+                estimated_tokens: report.estimated_tokens,
+            },
+            &report.category_estimates,
+        );
+        Ok(report.with_budget(budget_report))
+    }
+
+    fn fit_failure_diagnostic(
+        prefix: &str,
+        session: &Session,
+        protected_before: usize,
+        report: &ContextReport,
+        budget: huginn_core::budget::ContextBudget,
+        effective_output_reserve: u32,
+    ) -> String {
+        if report.request_kind == ContextRequestKind::Summary {
+            let summary_tokens = report
+                .category_estimates
+                .get(&ContextCategory::SummaryHistory)
+                .map_or(0, |estimate| estimate.included_estimated_tokens);
+            return format!(
+                "{prefix}; largest category: summary_history ({summary_tokens} tokens); window {} (source: {}, output reserve: {}); start a new session or increase context_tokens or set [model_limits]",
+                budget.window,
+                budget.source.as_str(),
+                effective_output_reserve
+            );
+        }
+
+        let mut mandatory_tokens = 0_usize;
+        let mut compactable_tokens = 0_usize;
+        for contribution in &report.contributions {
+            if !matches!(
+                contribution.state,
+                ContextContributionState::Included { .. }
+            ) {
+                continue;
+            }
+            let mandatory = match (&contribution.category, &contribution.origin) {
+                (ContextCategory::HostPolicy, _) => true,
+                (ContextCategory::ConversationMessage, ContextOrigin::SessionMessage { index }) => {
+                    *index >= protected_before
+                        || session.messages.get(*index).is_some_and(|message| {
+                            !message.tool_calls.is_empty() || message.tool_call_id.is_some()
+                        })
+                }
+                _ => false,
+            };
+            if mandatory {
+                mandatory_tokens = mandatory_tokens.saturating_add(contribution.estimated_tokens);
+            } else {
+                compactable_tokens =
+                    compactable_tokens.saturating_add(contribution.estimated_tokens);
+            }
+        }
+
+        let mut largest_category: Option<(&ContextCategory, &ContextCategoryEstimate)> = None;
+        for (category, estimate) in &report.category_estimates {
+            if largest_category.is_none_or(|(_, largest)| {
+                estimate.included_estimated_tokens > largest.included_estimated_tokens
+            }) {
+                largest_category = Some((category, estimate));
+            }
+        }
+        let largest_category = largest_category.map_or_else(
+            || "largest category: unknown (0 tokens)".to_owned(),
+            |(category, estimate)| {
+                format!(
+                    "largest category: {} ({} tokens)",
+                    category.as_str(),
+                    estimate.included_estimated_tokens
+                )
+            },
+        );
+
+        if mandatory_tokens.saturating_add(effective_output_reserve as usize)
+            > budget.window as usize
+        {
+            format!(
+                "{prefix}: mandatory content ({mandatory_tokens} tokens, compactable {compactable_tokens} tokens) exceeds context window {} (source: {}, output reserve: {}); {largest_category}; shorten the request/tool output, start a new session, or increase context_tokens or set [model_limits]",
+                budget.window,
+                budget.source.as_str(),
+                effective_output_reserve
+            )
+        } else {
+            format!(
+                "{prefix}: total content ({} tokens: mandatory {mandatory_tokens}, compactable {compactable_tokens}) exceeds context window {} (source: {}, output reserve: {}); {largest_category}; shorten the request/tool output, start a new session, or increase context_tokens or set [model_limits]",
+                report.estimated_tokens,
+                budget.window,
+                budget.source.as_str(),
+                effective_output_reserve
+            )
+        }
     }
 
     fn observe_context_report(&self, report: Option<&ContextReport>) {
@@ -624,6 +744,7 @@ impl<'a> LoopExecution<'a> {
         session: &Session,
         pinned: &PinnedTurnContext,
         tools: &[ToolDefinition],
+        budget: huginn_core::budget::ContextBudget,
         include_report: bool,
     ) -> Result<ContextComposition> {
         let system = Message::text(
@@ -651,7 +772,7 @@ impl<'a> LoopExecution<'a> {
         }
         context.extend(session.messages[session.summary_through..].iter().cloned());
         let report = include_report
-            .then(|| Self::turn_context_report(session, pinned, &context, tools))
+            .then(|| Self::turn_context_report(session, pinned, &context, tools, budget))
             .transpose()?;
         Ok(ContextComposition {
             messages: context,
@@ -667,7 +788,7 @@ impl<'a> LoopExecution<'a> {
         protected_before: usize,
         pinned: &PinnedTurnContext,
         tools: &[ToolDefinition],
-        tool_bytes: usize,
+        tool_bytes: &[u8],
         cancel: CancellationToken,
         sink: &dyn EventSink,
         turn: huginn_core::TurnId,
@@ -681,9 +802,9 @@ impl<'a> LoopExecution<'a> {
         }
         let budget = self.context_budget(model)?;
         let include_report = self.config.context_report_observer.is_some();
-        let mut composition = Self::assemble_context(session, pinned, tools, include_report)?;
-        let used =
-            Self::estimated_tokens(serde_json::to_vec(&composition.messages)?.len() + tool_bytes);
+        let mut composition =
+            Self::assemble_context(session, pinned, tools, budget, include_report)?;
+        let used = Self::estimate_request_tokens(&composition.messages, tool_bytes)?;
         // ADR-0024 D3: compact when estimated input reaches the model's input budget.
         if used < budget.input_budget as usize {
             return Ok(composition);
@@ -715,12 +836,28 @@ impl<'a> LoopExecution<'a> {
                 Some(spent),
             )
             .await?;
-            composition = Self::assemble_context(session, pinned, tools, include_report)?;
+            composition = Self::assemble_context(session, pinned, tools, budget, include_report)?;
         }
-        let used =
-            Self::estimated_tokens(serde_json::to_vec(&composition.messages)?.len() + tool_bytes);
-        if used + budget.output_reserve as usize > budget.window as usize {
-            return Err(AgentError::Model("context cannot fit safely; shorten the request/tool output, start a new session, or increase context_tokens or set [model_limits]".into()));
+        let used = Self::estimate_request_tokens(&composition.messages, tool_bytes)?;
+        if used.saturating_add(budget.output_reserve as usize) > budget.window as usize {
+            let report = match composition.report.as_ref() {
+                Some(report) => report.clone(),
+                None => Self::turn_context_report(
+                    session,
+                    pinned,
+                    &composition.messages,
+                    tools,
+                    budget,
+                )?,
+            };
+            return Err(AgentError::Model(Self::fit_failure_diagnostic(
+                "context cannot fit safely",
+                session,
+                protected_before,
+                &report,
+                budget,
+                budget.output_reserve,
+            )));
         }
         Ok(composition)
     }
@@ -733,7 +870,7 @@ impl<'a> LoopExecution<'a> {
         protected_before: usize,
         pinned: &PinnedTurnContext,
         tools: &[ToolDefinition],
-        tool_bytes: usize,
+        tool_bytes: &[u8],
         cancel: CancellationToken,
         sink: &dyn EventSink,
         turn: huginn_core::TurnId,
@@ -799,19 +936,32 @@ impl<'a> LoopExecution<'a> {
             session,
             pinned,
             tools,
+            budget,
             self.config.context_report_observer.is_some(),
         )?;
-        let used =
-            Self::estimated_tokens(serde_json::to_vec(&composition.messages)?.len() + tool_bytes);
-        if used
-            + self
-                .remaining_output_tokens(*spent)
-                .min(budget.output_reserve) as usize
-            > budget.window as usize
-        {
-            return Err(AgentError::Model(
-                "context still exceeds the configured limit after one compaction".into(),
-            ));
+        let used = Self::estimate_request_tokens(&composition.messages, tool_bytes)?;
+        let effective_output_reserve = self
+            .remaining_output_tokens(*spent)
+            .min(budget.output_reserve);
+        if used.saturating_add(effective_output_reserve as usize) > budget.window as usize {
+            let report = match composition.report.as_ref() {
+                Some(report) => report.clone(),
+                None => Self::turn_context_report(
+                    session,
+                    pinned,
+                    &composition.messages,
+                    tools,
+                    budget,
+                )?,
+            };
+            return Err(AgentError::Model(Self::fit_failure_diagnostic(
+                "context still exceeds the configured limit after one compaction",
+                session,
+                protected_before,
+                &report,
+                budget,
+                effective_output_reserve,
+            )));
         }
         Ok(composition)
     }
@@ -853,19 +1003,48 @@ impl<'a> LoopExecution<'a> {
             tools: vec![],
             max_tokens: 1024,
         };
-        if Self::estimated_tokens(serde_json::to_vec(&summary_request.messages)?.len()) + 1024
-            > (budget.window - budget.headroom) as usize
+        let summary_budget = huginn_core::budget::ContextBudget {
+            window: budget.window,
+            output_reserve: 1024,
+            headroom: budget.headroom,
+            input_budget: budget
+                .window
+                .saturating_sub(budget.headroom)
+                .saturating_sub(1024),
+            source: budget.source,
+        };
+        let summary_message_bytes = serde_json::to_vec(&summary_request.messages)?;
+        let summary_tokens = Self::count_bytes(&summary_message_bytes);
+        if summary_tokens.saturating_add(1024)
+            > budget.window.saturating_sub(budget.headroom) as usize
         {
-            return Err(AgentError::Model(
-                "history exceeds compaction budget; start a new session or increase context_tokens or set [model_limits]"
-                    .into(),
-            ));
+            let report = Self::summary_context_report(
+                session,
+                &input,
+                &summary_request.messages,
+                summary_budget,
+            )?;
+            return Err(AgentError::Model(Self::fit_failure_diagnostic(
+                "history exceeds compaction budget",
+                session,
+                through,
+                &report,
+                summary_budget,
+                1024,
+            )));
         }
         let report = self
             .config
             .context_report_observer
             .as_ref()
-            .map(|_| Self::summary_context_report(session, &input, &summary_request.messages))
+            .map(|_| {
+                Self::summary_context_report(
+                    session,
+                    &input,
+                    &summary_request.messages,
+                    summary_budget,
+                )
+            })
             .transpose()?;
         self.observe_context_report(report.as_ref());
         let source_digest = Self::sha256(&serde_json::to_vec(&summary_request.messages)?);
@@ -1244,7 +1423,7 @@ impl<'a> LoopExecution<'a> {
             // complete history plus the injected messages.
             self.inject_steering(session, turn, &scope).await?;
             let tools = self.tools.definitions();
-            let tool_bytes = serde_json::to_vec(&tools)?.len();
+            let tool_bytes = serde_json::to_vec(&tools)?;
             let composition = self
                 .context(
                     model,
@@ -1252,7 +1431,7 @@ impl<'a> LoopExecution<'a> {
                     user_index,
                     &pinned,
                     &tools,
-                    tool_bytes,
+                    &tool_bytes,
                     cancel.clone(),
                     sink,
                     turn,
@@ -1299,7 +1478,7 @@ impl<'a> LoopExecution<'a> {
                             user_index,
                             &pinned,
                             &tools,
-                            tool_bytes,
+                            &tool_bytes,
                             cancel.clone(),
                             sink,
                             turn,

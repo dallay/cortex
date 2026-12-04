@@ -11,6 +11,41 @@ pub const MIN_CONTEXT_WINDOW: u32 = 1_024;
 /// Smallest input budget a resolved configuration may leave for the request.
 pub const MIN_INPUT_BUDGET: u32 = 1_024;
 
+/// Single counting abstraction for context budgeting and reporting (ADR-0024 D2).
+/// Exact per-provider tokenizers can implement this trait later without changing callers.
+pub trait TokenCounter: Send + Sync {
+    /// Stable identifier for the estimator or tokenizer.
+    fn id(&self) -> &'static str;
+    /// Monotonic version of the counting implementation.
+    fn version(&self) -> u32;
+    /// Whether counts come from an exact tokenizer (`true`) or an estimate (`false`).
+    fn is_exact(&self) -> bool;
+    /// Counts tokens for a serialized byte slice.
+    fn count_bytes(&self, bytes: &[u8]) -> usize;
+}
+
+/// Default S1/S2 estimator (`huginn-utf8-bytes-div-four` v1): ceil(bytes / 4).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BytesDivFourCounter;
+
+impl TokenCounter for BytesDivFourCounter {
+    fn id(&self) -> &'static str {
+        crate::context::CONTEXT_ESTIMATOR_ID
+    }
+
+    fn version(&self) -> u32 {
+        crate::context::CONTEXT_ESTIMATOR_VERSION
+    }
+
+    fn is_exact(&self) -> bool {
+        false
+    }
+
+    fn count_bytes(&self, bytes: &[u8]) -> usize {
+        estimate_tokens_from_bytes(bytes.len())
+    }
+}
+
 /// Origin of the model limits used to resolve a context budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ModelLimitSource {
