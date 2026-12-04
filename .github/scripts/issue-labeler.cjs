@@ -18,7 +18,8 @@
  *   - product is NEVER inferred from body keywords (avoids "Agent integration with Rook" doubles)
  *   - keyword inference for areas only runs on initial classification
  *     (`opened` / `workflow_dispatch`) and only when the issue has no valid
- *     `area/*`. Later events (`edited`, `reopened`, `labeled`, `unlabeled`)
+ *     `area/*`. The form's Technical Area is also applied only during initial
+ *     classification. Later events (`edited`, `reopened`, `labeled`, `unlabeled`)
  *     never re-derive areas from the body, so a manual removal sticks.
  *   - only managed prefixes are touched: product/, type/, area/, triage/
  *     preserved: priority/*, security, stale, and anything unmanaged.
@@ -326,11 +327,11 @@ function classify(input, rules) {
   const formProduct = parseFormProduct(body, rules, split.validProducts);
   const formArea = parseFormArea(body, rules);
   const conv = parseConventionalTitle(title, rules);
-  // Existing valid areas and the form's Technical Area are human decisions:
-  // keyword inference never overrides them, and it never runs on later events.
-  const hasAuthoritativeArea = split.validAreas.length > 0
-      || (formArea.present && !!formArea.value);
-  const inferredAreas = initial && !hasAuthoritativeArea
+  // All derived areas (form Technical Area and keyword inference) are applied
+  // only during initial classification. Later events preserve existing valid
+  // areas and never restore labels that a human removed.
+  const inferredAreas = initial && split.validAreas.length === 0
+      && !(formArea.present && formArea.value)
       ? inferAreas(title, body, rules)
       : new Set();
 
@@ -367,16 +368,20 @@ function classify(input, rules) {
     typeSource = 'title';
   }
 
-  // --- Areas: form + existing valid + keyword inference (additive, never remove).
+  // --- Areas: form + existing valid + keyword inference (only on initial classification).
+  // Later events (edited, labeled, unlabeled, reopened) preserve existing valid areas
+  // but do not restore removed areas from either keyword inference or form data.
   const desiredAreas = new Set();
-  if (formArea.present && formArea.value) {
+  if (initial && formArea.present && formArea.value) {
     desiredAreas.add(formArea.value);
   }
   for (const a of split.validAreas) {
     desiredAreas.add(a);
   }
-  for (const a of inferredAreas) {
-    desiredAreas.add(a);
+  if (initial) {
+    for (const a of inferredAreas) {
+      desiredAreas.add(a);
+    }
   }
 
   const needsTriage =

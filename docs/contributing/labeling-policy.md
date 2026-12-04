@@ -87,18 +87,19 @@ falls back to the title and then to existing labels.
   preserved on historical issues and is never auto-removed by the classifier.
 - Areas are additive: the classifier only adds missing `area/*`, never removes.
 - Keyword inference for areas is restricted to initial classification (`opened` and
-  `workflow_dispatch`) and is skipped when the issue already has a valid `area/*`
-  or the form provides a `Technical Area`. Later events (`edited`, `reopened`,
-  `labeled`, `unlabeled`) never re-derive areas from the body, so a manual `area/*`
-  removal is not undone on the next run. A maintainer who needs to re-run keyword
-  inference can use `workflow_dispatch` with `issue_number`; that is an explicit
+  `workflow_dispatch`) and is skipped when the issue already has a valid `area/*`.
+  The form's `Technical Area` is also applied only during initial classification.
+  Later events (`edited`, `reopened`, `labeled`, `unlabeled`) never re-derive areas
+  from the body — neither from keywords nor from the form — so a manual `area/*`
+  removal is not undone on the next run. A maintainer who needs to re-run
+  classification can use `workflow_dispatch` with `issue_number`; that is an explicit
   reclassify, not a reaction to a label change.
 - Types preserve humans: a single valid existing `type/*` wins over a stale title prefix.
   Titles only fill a missing type or resolve zero-or-many into one.
 - `GITHUB_TOKEN` edits labels only, never the body, so `opened/edited/reopened/labeled/unlabeled`
   does not recurse (`GITHUB_TOKEN` events do not launch new workflow runs).
   `labeled/unlabeled` exists so manual fixes reconcile `triage/needs-classification` automatically;
-  it must not resurrect areas that a human removed.
+  it must not resurrect derived areas (keyword or form) that a human removed.
 
 ## Exceptions
 

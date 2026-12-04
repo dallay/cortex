@@ -461,6 +461,21 @@ describe('manual area removal and inference gating', () => {
             'form area wins over body keywords');
       });
 
+  it('form Technical Area is not re-added on later events', () => {
+    const r = classify(
+        {
+          title: 'fix(huginn): MCP session',
+          body: '### Product\n\nHuginn\n\n### Technical Area\n\nruntime\n\n'
+              + 'Some description.',
+          existingLabels: ['product/huginn', 'type/bug'],
+          ...issueEvent('unlabeled'),
+        },
+        rules
+    );
+    assert.ok(!r.add.has('area/runtime'),
+        'form Technical Area must not be re-added on later events');
+  });
+
   it('workflow_dispatch infers areas when the issue has none', () => {
     const r = classify(
         {
@@ -488,6 +503,20 @@ describe('manual area removal and inference gating', () => {
     );
     assert.deepEqual([...r.add].filter((l) => l.startsWith('area/')), []);
     assert.deepEqual([...r.remove].filter((l) => l.startsWith('area/')), []);
+  });
+
+  it('later events do not restore form-derived areas after removal', () => {
+    const r = classify(
+        {
+          title: 'feat(rook): new proxy feature',
+          body: '### Technical Area\nruntime',
+          existingLabels: ['product/rook', 'type/feature'],
+          ...issueEvent('unlabeled'),
+        },
+        rules
+    );
+    assert.ok(!r.add.has('area/runtime'));
+    assert.deepEqual([...r.add].filter((l) => l.startsWith('area/')), []);
   });
 });
 
