@@ -15,24 +15,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
-    && npm install -g pnpm \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy project files (node_modules excluded by .dockerignore)
-COPY Cargo.lock* ./
-COPY Cargo.toml ./
-COPY package.json ./
-COPY pnpm-lock.yaml ./
-COPY pnpm-workspace.yaml ./
-COPY rust-toolchain.toml ./
+# Keep dependency installation reusable when only application sources change.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/rook/dashboard/package.json apps/rook/dashboard/package.json
+RUN npm install -g "$(node -p "require('./package.json').packageManager")" \
+    && pnpm install --frozen-lockfile --ignore-scripts
+
+COPY Cargo.lock Cargo.toml rust-toolchain.toml ./
 COPY crates crates
 COPY apps apps
 # Cargo resolves local workspace patches even for a Rook-only build.
 COPY third_party/candle-core third_party/candle-core
 COPY third_party/dbus-secret-service third_party/dbus-secret-service
-
-# Install workspace dashboard deps from root
-RUN pnpm install --frozen-lockfile --ignore-scripts
 
 # Build the project
 RUN cargo build --bin rook --release 2>&1
