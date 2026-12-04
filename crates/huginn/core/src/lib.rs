@@ -1,6 +1,7 @@
 //! Product-owned contracts for Huginn, the Cortex coding agent. No terminal or Rook dependencies.
 mod admission;
 pub use admission::SessionOperation;
+pub mod budget;
 pub mod connections;
 pub mod context;
 pub mod kernel;
