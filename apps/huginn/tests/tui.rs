@@ -438,7 +438,7 @@ async fn steering_during_inference_is_injected_at_the_next_step_and_persisted() 
             std::time::Instant::now() < deadline,
             "the TUI did not report steering delivery: {screen}"
         );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     };
     release_tx.send(()).unwrap();
     let second_request =

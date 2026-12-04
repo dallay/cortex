@@ -35,6 +35,21 @@ fn make_db_parent_private(db: &Path) {
     session_storage::make_db_parent_private(db);
 }
 
+/// Run a prepared CLI command off the async worker thread.
+///
+/// The integration tests drive a real binary, so the process API is
+/// synchronous; the blocking call stays in a plain function and the caller
+/// awaits it through `spawn_blocking`.
+fn run_blocking(mut command: Command) -> std::process::Output {
+    command.output().expect("the test command should run")
+}
+
+async fn run_command(command: Command) -> std::process::Output {
+    tokio::task::spawn_blocking(move || run_blocking(command))
+        .await
+        .expect("the blocking command task should not panic")
+}
+
 #[test]
 fn auth_login_is_discoverable_and_rejects_piped_input_without_creating_storage() {
     let help = Command::new(env!("CARGO_BIN_EXE_huginn"))
@@ -113,7 +128,7 @@ async fn branch_creates_a_new_session_without_model_configuration() {
 
     let mut create = huginn_command(workspace.path(), &db);
     create.args(["run", "list files"]);
-    let created = create.output().unwrap();
+    let created = run_command(create).await;
     assert!(
         created.status.success(),
         "{}",
@@ -122,7 +137,7 @@ async fn branch_creates_a_new_session_without_model_configuration() {
 
     let mut list = huginn_command(workspace.path(), &db);
     list.arg("sessions");
-    let listed = list.output().unwrap();
+    let listed = run_command(list).await;
     assert!(listed.status.success());
     let source: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
     let source_id = source["id"].as_str().unwrap();
@@ -136,7 +151,8 @@ async fn branch_creates_a_new_session_without_model_configuration() {
     assert!(original_tool_events > 0);
 
     make_db_parent_private(&db);
-    let branch = Command::new(env!("CARGO_BIN_EXE_huginn"))
+    let mut branch_command = Command::new(env!("CARGO_BIN_EXE_huginn"));
+    branch_command
         .arg("--db")
         .arg(&db)
         .arg("branch")
@@ -146,9 +162,8 @@ async fn branch_creates_a_new_session_without_model_configuration() {
         .env_remove("HUGINN_API_KEY")
         .env_remove("AGENT_BASE_URL")
         .env_remove("AGENT_MODEL")
-        .env_remove("AGENT_API_KEY")
-        .output()
-        .unwrap();
+        .env_remove("AGENT_API_KEY");
+    let branch = run_command(branch_command).await;
 
     assert!(
         branch.status.success(),
@@ -181,7 +196,7 @@ async fn branch_creates_a_new_session_without_model_configuration() {
 
     let mut list_branches = huginn_command(workspace.path(), &db);
     list_branches.arg("sessions");
-    let listed = list_branches.output().unwrap();
+    let listed = run_command(list_branches).await;
     assert!(listed.status.success());
     let sessions_info: Vec<serde_json::Value> = String::from_utf8(listed.stdout)
         .unwrap()
@@ -195,7 +210,7 @@ async fn branch_creates_a_new_session_without_model_configuration() {
 
     let mut resume_branch = huginn_command(workspace.path(), &db);
     resume_branch.args(["resume", branch_id, "--prompt", "continue from branch"]);
-    let resumed = resume_branch.output().unwrap();
+    let resumed = run_command(resume_branch).await;
     assert!(
         resumed.status.success(),
         "{}",
@@ -229,7 +244,7 @@ async fn branch_at_turn_excludes_later_history_and_can_be_resumed() {
 
     let mut create = huginn_command(workspace.path(), &db);
     create.args(["run", "list files"]);
-    let created = create.output().unwrap();
+    let created = run_command(create).await;
     assert!(
         created.status.success(),
         "{}",
@@ -237,13 +252,13 @@ async fn branch_at_turn_excludes_later_history_and_can_be_resumed() {
     );
     let mut list = huginn_command(workspace.path(), &db);
     list.arg("sessions");
-    let listed = list.output().unwrap();
+    let listed = run_command(list).await;
     let source_info: serde_json::Value = serde_json::from_slice(&listed.stdout).unwrap();
     let source_id = source_info["id"].as_str().unwrap();
 
     let mut continue_source = huginn_command(workspace.path(), &db);
     continue_source.args(["resume", source_id, "--prompt", "second completed turn"]);
-    let continued = continue_source.output().unwrap();
+    let continued = run_command(continue_source).await;
     assert!(
         continued.status.success(),
         "{}",
@@ -262,7 +277,8 @@ async fn branch_at_turn_excludes_later_history_and_can_be_resumed() {
         + 1;
 
     make_db_parent_private(&db);
-    let branch = Command::new(env!("CARGO_BIN_EXE_huginn"))
+    let mut branch_command = Command::new(env!("CARGO_BIN_EXE_huginn"));
+    branch_command
         .arg("--db")
         .arg(&db)
         .args(["branch", source_id, "--turn", "1"])
@@ -271,9 +287,8 @@ async fn branch_at_turn_excludes_later_history_and_can_be_resumed() {
         .env_remove("HUGINN_API_KEY")
         .env_remove("AGENT_BASE_URL")
         .env_remove("AGENT_MODEL")
-        .env_remove("AGENT_API_KEY")
-        .output()
-        .unwrap();
+        .env_remove("AGENT_API_KEY");
+    let branch = run_command(branch_command).await;
     assert!(
         branch.status.success(),
         "{}",
@@ -307,7 +322,7 @@ async fn branch_at_turn_excludes_later_history_and_can_be_resumed() {
 
     let mut resume_branch = huginn_command(workspace.path(), &db);
     resume_branch.args(["resume", branch_id, "--prompt", "continue from first turn"]);
-    let resumed = resume_branch.output().unwrap();
+    let resumed = run_command(resume_branch).await;
     assert!(
         resumed.status.success(),
         "{}",
