@@ -131,15 +131,13 @@ function resolveAffected(changedPaths, rawMetadata, repoRoot = '.') {
     const metadata = parseMetadata(rawMetadata);
     const root = path.resolve(repoRoot).replaceAll('\\', '/');
     const memberPackages = [...metadata.members].map(
-        (id) => metadata.packages.get(id)).filter(
-        (pkg) => pkg.root.startsWith(`${root}/`) || pkg.root === root);
+        (id) => metadata.packages.get(id));
     const roots = memberPackages.map((pkg) => ({
       ...pkg,
       relativeRoot: path.posix.relative(root, pkg.root),
     }));
-    if (roots.some(
-        (pkg) => pkg.relativeRoot.startsWith('../') || path.posix.isAbsolute(
-            pkg.relativeRoot))) {
+    if (roots.some((pkg) => pkg.relativeRoot === '..' ||
+        pkg.relativeRoot.startsWith('../') || path.posix.isAbsolute(pkg.relativeRoot))) {
       throw new Error('workspace package manifest is outside repository root');
     }
     const direct = new Set();
@@ -150,9 +148,6 @@ function resolveAffected(changedPaths, rawMetadata, repoRoot = '.') {
       const owners = roots.filter((pkg) => pkg.relativeRoot !== ''
           && (changed === pkg.relativeRoot || changed.startsWith(
               `${pkg.relativeRoot}/`)));
-      if (changed === 'Cargo.toml' || /(^|\/)Cargo\.toml$/.test(changed)) {
-        return fallback(`package manifest changed: ${changed}`);
-      }
       if (!owners.length) {
         return fallback(`unmapped changed path: ${changed}`);
       }
@@ -165,33 +160,24 @@ function resolveAffected(changedPaths, rawMetadata, repoRoot = '.') {
       }
       direct.add(nearest[0].id);
     }
-    const affected = new Set(direct);
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const pkg of memberPackages) {
-        if (affected.has(pkg.id)) {
-          continue;
+    const consumers = new Map();
+    for (const [dependent, dependencies] of metadata.resolved) {
+      for (const dependency of dependencies) {
+        if (!metadata.resolved.has(dependency)) {
+          throw new Error(`missing resolved dependency node for ${dependency}`);
         }
-        const edges = metadata.resolved.get(pkg.id);
-        if (!edges) {
-          throw new Error(
-              `missing resolved dependency node for ${pkg.id}`);
-        }
-        for (const dependencyId of edges) {
-          if (affected.has(dependencyId)) {
-            affected.add(pkg.id);
-            changed = true;
-            break;
-          }
-        }
+        if (!consumers.has(dependency)) consumers.set(dependency, []);
+        consumers.get(dependency).push(dependent);
       }
     }
-    const names = [...affected].map((id) => metadata.packages.get(id).name);
-    if (names.some((name) => typeof name !== 'string')) {
-      throw new Error(
-          'workspace package has no name');
+    const affected = new Set(direct);
+    for (const dependency of affected) {
+      for (const consumer of consumers.get(dependency) || []) {
+        affected.add(consumer);
+      }
     }
+    const names = [...affected].filter((id) => metadata.members.has(id))
+        .map((id) => metadata.packages.get(id).name);
     names.sort();
     return {
       mode: 'packages',

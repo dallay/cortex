@@ -270,6 +270,24 @@ describe('affected crate resolver', () => {
         ['workspace']);
   });
 
+  it('retains workspace dependents reached through non-member packages', () => {
+    const fixture = structuredClone(metadata);
+    const external = fixture.packages.find((pkg) => pkg.name === 'external');
+    const leaf = fixture.packages.find((pkg) => pkg.name === 'leaf');
+    const isolated = fixture.packages.find((pkg) => pkg.name === 'isolated');
+    fixture.resolve.nodes.find((node) => node.id === external.id).deps.push(
+        {pkg: leaf.id, dep_kinds: [{kind: null}]});
+    fixture.resolve.nodes.find((node) => node.id === isolated.id).deps.push(
+        {pkg: external.id, dep_kinds: [{kind: null}]});
+    assert.ok(resolve(['crates/leaf/src/lib.rs'], fixture).packages.includes('isolated'));
+  });
+
+  it('falls back when a workspace member resolves outside the repository', () => {
+    const fixture = structuredClone(metadata);
+    fixture.packages.find((pkg) => pkg.name === 'isolated').manifest_path = '/external/Cargo.toml';
+    assert.equal(resolve(['crates/leaf/src/lib.rs'], fixture).mode, 'workspace');
+  });
+
   it('falls back for global paths, unmapped files, and ambiguous paths', () => {
     for (const file of
         ['Cargo.lock', 'Cargo.Bazel.lock', 'rust-toolchain.toml', '.github/workflows/ci.yml',
