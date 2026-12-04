@@ -534,7 +534,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: changes
-    # The whole PR range is scanned, with no commit limit and no path filters.
+    # Scan the whole PR range or all available history on pushes.
     permissions:
       contents: read
       security-events: write
@@ -572,11 +572,14 @@ jobs:
           mkdir -p reports/gitleaks
           LOG_OPTS="--all"
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            git cat-file -e "$BASE_SHA^{commit}"
+            git cat-file -e "$HEAD_SHA^{commit}"
             LOG_OPTS="$BASE_SHA..$HEAD_SHA"
           fi
           gitleaks git \
             --config .gitleaks.toml \
             --log-opts="$LOG_OPTS" \
+            --redact=100 \
             --report-format sarif \
             --report-path reports/gitleaks/gitleaks-pr.sarif \
             --exit-code 1
