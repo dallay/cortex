@@ -19,6 +19,8 @@ rust_library(
     srcs = glob(["src/**/*.rs"]),
     crate_name = "huginn_application",
     crate_root = "src/lib.rs",
+    # `src/model_limits.rs` embeds the models.dev snapshot with `include_str!`.
+    compile_data = ["data/model-limits.json"],
     edition = crate_edition(),
     deps = ["//crates/huginn/core:huginn_core"] + all_crate_deps(normal = True),
     proc_macro_deps = all_crate_deps(proc_macro = True),
