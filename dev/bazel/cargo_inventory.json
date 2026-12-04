@@ -617,6 +617,13 @@
       "target": "usage_accounting"
     },
     {
+      "kinds": "test",
+      "label": "//crates/huginn/conformance:context_report",
+      "manifest": "crates/huginn/conformance/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/conformance#huginn-conformance@0.0.1",
+      "target": "context_report"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/huginn/conformance:huginn_conformance",
       "manifest": "crates/huginn/conformance/Cargo.toml",
@@ -636,6 +643,13 @@
       "manifest": "crates/huginn/conformance/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/huginn/conformance#huginn-conformance@0.0.1",
       "target": "substitution"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/huginn/core:context_reports",
+      "manifest": "crates/huginn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/core#huginn-core@0.0.1",
+      "target": "context_reports"
     },
     {
       "kinds": "test",
