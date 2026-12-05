@@ -33,7 +33,7 @@ HUGINN_CORPUS_REPORT_NAME=candidate.json \
   ac8_corpus_deterministic_suite_passes_and_emits_comparable_report -- --nocapture
 ```
 
-The committed deterministic baseline for `main` is stored at [`docs/huginn/context-corpus/baseline-deterministic.json`](context-corpus/baseline-deterministic.json). Each scenario records its own effective `config_summary`, `compaction_count`, `compaction_duration_ms`, `final_budget`, continuity and correctness flags, and redacted diagnostics.
+The committed deterministic baseline is historical, not a current `main` baseline: it is stored at [`docs/huginn/context-corpus/baseline-deterministic.json`](context-corpus/baseline-deterministic.json) and was captured at revision `af042dcd`, as recorded in the artifact's `git_commit` field. Current `compaction_duration_ms` values measure the successful compaction operation through checkpoint persistence; `latency_ms` remains the wider scenario interval. Each scenario also records its effective `config_summary`, `compaction_count`, `final_budget`, continuity and correctness flags, and redacted diagnostics.
 
 ## Running against a live model (opt-in, manual)
 
