@@ -800,12 +800,13 @@ async fn run_prompt_loop(
         let prompt = prompts::expand(session, prompt)?;
         prompt_adapter.reset_turn();
         let cancel = CancellationToken::new();
-        return interruptible(
+        let result = interruptible(
             cancel.clone(),
             implementation.run(session, prompt, policy, output, cancel),
         )
-        .await
-        .map_err(anyhow::Error::from);
+        .await;
+        finish_presentation(output)?;
+        return result.map_err(anyhow::Error::from);
     }
     let terminal_input = input.context("missing terminal input")?;
     loop {
@@ -838,12 +839,13 @@ async fn run_prompt_loop(
         // reader that handles approvals.
         if matches!(line.as_str(), "/compact" | "/summarize") {
             let cancel = CancellationToken::new();
-            if let Err(error) = interruptible(
+            let outcome = interruptible(
                 cancel.clone(),
                 run_compact(implementation, session, terminal_input, output, cancel),
             )
-            .await
-            {
+            .await;
+            finish_presentation(output)?;
+            if let Err(error) = outcome {
                 eprintln!("\n{error}");
             }
             continue;
@@ -857,16 +859,31 @@ async fn run_prompt_loop(
         };
         prompt_adapter.reset_turn();
         let cancel = CancellationToken::new();
-        if let Err(error) = interruptible(
+        let outcome = interruptible(
             cancel.clone(),
             implementation.run(session, line, policy, output, cancel),
         )
-        .await
-        {
+        .await;
+        finish_presentation(output)?;
+        if let Err(error) = outcome {
             eprintln!("\n{error}");
         }
     }
     Ok(())
+}
+
+/// Emits the text of the turn that just ended and surfaces a broken stdout.
+///
+/// A completed turn emits its own boundary, but a cancelled or failed run can end
+/// without one, so the run that owns the sink flushes here rather than waiting for a
+/// later event. A failed write must fail the command instead of silently dropping the
+/// answer the user asked for.
+fn finish_presentation(output: &Output) -> anyhow::Result<()> {
+    output.flush();
+    match output.take_failure() {
+        Some(failure) => Err(anyhow::anyhow!("could not write command output: {failure}")),
+        None => Ok(()),
+    }
 }
 
 async fn interruptible<T>(
