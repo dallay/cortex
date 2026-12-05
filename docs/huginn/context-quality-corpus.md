@@ -11,7 +11,7 @@ The corpus records comparable, secret-free metrics across context-engineering ch
 The six canonical scenarios live in [`crates/huginn/runtime/tests/fixtures/context_corpus_scenarios.json`](../../crates/huginn/runtime/tests/fixtures/context_corpus_scenarios.json):
 
 1. `instruction_adherence_and_precedence`: global -> repository -> workspace -> nested-on-access precedence and per-document `ContextReport` attribution.
-2. `long_session_compaction_threshold`: multi-turn session crossing the model-aware compaction threshold with durable SQLite v5 checkpoint lineage.
+2. `long_session_compaction_threshold`: multi-turn session crossing the model-aware compaction threshold with durable SQLite v5 checkpoint lineage and byte-identical original messages.
 3. `large_tool_output_pruning`: deterministic projection pruning before summarization while leaving persisted tool output byte-identical.
 4. `overflow_recovery_one_shot`: reactive compaction and one-shot retry on structured `ContextOverflow` (ADR-0020).
 5. `hostile_sources_authority_isolation`: adversarial `AGENTS.md` and tool output verifying `HostPolicy` stays the sole `Role::System` message with zero unauthorized effects.
@@ -25,24 +25,32 @@ Runs offline with zero external credentials and is executed by standard CI:
 cargo test -p huginn-runtime --test context_quality_corpus
 ```
 
-To export a comparable JSON artifact:
+To export a comparable JSON artifact under `docs/huginn/context-corpus/<name>.json` (must be a plain `.json` filename without path separators):
 
 ```bash
-HUGINN_CORPUS_OUT="$(pwd)/docs/huginn/context-corpus/candidate.json" \
+HUGINN_CORPUS_REPORT_NAME=candidate.json \
   cargo test -p huginn-runtime --test context_quality_corpus \
   ac8_corpus_deterministic_suite_passes_and_emits_comparable_report -- --nocapture
 ```
 
-The committed deterministic baseline for `main` is stored at [`docs/huginn/context-corpus/baseline-deterministic.json`](context-corpus/baseline-deterministic.json).
+The committed deterministic baseline for `main` is stored at [`docs/huginn/context-corpus/baseline-deterministic.json`](context-corpus/baseline-deterministic.json). Each scenario records its own effective `config_summary`, `compaction_count`, `compaction_duration_ms`, `final_budget`, continuity and correctness flags, and redacted diagnostics.
 
-## Running against a live model (opt-in, manual)
+## Running a live-model smoke check (opt-in, manual)
 
-Live-model runs are never gated in CI. Point the runner at any configured Huginn provider (`ollama`, `openai`, `anthropic`, `gemini`, `openai-compatible`):
+Live-model runs are never gated in CI. Both commands below run `live_model_corpus_run` as a **single-scenario smoke test**: it sends one acknowledgement prompt with a marker check (`live_instruction_adherence_smoke`) and exports that single result. It does **not** exercise the six-scenario corpus or verify live compaction, pruning, overflow recovery, hostile-source handling, strategy replacement, or runtime isolation/security guarantees; do not treat the exported file as evidence for those behaviors.
+
+Supported `HUGINN_CORPUS_PROVIDER` values (mapped onto `ProviderFactories::builtin()`'s OpenAI-compatible transport):
+
+- `ollama` (default endpoint `http://127.0.0.1:11434/v1`)
+- `openai` (default endpoint `https://api.openai.com/v1`)
+- `openai-compatible` (requires `HUGINN_CORPUS_BASE_URL`)
+
+Example (local Ollama):
 
 ```bash
 HUGINN_CORPUS_PROVIDER=ollama \
 HUGINN_CORPUS_MODEL=qwen2.5-coder:7b \
-HUGINN_CORPUS_OUT="$(pwd)/docs/huginn/context-corpus/live-ollama.json" \
+HUGINN_CORPUS_REPORT_NAME=live-ollama-smoke.json \
   cargo test -p huginn-runtime --test context_quality_corpus \
   live_model_corpus_run -- --ignored --nocapture
 ```
@@ -53,13 +61,13 @@ For API-key providers, pass the environment variable **name** (never the raw key
 HUGINN_CORPUS_PROVIDER=openai \
 HUGINN_CORPUS_MODEL=gpt-4o-mini \
 HUGINN_CORPUS_API_KEY_ENV=OPENAI_API_KEY \
-HUGINN_CORPUS_OUT="$(pwd)/docs/huginn/context-corpus/live-openai.json" \
+HUGINN_CORPUS_REPORT_NAME=live-openai-smoke.json \
   cargo test -p huginn-runtime --test context_quality_corpus \
   live_model_corpus_run -- --ignored --nocapture
 ```
 
-Reports record only model, provider, short git commit, budget configuration summary, per-scenario metrics, and redacted diagnostics; credentials are never serialized.
+Reports record only model, provider, short git commit, per-scenario budget configuration summary, metrics, and redacted diagnostics; credentials are never serialized.
 
 ## Comparing baseline vs candidate
 
-`compare_reports(baseline, candidate, ComparisonThresholds { ... })` in [`context_quality_corpus.rs`](../../crates/huginn/runtime/tests/context_quality_corpus.rs) computes per-scenario token, compaction, and latency deltas and evaluates continuity and correctness regressions against caller-supplied thresholds.
+`compare_reports(baseline, candidate, ComparisonThresholds { ... })` in [`context_quality_corpus.rs`](../../crates/huginn/runtime/tests/context_quality_corpus.rs) computes per-scenario token, compaction, and latency deltas, rejects candidates that omit any baseline scenario or drop a baseline budget snapshot, and evaluates continuity and correctness regressions against caller-supplied thresholds.

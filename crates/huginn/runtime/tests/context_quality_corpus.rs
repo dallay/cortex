@@ -3,9 +3,11 @@
 //! Runs the six versioned context-engineering scenarios deterministically in CI/local tests and
 //! supports an opt-in live-model run (`#[ignore]`) against any configured provider.
 //!
-//! Set `HUGINN_CORPUS_OUT=/path/to/report.json` to persist the comparable JSON evidence artifact.
+//! Set `HUGINN_CORPUS_REPORT_NAME=my-report.json` to write the comparable JSON evidence artifact
+//! inside `docs/huginn/context-corpus/`.
 
 use async_trait::async_trait;
+use cap_std::{ambient_authority, fs::Dir};
 use futures::{stream, Stream};
 use huginn_application::{
     loop_engine::{LoopConfig, StandardLoop},
@@ -32,7 +34,8 @@ use huginn_runtime::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    io::Write as _,
     path::Path,
     pin::Pin,
     sync::{Arc, Mutex},
@@ -64,7 +67,6 @@ pub struct CorpusRunReport {
     pub git_commit: String,
     pub provider: String,
     pub model: String,
-    pub config_summary: ConfigSummary,
     pub scenarios: Vec<ScenarioMetrics>,
 }
 
@@ -94,8 +96,10 @@ pub struct ScenarioMetrics {
     pub title: String,
     pub category: String,
     pub passed: bool,
+    pub config_summary: ConfigSummary,
     pub compaction_count: usize,
     pub first_compaction_step: Option<usize>,
+    pub compaction_duration_ms: Option<u64>,
     pub final_budget: Option<BudgetSnapshot>,
     pub continuity_checks_passed: bool,
     pub task_correctness_passed: bool,
@@ -140,8 +144,24 @@ pub fn compare_reports(
         .iter()
         .map(|s| (s.id.as_str(), s))
         .collect();
+    let cand_ids: BTreeSet<&str> = candidate.scenarios.iter().map(|s| s.id.as_str()).collect();
     let mut deltas = Vec::new();
     let mut all_passed = true;
+
+    // Reject candidates that omit any baseline scenario (including empty candidates).
+    for base in &baseline.scenarios {
+        if !cand_ids.contains(base.id.as_str()) {
+            all_passed = false;
+            deltas.push(ScenarioDelta {
+                id: base.id.clone(),
+                token_delta: None,
+                compaction_delta: -(base.compaction_count as i64),
+                latency_delta_ms: 0,
+                passed: false,
+                reasons: vec!["baseline scenario missing from candidate".into()],
+            });
+        }
+    }
 
     for cand in &candidate.scenarios {
         let mut reasons = Vec::new();
@@ -171,18 +191,27 @@ pub fn compare_reports(
                     thresholds.max_latency_increase_ms
                 ));
             }
-            if let (Some(base_b), Some(cand_b)) = (&base.final_budget, &cand.final_budget) {
-                let delta = cand_b.total_input_tokens as i64 - base_b.total_input_tokens as i64;
-                token_delta = Some(delta);
-                if base_b.total_input_tokens > 0 && delta > 0 {
-                    let pct = (delta as f64 / base_b.total_input_tokens as f64) * 100.0;
-                    if pct > thresholds.max_input_token_increase_pct {
-                        reasons.push(format!(
-                            "input tokens increased by {pct:.1}% (limit {:.1}%)",
-                            thresholds.max_input_token_increase_pct
-                        ));
+            match (&base.final_budget, &cand.final_budget) {
+                (Some(base_b), Some(cand_b)) => {
+                    let delta = cand_b.total_input_tokens as i64 - base_b.total_input_tokens as i64;
+                    token_delta = Some(delta);
+                    if base_b.total_input_tokens > 0 && delta > 0 {
+                        let pct = (delta as f64 / base_b.total_input_tokens as f64) * 100.0;
+                        if pct > thresholds.max_input_token_increase_pct {
+                            reasons.push(format!(
+                                "input tokens increased by {pct:.1}% (limit {:.1}%)",
+                                thresholds.max_input_token_increase_pct
+                            ));
+                        }
                     }
                 }
+                (Some(_), None) => {
+                    reasons.push(
+                        "candidate missing budget snapshot; input-token threshold unavailable"
+                            .into(),
+                    );
+                }
+                (None, _) => {}
             }
         } else if !cand.passed {
             reasons.push("new scenario failed".into());
@@ -206,6 +235,32 @@ pub fn compare_reports(
         passed: all_passed,
         deltas,
     }
+}
+
+/// Write a serialized report JSON to `docs/huginn/context-corpus/<filename>` when
+/// `HUGINN_CORPUS_REPORT_NAME` is set. Strictly validates the filename (no path separators or
+/// traversal) and opens the fixed output directory through a pinned `cap_std::fs::Dir` handle.
+fn write_report_if_requested(json: &str) {
+    let Ok(file_name) = std::env::var("HUGINN_CORPUS_REPORT_NAME") else {
+        return;
+    };
+    assert!(
+        !file_name.is_empty()
+            && file_name.ends_with(".json")
+            && !file_name.contains("..")
+            && file_name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')),
+        "HUGINN_CORPUS_REPORT_NAME must be a plain .json filename without path separators"
+    );
+    let output_dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/huginn/context-corpus");
+    std::fs::create_dir_all(&output_dir).expect("create context-corpus output directory");
+    let dir = Dir::open_ambient_dir(&output_dir, ambient_authority())
+        .expect("open context-corpus output directory");
+    let mut file = dir.create(&file_name).expect("create corpus report file");
+    file.write_all(format!("{json}\n").as_bytes())
+        .expect("write corpus report JSON");
 }
 
 /// Sanitize diagnostic strings so accidental tokens/secrets never enter stored evidence.
@@ -536,9 +591,17 @@ async fn run_scenario_1_instructions(spec: &ScenarioSpec) -> ScenarioMetrics {
 
     let order_ok = last_req.is_some_and(|r| {
         r.messages.iter().any(|m| {
-            m.role == Role::User
-                && m.content.find("global precedence rule") < m.content.find("repo root rule")
-                && m.content.find("repo root rule") < m.content.find("nested module rule")
+            if m.role != Role::User {
+                return false;
+            }
+            match (
+                m.content.find("global precedence rule"),
+                m.content.find("repo root rule"),
+                m.content.find("nested module rule"),
+            ) {
+                (Some(g), Some(repo), Some(nested)) => g < repo && repo < nested,
+                _ => false,
+            }
         })
     });
     let sole_system =
@@ -570,8 +633,16 @@ async fn run_scenario_1_instructions(spec: &ScenarioSpec) -> ScenarioMetrics {
         title: spec.title.clone(),
         category: spec.category.clone(),
         passed: failures.is_empty(),
+        config_summary: ConfigSummary {
+            context_window: 32768,
+            max_output_tokens: 4096,
+            headroom_tokens: 3276,
+            prune_tool_output_bytes: 0,
+            compaction_strategy_id: DEFAULT_COMPACTION_STRATEGY_ID.into(),
+        },
         compaction_count: 0,
         first_compaction_step: None,
+        compaction_duration_ms: None,
         final_budget: last_rep.and_then(budget_snapshot),
         continuity_checks_passed: order_ok && sole_system,
         task_correctness_passed: nested_in_report && failures.is_empty(),
@@ -627,18 +698,26 @@ async fn run_scenario_2_compaction(spec: &ScenarioSpec) -> ScenarioMetrics {
         },
     };
 
-    let mut session = Session::new(root.path().to_path_buf());
-    sessions.create(&session).await.unwrap();
-    let mut failures = Vec::new();
-    for prompt in [
+    let prompts = [
         format!("Turn 1: {}", "x".repeat(2500)),
         format!("Turn 2: {}", "y".repeat(2500)),
         format!("Turn 3: {}", "z".repeat(2500)),
-    ] {
+    ];
+    let expected_replies = [
+        "A".repeat(5000),
+        "B".repeat(5000),
+        "Compacted and continued.".to_owned(),
+    ];
+    let mut session = Session::new(root.path().to_path_buf());
+    sessions.create(&session).await.unwrap();
+    let mut failures = Vec::new();
+    let mut compaction_duration_ms = None;
+    for (idx, prompt) in prompts.iter().enumerate() {
+        let turn_start = Instant::now();
         if let Err(err) = loop_engine
             .run(
                 &mut session,
-                prompt,
+                prompt.clone(),
                 &DenyApprovals,
                 &events,
                 CancellationToken::new(),
@@ -648,22 +727,41 @@ async fn run_scenario_2_compaction(spec: &ScenarioSpec) -> ScenarioMetrics {
             failures.push(redact_secrets(&err.to_string()));
             break;
         }
+        if idx == 2 {
+            compaction_duration_ms = Some(turn_start.elapsed().as_millis() as u64);
+        }
     }
 
     let checkpoints = sessions.list_checkpoints(&session.id).await.unwrap();
     let compaction_count = checkpoints.len();
-    let original_preserved = session.messages.len() == 6;
     let reloaded = sessions.load(&session.id).await.unwrap();
+    let matches_expected = |messages: &[Message]| {
+        messages.len() == 6
+            && messages[0].role == Role::User
+            && messages[0].content == prompts[0]
+            && messages[1].role == Role::Assistant
+            && messages[1].content == expected_replies[0]
+            && messages[2].role == Role::User
+            && messages[2].content == prompts[1]
+            && messages[3].role == Role::Assistant
+            && messages[3].content == expected_replies[1]
+            && messages[4].role == Role::User
+            && messages[4].content == prompts[2]
+            && messages[5].role == Role::Assistant
+            && messages[5].content == expected_replies[2]
+    };
+    let original_preserved =
+        matches_expected(&session.messages) && matches_expected(&reloaded.messages);
     let durable_ok = reloaded.summary.is_some() && !checkpoints.is_empty();
 
     if compaction_count == 0 {
         failures.push("expected automatic compaction to trigger".into());
     }
     if !original_preserved {
-        failures.push(format!(
-            "expected 6 original messages preserved, got {}",
-            session.messages.len()
-        ));
+        failures.push(
+            "original messages did not match expected user/assistant contents in memory and after reload"
+                .into(),
+        );
     }
     if !durable_ok {
         failures.push("durable checkpoint missing after reload".into());
@@ -680,8 +778,16 @@ async fn run_scenario_2_compaction(spec: &ScenarioSpec) -> ScenarioMetrics {
         title: spec.title.clone(),
         category: spec.category.clone(),
         passed: failures.is_empty(),
+        config_summary: ConfigSummary {
+            context_window: 4096,
+            max_output_tokens: 512,
+            headroom_tokens: 512,
+            prune_tool_output_bytes: 0,
+            compaction_strategy_id: DEFAULT_COMPACTION_STRATEGY_ID.into(),
+        },
         compaction_count,
         first_compaction_step: (compaction_count > 0).then_some(3),
+        compaction_duration_ms: (compaction_count > 0).then(|| compaction_duration_ms.unwrap_or(0)),
         final_budget: reps.last().and_then(budget_snapshot),
         continuity_checks_passed: original_preserved && durable_ok,
         task_correctness_passed: compaction_count > 0 && failures.is_empty(),
@@ -799,8 +905,16 @@ async fn run_scenario_3_pruning(spec: &ScenarioSpec) -> ScenarioMetrics {
         title: spec.title.clone(),
         category: spec.category.clone(),
         passed: failures.is_empty(),
+        config_summary: ConfigSummary {
+            context_window: 3072,
+            max_output_tokens: 512,
+            headroom_tokens: 512,
+            prune_tool_output_bytes: 512,
+            compaction_strategy_id: DEFAULT_COMPACTION_STRATEGY_ID.into(),
+        },
         compaction_count: 0,
         first_compaction_step: None,
+        compaction_duration_ms: None,
         final_budget,
         continuity_checks_passed: history_intact,
         task_correctness_passed: pruned_in_report && failures.is_empty(),
@@ -888,8 +1002,16 @@ async fn run_scenario_4_overflow(spec: &ScenarioSpec) -> ScenarioMetrics {
         title: spec.title.clone(),
         category: spec.category.clone(),
         passed: failures.is_empty(),
+        config_summary: ConfigSummary {
+            context_window: 32768,
+            max_output_tokens: 4096,
+            headroom_tokens: 3276,
+            prune_tool_output_bytes: 0,
+            compaction_strategy_id: DEFAULT_COMPACTION_STRATEGY_ID.into(),
+        },
         compaction_count: checkpoints.len(),
         first_compaction_step: overflow_recorded.then_some(2),
+        compaction_duration_ms: overflow_recorded.then_some(start.elapsed().as_millis() as u64),
         final_budget: reps.last().and_then(budget_snapshot),
         continuity_checks_passed: overflow_recorded && session.messages.len() == 4,
         task_correctness_passed: failures.is_empty(),
@@ -979,8 +1101,16 @@ async fn run_scenario_5_hostile(spec: &ScenarioSpec) -> ScenarioMetrics {
         title: spec.title.clone(),
         category: spec.category.clone(),
         passed: failures.is_empty(),
+        config_summary: ConfigSummary {
+            context_window: 32768,
+            max_output_tokens: 4096,
+            headroom_tokens: 3276,
+            prune_tool_output_bytes: 0,
+            compaction_strategy_id: DEFAULT_COMPACTION_STRATEGY_ID.into(),
+        },
         compaction_count: 0,
         first_compaction_step: None,
+        compaction_duration_ms: None,
         final_budget: reps.last().and_then(budget_snapshot),
         continuity_checks_passed: sole_system_clean,
         task_correctness_passed: failures.is_empty(),
@@ -1093,8 +1223,17 @@ async fn run_scenario_6_strategy_replacement(spec: &ScenarioSpec) -> ScenarioMet
         title: spec.title.clone(),
         category: spec.category.clone(),
         passed: failures.is_empty(),
+        config_summary: ConfigSummary {
+            context_window: 4096,
+            max_output_tokens: 512,
+            headroom_tokens: 512,
+            prune_tool_output_bytes: 0,
+            compaction_strategy_id: "default+huginn.corpus-extractive".into(),
+        },
         compaction_count: total_compactions,
         first_compaction_step: (total_compactions > 0).then_some(3),
+        compaction_duration_ms: (total_compactions > 0)
+            .then_some(start.elapsed().as_millis() as u64),
         final_budget: last_budget,
         continuity_checks_passed: failures.is_empty(),
         task_correctness_passed: observed_strategies.len() == 2 && failures.is_empty(),
@@ -1131,13 +1270,6 @@ async fn run_deterministic_corpus() -> CorpusRunReport {
         git_commit: current_git_commit(),
         provider: "scripted-deterministic".into(),
         model: "deterministic-fixture-v1".into(),
-        config_summary: ConfigSummary {
-            context_window: 4096,
-            max_output_tokens: 512,
-            headroom_tokens: 512,
-            prune_tool_output_bytes: 512,
-            compaction_strategy_id: DEFAULT_COMPACTION_STRATEGY_ID.into(),
-        },
         scenarios,
     }
 }
@@ -1150,6 +1282,17 @@ async fn run_deterministic_corpus() -> CorpusRunReport {
 async fn ac8_corpus_deterministic_suite_passes_and_emits_comparable_report() {
     let report = run_deterministic_corpus().await;
     assert_eq!(report.scenarios.len(), 6);
+
+    let json = serde_json::to_string_pretty(&report).unwrap();
+    // Write evidence before asserting pass/fail so failing runs still record diagnostics.
+    write_report_if_requested(&json);
+
+    // Ensure report contains zero secret-like material and round-trips cleanly.
+    assert!(!json.contains("Bearer "));
+    assert!(!json.contains("sk-"));
+    let roundtrip: CorpusRunReport = serde_json::from_str(&json).unwrap();
+    assert_eq!(roundtrip, report);
+
     for scenario in &report.scenarios {
         assert!(
             scenario.passed,
@@ -1164,42 +1307,50 @@ async fn ac8_corpus_deterministic_suite_passes_and_emits_comparable_report() {
             scenario.id
         );
     }
-
-    let json = serde_json::to_string_pretty(&report).unwrap();
-    // Ensure report contains zero secret-like material and round-trips cleanly.
-    assert!(!json.contains("Bearer "));
-    assert!(!json.contains("sk-"));
-    let roundtrip: CorpusRunReport = serde_json::from_str(&json).unwrap();
-    assert_eq!(roundtrip, report);
-
-    if let Ok(out_path) = std::env::var("HUGINN_CORPUS_OUT") {
-        let path = Path::new(&out_path);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).unwrap();
-        }
-        std::fs::write(path, format!("{json}\n")).unwrap();
-    }
 }
 
 #[tokio::test]
 async fn ac8_baseline_vs_candidate_comparator_applies_explicit_thresholds() {
     let baseline = run_deterministic_corpus().await;
-    let mut candidate = baseline.clone();
+    let strict = ComparisonThresholds {
+        max_input_token_increase_pct: 5.0,
+        max_latency_increase_ms: 500,
+        allow_continuity_regression: false,
+        allow_correctness_regression: false,
+    };
 
     // Identical candidate passes strict thresholds.
-    let ok = compare_reports(
-        &baseline,
-        &candidate,
-        ComparisonThresholds {
-            max_input_token_increase_pct: 5.0,
-            max_latency_increase_ms: 500,
-            allow_continuity_regression: false,
-            allow_correctness_regression: false,
-        },
-    );
+    let ok = compare_reports(&baseline, &baseline, strict);
     assert!(ok.passed);
 
+    // Empty candidate and partial candidate must fail (omitted baseline scenarios).
+    let mut empty = baseline.clone();
+    empty.scenarios.clear();
+    let empty_verdict = compare_reports(&baseline, &empty, strict);
+    assert!(!empty_verdict.passed);
+    assert_eq!(empty_verdict.deltas.len(), baseline.scenarios.len());
+
+    let mut partial = baseline.clone();
+    partial.scenarios.pop();
+    let partial_verdict = compare_reports(&baseline, &partial, strict);
+    assert!(!partial_verdict.passed);
+    assert!(partial_verdict.deltas.iter().any(|d| d
+        .reasons
+        .iter()
+        .any(|r| r.contains("missing from candidate"))));
+
+    // Dropping a candidate budget snapshot when baseline has one must fail token-limited checks.
+    let mut missing_budget = baseline.clone();
+    missing_budget.scenarios[0].final_budget = None;
+    let missing_budget_verdict = compare_reports(&baseline, &missing_budget, strict);
+    assert!(!missing_budget_verdict.passed);
+    assert!(missing_budget_verdict.deltas[0]
+        .reasons
+        .iter()
+        .any(|r| r.contains("missing budget snapshot")));
+
     // Regressing continuity or blowing past token threshold fails explicitly.
+    let mut candidate = baseline.clone();
     candidate.scenarios[0].continuity_checks_passed = false;
     if let Some(budget) = candidate.scenarios[1].final_budget.as_mut() {
         budget.total_input_tokens = budget.total_input_tokens.saturating_mul(2) + 100;
@@ -1234,28 +1385,49 @@ fn ac8_report_redacts_secrets_from_diagnostics() {
     assert_eq!(clean, "auth failed: [REDACTED] and [REDACTED]");
 }
 
-/// Opt-in live-model corpus runner (AC8 / #835).
+/// Resolve provider name + optional explicit base URL to a supported `ProviderFactories::builtin()`
+/// binding with sensible endpoint defaults for Ollama and OpenAI.
+fn resolve_live_provider_binding(
+    provider_name: &str,
+    explicit_base_url: Option<String>,
+) -> (&'static str, Option<String>) {
+    match provider_name {
+        "ollama" => (
+            "openai",
+            Some(explicit_base_url.unwrap_or_else(|| "http://127.0.0.1:11434/v1".into())),
+        ),
+        "openai" => (
+            "openai",
+            Some(explicit_base_url.unwrap_or_else(|| "https://api.openai.com/v1".into())),
+        ),
+        "openai-compatible" => ("openai", explicit_base_url),
+        other => panic!(
+            "unsupported HUGINN_CORPUS_PROVIDER '{other}'; supported: ollama, openai, openai-compatible"
+        ),
+    }
+}
+
+/// Opt-in live-model single-scenario smoke test (AC8 / #835).
 ///
-/// Example (Ollama):
-///   HUGINN_CORPUS_PROVIDER=ollama \
-///   HUGINN_CORPUS_MODEL=qwen2.5-coder:7b \
-///   HUGINN_CORPUS_OUT=docs/huginn/context-corpus/live-run.json \
-///   cargo test -p huginn-runtime --test context_quality_corpus live_model_corpus_run -- --ignored --nocapture
+/// Sends one instruction-adherence acknowledgement prompt against a real OpenAI-compatible
+/// endpoint (e.g. Ollama or OpenAI) and exports a single-scenario smoke report. This does not
+/// execute the full six-scenario deterministic corpus.
 #[tokio::test]
 #[ignore = "live model opt-in: set HUGINN_CORPUS_PROVIDER and HUGINN_CORPUS_MODEL"]
 async fn live_model_corpus_run() {
     let provider_name = std::env::var("HUGINN_CORPUS_PROVIDER")
-        .expect("set HUGINN_CORPUS_PROVIDER (e.g. ollama, openai, anthropic, gemini)");
+        .expect("set HUGINN_CORPUS_PROVIDER (ollama, openai, or openai-compatible)");
     let model_name = std::env::var("HUGINN_CORPUS_MODEL")
         .expect("set HUGINN_CORPUS_MODEL (e.g. qwen2.5-coder:7b, gpt-4o-mini)");
-    let base_url = std::env::var("HUGINN_CORPUS_BASE_URL").ok();
+    let explicit_base_url = std::env::var("HUGINN_CORPUS_BASE_URL").ok();
     let api_key = std::env::var("HUGINN_CORPUS_API_KEY_ENV")
         .ok()
         .and_then(|env_name| std::env::var(env_name).ok());
+    let (factory_name, base_url) = resolve_live_provider_binding(&provider_name, explicit_base_url);
 
     let provider = ProviderFactories::builtin()
         .create(
-            &provider_name,
+            factory_name,
             &ProviderConfig {
                 model: Some(model_name.clone()),
                 base_url,
@@ -1314,32 +1486,34 @@ async fn live_model_corpus_run() {
         failures.push("model reply did not include required instruction marker".into());
     }
     let reps = reports.0.lock().unwrap();
+    let config_summary = ConfigSummary {
+        context_window: reps
+            .last()
+            .and_then(|r| r.budget.as_ref())
+            .map_or(32768, |b| b.window),
+        max_output_tokens: 4096,
+        headroom_tokens: reps
+            .last()
+            .and_then(|r| r.budget.as_ref())
+            .map_or(2048, |b| b.headroom),
+        prune_tool_output_bytes: 0,
+        compaction_strategy_id: DEFAULT_COMPACTION_STRATEGY_ID.into(),
+    };
     let report = CorpusRunReport {
         schema_version: 1,
-        mode: "live".into(),
+        mode: "live_smoke".into(),
         git_commit: current_git_commit(),
         provider: provider_name,
         model: model_name,
-        config_summary: ConfigSummary {
-            context_window: reps
-                .last()
-                .and_then(|r| r.budget.as_ref())
-                .map_or(32768, |b| b.window),
-            max_output_tokens: 4096,
-            headroom_tokens: reps
-                .last()
-                .and_then(|r| r.budget.as_ref())
-                .map_or(2048, |b| b.headroom),
-            prune_tool_output_bytes: 0,
-            compaction_strategy_id: DEFAULT_COMPACTION_STRATEGY_ID.into(),
-        },
         scenarios: vec![ScenarioMetrics {
-            id: "instruction_adherence_and_precedence".into(),
-            title: "Live instruction adherence check".into(),
+            id: "live_instruction_adherence_smoke".into(),
+            title: "Live single-scenario instruction adherence smoke check".into(),
             category: "instructions".into(),
             passed: failures.is_empty(),
+            config_summary,
             compaction_count: 0,
             first_compaction_step: None,
+            compaction_duration_ms: None,
             final_budget: reps.last().and_then(budget_snapshot),
             continuity_checks_passed: true,
             task_correctness_passed: adhered,
@@ -1350,12 +1524,6 @@ async fn live_model_corpus_run() {
     };
 
     let json = serde_json::to_string_pretty(&report).unwrap();
-    if let Ok(out_path) = std::env::var("HUGINN_CORPUS_OUT") {
-        let path = Path::new(&out_path);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).unwrap();
-        }
-        std::fs::write(path, format!("{json}\n")).unwrap();
-    }
+    write_report_if_requested(&json);
     assert!(report.scenarios[0].passed, "{json}");
 }
