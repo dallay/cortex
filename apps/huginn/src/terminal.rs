@@ -113,22 +113,102 @@ impl ApprovalPrompt for LinePrompt {
         })
     }
 }
+/// Plain, non-TUI presentation of live events.
+///
+/// A retryable inference failure repeats the whole request, so an attempt that fails
+/// after text arrived would otherwise present its partial answer and then the complete
+/// answer of the retry. A plain sink cannot unprint bytes, and neither terminal control
+/// outside a TTY nor buffering the whole turn is acceptable, so it holds each attempt's
+/// text and writes it only once that attempt survives. The trade-off is deliberate: text
+/// appears as each attempt closes instead of delta by delta, because a successful
+/// recovery that prints the answer twice reads as a defect.
 pub struct Output {
     pub json: bool,
+    state: Mutex<OutputState>,
 }
+
+struct OutputState {
+    out: Box<dyn Write + Send>,
+    /// Text of the attempt in flight; discarded when that attempt is retried.
+    pending: String,
+}
+
+impl OutputState {
+    fn flush_pending(&mut self) {
+        if self.pending.is_empty() {
+            return;
+        }
+        let _ = self.out.write_all(self.pending.as_bytes());
+        let _ = self.out.flush();
+        self.pending.clear();
+    }
+}
+
+impl Output {
+    pub fn new(json: bool) -> Self {
+        Self {
+            json,
+            state: Mutex::new(OutputState {
+                out: Box::new(std::io::stdout()),
+                pending: String::new(),
+            }),
+        }
+    }
+
+    /// Presentation is user-facing, so a panic elsewhere must not silence it.
+    fn state(&self) -> std::sync::MutexGuard<'_, OutputState> {
+        self.state.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
+    #[cfg(test)]
+    fn with_writer(json: bool, out: impl Write + Send + 'static) -> Self {
+        Self {
+            json,
+            state: Mutex::new(OutputState {
+                out: Box::new(out),
+                pending: String::new(),
+            }),
+        }
+    }
+}
+
+/// Events scoped to the inference attempt in flight instead of the turn. They must not
+/// flush held text, so a retried attempt can discard its own partial answer whole.
+fn is_attempt_scoped(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Text { .. }
+            | Event::Usage { .. }
+            | Event::ModelRetried { .. }
+            | Event::ConnectionChanged { .. }
+            | Event::ContextPinned { .. }
+            | Event::TurnStarted { .. }
+    )
+}
+
 impl EventSink for Output {
     fn emit(&self, event: Event) {
         if self.json {
+            // Machine consumers read every event unchanged, including the retry marker
+            // that tells them to discard the failed attempt's text.
             if let Ok(encoded) = live_event_json(&event) {
-                println!("{encoded}");
+                let mut state = self.state();
+                let _ = writeln!(state.out, "{encoded}");
+                let _ = state.out.flush();
             }
             return;
         }
+        if let Event::Text { text, .. } = &event {
+            self.state().pending.push_str(&safe(text));
+            return;
+        }
+        if !is_attempt_scoped(&event) {
+            self.state().flush_pending();
+        }
         match event {
-            Event::ConnectionChanged { .. } => {} // Observability, never conversation.
-            Event::Text { text, .. } => {
-                print!("{}", safe(&text));
-                let _ = std::io::stdout().flush();
+            Event::ModelRetried { attempt, .. } => {
+                self.state().pending.clear();
+                eprintln!("\n[incomplete answer discarded; retrying: attempt {attempt}]")
             }
             Event::ToolStarted { call, .. } => eprintln!("\nTool: {}", safe(&call.name)),
             Event::ToolFinished {
@@ -140,22 +220,16 @@ impl EventSink for Output {
             Event::InferenceBlocked { hook, reason, .. } => {
                 eprintln!("\nModel call blocked by {}: {}", safe(&hook), safe(&reason))
             }
-            Event::ContextPinned { .. } => {}
-            Event::ModelRetried { attempt, .. } => {
-                eprintln!("\n[retrying after an incomplete answer: attempt {attempt}]")
-            }
             Event::Steered { count, .. } => {
                 eprintln!("\nDelivered {count} steering message(s).")
             }
-            Event::TurnFinished { .. } => println!(),
-            Event::TurnStarted { .. }
-            | Event::ApprovalRequested { .. }
-            | Event::ApprovalResolved { .. }
-            | Event::ToolFinished {
-                is_error: false, ..
+            Event::TurnFinished { .. } => {
+                let mut state = self.state();
+                let _ = state.out.write_all(b"\n");
+                let _ = state.out.flush();
             }
-            | Event::Usage { .. }
-            | Event::Error { .. } => {}
+            // Attempt-scoped, silent bookkeeping, and operator-invisible events.
+            _ => {}
         }
     }
 }
@@ -176,9 +250,162 @@ fn safe(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{approval_header, effect_line, live_event_json, safe};
+    use super::{approval_header, effect_line, live_event_json, safe, EventSink, Output};
     use crate::terminal::LinePrompt;
-    use huginn_core::{ApprovalPrompt, ApprovalRequest, CancellationToken, Event};
+    use huginn_core::{ApprovalPrompt, ApprovalRequest, CancellationToken, Event, StepId, TurnId};
+    use std::sync::{Arc, Mutex};
+
+    /// Collects what a plain sink would have written to stdout.
+    #[derive(Clone, Default)]
+    struct Capture(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Capture {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Capture {
+        fn text(&self) -> String {
+            String::from_utf8(self.0.lock().unwrap().clone()).expect("plain output is utf-8")
+        }
+    }
+
+    fn usage() -> Event {
+        Event::Usage {
+            turn: TurnId(1),
+            step: StepId(1),
+            input_tokens: None,
+            output_tokens: None,
+            attribution: None,
+        }
+    }
+
+    #[test]
+    fn a_retried_attempt_never_presents_its_partial_answer() {
+        let capture = Capture::default();
+        let output = Output::with_writer(false, capture.clone());
+
+        output.emit(Event::Text {
+            step: StepId(1),
+            text: "partial ans".into(),
+        });
+        output.emit(usage());
+        output.emit(Event::ModelRetried {
+            turn: TurnId(1),
+            step: StepId(1),
+            attempt: 1,
+        });
+        assert_eq!(
+            capture.text(),
+            "",
+            "the discarded attempt must never reach the terminal"
+        );
+
+        output.emit(Event::Text {
+            step: StepId(1),
+            text: "partial answer".into(),
+        });
+        output.emit(Event::TurnFinished { turn: TurnId(1) });
+        assert_eq!(
+            capture.text(),
+            "partial answer\n",
+            "a recovered turn must present its answer exactly once"
+        );
+    }
+
+    #[test]
+    fn an_attempt_that_survives_is_presented_in_full_and_once() {
+        let capture = Capture::default();
+        let output = Output::with_writer(false, capture.clone());
+
+        output.emit(Event::Text {
+            step: StepId(1),
+            text: "Hello ".into(),
+        });
+        output.emit(usage());
+        output.emit(Event::Text {
+            step: StepId(1),
+            text: "world".into(),
+        });
+        output.emit(Event::TurnFinished { turn: TurnId(1) });
+
+        assert_eq!(capture.text(), "Hello world\n");
+    }
+
+    #[test]
+    fn a_turn_that_never_recovers_still_shows_what_arrived() {
+        let capture = Capture::default();
+        let output = Output::with_writer(false, capture.clone());
+
+        output.emit(Event::Text {
+            step: StepId(1),
+            text: "half an answer".into(),
+        });
+        output.emit(Event::Error {
+            turn: TurnId(1),
+            message: "model returned an incomplete turn".into(),
+        });
+
+        assert_eq!(
+            capture.text(),
+            "half an answer",
+            "without a retry the partial answer is the only diagnostic left"
+        );
+    }
+
+    #[test]
+    fn a_tool_boundary_presents_the_answer_before_the_tool_line() {
+        let capture = Capture::default();
+        let output = Output::with_writer(false, capture.clone());
+
+        output.emit(Event::Text {
+            step: StepId(1),
+            text: "Looking at the parser.".into(),
+        });
+        output.emit(Event::ToolStarted {
+            step: StepId(2),
+            call: huginn_core::ToolCall {
+                id: "call-1".into(),
+                name: "fs.read".into(),
+                arguments: serde_json::json!({}),
+            },
+        });
+
+        assert_eq!(capture.text(), "Looking at the parser.");
+    }
+
+    #[test]
+    fn machine_readable_output_keeps_every_attempt_verbatim() {
+        let capture = Capture::default();
+        let output = Output::with_writer(true, capture.clone());
+
+        output.emit(Event::Text {
+            step: StepId(1),
+            text: "partial ans".into(),
+        });
+        output.emit(Event::ModelRetried {
+            turn: TurnId(1),
+            step: StepId(1),
+            attempt: 1,
+        });
+        output.emit(Event::Text {
+            step: StepId(1),
+            text: "partial answer".into(),
+        });
+
+        let lines = capture.text();
+        assert_eq!(
+            lines.lines().count(),
+            3,
+            "machine consumers must receive the raw event stream: {lines}"
+        );
+        assert!(lines.contains("\"attempt\":1"));
+    }
 
     #[test]
     fn live_json_event_keeps_unclassified_approval_preview() {
