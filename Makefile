@@ -313,6 +313,7 @@ ci-clippy:
 ci-check:
 	@printf '\033[0;33m🔍  cargo check...\033[0m\n'
 	python3 .github/scripts/check-huginn-architecture.py
+	python3 .github/scripts/check-workspace-deps.py
 	cargo check --workspace
 
 ci-test-rust:
@@ -321,6 +322,7 @@ ci-test-rust:
 
 ci-test-vitest:
 	@printf '\033[0;33m🔍  typecheck + biome + vitest (Frontend)...\033[0m\n'
+	node .github/scripts/check-dashboard-conventions.cjs
 	cd apps/rook/dashboard && pnpm run typecheck && pnpm exec biome ci . && pnpm exec vitest run
 
 ci-doc:

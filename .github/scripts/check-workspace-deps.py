@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import glob
 import json
+import os
 import sys
 import tomllib
 from pathlib import Path
@@ -68,11 +69,13 @@ def package_name(name: str, spec) -> str:
     return name
 
 
-def workspace_members(cargo: dict) -> list[str]:
+def workspace_members(cargo: dict, root: Path) -> list[str]:
     members: list[str] = []
     for entry in cargo.get("workspace", {}).get("members", []):
         if any(char in entry for char in "*?["):
-            members.extend(sorted(glob.glob(entry)))
+            pattern = os.path.join(str(root), entry)
+            for match in sorted(glob.glob(pattern)):
+                members.append(os.path.relpath(match, str(root)))
         else:
             members.append(entry)
     return members
@@ -80,9 +83,10 @@ def workspace_members(cargo: dict) -> list[str]:
 
 def find_violations(root: Path) -> dict[str, set[str]]:
     cargo = tomllib.loads((root / "Cargo.toml").read_text())
-    shared = set((cargo.get("workspace", {}).get("dependencies") or {}).keys())
+    workspace_dependencies = cargo.get("workspace", {}).get("dependencies") or {}
+    shared = {package_name(name, spec) for name, spec in workspace_dependencies.items()}
     found: dict[str, set[str]] = {}
-    for member in workspace_members(cargo):
+    for member in workspace_members(cargo, root):
         manifest_path = root / member / "Cargo.toml"
         if not manifest_path.exists():
             continue
@@ -113,7 +117,6 @@ def check(root: Path, baseline: dict[str, set[str]]) -> list[str]:
                 f"    Convention: {CONVENTION} · rule: workspace-deps"
             )
     for key in sorted(baseline):
-        member, section = key.split("::", 1)
         stale = baseline[key] - found.get(key, set())
         for name in sorted(stale):
             errors.append(

@@ -91,6 +91,37 @@ it('fails when a test lives in a dedicated tests directory', () => {
   assert.match(result.stderr, /App\.spec\.ts: test file lives in a dedicated tests directory/);
 });
 
+it('fails when a test is named *.spec.tsx', () => {
+  const root = dashboard({
+    'composables/useThing.ts': 'export const thing = 1;\n',
+    'composables/useThing.spec.tsx': 'export {};\n',
+  });
+  const result = run(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /not named \*\.spec\.ts/);
+  assert.match(result.stderr, /rename it to useThing\.spec\.ts/);
+});
+
+it('fails when a test lives in a tests directory', () => {
+  const root = dashboard({
+    'composables/useThing.ts': 'export const thing = 1;\n',
+    'tests/useThing.spec.ts': 'export {};\n',
+  });
+  const result = run(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /useThing\.spec\.ts: test file lives in a dedicated tests directory/);
+});
+
+it('fails when a test file uses an extension the source walk used to skip', () => {
+  const root = dashboard({
+    'composables/useThing.ts': 'export const thing = 1;\n',
+    'composables/useThing.test.jsx': 'export {};\n',
+  });
+  const result = run(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /useThing\.test\.jsx: test file is not named \*\.spec\.ts/);
+});
+
 it('fails when a test is not named *.spec.ts', () => {
   const root = dashboard({
     'composables/useThing.ts': 'export const thing = 1;\n',
@@ -137,6 +168,60 @@ it('passes on template anchors and ids that start with a hash', () => {
   const root = dashboard({
     'views/HomeView.vue':
         '<template><a href="#main">Skip</a><h1 id="main">Home</h1></template>\n',
+  });
+  const result = run(root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+it('passes on a hex-looking anchor fragment and a hex-looking id selector', () => {
+  const root = dashboard({
+    'views/HomeView.vue': '<template><a href="#fade">Go</a></template>\n',
+    'views/theme.css': '#fade { margin: 0; }\n#add-button { padding: 0; }\n',
+  });
+  const result = run(root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+it('fails on a named CSS color in a declaration', () => {
+  const root = dashboard({
+    'views/HomeView.vue': '<style scoped>\n.a { color: red; }\n</style>\n',
+  });
+  const result = run(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /HomeView\.vue:2: color literal "red"/);
+});
+
+it('fails on a named color inside a shorthand declaration', () => {
+  const root = dashboard({
+    'views/HomeView.vue': '<template><div style="border: 1px solid tomato" /></template>\n',
+  });
+  const result = run(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /color literal "tomato"/);
+});
+
+it('passes on Tailwind classes that name a color', () => {
+  const root = dashboard({
+    'views/HomeView.vue':
+        '<template><div class="text-red-500 bg-blue-600 border-green-400" /></template>\n',
+  });
+  const result = run(root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+it('passes on url() and var() values that contain a color word', () => {
+  const root = dashboard({
+    'views/theme.css':
+        '.a { background: url(red.png); color: var(--red-500); }\n' +
+        '.b { background: url("white.svg"); }\n',
+  });
+  const result = run(root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
+it('passes on keyword values that are not colors', () => {
+  const root = dashboard({
+    'views/theme.css': '.a { color: inherit; background: none; border: 0; }\n',
   });
   const result = run(root);
   assert.equal(result.status, 0, result.stderr);
