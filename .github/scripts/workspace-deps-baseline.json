@@ -1,0 +1,193 @@
+{
+  "$comment": "Declarations that predate the workspace-dependency rule. This list only shrinks: the check fails when an entry no longer violates the rule, so delete the entry in the same change that fixes it. Migrate one entry with `<dep>.workspace = true` in the manifest, keeping any features on the same line. Convention: .agents/AGENTS.md.",
+  "allow": {
+    "apps/rook::dependencies": [
+      "anyhow",
+      "async-trait",
+      "axum",
+      "clap",
+      "dirs",
+      "futures",
+      "rand",
+      "serde",
+      "serde_json",
+      "tokio",
+      "toml",
+      "tracing"
+    ],
+    "apps/rook::dev-dependencies": [
+      "tempfile"
+    ],
+    "crates/application/rook-usecases::dependencies": [
+      "async-trait",
+      "base64",
+      "chrono",
+      "futures",
+      "parking_lot",
+      "rand",
+      "serde",
+      "sha2",
+      "thiserror",
+      "tokio",
+      "tracing",
+      "uuid"
+    ],
+    "crates/application/rook-usecases::dev-dependencies": [
+      "serde_json",
+      "tokio"
+    ],
+    "crates/domain/rook-core::dependencies": [
+      "async-trait",
+      "chrono",
+      "futures",
+      "serde",
+      "serde_json",
+      "sha2",
+      "thiserror",
+      "tracing",
+      "uuid"
+    ],
+    "crates/domain/shared-kernel::dependencies": [
+      "chrono",
+      "serde",
+      "smol_str",
+      "thiserror",
+      "uuid"
+    ],
+    "crates/huginn/runtime::dependencies": [
+      "sha2"
+    ],
+    "crates/huginn/runtime::dev-dependencies": [
+      "tempfile"
+    ],
+    "crates/infrastructure/alias-sqlite::dev-dependencies": [
+      "tempfile"
+    ],
+    "crates/infrastructure/audit-sqlite::dependencies": [
+      "anyhow",
+      "async-trait",
+      "chrono",
+      "rusqlite",
+      "serde",
+      "thiserror",
+      "tokio",
+      "tracing"
+    ],
+    "crates/infrastructure/audit-sqlite::dev-dependencies": [
+      "tempfile"
+    ],
+    "crates/infrastructure/auth-sqlite::dev-dependencies": [
+      "tempfile"
+    ],
+    "crates/infrastructure/cache-memory::dependencies": [
+      "async-trait",
+      "chrono",
+      "serde",
+      "thiserror",
+      "tokio",
+      "tracing"
+    ],
+    "crates/infrastructure/combo-sqlite::dev-dependencies": [
+      "tempfile"
+    ],
+    "crates/infrastructure/db-migration::dev-dependencies": [
+      "tempfile"
+    ],
+    "crates/infrastructure/observability::dependencies": [
+      "chrono",
+      "serde",
+      "tracing"
+    ],
+    "crates/infrastructure/provider-sqlite::dev-dependencies": [
+      "tempfile"
+    ],
+    "crates/infrastructure/providers-anthropic::dependencies": [
+      "anyhow",
+      "async-trait",
+      "chrono",
+      "futures",
+      "reqwest",
+      "serde",
+      "serde_json",
+      "thiserror",
+      "tokio",
+      "tracing"
+    ],
+    "crates/infrastructure/providers-core::dependencies": [
+      "anyhow",
+      "reqwest",
+      "tokio"
+    ],
+    "crates/infrastructure/providers-core::dev-dependencies": [
+      "reqwest",
+      "tokio"
+    ],
+    "crates/infrastructure/providers-gemini::dependencies": [
+      "anyhow",
+      "async-trait",
+      "futures",
+      "reqwest",
+      "serde",
+      "serde_json",
+      "thiserror",
+      "tokio",
+      "tracing"
+    ],
+    "crates/infrastructure/providers-ollama::dependencies": [
+      "anyhow",
+      "async-trait",
+      "futures",
+      "reqwest",
+      "serde",
+      "serde_json",
+      "thiserror",
+      "tokio",
+      "tracing"
+    ],
+    "crates/infrastructure/providers-openai::dependencies": [
+      "anyhow",
+      "async-trait",
+      "chrono",
+      "futures",
+      "reqwest",
+      "serde",
+      "serde_json",
+      "thiserror",
+      "tokio",
+      "tracing"
+    ],
+    "crates/infrastructure/providers-openai::dev-dependencies": [
+      "tempfile"
+    ],
+    "crates/infrastructure/providers-openai::target.cfg(unix).dependencies": [
+      "sha2",
+      "tokio"
+    ],
+    "crates/infrastructure/transport-axum::dependencies": [
+      "axum",
+      "base64",
+      "chrono",
+      "futures",
+      "reqwest",
+      "serde",
+      "serde_json",
+      "sha2",
+      "thiserror",
+      "tokio",
+      "tracing",
+      "uuid"
+    ],
+    "crates/muninn/c1-exporter::dependencies": [
+      "sha2"
+    ],
+    "crates/muninn/c1-exporter::dev-dependencies": [
+      "tempfile"
+    ],
+    "crates/muninn/ontology::dependencies": [
+      "sha2"
+    ],
+    "crates/muninn/providers::dependencies": [
+      "sha2"
+    ]
+  }
+}

@@ -26,6 +26,8 @@
     ".bazelversion",
     "dev/bazel/**",
     ".github/scripts/check-huginn-architecture.py",
+    ".github/scripts/check-workspace-deps.py",
+    ".github/scripts/workspace-deps-baseline.json",
     ".github/scripts/exec-args.py",
     ".github/scripts/make-shell",
     "Makefile",
@@ -74,7 +76,9 @@
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     "package.json",
-    "justfile"
+    "justfile",
+    ".github/scripts/check-dashboard-conventions.cjs",
+    ".github/scripts/dashboard-conventions-baseline.json"
   ],
   "docker": [
     "**/Dockerfile*",
@@ -99,7 +103,9 @@
     ".github/scripts/make-shell",
     ".github/ci-*.json",
     "Makefile",
-    "scripts/setup-codegraph.sh"
+    "scripts/setup-codegraph.sh",
+    ".github/scripts/no-ai-attribution.cjs",
+    "commitlint.config.cjs"
   ],
   "labeler": [
     ".github/scripts/issue-labeler.*",
