@@ -26,12 +26,54 @@ const SOURCE = path.join(DASHBOARD, 'src');
 
 const SOURCE_EXTENSIONS = new Set(['.vue', '.ts', '.tsx', '.js', '.css']);
 const SPEC_PATTERN = /\.(spec|test)\.[cm]?[jt]sx?$/;
-const SPEC_NAME = /\.spec\.tsx?$/;
+const SPEC_NAME = /\.spec\.ts$/;
+const TEST_DIRECTORIES = new Set(['__tests__', 'tests']);
 
-// A color literal, not every `#` character. The guard before `#` keeps template
-// ids and anchors out, and the guard after it keeps `#abcdefg` out.
+// A color literal, not every `#` character. A hash counts only when it sits in a
+// value position (`:`, `(`, `,`, a quote or `[`), so `href="#fade"` and the CSS
+// selector `#add-button` stay out. The guard after the hash keeps `#abcdefg` out.
 const COLOR_LITERAL =
-    /(?:^|[\s:(,'"[=\]])(#[0-9a-fA-F]{3,4}\b|#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{8}\b)|\b(?:rgba?|hsla?|oklch|oklab)\s*\(/;
+    /(?:[\s:(,'\[])(#[0-9a-fA-F]{3,4}\b|#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{8}\b)|\b(?:rgba?|hsla?|oklch|oklab)\s*\(/;
+
+// CSS named colors are literals too, but only inside a declaration value. A
+// Tailwind class such as `text-red-500` is not a color literal, so the match
+// requires a color-bearing property followed by `:`.
+const NAMED_COLORS = new Set(
+    ('aliceblue antiquewhite aqua aquamarine azure beige bisque black ' +
+     'blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse ' +
+     'chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan ' +
+     'darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta ' +
+     'darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen ' +
+     'darkslateblue darkslategray darkslategrey darkturquoise darkviolet ' +
+     'deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite ' +
+     'forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green ' +
+     'greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender ' +
+     'lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan ' +
+     'lightgoldenrodyellow lightgray lightgreen lightgrey lightpink ' +
+     'lightsalmon lightseagreen lightskyblue lightslategray lightslategrey ' +
+     'lightsteelblue lightyellow lime limegreen linen magenta maroon ' +
+     'mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen ' +
+     'mediumslateblue mediumspringgreen mediumturquoise mediumvioletred ' +
+     'midnightblue mintcream mistyrose moccasin navajowhite navy oldlace ' +
+     'olive olivedrab orange orangered orchid palegoldenrod palegreen ' +
+     'paleturquoise palevioletred papayawhip peachpuff peru pink plum ' +
+     'powderblue purple rebeccapurple red rosybrown royalblue saddlebrown ' +
+     'salmon sandybrown seagreen seashell sienna silver skyblue slateblue ' +
+     'slategray slategrey snow springgreen steelblue tan teal thistle tomato ' +
+     'turquoise violet wheat white whitesmoke yellow yellowgreen').split(' '),
+);
+const COLOR_PROPERTY =
+    /(?:^|[;{\s"'])(?:color|background(?:-color)?|border(?:-(?:top|right|bottom|left))?(?:-color)?|outline(?:-color)?|fill|stroke|box-shadow|text-shadow|caret-color|accent-color|column-rule-color|text-decoration-color)\s*:\s*([^;{}\n]*)/gi;
+const IGNORED_VALUE = /(?:url|var)\([^)]*\)/gi;
+
+function namedColor(value) {
+  for (const word of value.replace(IGNORED_VALUE, ' ').toLowerCase().match(/[a-z]+/g) ?? []) {
+    if (NAMED_COLORS.has(word)) {
+      return word;
+    }
+  }
+  return null;
+}
 
 function walk(directory, accept) {
   const entries = fs.readdirSync(path.join(ROOT, directory), {withFileTypes: true});
@@ -97,7 +139,10 @@ function localeParity() {
 }
 
 function specColocation() {
-  const sources = walk(SOURCE, (file) => SOURCE_EXTENSIONS.has(path.extname(file)));
+  const sources = walk(
+      SOURCE,
+      (file) => SOURCE_EXTENSIONS.has(path.extname(file)) || SPEC_PATTERN.test(file),
+  );
   const errors = [];
   for (const file of sources.filter((candidate) => SPEC_PATTERN.test(candidate))) {
     const directory = path.posix.dirname(file);
@@ -109,7 +154,7 @@ function specColocation() {
           `    Convention: ${CONVENTION} · rule: spec-colocation`,
       );
     }
-    if (directory.split('/').includes('__tests__')) {
+    if (directory.split('/').some((part) => TEST_DIRECTORIES.has(part))) {
       errors.push(
           `${file}: test file lives in a dedicated tests directory\n` +
           '    Use: move it next to the module it tests\n' +
@@ -135,6 +180,16 @@ function designTokens() {
             '    Use: a token from src/style.css (bg-background, text-foreground, …)\n' +
             `    Convention: ${CONVENTION} · rule: design-tokens`,
         );
+      }
+      for (const property of line.matchAll(COLOR_PROPERTY)) {
+        const named = namedColor(property[1]);
+        if (named) {
+          errors.push(
+              `${file}:${index + 1}: color literal ${JSON.stringify(named)}\n` +
+              '    Use: a token from src/style.css (bg-background, text-foreground, …)\n' +
+              `    Convention: ${CONVENTION} · rule: design-tokens`,
+          );
+        }
       }
     });
   }
