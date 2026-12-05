@@ -129,6 +129,22 @@ mod v4_checkpoint_tests {
         assert_eq!(loaded.messages.len(), 3);
         assert_eq!(loaded.summary.as_deref(), Some("original summary"));
         assert_eq!(store.list_checkpoints(&session.id).await.unwrap().len(), 1);
+
+        // `save` with identical checkpoint content succeeds; mutating summary under same ID fails.
+        store.save(&loaded).await.unwrap();
+        let mut tampered_save = loaded.clone();
+        tampered_save.summary = Some("silently mutated summary".into());
+        let error = store.save(&tampered_save).await.unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("cannot overwrite existing checkpoint"),
+            "{error}"
+        );
+        assert_eq!(
+            store.load(&session.id).await.unwrap().summary.as_deref(),
+            Some("original summary")
+        );
     }
 
     #[tokio::test]

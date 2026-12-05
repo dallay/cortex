@@ -631,16 +631,34 @@ fn insert_checkpoint_row(
         ));
     }
     if allow_existing {
-        let exists: Option<i64> = tx
+        let existing = tx
             .query_row(
-                "SELECT 1 FROM session_checkpoints WHERE session_id = ?1 AND checkpoint_id = ?2",
+                "SELECT checkpoint_id, parent_checkpoint_id, source_session_id, \
+                        source_from, source_through, source_digest, covered_through, \
+                        summary, template_version, format_compliance, trigger \
+                 FROM session_checkpoints \
+                 WHERE session_id = ?1 AND checkpoint_id = ?2",
                 params![session_id, checkpoint.checkpoint_id],
-                |row| row.get(0),
+                decode_checkpoint_row,
             )
             .optional()
-            .map_err(db_error)?;
-        if exists.is_some() {
-            return Ok(());
+            .map_err(db_error)?
+            .transpose()?;
+        if let Some(existing) = existing {
+            if existing.summary == checkpoint.summary
+                && existing.covered_through == checkpoint.covered_through
+                && existing.lineage() == checkpoint.lineage()
+                && (checkpoint.template_version.is_none()
+                    || existing.template_version == checkpoint.template_version)
+                && (checkpoint.format_compliance.is_none()
+                    || existing.format_compliance == checkpoint.format_compliance)
+                && (checkpoint.trigger.is_none() || existing.trigger == checkpoint.trigger)
+            {
+                return Ok(());
+            }
+            return Err(AgentError::Session(
+                "cannot overwrite existing checkpoint with different content".into(),
+            ));
         }
     }
     let next_seq: i64 = tx

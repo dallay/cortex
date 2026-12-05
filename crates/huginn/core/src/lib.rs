@@ -1743,11 +1743,18 @@ pub trait SessionStore: Send + Sync {
         self.save(session).await
     }
     /// Inserts a new session with its copied append-only checkpoint chain atomically (ADR-0025 D5).
+    /// Fails closed when `checkpoints` is non-empty and the store does not implement durable
+    /// checkpoint chain persistence.
     async fn create_with_checkpoints(
         &self,
         session: &Session,
-        _checkpoints: &[ContextCheckpointRecord],
+        checkpoints: &[ContextCheckpointRecord],
     ) -> Result<()> {
+        if !checkpoints.is_empty() {
+            return Err(AgentError::Session(
+                "session store does not support persisting checkpoint history".into(),
+            ));
+        }
         self.create(session).await
     }
     /// Returns all append-only checkpoints persisted for `session_id` in insertion order.

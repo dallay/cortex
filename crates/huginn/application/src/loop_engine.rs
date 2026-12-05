@@ -1060,10 +1060,16 @@ impl<'a> LoopExecution<'a> {
                     "tool history is not safe to compact".into(),
                 ));
             }
+            let prunable_before = huginn_core::context::prunable_tool_boundary(
+                &session.messages,
+                session.summary_through,
+                protected_before,
+            );
             self.summarize(
                 model,
                 session,
                 through,
+                prunable_before,
                 huginn_core::CompactionTrigger::Auto,
                 cancel,
                 sink,
@@ -1144,10 +1150,16 @@ impl<'a> LoopExecution<'a> {
                 "context overflow cannot reduce the existing summary boundary".into(),
             ));
         }
+        let prunable_before = huginn_core::context::prunable_tool_boundary(
+            &session.messages,
+            session.summary_through,
+            protected_before,
+        );
         self.summarize(
             model,
             session,
             through,
+            prunable_before,
             huginn_core::CompactionTrigger::Overflow,
             cancel.clone(),
             sink,
@@ -1194,18 +1206,19 @@ impl<'a> LoopExecution<'a> {
         }
         Ok(composition)
     }
-    fn build_summary_request(
+    fn build_summary_request_with_cap(
         &self,
         session: &Session,
         through: usize,
+        prunable_before: usize,
         budget: huginn_core::budget::ContextBudget,
+        summary_output_cap: u32,
     ) -> Result<(
         ModelRequest,
         String,
         huginn_core::budget::ContextBudget,
         usize,
     )> {
-        let summary_output_cap = budget.summary_output_cap();
         let summary_budget = huginn_core::budget::ContextBudget {
             window: budget.window,
             output_reserve: summary_output_cap,
@@ -1221,10 +1234,14 @@ impl<'a> LoopExecution<'a> {
             .tool_output_pruning
             .threshold_bytes(summary_budget.input_budget);
         let mut history_messages = session.messages[session.summary_through..through].to_vec();
-        for message in &mut history_messages {
+        for (offset, message) in history_messages.iter_mut().enumerate() {
             message.content = message.persistence_content();
             message.images.clear();
-            if message.role == Role::Tool && message.content.len() > prune_threshold {
+            let absolute_index = session.summary_through + offset;
+            if absolute_index < prunable_before
+                && message.role == Role::Tool
+                && message.content.len() > prune_threshold
+            {
                 let placeholder = Self::pruned_tool_placeholder(message);
                 if placeholder.len() < message.content.len() {
                     message.content = placeholder;
@@ -1256,12 +1273,54 @@ impl<'a> LoopExecution<'a> {
         Ok((summary_request, input, summary_budget, summary_tokens))
     }
 
+    fn build_summary_request(
+        &self,
+        session: &Session,
+        through: usize,
+        prunable_before: usize,
+        budget: huginn_core::budget::ContextBudget,
+    ) -> Result<(
+        ModelRequest,
+        String,
+        huginn_core::budget::ContextBudget,
+        usize,
+        bool,
+    )> {
+        let preferred_cap = budget.summary_output_cap();
+        let max_usable = budget.window.saturating_sub(budget.headroom) as usize;
+        let (req, inp, s_budget, s_tokens) = self.build_summary_request_with_cap(
+            session,
+            through,
+            prunable_before,
+            budget,
+            preferred_cap,
+        )?;
+        if s_tokens.saturating_add(preferred_cap as usize) <= max_usable {
+            return Ok((req, inp, s_budget, s_tokens, true));
+        }
+        let fallback_cap = 1_024_u32.min(budget.output_reserve).max(1);
+        if fallback_cap < preferred_cap {
+            let (fb_req, fb_inp, fb_budget, fb_tokens) = self.build_summary_request_with_cap(
+                session,
+                through,
+                prunable_before,
+                budget,
+                fallback_cap,
+            )?;
+            if fb_tokens.saturating_add(fallback_cap as usize) <= max_usable {
+                return Ok((fb_req, fb_inp, fb_budget, fb_tokens, true));
+            }
+        }
+        Ok((req, inp, s_budget, s_tokens, false))
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn summarize(
         &self,
         model: &dyn ModelProvider,
         session: &mut Session,
         through: usize,
+        prunable_before: usize,
         trigger: huginn_core::CompactionTrigger,
         cancel: CancellationToken,
         sink: &dyn EventSink,
@@ -1271,11 +1330,8 @@ impl<'a> LoopExecution<'a> {
     ) -> Result<()> {
         let budget = self.context_budget(model)?;
         let initial_from = session.summary_through;
-        let (summary_request, input, summary_budget, summary_tokens) =
-            self.build_summary_request(session, through, budget)?;
-        let fits_single_round = summary_tokens
-            .saturating_add(summary_budget.output_reserve as usize)
-            <= budget.window.saturating_sub(budget.headroom) as usize;
+        let (summary_request, input, summary_budget, summary_tokens, fits_single_round) =
+            self.build_summary_request(session, through, prunable_before, budget)?;
         if fits_single_round {
             return self
                 .summarize_single_round(
@@ -1305,22 +1361,39 @@ impl<'a> LoopExecution<'a> {
             if cancel.is_cancelled() || self.lifecycle.is_cancelled() {
                 return Err(AgentError::Cancelled);
             }
+            if let (Some(limit), Some(spent_tokens)) =
+                (self.config.max_turn_tokens, spent.as_deref())
+            {
+                if *spent_tokens >= limit {
+                    return Err(AgentError::Model(format!(
+                        "turn budget exhausted ({spent_tokens}/{limit} tokens) during chunked compaction; chunking completed {completed_rounds} round(s), covered [{initial_from}..{}), uncovered [{}..{through})",
+                        session.summary_through, session.summary_through
+                    )));
+                }
+            }
             let candidates =
                 complete_turn_ends(&session.messages[..through], session.summary_through);
+            let mut lo = 0_usize;
+            let mut hi = candidates.len();
             let mut chosen = None;
-            for &candidate in candidates.iter().rev() {
-                let (req, inp, s_budget, s_tokens) =
-                    self.build_summary_request(session, candidate, budget)?;
-                if s_tokens.saturating_add(s_budget.output_reserve as usize)
-                    <= budget.window.saturating_sub(budget.headroom) as usize
-                {
+            while lo < hi {
+                if cancel.is_cancelled() || self.lifecycle.is_cancelled() {
+                    return Err(AgentError::Cancelled);
+                }
+                let mid = lo + (hi - lo) / 2;
+                let candidate = candidates[mid];
+                let (req, inp, s_budget, s_tokens, fits) =
+                    self.build_summary_request(session, candidate, prunable_before, budget)?;
+                if fits {
                     chosen = Some((candidate, req, inp, s_budget, s_tokens));
-                    break;
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
                 }
             }
             let Some((chunk_through, req, inp, s_budget, s_tokens)) = chosen else {
-                let (req, inp, s_budget, s_tokens) =
-                    self.build_summary_request(session, through, budget)?;
+                let (req, inp, s_budget, s_tokens, _) =
+                    self.build_summary_request(session, through, prunable_before, budget)?;
                 let report =
                     Self::summary_context_report(session, &inp, &req.messages, s_budget, s_tokens)?;
                 let base = Self::fit_failure_diagnostic(
@@ -1339,28 +1412,38 @@ impl<'a> LoopExecution<'a> {
                     session.summary_through, session.summary_through
                 )));
             };
-            self.summarize_single_round(
-                model,
-                session,
-                chunk_through,
-                trigger,
-                req,
-                &inp,
-                s_budget,
-                s_tokens,
-                cancel.clone(),
-                sink,
-                turn,
-                step,
-                spent.as_deref_mut(),
-            )
-            .await?;
+            if let Err(error) = self
+                .summarize_single_round(
+                    model,
+                    session,
+                    chunk_through,
+                    trigger,
+                    req,
+                    &inp,
+                    s_budget,
+                    s_tokens,
+                    cancel.clone(),
+                    sink,
+                    turn,
+                    step,
+                    spent.as_deref_mut(),
+                )
+                .await
+            {
+                if matches!(error, AgentError::Cancelled) {
+                    return Err(error);
+                }
+                return Err(AgentError::Model(format!(
+                    "{error}; chunking completed {completed_rounds} round(s), covered [{initial_from}..{}), uncovered [{}..{through})",
+                    session.summary_through, session.summary_through
+                )));
+            }
             completed_rounds += 1;
         }
 
         if session.summary_through < through {
-            let (req, inp, s_budget, s_tokens) =
-                self.build_summary_request(session, through, budget)?;
+            let (req, inp, s_budget, s_tokens, _) =
+                self.build_summary_request(session, through, prunable_before, budget)?;
             let report =
                 Self::summary_context_report(session, &inp, &req.messages, s_budget, s_tokens)?;
             let base = Self::fit_failure_diagnostic(
@@ -2531,10 +2614,16 @@ impl LoopExecution<'_> {
             ));
         }
         let model = self.pin_model(cancellation.clone()).await?;
+        let prunable_before = huginn_core::context::prunable_tool_boundary(
+            &session.messages,
+            session.summary_through,
+            session.messages.len(),
+        );
         self.summarize(
             model.as_deref().unwrap_or(self.model),
             session,
             through,
+            prunable_before,
             huginn_core::CompactionTrigger::Manual,
             cancellation,
             events,

@@ -2,9 +2,7 @@ use async_trait::async_trait;
 use futures::{stream::BoxStream, StreamExt};
 use huginn_application::loop_engine::{LoopConfig, StandardLoop};
 use huginn_core::{
-    budget::{
-        ContextUsageAnchor, HeadroomPolicy, ModelLimitSource, ModelLimits, ToolOutputPruningPolicy,
-    },
+    budget::{HeadroomPolicy, ModelLimitSource, ModelLimits, ToolOutputPruningPolicy},
     context::{
         ContextBudgetAccounting, ContextContributionState, ContextInclusionReason, ContextOrigin,
         ContextReport, ContextReportObserver, ContextRequestKind,
@@ -292,14 +290,19 @@ async fn pruning_old_tool_output_skips_summarization_preserves_history_and_repor
 
 #[tokio::test]
 async fn pruned_projection_is_byte_stable_across_turns_and_invalidates_stale_usage_anchor() {
-    let mut session = session_with_two_tool_turns(6_000, 400);
-    // Seed a pre-pruning provider usage anchor that would exceed input_budget (1536).
+    // Window 2048, output_reserve 256, headroom 256 -> input_budget = 1536 tokens.
+    // Keep Turn 1's tool output (3200 bytes) under input_budget initially so Turn 3 dispatches
+    // without pruning and establishes a real production ContextUsageAnchor (with provider
+    // input_tokens = 1500). Turn 4 pushes that real provider-anchored total past input_budget,
+    // proving the unchanged projection accepts the anchor, then pruning activates and invalidates
+    // it (falling back to Estimated), and Turn 5 keeps the placeholder byte-identical and re-anchors.
+    let mut session = session_with_two_tool_turns(3_200, 400);
     let (model, requests) = ScriptedModel::new(
         2_048,
         vec![
             vec![
                 ModelDelta::Usage {
-                    input_tokens: Some(600),
+                    input_tokens: Some(1_500),
                     output_tokens: Some(10),
                     semantics: huginn_core::UsageSemantics::Cumulative,
                 },
@@ -308,23 +311,24 @@ async fn pruned_projection_is_byte_stable_across_turns_and_invalidates_stale_usa
             ],
             vec![
                 ModelDelta::Usage {
-                    input_tokens: Some(640),
+                    input_tokens: Some(600),
                     output_tokens: Some(10),
                     semantics: huginn_core::UsageSemantics::Cumulative,
                 },
                 ModelDelta::Text("turn 4 reply".into()),
                 ModelDelta::Finished,
             ],
+            vec![
+                ModelDelta::Usage {
+                    input_tokens: Some(640),
+                    output_tokens: Some(10),
+                    semantics: huginn_core::UsageSemantics::Cumulative,
+                },
+                ModelDelta::Text("turn 5 reply".into()),
+                ModelDelta::Finished,
+            ],
         ],
     );
-    session.context_usage_anchor = Some(ContextUsageAnchor {
-        attribution: model.attribution().unwrap(),
-        connection_generation: None,
-        input_tokens: 1_900,
-        message_count: session.messages.len(),
-        summary_through: 0,
-        projection_digest: "stale-pre-pruning-digest".into(),
-    });
 
     let reports = Arc::new(Reports::default());
     let agent = StandardLoop {
@@ -342,7 +346,7 @@ async fn pruned_projection_is_byte_stable_across_turns_and_invalidates_stale_usa
         lifecycle: CancellationToken::new(),
     };
 
-    // Turn 3 activates pruning on call-old.
+    // Turn 3 runs without pruning and establishes a genuine production anchor (1500 tokens).
     agent
         .run(
             &mut session,
@@ -353,12 +357,32 @@ async fn pruned_projection_is_byte_stable_across_turns_and_invalidates_stale_usa
         )
         .await
         .unwrap();
+    assert!(session.pruned_tool_messages.is_empty());
+    let established_anchor = session
+        .context_usage_anchor
+        .clone()
+        .expect("turn 3 must establish a real production usage anchor");
+    assert_eq!(established_anchor.input_tokens, 1_500);
 
-    // Turn 4 keeps call-old pruned with byte-identical placeholder AND reuses Turn 3's anchor.
+    // Turn 4's prompt pushes the real provider-anchored count (1500 + delta) over input_budget (1536),
+    // which activates pruning on call-old and invalidates the pre-pruning anchor!
     agent
         .run(
             &mut session,
-            "turn 4".into(),
+            "turn 4 prompt pushing provider-anchored total past input budget".repeat(4),
+            &AutoApprove,
+            &Events,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert!(session.pruned_tool_messages.contains(&2));
+
+    // Turn 5 keeps call-old pruned with byte-identical placeholder AND reuses Turn 4's anchor (600).
+    agent
+        .run(
+            &mut session,
+            "turn 5".into(),
             &AutoApprove,
             &Events,
             CancellationToken::new(),
@@ -367,28 +391,29 @@ async fn pruned_projection_is_byte_stable_across_turns_and_invalidates_stale_usa
         .unwrap();
 
     let recorded = requests.lock().unwrap();
-    assert_eq!(recorded.len(), 2);
-    let pruned_turn_3 = recorded[0]
-        .messages
-        .iter()
-        .find(|m| m.tool_call_id.as_deref() == Some("call-old"))
-        .unwrap();
+    assert_eq!(recorded.len(), 3);
     let pruned_turn_4 = recorded[1]
         .messages
         .iter()
         .find(|m| m.tool_call_id.as_deref() == Some("call-old"))
         .unwrap();
-    assert_eq!(pruned_turn_3.content, pruned_turn_4.content);
+    let pruned_turn_5 = recorded[2]
+        .messages
+        .iter()
+        .find(|m| m.tool_call_id.as_deref() == Some("call-old"))
+        .unwrap();
+    assert_eq!(pruned_turn_4.content, pruned_turn_5.content);
 
-    // Turn 3 fell back to Estimated (anchor invalidated); Turn 4 used ProviderAnchored (600 + delta).
     let observed = reports.snapshot();
-    assert_eq!(observed.len(), 2);
-    assert!(matches!(
-        observed[0].budget.as_ref().unwrap().accounting,
-        ContextBudgetAccounting::Estimated { .. }
-    ));
+    assert_eq!(observed.len(), 3);
+    // Turn 4 invalidated the pre-pruning production anchor and fell back to Estimated.
     assert!(matches!(
         observed[1].budget.as_ref().unwrap().accounting,
+        ContextBudgetAccounting::Estimated { .. }
+    ));
+    // Turn 5 preserved byte-stability and re-used Turn 4's ProviderAnchored count (600).
+    assert!(matches!(
+        observed[2].budget.as_ref().unwrap().accounting,
         ContextBudgetAccounting::ProviderAnchored {
             provider_input_tokens: 600,
             ..
