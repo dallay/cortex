@@ -13,8 +13,10 @@ Both contracts remain mandatory. Paths below are relative to
 - Use the existing Vue, TypeScript and Tailwind conventions. Reuse
   `src/components/ui` and tokens in `src/style.css`; do not duplicate components
   or hardcode colors.
+  Enforced by: `check-dashboard-conventions.cjs` · `design-tokens` (only for color literals outside `src/style.css` and `src/components/ui`; component reuse is reviewed).
 - All visible text uses vue-i18n. Update both `src/locales/en.json` and
   `src/locales/es.json` in the same change.
+  Enforced by: `check-dashboard-conventions.cjs` · `locale-parity` (key parity only; using vue-i18n for visible text is reviewed).
 - Every view handles loading, empty, error and denied states; reuse
   `LoadingState`, `EmptyState` and `ErrorBanner`.
 - Preserve keyboard navigation, accessible labels, visible focus and useful
@@ -26,6 +28,7 @@ Both contracts remain mandatory. Paths below are relative to
 
 - Follow Red → Green → Refactor for behavior changes. Colocate Vitest tests as
   `*.spec.ts`; test observable interactions and failure states.
+  Enforced by: `check-dashboard-conventions.cjs` · `spec-colocation` (naming and location only; what a test asserts is reviewed).
 - Run `pnpm --filter @dallay/rook-dashboard exec vitest run [file]`,
   `pnpm --filter @dallay/rook-dashboard run typecheck`, and
   `pnpm --filter @dallay/rook-dashboard exec biome ci .` as applicable.

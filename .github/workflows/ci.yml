@@ -232,6 +232,8 @@ jobs:
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
       - name: Enforce Huginn architecture boundaries
         run: python3 .github/scripts/check-huginn-architecture.py
+      - name: Enforce workspace dependency inheritance
+        run: python3 .github/scripts/check-workspace-deps.py
       - name: Check workspace
         run: cargo check --workspace
 
@@ -409,6 +411,8 @@ jobs:
       - name: Lint and format-check dashboard
         working-directory: apps/rook/dashboard
         run: pnpm exec biome ci .
+      - name: Check dashboard conventions
+        run: node .github/scripts/check-dashboard-conventions.cjs
       - name: Run Vitest tests
         working-directory: apps/rook/dashboard
         run: pnpm exec vitest run --reporter=default --reporter=junit --outputFile.junit=junit.xml --coverage --coverage.reporter=lcov --coverage.reporter=json --coverage.reportsDirectory=coverage

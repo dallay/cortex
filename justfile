@@ -562,6 +562,7 @@ ci-clippy: (_ci-header "clippy...")
 # Verify Huginn architecture rules and cargo check
 ci-check: (_ci-header "cargo check...")
     @python3 .github/scripts/check-huginn-architecture.py
+    @python3 .github/scripts/check-workspace-deps.py
     @cargo check --workspace
 
 # Run all Rust workspace tests
@@ -569,8 +570,9 @@ ci-test-rust: (_ci-header "cargo test (Rust)...")
     @cargo test --workspace --all-features --exclude muninn-c1-exporter --exclude muninn-providers --exclude muninn
     @cargo test --locked -p muninn-providers -p muninn
 
-# Run dashboard frontend typecheck, Biome lint, and Vitest suite
+# Run dashboard conventions and the frontend suite
 ci-test-vitest: (_ci-header "typecheck + biome + vitest (Frontend)...")
+    @node .github/scripts/check-dashboard-conventions.cjs
     @cd apps/rook/dashboard && pnpm run typecheck && pnpm exec biome ci . && pnpm exec vitest run
 
 # Build Rust documentation enforcing -D warnings

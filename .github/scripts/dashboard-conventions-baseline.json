@@ -1,0 +1,9 @@
+{
+  "$comment": "Files that broke a dashboard convention before the rule existed. This list only shrinks: the check fails when an entry no longer breaks the rule, so delete the entry in the same change that fixes it. Convention: .agents/contexts/dashboard.md.",
+  "allow": {
+    "spec-colocation": [
+      "apps/rook/dashboard/src/__tests__/App.spec.ts",
+      "apps/rook/dashboard/src/__tests__/providersI18n.spec.ts"
+    ]
+  }
+}
