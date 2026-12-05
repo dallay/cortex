@@ -19,6 +19,8 @@ rust_library(
     srcs = glob(["src/**/*.rs"]),
     crate_name = "huginn_application",
     crate_root = "src/lib.rs",
+    # `src/model_limits.rs` embeds the models.dev snapshot with `include_str!`.
+    compile_data = ["data/model-limits.json"],
     edition = crate_edition(),
     deps = ["//crates/huginn/core:huginn_core"] + all_crate_deps(normal = True),
     proc_macro_deps = all_crate_deps(proc_macro = True),
@@ -37,6 +39,15 @@ rust_test(
     name = "connections",
     crate_name = "connections",
     srcs = ['tests/connections.rs', 'tests/support/providers.rs'],
+    edition = crate_edition(),
+    deps = [":huginn_application", "//crates/huginn/core:huginn_core"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "context_budget_loop",
+    crate_name = "context_budget_loop",
+    srcs = ["tests/context_budget_loop.rs"],
     edition = crate_edition(),
     deps = [":huginn_application", "//crates/huginn/core:huginn_core"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
@@ -102,6 +113,7 @@ rust_library(
     srcs = glob(["src/**/*.rs"]),
     crate_name = "huginn_application",
     crate_root = "src/lib.rs",
+    compile_data = ["data/model-limits.json"],
     crate_features = ["test-hooks"],
     edition = crate_edition(),
     deps = ["//crates/huginn/core:huginn_core"] + all_crate_deps(normal = True),

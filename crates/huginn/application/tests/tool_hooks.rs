@@ -192,7 +192,10 @@ async fn run_with_decision(
         memory.clone(),
         LoopConfig {
             // Exercise output limits without the independent context-window limit.
-            context_tokens: 1_000_000,
+            model_limits: huginn_application::model_limits::ModelLimitsPolicy {
+                global_context_window: Some(1_000_000),
+                ..Default::default()
+            },
             ..Default::default()
         },
         Arc::new(Instructions),

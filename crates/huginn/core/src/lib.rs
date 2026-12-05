@@ -1,6 +1,7 @@
 //! Product-owned contracts for Huginn, the Cortex coding agent. No terminal or Rook dependencies.
 mod admission;
 pub use admission::SessionOperation;
+pub mod budget;
 pub mod connections;
 pub mod context;
 pub mod kernel;
@@ -241,6 +242,15 @@ pub trait ModelProvider: Send + Sync {
     }
     /// Inference identity used by this provider instance, when known.
     fn attribution(&self) -> Option<UsageAttribution> {
+        None
+    }
+    /// Generation of the active connection backing this provider, if managed by a router.
+    fn connection_generation(&self) -> Option<u64> {
+        None
+    }
+    /// Limits reported by the adapter for the model it serves (ADR-0024 D1, source `adapter`).
+    /// `None` means the adapter does not know; callers fall back to catalog and defaults.
+    fn model_limits(&self) -> Option<crate::budget::ModelLimits> {
         None
     }
     /// Fix the inference identity for one entire turn, including compaction.
@@ -880,6 +890,8 @@ pub struct Session {
     pub events: Vec<Event>,
     pub summary: Option<String>,
     pub summary_through: usize,
+    /// In-memory provider usage anchor for the active session (ADR-0024 D2); never persisted.
+    pub context_usage_anchor: Option<budget::ContextUsageAnchor>,
     /// Optional lineage for the active context checkpoint.
     pub context_checkpoint_lineage: Option<ContextCheckpointLineage>,
     /// A persisted unfinished turn is recovered, never automatically replayed.
@@ -1052,6 +1064,7 @@ impl<'de> Deserialize<'de> for Session {
             events: stored.events,
             summary,
             summary_through,
+            context_usage_anchor: None,
             context_checkpoint_lineage,
             interrupted: stored.interrupted,
             turn_seq: stored.turn_seq,
@@ -1292,6 +1305,7 @@ impl Session {
             events: self.events.clone(),
             summary: self.summary.clone(),
             summary_through: self.summary_through,
+            context_usage_anchor: None,
             context_checkpoint_lineage: self.context_checkpoint_lineage.clone(),
             interrupted: self.interrupted,
             turn_seq: self.turn_seq,
@@ -1309,6 +1323,7 @@ impl Session {
             events: vec![],
             summary: None,
             summary_through: 0,
+            context_usage_anchor: None,
             context_checkpoint_lineage: None,
             interrupted: false,
             turn_seq: 0,

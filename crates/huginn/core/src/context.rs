@@ -15,6 +15,22 @@ pub enum ContextCategory {
     ToolDefinition,
 }
 
+impl ContextCategory {
+    /// Stable lowercase label for reports and diagnostics.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::HostPolicy => "host_policy",
+            Self::RepositoryInstructions => "repository_instructions",
+            Self::SkillCatalog => "skill_catalog",
+            Self::InvokedSkill => "invoked_skill",
+            Self::ActiveCheckpoint => "active_checkpoint",
+            Self::ConversationMessage => "conversation_message",
+            Self::SummaryHistory => "summary_history",
+            Self::ToolDefinition => "tool_definition",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContextAuthorityClass {
     HostPolicy,
@@ -82,6 +98,78 @@ pub struct ContextCategoryEstimate {
     pub excluded_estimated_tokens: usize,
 }
 
+/// How the input token total in a `ContextBudgetReport` was accounted (ADR-0024 D2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContextBudgetAccounting {
+    /// Counted solely by the host estimator; never a provider-reported count.
+    Estimated {
+        /// Estimated input tokens from the host counter.
+        estimated_tokens: usize,
+    },
+    /// Anchored to the last provider-reported input count plus an estimate of later items.
+    ProviderAnchored {
+        /// Last provider-reported input token count.
+        provider_input_tokens: u64,
+        /// Estimated tokens added after the anchored request.
+        delta_estimated_tokens: usize,
+        /// Combined input token total used for budget checks.
+        total_tokens: usize,
+    },
+}
+
+impl ContextBudgetAccounting {
+    /// Input token total used for budget comparisons.
+    pub const fn total_tokens(self) -> usize {
+        match self {
+            Self::Estimated { estimated_tokens } => estimated_tokens,
+            Self::ProviderAnchored { total_tokens, .. } => total_tokens,
+        }
+    }
+
+    /// True when the count contains no provider-reported anchor.
+    pub const fn is_estimated(self) -> bool {
+        matches!(self, Self::Estimated { .. })
+    }
+}
+
+/// Per-request budget breakdown attached to a `ContextReport` (ADR-0024 D1, D2, D3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextBudgetReport {
+    pub window: u32,
+    pub output_reserve: u32,
+    pub headroom: u32,
+    pub input_budget: u32,
+    pub limit_source: crate::budget::ModelLimitSource,
+    pub accounting: ContextBudgetAccounting,
+    pub category_tokens: BTreeMap<ContextCategory, usize>,
+    pub remaining_input_tokens: usize,
+}
+
+impl ContextBudgetReport {
+    pub fn from_budget(
+        budget: crate::budget::ContextBudget,
+        accounting: ContextBudgetAccounting,
+        category_estimates: &BTreeMap<ContextCategory, ContextCategoryEstimate>,
+    ) -> Self {
+        let category_tokens = category_estimates
+            .iter()
+            .map(|(&category, estimate)| (category, estimate.included_estimated_tokens))
+            .collect();
+        let remaining_input_tokens =
+            (budget.input_budget as usize).saturating_sub(accounting.total_tokens());
+        Self {
+            window: budget.window,
+            output_reserve: budget.output_reserve,
+            headroom: budget.headroom,
+            input_budget: budget.input_budget,
+            limit_source: budget.source,
+            accounting,
+            category_tokens,
+            remaining_input_tokens,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContextReport {
     pub request_kind: ContextRequestKind,
@@ -90,6 +178,7 @@ pub struct ContextReport {
     pub contributions: Vec<ContextContribution>,
     pub category_estimates: BTreeMap<ContextCategory, ContextCategoryEstimate>,
     pub estimated_tokens: usize,
+    pub budget: Option<ContextBudgetReport>,
 }
 
 impl ContextReport {
@@ -118,7 +207,13 @@ impl ContextReport {
             contributions,
             category_estimates,
             estimated_tokens,
+            budget: None,
         }
+    }
+
+    pub fn with_budget(mut self, budget: ContextBudgetReport) -> Self {
+        self.budget = Some(budget);
+        self
     }
 }
 

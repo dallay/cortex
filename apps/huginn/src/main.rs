@@ -599,8 +599,9 @@ async fn main() -> anyhow::Result<()> {
         // One transient inference failure is worth repeating; effects never are.
         max_model_retries: 1,
         max_iterations: config.max_iterations,
-        context_tokens: config.context_tokens,
         max_output_tokens: config.max_output_tokens,
+        model_limits: config.model_limits_policy(),
+        context_headroom: config.headroom_policy(),
     };
     let steering = tui.then(|| composition::shared_steering(&mut loop_config));
     let follow_ups = tui.then(|| Arc::new(huginn_core::FollowUpQueue::default()));

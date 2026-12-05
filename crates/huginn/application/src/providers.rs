@@ -662,6 +662,23 @@ impl Drop for RequestLifetime {
         }
     }
 }
+fn pinned_attribution(
+    provider: &str,
+    connection: &str,
+    model: &str,
+    inner_attribution: Option<huginn_core::UsageAttribution>,
+) -> huginn_core::UsageAttribution {
+    if provider == "legacy" {
+        if let Some(attribution) = inner_attribution {
+            return attribution;
+        }
+    }
+    huginn_core::UsageAttribution {
+        provider: Some(provider.to_owned()),
+        connection: Some(connection.to_owned()),
+        model: model.to_owned(),
+    }
+}
 impl PinnedModel {
     fn check(&self) -> Result<()> {
         self.providers.check()?;
@@ -724,11 +741,24 @@ impl ModelProvider for ModelRouter {
 #[async_trait]
 impl ModelProvider for PinnedModel {
     fn attribution(&self) -> Option<huginn_core::UsageAttribution> {
-        Some(huginn_core::UsageAttribution {
-            provider: Some(self.selection.connection.adapter.provider.clone()),
-            connection: Some(self.selection.connection.id.clone()),
-            model: self.selection.model.clone(),
-        })
+        let provider = &self.selection.connection.adapter.provider;
+        let inner_attribution = if provider == "legacy" {
+            self.inner.attribution()
+        } else {
+            None
+        };
+        Some(pinned_attribution(
+            provider,
+            &self.selection.connection.id,
+            &self.selection.model,
+            inner_attribution,
+        ))
+    }
+    fn connection_generation(&self) -> Option<u64> {
+        Some(self.connection.identity.adapter.generation)
+    }
+    fn model_limits(&self) -> Option<huginn_core::budget::ModelLimits> {
+        self.inner.model_limits()
     }
     async fn pin_turn(&self, _: CancellationToken) -> Result<Option<Arc<dyn ModelProvider>>> {
         self.check()?;
@@ -877,3 +907,40 @@ impl Plugin for ProvidersPlugin {
 #[cfg(feature = "test-hooks")]
 #[doc(hidden)]
 pub mod test_support;
+
+#[cfg(test)]
+mod tests {
+    use super::pinned_attribution;
+    use huginn_core::UsageAttribution;
+
+    #[test]
+    fn legacy_router_preserves_inner_provider_attribution() {
+        let inner = UsageAttribution {
+            provider: Some("inner-provider".into()),
+            connection: Some("inner-connection".into()),
+            model: "inner-model".into(),
+        };
+
+        assert_eq!(
+            pinned_attribution(
+                "legacy",
+                "router-connection",
+                "configured-model",
+                Some(inner.clone()),
+            ),
+            inner
+        );
+    }
+
+    #[test]
+    fn legacy_router_falls_back_to_pinned_identity_without_inner_attribution() {
+        assert_eq!(
+            pinned_attribution("legacy", "router-connection", "configured-model", None),
+            UsageAttribution {
+                provider: Some("legacy".into()),
+                connection: Some("router-connection".into()),
+                model: "configured-model".into(),
+            }
+        );
+    }
+}
