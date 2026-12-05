@@ -1,7 +1,23 @@
 use async_trait::async_trait;
 use fs2::FileExt;
-use huginn_core::{AgentError, Result, Session, SessionInfo, SessionStore};
-use rusqlite::{params, Connection, OpenFlags};
+use huginn_core::{
+    AgentError, CompactionFormatCompliance, CompactionTrigger, ContextCheckpointRecord, Result,
+    Session, SessionInfo, SessionStore,
+};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
+use sha2::{Digest, Sha256};
+
+/// Formats a canonical `sha256:<hex>` digest for checkpoint lineage verification (ADR-0025 D5).
+pub fn sha256_digest(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut encoded = String::with_capacity(7 + digest.len() * 2);
+    encoded.push_str("sha256:");
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut encoded, "{byte:02x}");
+    }
+    encoded
+}
 #[cfg(unix)]
 use std::{fs::DirBuilder, os::unix::fs::PermissionsExt};
 use std::{
@@ -76,12 +92,36 @@ impl SqliteSessions {
                 "session database has an invalid version".into(),
             ));
         }
-        if version > 3 {
+        if version > 4 {
             return Err(AgentError::Session(
                 "session database is from a newer version".into(),
             ));
         }
-        connection.execute_batch("BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); PRAGMA user_version=3; COMMIT;")
+        connection
+            .execute_batch(
+                "BEGIN IMMEDIATE; \
+                 CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); \
+                 CREATE TABLE IF NOT EXISTS session_checkpoints (\
+                     session_id TEXT NOT NULL, \
+                     seq INTEGER NOT NULL, \
+                     checkpoint_id TEXT NOT NULL, \
+                     parent_checkpoint_id TEXT, \
+                     source_session_id TEXT NOT NULL, \
+                     source_from INTEGER NOT NULL, \
+                     source_through INTEGER NOT NULL, \
+                     source_digest TEXT NOT NULL, \
+                     covered_through INTEGER NOT NULL, \
+                     summary TEXT NOT NULL, \
+                     template_version INTEGER, \
+                     format_compliance TEXT, \
+                     trigger TEXT, \
+                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
+                     PRIMARY KEY (session_id, checkpoint_id), \
+                     UNIQUE (session_id, seq)\
+                 ); \
+                 PRAGMA user_version=4; \
+                 COMMIT;",
+            )
             .map_err(db_error)?;
         Ok(Self {
             connection: Mutex::new(connection),
@@ -514,35 +554,262 @@ fn legacy_session_lock_path(uuid: &uuid::Uuid) -> PathBuf {
 fn db_error(error: rusqlite::Error) -> AgentError {
     AgentError::Session(error.to_string())
 }
+
+fn usize_to_i64(value: usize, field: &str) -> Result<i64> {
+    i64::try_from(value)
+        .map_err(|_| AgentError::Session(format!("checkpoint {field} exceeds storage range")))
+}
+
+fn i64_to_usize(value: i64, field: &str) -> Result<usize> {
+    usize::try_from(value)
+        .map_err(|_| AgentError::Session(format!("stored checkpoint {field} is invalid")))
+}
+
+fn decode_checkpoint_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<Result<ContextCheckpointRecord>> {
+    let checkpoint_id: String = row.get(0)?;
+    let parent_checkpoint_id: Option<String> = row.get(1)?;
+    let source_session_id: String = row.get(2)?;
+    let source_from: i64 = row.get(3)?;
+    let source_through: i64 = row.get(4)?;
+    let source_digest: String = row.get(5)?;
+    let covered_through: i64 = row.get(6)?;
+    let summary: String = row.get(7)?;
+    let template_version: Option<i64> = row.get(8)?;
+    let format_compliance: Option<String> = row.get(9)?;
+    let trigger: Option<String> = row.get(10)?;
+    Ok((|| {
+        let template_version = template_version
+            .map(|value| {
+                u32::try_from(value).map_err(|_| {
+                    AgentError::Session("stored checkpoint template_version is invalid".into())
+                })
+            })
+            .transpose()?;
+        let format_compliance = format_compliance
+            .as_deref()
+            .map(|value| {
+                CompactionFormatCompliance::from_storage(value).ok_or_else(|| {
+                    AgentError::Session("stored checkpoint format_compliance is invalid".into())
+                })
+            })
+            .transpose()?;
+        let trigger = trigger
+            .as_deref()
+            .map(|value| {
+                CompactionTrigger::from_storage(value).ok_or_else(|| {
+                    AgentError::Session("stored checkpoint trigger is invalid".into())
+                })
+            })
+            .transpose()?;
+        Ok(ContextCheckpointRecord {
+            checkpoint_id,
+            parent_checkpoint_id,
+            source_session_id,
+            source_from: i64_to_usize(source_from, "source_from")?,
+            source_through: i64_to_usize(source_through, "source_through")?,
+            source_digest,
+            covered_through: i64_to_usize(covered_through, "covered_through")?,
+            summary,
+            template_version,
+            format_compliance,
+            trigger,
+        })
+    })())
+}
+
+fn insert_checkpoint_row(
+    tx: &rusqlite::Transaction<'_>,
+    session_id: &str,
+    checkpoint: &ContextCheckpointRecord,
+    allow_existing: bool,
+) -> Result<()> {
+    if !checkpoint.is_valid() {
+        return Err(AgentError::Session(
+            "checkpoint record failed lineage validation".into(),
+        ));
+    }
+    if allow_existing {
+        let exists: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM session_checkpoints WHERE session_id = ?1 AND checkpoint_id = ?2",
+                params![session_id, checkpoint.checkpoint_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        if exists.is_some() {
+            return Ok(());
+        }
+    }
+    let next_seq: i64 = tx
+        .query_row(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM session_checkpoints WHERE session_id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )
+        .map_err(db_error)?;
+    tx.execute(
+        "INSERT INTO session_checkpoints (\
+            session_id, seq, checkpoint_id, parent_checkpoint_id, source_session_id, \
+            source_from, source_through, source_digest, covered_through, summary, \
+            template_version, format_compliance, trigger\
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            session_id,
+            next_seq,
+            checkpoint.checkpoint_id,
+            checkpoint.parent_checkpoint_id,
+            checkpoint.source_session_id,
+            usize_to_i64(checkpoint.source_from, "source_from")?,
+            usize_to_i64(checkpoint.source_through, "source_through")?,
+            checkpoint.source_digest,
+            usize_to_i64(checkpoint.covered_through, "covered_through")?,
+            checkpoint.summary,
+            checkpoint.template_version.map(i64::from),
+            checkpoint
+                .format_compliance
+                .map(CompactionFormatCompliance::as_str),
+            checkpoint.trigger.map(CompactionTrigger::as_str),
+        ],
+    )
+    .map_err(db_error)?;
+    Ok(())
+}
+
 #[async_trait]
 impl SessionStore for SqliteSessions {
     async fn save(&self, session: &Session) -> Result<()> {
         let persisted = session.for_persistence();
-        let data = serde_json::to_string(&persisted)?;
-        let connection = self
+        let active_checkpoint = ContextCheckpointRecord::from_session_active(&persisted);
+        let data = persisted.to_storage_json(
+            active_checkpoint
+                .as_ref()
+                .map(|checkpoint| checkpoint.checkpoint_id.as_str()),
+        )?;
+        let mut connection = self
             .connection
             .lock()
             .map_err(|_| AgentError::Session("database lock poisoned".into()))?;
-        connection.execute("INSERT INTO sessions(id,data) VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=CURRENT_TIMESTAMP", params![session.id,data]).map_err(db_error)?;
-        drop(connection);
+        let tx = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_error)?;
+        if let Some(checkpoint) = &active_checkpoint {
+            insert_checkpoint_row(&tx, &persisted.id, checkpoint, true)?;
+        }
+        tx.execute(
+            "INSERT INTO sessions(id,data) VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=CURRENT_TIMESTAMP",
+            params![persisted.id, data],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
         Ok(())
     }
+
+    async fn save_with_checkpoint(
+        &self,
+        session: &Session,
+        checkpoint: &ContextCheckpointRecord,
+    ) -> Result<()> {
+        if !checkpoint.is_valid() {
+            return Err(AgentError::Session(
+                "checkpoint record failed lineage validation".into(),
+            ));
+        }
+        let persisted = session.for_persistence();
+        if !persisted.has_valid_summary_boundary()
+            || persisted.summary.as_deref() != Some(checkpoint.summary.as_str())
+            || persisted.summary_through != checkpoint.covered_through
+            || persisted
+                .context_checkpoint_lineage
+                .as_ref()
+                .and_then(|lineage| lineage.checkpoint_id.as_deref())
+                != Some(checkpoint.checkpoint_id.as_str())
+        {
+            return Err(AgentError::Session(
+                "session active checkpoint does not match checkpoint record".into(),
+            ));
+        }
+        let data = persisted.to_storage_json(Some(&checkpoint.checkpoint_id))?;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| AgentError::Session("database lock poisoned".into()))?;
+        let tx = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_error)?;
+        insert_checkpoint_row(&tx, &persisted.id, checkpoint, false)?;
+        tx.execute(
+            "INSERT INTO sessions(id,data) VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=CURRENT_TIMESTAMP",
+            params![persisted.id, data],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
     async fn create(&self, session: &Session) -> Result<()> {
         let persisted = session.for_persistence();
-        let data = serde_json::to_string(&persisted)?;
-        let connection = self
+        let active_checkpoint = ContextCheckpointRecord::from_session_active(&persisted);
+        let data = persisted.to_storage_json(
+            active_checkpoint
+                .as_ref()
+                .map(|checkpoint| checkpoint.checkpoint_id.as_str()),
+        )?;
+        let mut connection = self
             .connection
             .lock()
             .map_err(|_| AgentError::Session("database lock poisoned".into()))?;
-        connection
-            .execute(
-                "INSERT INTO sessions(id,data) VALUES(?1,?2)",
-                params![session.id, data],
-            )
+        let tx = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(db_error)?;
-        drop(connection);
+        if let Some(checkpoint) = &active_checkpoint {
+            insert_checkpoint_row(&tx, &persisted.id, checkpoint, true)?;
+        }
+        tx.execute(
+            "INSERT INTO sessions(id,data) VALUES(?1,?2)",
+            params![persisted.id, data],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
         Ok(())
     }
+
+    async fn create_with_checkpoints(
+        &self,
+        session: &Session,
+        checkpoints: &[ContextCheckpointRecord],
+    ) -> Result<()> {
+        let persisted = session.for_persistence();
+        let active_checkpoint = ContextCheckpointRecord::from_session_active(&persisted);
+        let data = persisted.to_storage_json(
+            active_checkpoint
+                .as_ref()
+                .map(|checkpoint| checkpoint.checkpoint_id.as_str()),
+        )?;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| AgentError::Session("database lock poisoned".into()))?;
+        let tx = connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_error)?;
+        for checkpoint in checkpoints {
+            insert_checkpoint_row(&tx, &persisted.id, checkpoint, false)?;
+        }
+        if let Some(checkpoint) = &active_checkpoint {
+            insert_checkpoint_row(&tx, &persisted.id, checkpoint, true)?;
+        }
+        tx.execute(
+            "INSERT INTO sessions(id,data) VALUES(?1,?2)",
+            params![persisted.id, data],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
     async fn load(&self, id: &str) -> Result<Session> {
         let connection = self
             .connection
@@ -553,8 +820,33 @@ impl SessionStore for SqliteSessions {
                 row.get(0)
             })
             .map_err(db_error)?;
+        let (mut session, active_checkpoint_id) = Session::from_storage_json(&data)?;
+        if let Some(checkpoint_id) = active_checkpoint_id {
+            let checkpoint = connection
+                .query_row(
+                    "SELECT checkpoint_id, parent_checkpoint_id, source_session_id, \
+                            source_from, source_through, source_digest, covered_through, \
+                            summary, template_version, format_compliance, trigger \
+                     FROM session_checkpoints \
+                     WHERE session_id = ?1 AND checkpoint_id = ?2",
+                    params![id, checkpoint_id],
+                    decode_checkpoint_row,
+                )
+                .optional()
+                .map_err(db_error)?
+                .ok_or_else(|| {
+                    AgentError::Session(
+                        "active checkpoint pointer is missing from session_checkpoints".into(),
+                    )
+                })??;
+            if !checkpoint.is_valid() {
+                return Err(AgentError::Session(
+                    "stored active checkpoint failed lineage validation".into(),
+                ));
+            }
+            session.apply_active_checkpoint(&checkpoint);
+        }
         drop(connection);
-        let session: Session = serde_json::from_str(&data)?;
         if session.id != id || !session.has_valid_summary_boundary() {
             return Err(AgentError::Session(
                 "invalid session history or summary boundary".into(),
@@ -562,6 +854,32 @@ impl SessionStore for SqliteSessions {
         }
         Ok(session)
     }
+
+    async fn list_checkpoints(&self, session_id: &str) -> Result<Vec<ContextCheckpointRecord>> {
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| AgentError::Session("database lock poisoned".into()))?;
+        let mut statement = connection
+            .prepare(
+                "SELECT checkpoint_id, parent_checkpoint_id, source_session_id, \
+                        source_from, source_through, source_digest, covered_through, \
+                        summary, template_version, format_compliance, trigger \
+                 FROM session_checkpoints \
+                 WHERE session_id = ?1 \
+                 ORDER BY seq ASC",
+            )
+            .map_err(db_error)?;
+        let rows = statement
+            .query_map([session_id], decode_checkpoint_row)
+            .map_err(db_error)?;
+        let mut checkpoints = Vec::new();
+        for row in rows {
+            checkpoints.push(row.map_err(db_error)??);
+        }
+        Ok(checkpoints)
+    }
+
     async fn list(&self) -> Result<Vec<SessionInfo>> {
         let connection = self
             .connection
@@ -580,7 +898,7 @@ impl SessionStore for SqliteSessions {
         drop(connection);
         data.into_iter()
             .map(|data| {
-                let session: Session = serde_json::from_str(&data)?;
+                let (session, _) = Session::from_storage_json(&data)?;
                 Ok(SessionInfo {
                     id: session.id,
                     workspace: session.workspace,

@@ -36,6 +36,15 @@ rust_test(
 )
 
 rust_test(
+    name = "compaction_durable",
+    crate_name = "compaction_durable",
+    srcs = ["tests/compaction_durable.rs"],
+    edition = crate_edition(),
+    deps = [":huginn_application", "//crates/huginn/core:huginn_core"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "connections",
     crate_name = "connections",
     srcs = ['tests/connections.rs', 'tests/support/providers.rs'],
@@ -48,6 +57,15 @@ rust_test(
     name = "context_budget_loop",
     crate_name = "context_budget_loop",
     srcs = ["tests/context_budget_loop.rs"],
+    edition = crate_edition(),
+    deps = [":huginn_application", "//crates/huginn/core:huginn_core"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "context_pruning",
+    crate_name = "context_pruning",
+    srcs = ["tests/context_pruning.rs"],
     edition = crate_edition(),
     deps = [":huginn_application", "//crates/huginn/core:huginn_core"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
