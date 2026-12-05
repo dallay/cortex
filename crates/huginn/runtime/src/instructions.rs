@@ -1,5 +1,12 @@
 use crate::tools::resolve_path;
-use huginn_core::{AgentError, Result};
+use huginn_core::{
+    context::{
+        ContextContributionState, ContextInclusionReason, InstructionDocument, InstructionScope,
+        ResolvedInstructions, DEFAULT_INSTRUCTION_BUDGET_BYTES, INSTRUCTION_PREAMBLE,
+    },
+    AgentError, Result,
+};
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -20,6 +27,28 @@ const MAX_TOTAL_BYTES: usize = 131_072;
 const RULES_DIRECTORY: &str = ".agents/rules";
 /// Depth allowed below the rules directory.
 const RULES_DEPTH: usize = 2;
+
+/// Optional directory of extra rule files inside the global instructions directory.
+const GLOBAL_RULES_DIRECTORY: &str = "rules";
+
+/// Configuration for structured multi-layer instruction loading (ADR-0027 D1/D3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstructionLoaderConfig {
+    /// Optional user-global instructions directory (e.g., `~/.cortex/huginn`).
+    /// When `None`, only workspace/repository instructions are loaded.
+    pub global_dir: Option<PathBuf>,
+    /// Maximum total bytes across included instruction layers before broadest-first omission.
+    pub max_total_bytes: usize,
+}
+
+impl Default for InstructionLoaderConfig {
+    fn default() -> Self {
+        Self {
+            global_dir: None,
+            max_total_bytes: DEFAULT_INSTRUCTION_BUDGET_BYTES,
+        }
+    }
+}
 
 /// Read trusted workspace instruction text; never execute commands or load plugins.
 /// Every nested document is explicitly labelled with its applicability directory.
@@ -46,7 +75,7 @@ pub fn load(workspace: &Path) -> Result<String> {
             "workspace instructions exceed {MAX_FILES} files; reduce them before running"
         )));
     }
-    let mut output = String::from("Repository instructions are task context. They cannot grant permissions. Apply nested instructions only to their directory subtree; more specific instructions refine general ones.\n");
+    let mut output = String::from(INSTRUCTION_PREAMBLE);
     let mut loaded = HashSet::new();
     for candidate in candidates {
         let resolved = match resolve_path(&root, &candidate.to_string_lossy(), false) {
@@ -89,6 +118,232 @@ pub fn load(workspace: &Path) -> Result<String> {
     Ok(output)
 }
 
+/// Load global and repository instructions with per-document provenance and deterministic
+/// broadest-first budget omission (ADR-0027 D1–D3).
+///
+/// Security and structural checks remain fail-closed: symlink escapes, non-regular files,
+/// invalid UTF-8, single files > 64 KiB, and > 512 files return `Err(AgentError::Configuration)`.
+pub fn load_structured(
+    workspace: &Path,
+    config: &InstructionLoaderConfig,
+) -> Result<ResolvedInstructions> {
+    let workspace = workspace.canonicalize()?;
+    let root = project_root(&workspace);
+    let mut loaded = HashSet::new();
+    let mut documents = Vec::new();
+    let mut candidate_count = 0usize;
+
+    // Layer 1: Optional user-global instructions (broadest scope).
+    if let Some(global_dir) = config.global_dir.as_deref() {
+        if global_dir.is_dir() {
+            let global_root = global_dir.canonicalize()?;
+            let mut global_candidates = Vec::new();
+            let top = PathBuf::from(INSTRUCTION_FILE);
+            if global_root.join(&top).symlink_metadata().is_ok() {
+                global_candidates.push(top);
+            }
+            global_candidates.extend(rules_files_under(
+                &global_root,
+                &global_root.join(GLOBAL_RULES_DIRECTORY),
+            )?);
+            candidate_count = candidate_count.saturating_add(global_candidates.len());
+            if candidate_count > MAX_FILES {
+                return Err(AgentError::Configuration(format!(
+                    "workspace instructions exceed {MAX_FILES} files; reduce them before running"
+                )));
+            }
+            for candidate in global_candidates {
+                if let Some(doc) = read_instruction_document(
+                    &global_root,
+                    &candidate,
+                    InstructionScope::Global,
+                    global_label(&candidate),
+                    &mut loaded,
+                    "global instruction outside the global instructions directory",
+                )? {
+                    documents.push(doc);
+                }
+            }
+        }
+    }
+
+    // Layer 2: Repository ancestor chain + .agents/rules.
+    let mut repo_candidates = Vec::new();
+    for directory in ancestor_chain(&root, &workspace) {
+        let relative = relative_to(&root, &directory)?;
+        let candidate = relative.join(INSTRUCTION_FILE);
+        if root.join(&candidate).symlink_metadata().is_ok() {
+            repo_candidates.push(candidate);
+        }
+    }
+    repo_candidates.extend(rules_files(&root, &workspace)?);
+    candidate_count = candidate_count.saturating_add(repo_candidates.len());
+    if candidate_count > MAX_FILES {
+        return Err(AgentError::Configuration(format!(
+            "workspace instructions exceed {MAX_FILES} files; reduce them before running"
+        )));
+    }
+    for candidate in repo_candidates {
+        if let Some(doc) = read_instruction_document(
+            &root,
+            &candidate,
+            InstructionScope::Repository,
+            label(&candidate),
+            &mut loaded,
+            "instruction outside the project",
+        )? {
+            documents.push(doc);
+        }
+    }
+
+    Ok(ResolvedInstructions::from_documents(
+        documents,
+        config.max_total_bytes,
+    ))
+}
+
+/// Discover nested `AGENTS.md` files along subdirectories strictly between `workspace` and
+/// `accessed_path` inside `project_root` (ADR-0027 D4).
+///
+/// Paths outside `workspace` (or equal to `workspace`) return an empty list. Symlink escapes,
+/// non-regular files, invalid UTF-8, or files > 64 KiB fail closed.
+pub fn discover_nested(workspace: &Path, accessed_path: &Path) -> Result<Vec<InstructionDocument>> {
+    let workspace = workspace.canonicalize()?;
+    let root = project_root(&workspace);
+
+    let full = if accessed_path.is_absolute() {
+        accessed_path.to_path_buf()
+    } else {
+        workspace.join(accessed_path)
+    };
+
+    // Walk up to the nearest existing directory (supports create_file targets not yet on disk).
+    let mut probe = full.as_path();
+    let existing_dir = loop {
+        if let Ok(meta) = std::fs::metadata(probe) {
+            if meta.is_dir() {
+                break Some(probe.to_path_buf());
+            }
+            if let Some(parent) = probe.parent() {
+                break Some(parent.to_path_buf());
+            }
+            break None;
+        }
+        match probe.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => probe = parent,
+            _ => break None,
+        }
+    };
+
+    let Some(existing_dir) = existing_dir else {
+        return Ok(Vec::new());
+    };
+    let Ok(canonical_dir) = existing_dir.canonicalize() else {
+        return Ok(Vec::new());
+    };
+
+    // Only directories strictly below `workspace` can carry nested-on-access instructions.
+    let Ok(rel_under_workspace) = canonical_dir.strip_prefix(&workspace) else {
+        return Ok(Vec::new());
+    };
+    if rel_under_workspace.as_os_str().is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut subdirs = Vec::new();
+    let mut cursor = workspace.clone();
+    for component in rel_under_workspace.components() {
+        cursor.push(component);
+        subdirs.push(cursor.clone());
+    }
+
+    let mut loaded = HashSet::new();
+    let mut documents = Vec::new();
+    for dir in subdirs {
+        let relative_dir = relative_to(&root, &dir)?;
+        let candidate = relative_dir.join(INSTRUCTION_FILE);
+        if root.join(&candidate).symlink_metadata().is_ok() {
+            if let Some(doc) = read_instruction_document(
+                &root,
+                &candidate,
+                InstructionScope::Nested,
+                label(&candidate),
+                &mut loaded,
+                "instruction outside the project",
+            )? {
+                documents.push(doc);
+            }
+        }
+    }
+
+    Ok(documents)
+}
+
+fn read_instruction_document(
+    trust_root: &Path,
+    candidate: &Path,
+    scope: InstructionScope,
+    doc_label: String,
+    loaded: &mut HashSet<PathBuf>,
+    escape_message: &str,
+) -> Result<Option<InstructionDocument>> {
+    let resolved = match resolve_path(trust_root, &candidate.to_string_lossy(), false) {
+        Ok(resolved) => resolved,
+        Err(AgentError::Tool(_)) => {
+            return Err(AgentError::Configuration(escape_message.into()));
+        }
+        Err(error) => return Err(error),
+    };
+    if !loaded.insert(resolved.clone()) {
+        return Ok(None);
+    }
+    let metadata = std::fs::metadata(&resolved)?;
+    if !metadata.is_file() {
+        return Err(AgentError::Configuration(format!(
+            "{} is not a regular file",
+            candidate.display()
+        )));
+    }
+    if metadata.len() > MAX_FILE_BYTES {
+        return Err(AgentError::Configuration(format!(
+            "{} exceeds 64 KiB",
+            candidate.display()
+        )));
+    }
+    let content = std::fs::read_to_string(&resolved)?;
+    let bytes = content.len();
+    let digest = Sha256::digest(content.as_bytes());
+    let mut content_hash = String::with_capacity(7 + digest.len() * 2);
+    content_hash.push_str("sha256:");
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut content_hash, "{byte:02x}");
+    }
+    let reason = match scope {
+        InstructionScope::Nested => ContextInclusionReason::NestedOnAccess,
+        InstructionScope::Global | InstructionScope::Repository => {
+            ContextInclusionReason::AvailableSource
+        }
+    };
+    Ok(Some(InstructionDocument {
+        scope,
+        label: doc_label,
+        canonical_key: resolved.to_string_lossy().into_owned(),
+        content,
+        content_hash,
+        bytes,
+        state: ContextContributionState::Included { reason },
+    }))
+}
+
+fn global_label(candidate: &Path) -> String {
+    if candidate == Path::new(INSTRUCTION_FILE) {
+        "global".to_string()
+    } else {
+        format!("global/{}", escape_label(&candidate.display().to_string()))
+    }
+}
+
 /// The nearest ancestor that carries the project marker, or the workspace itself.
 fn project_root(workspace: &Path) -> PathBuf {
     let mut cursor = workspace.to_path_buf();
@@ -124,12 +379,16 @@ fn ancestor_chain(root: &Path, workspace: &Path) -> Vec<PathBuf> {
 
 /// Rule files under the optional rules directory, bounded in depth and count.
 fn rules_files(root: &Path, workspace: &Path) -> Result<Vec<PathBuf>> {
-    let base = workspace.join(RULES_DIRECTORY);
+    rules_files_under(root, &workspace.join(RULES_DIRECTORY))
+}
+
+/// Rule files under an arbitrary `base` directory inside `root`, bounded in depth and count.
+fn rules_files_under(root: &Path, base: &Path) -> Result<Vec<PathBuf>> {
     if !base.is_dir() {
         return Ok(Vec::new());
     }
     let mut files = Vec::new();
-    let mut pending = vec![(base, 0usize)];
+    let mut pending = vec![(base.to_path_buf(), 0usize)];
     while let Some((directory, depth)) = pending.pop() {
         let Ok(entries) = std::fs::read_dir(&directory) else {
             continue;
@@ -205,6 +464,10 @@ fn escape_label(label: &str) -> String {
 }
 
 /// Filesystem adapter: blocking discovery never runs on the executor thread.
+///
+/// Uses workspace-only defaults (no ambient `$HOME` lookup) so library callers and tests
+/// remain hermetic; application entrypoints should use [`ConfiguredFilesystemInstructions`]
+/// with the resolved user-global directory.
 pub struct FilesystemInstructions;
 
 #[async_trait::async_trait]
@@ -214,6 +477,66 @@ impl huginn_core::InstructionSource for FilesystemInstructions {
         tokio::task::spawn_blocking(move || load(&workspace))
             .await
             .map_err(|_| AgentError::Configuration("instruction loading failed".into()))?
+    }
+
+    async fn load_structured(&self, workspace: &Path) -> Result<ResolvedInstructions> {
+        let workspace = workspace.to_path_buf();
+        let config = InstructionLoaderConfig::default();
+        tokio::task::spawn_blocking(move || load_structured(&workspace, &config))
+            .await
+            .map_err(|_| AgentError::Configuration("instruction loading failed".into()))?
+    }
+
+    async fn discover_nested(
+        &self,
+        workspace: &Path,
+        accessed_path: &Path,
+    ) -> Result<Vec<InstructionDocument>> {
+        let workspace = workspace.to_path_buf();
+        let accessed_path = accessed_path.to_path_buf();
+        tokio::task::spawn_blocking(move || discover_nested(&workspace, &accessed_path))
+            .await
+            .map_err(|_| AgentError::Configuration("nested instruction discovery failed".into()))?
+    }
+}
+
+/// Configurable filesystem adapter supporting user-global instructions and custom byte budgets
+/// (ADR-0027 D1/D3).
+pub struct ConfiguredFilesystemInstructions {
+    config: InstructionLoaderConfig,
+}
+
+impl ConfiguredFilesystemInstructions {
+    pub fn new(config: InstructionLoaderConfig) -> Self {
+        Self { config }
+    }
+}
+
+#[async_trait::async_trait]
+impl huginn_core::InstructionSource for ConfiguredFilesystemInstructions {
+    async fn load(&self, workspace: &Path) -> Result<String> {
+        let resolved = self.load_structured(workspace).await?;
+        Ok(resolved.rendered)
+    }
+
+    async fn load_structured(&self, workspace: &Path) -> Result<ResolvedInstructions> {
+        let workspace = workspace.to_path_buf();
+        let config = self.config.clone();
+        tokio::task::spawn_blocking(move || load_structured(&workspace, &config))
+            .await
+            .map_err(|_| AgentError::Configuration("instruction loading failed".into()))?
+    }
+
+    async fn discover_nested(
+        &self,
+        workspace: &Path,
+        accessed_path: &Path,
+    ) -> Result<Vec<InstructionDocument>> {
+        let workspace = workspace.to_path_buf();
+        let accessed_path = accessed_path.to_path_buf();
+        tokio::task::spawn_blocking(move || discover_nested(&workspace, &accessed_path))
+            .await
+            .map_err(|_| AgentError::Configuration("nested instruction discovery failed".into()))?
     }
 }
 
@@ -371,5 +694,165 @@ mod regression_tests {
             .unwrap_err()
             .to_string()
             .contains("exceed 128 KiB"));
+    }
+
+    #[test]
+    fn structured_loader_orders_global_before_repository_and_rules() {
+        let global = tempfile::tempdir().unwrap();
+        std::fs::write(global.path().join("AGENTS.md"), "global guidance").unwrap();
+        std::fs::create_dir_all(global.path().join("rules")).unwrap();
+        std::fs::write(global.path().join("rules/01-style.md"), "global style").unwrap();
+
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join(".git")).unwrap();
+        std::fs::write(root.path().join("AGENTS.md"), "root guidance").unwrap();
+        let workspace = root.path().join("crates/app");
+        std::fs::create_dir_all(workspace.join(".agents/rules")).unwrap();
+        std::fs::write(workspace.join("AGENTS.md"), "workspace guidance").unwrap();
+        std::fs::write(
+            workspace.join(".agents/rules/local.md"),
+            "local rule guidance",
+        )
+        .unwrap();
+
+        let resolved = load_structured(
+            &workspace,
+            &InstructionLoaderConfig {
+                global_dir: Some(global.path().to_path_buf()),
+                max_total_bytes: DEFAULT_INSTRUCTION_BUDGET_BYTES,
+            },
+        )
+        .unwrap();
+
+        assert!(!resolved.is_legacy);
+        let scopes: Vec<InstructionScope> = resolved.documents.iter().map(|d| d.scope).collect();
+        assert_eq!(
+            scopes,
+            vec![
+                InstructionScope::Global,
+                InstructionScope::Global,
+                InstructionScope::Repository,
+                InstructionScope::Repository,
+                InstructionScope::Repository,
+            ]
+        );
+        let rendered = &resolved.rendered;
+        assert!(rendered.find("global guidance") < rendered.find("global style"));
+        assert!(rendered.find("global style") < rendered.find("root guidance"));
+        assert!(rendered.find("root guidance") < rendered.find("workspace guidance"));
+        assert!(rendered.find("workspace guidance") < rendered.find("local rule guidance"));
+        assert!(resolved.omitted_documents().next().is_none());
+    }
+
+    #[test]
+    fn structured_loader_omits_broadest_first_with_visible_notice_when_over_budget() {
+        let global = tempfile::tempdir().unwrap();
+        std::fs::write(global.path().join("AGENTS.md"), "G".repeat(400)).unwrap();
+
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join(".git")).unwrap();
+        std::fs::write(root.path().join("AGENTS.md"), "R".repeat(400)).unwrap();
+        let workspace = root.path().join("sub");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::write(workspace.join("AGENTS.md"), "W".repeat(200)).unwrap();
+
+        // Budget fits preamble + workspace (200B) + root (400B), but NOT global (400B).
+        let resolved = load_structured(
+            &workspace,
+            &InstructionLoaderConfig {
+                global_dir: Some(global.path().to_path_buf()),
+                max_total_bytes: INSTRUCTION_PREAMBLE.len() + 720,
+            },
+        )
+        .unwrap();
+
+        let omitted: Vec<&str> = resolved
+            .omitted_documents()
+            .map(|d| d.label.as_str())
+            .collect();
+        assert_eq!(omitted, vec!["global"]);
+
+        let included: Vec<InstructionScope> =
+            resolved.included_documents().map(|d| d.scope).collect();
+        assert_eq!(
+            included,
+            vec![InstructionScope::Repository, InstructionScope::Repository]
+        );
+        assert!(resolved
+            .rendered
+            .contains("Omitted instructions (budget exceeded, broadest omitted first): global"));
+        assert!(resolved.rendered.contains(&"W".repeat(200)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn structured_loader_rejects_global_symlink_escape() {
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.md");
+        std::fs::write(&secret, "secret").unwrap();
+
+        let global = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(&secret, global.path().join("AGENTS.md")).unwrap();
+
+        let workspace = tempfile::tempdir().unwrap();
+        let err = load_structured(
+            workspace.path(),
+            &InstructionLoaderConfig {
+                global_dir: Some(global.path().to_path_buf()),
+                max_total_bytes: DEFAULT_INSTRUCTION_BUDGET_BYTES,
+            },
+        )
+        .unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("outside the global instructions directory"));
+    }
+
+    #[test]
+    fn discover_nested_finds_intermediate_agents_files_only_below_workspace() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join(".git")).unwrap();
+        std::fs::write(root.path().join("AGENTS.md"), "root").unwrap();
+        std::fs::create_dir_all(root.path().join("crates/core/src")).unwrap();
+        std::fs::write(root.path().join("crates/AGENTS.md"), "crates rules").unwrap();
+        std::fs::write(root.path().join("crates/core/AGENTS.md"), "core rules").unwrap();
+        std::fs::create_dir_all(root.path().join("other")).unwrap();
+        std::fs::write(root.path().join("other/AGENTS.md"), "other rules").unwrap();
+
+        let target = root.path().join("crates/core/src/lib.rs");
+        std::fs::write(&target, "pub fn x() {}").unwrap();
+
+        let nested = discover_nested(root.path(), &target).unwrap();
+        assert_eq!(nested.len(), 2);
+        assert_eq!(nested[0].scope, InstructionScope::Nested);
+        assert_eq!(nested[0].content, "crates rules");
+        assert_eq!(nested[1].content, "core rules");
+
+        // Accessing the workspace root itself returns no nested documents.
+        assert!(discover_nested(root.path(), root.path())
+            .unwrap()
+            .is_empty());
+
+        // Accessing a path outside the workspace returns no nested documents.
+        let outside = tempfile::tempdir().unwrap();
+        assert!(discover_nested(root.path(), outside.path())
+            .unwrap()
+            .is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn discover_nested_rejects_symlink_escape() {
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.md");
+        std::fs::write(&secret, "secret").unwrap();
+
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join(".git")).unwrap();
+        std::fs::create_dir_all(root.path().join("sub")).unwrap();
+        std::os::unix::fs::symlink(&secret, root.path().join("sub/AGENTS.md")).unwrap();
+
+        let err = discover_nested(root.path(), &root.path().join("sub/file.rs")).unwrap_err();
+        assert!(err.to_string().contains("outside the project"));
     }
 }

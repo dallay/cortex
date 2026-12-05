@@ -56,6 +56,7 @@ pub async fn build_native(
         config,
         timeout_secs,
         None,
+        Arc::new(crate::instructions::FilesystemInstructions),
     )
     .await
 }
@@ -79,6 +80,7 @@ pub async fn build_native_with_connections(
         config,
         timeout_secs,
         None,
+        Arc::new(crate::instructions::FilesystemInstructions),
     )
     .await
 }
@@ -93,6 +95,31 @@ pub async fn build_native_with_connections_and_guards(
     timeout_secs: u64,
     guards: Arc<huginn_guards::Guardrails>,
 ) -> Result<Supervisor> {
+    build_native_with_connections_and_guards_and_instructions(
+        model,
+        access,
+        registry,
+        sessions,
+        config,
+        timeout_secs,
+        guards,
+        Arc::new(crate::instructions::FilesystemInstructions),
+    )
+    .await
+}
+
+/// Guarded composition with an explicit [`huginn_core::InstructionSource`] (ADR-0027 D1/D3).
+#[allow(clippy::too_many_arguments)]
+pub async fn build_native_with_connections_and_guards_and_instructions(
+    model: Arc<dyn ModelProvider>,
+    access: Arc<huginn_application::connections::ConnectionAccess>,
+    registry: crate::tools::Registry,
+    sessions: Arc<dyn SessionStore>,
+    config: LoopConfig,
+    timeout_secs: u64,
+    guards: Arc<huginn_guards::Guardrails>,
+    instructions: Arc<dyn huginn_core::InstructionSource>,
+) -> Result<Supervisor> {
     build_native_plugin(
         Box::new(
             huginn_application::providers::ProvidersPlugin::with_credentials_and_legacy(
@@ -104,6 +131,7 @@ pub async fn build_native_with_connections_and_guards(
         config,
         timeout_secs,
         Some(guards),
+        instructions,
     )
     .await
 }
@@ -115,6 +143,7 @@ async fn build_native_plugin(
     mut config: LoopConfig,
     timeout_secs: u64,
     guards: Option<Arc<huginn_guards::Guardrails>>,
+    instructions: Arc<dyn huginn_core::InstructionSource>,
 ) -> Result<Supervisor> {
     let skills = Arc::new(crate::skills::FilesystemSkillLoader::new(configured_home(
         std::env::var_os("HOME"),
@@ -142,9 +171,7 @@ async fn build_native_plugin(
         supervisor.register(Box::new(crate::tools::NativeToolPlugin(tool)))?;
     }
     supervisor.register(Box::new(SessionsPlugin(sessions)))?;
-    supervisor.register(Box::new(InstructionsPlugin(Arc::new(
-        crate::instructions::FilesystemInstructions,
-    ))))?;
+    supervisor.register(Box::new(InstructionsPlugin(instructions)))?;
     supervisor.register(Box::new(HooksPlugin(Arc::default())))?;
     supervisor.register(Box::new(InferenceHooksPlugin(Arc::default())))?;
     supervisor.register(Box::new(ContextSourcesPlugin(Arc::default())))?;

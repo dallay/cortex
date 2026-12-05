@@ -1879,6 +1879,24 @@ pub fn sessions_id() -> kernel::ServiceId {
 #[async_trait]
 pub trait InstructionSource: Send + Sync {
     async fn load(&self, workspace: &std::path::Path) -> Result<String>;
+
+    /// Load instructions with per-document provenance, scope, and visible budget omission (ADR-0027 D2).
+    async fn load_structured(
+        &self,
+        workspace: &std::path::Path,
+    ) -> Result<context::ResolvedInstructions> {
+        let rendered = self.load(workspace).await?;
+        Ok(context::ResolvedInstructions::legacy(rendered))
+    }
+
+    /// Discover nested `AGENTS.md` files for a project-local path touched by a tool (ADR-0027 D4).
+    async fn discover_nested(
+        &self,
+        _workspace: &std::path::Path,
+        _accessed_path: &std::path::Path,
+    ) -> Result<Vec<context::InstructionDocument>> {
+        Ok(Vec::new())
+    }
 }
 pub struct InstructionsService(pub Arc<dyn InstructionSource>);
 

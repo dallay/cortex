@@ -1164,6 +1164,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/huginn/runtime:instruction_composition",
+      "manifest": "crates/huginn/runtime/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/runtime#huginn-runtime@0.0.1",
+      "target": "instruction_composition"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/huginn/runtime:mcp_lifecycle",
       "manifest": "crates/huginn/runtime/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/huginn/runtime#huginn-runtime@0.0.1",
