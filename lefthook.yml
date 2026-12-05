@@ -35,6 +35,20 @@ pre-commit:
       run: pnpm exec biome check --write --diagnostic-level=error --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
       stage_fixed: true
 
+    # Convention: .agents/contexts/dashboard.md · rule: spec-colocation,
+    # locale-parity, design-tokens. Whole-tree read; the glob only decides when
+    # it runs.
+    dashboard-conventions:
+      glob: "apps/rook/dashboard/**"
+      run: node .github/scripts/check-dashboard-conventions.cjs
+
+    # Convention: .agents/AGENTS.md · rule: workspace-deps. The root manifest
+    # counts too: adding a dependency to [workspace.dependencies] can turn a
+    # member declaration into a violation.
+    workspace-deps:
+      glob: "{Cargo.toml,crates/**/Cargo.toml,apps/**/Cargo.toml}"
+      run: python3 .github/scripts/check-workspace-deps.py
+
 pre-push:
   parallel: false
   commands:
