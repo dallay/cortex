@@ -126,3 +126,26 @@ fn context_budget_validation_rejects_or_accepts_the_minimum_input_boundary() {
     )
     .is_ok());
 }
+
+#[test]
+fn context_prune_tool_output_bytes_overrides_default_and_rejects_zero() {
+    let config = validate("context_prune_tool_output_bytes = 2048\n")
+        .expect("positive pruning threshold must be accepted");
+    assert_eq!(
+        config.tool_output_pruning_policy(),
+        huginn_core::budget::ToolOutputPruningPolicy::Bytes(2048)
+    );
+
+    let default_config = validate("").expect("default config must be valid");
+    assert_eq!(
+        default_config.tool_output_pruning_policy(),
+        huginn_core::budget::ToolOutputPruningPolicy::Default
+    );
+
+    let error = validate("context_prune_tool_output_bytes = 0\n")
+        .err()
+        .expect("zero pruning threshold must be rejected");
+    assert!(
+        format!("{error:#}").contains("context_prune_tool_output_bytes must be greater than zero")
+    );
+}

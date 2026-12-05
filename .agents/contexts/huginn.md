@@ -47,3 +47,7 @@ to the repository root.
   stale approval proposals as relevant; use deterministic fakes for inner layers.
 - Run `cargo test -p <affected-huginn-package>` and `just huginn-architecture`.
   Verify affected CLI/TUI interactions using the appropriate terminal workflow.
+- When adding or removing Cargo targets or integration tests (`tests/*.rs`),
+  update the package's `BUILD.bazel`, sync `dev/bazel/cargo_inventory.json` via
+  `python3 dev/bazel/generate_build_files.py --inventory dev/bazel/cargo_inventory.json`,
+  and verify with `python3 dev/bazel/check_inventory.py`.

@@ -41,6 +41,7 @@ living documentation treat Huginn as the canonical name.
 | [ADR-0022](0022-context-authority-and-trust-model.md)               | Context authority and trust model                                | Accepted; privileged channels carry only host policy and host-validated agent guidance; repository guidance, skills and summaries travel as framed lower-authority context; refined by ADR-0023 for S1 projection and checkpoint persistence |
 | [ADR-0023](0023-context-projection-and-checkpoint-model.md)         | Modelo de proyección de contexto y checkpoint de sesión           | Accepted; define informes de contexto efímeros, linaje del checkpoint activo y migración del formato de sesión para S1                                                         |
 | [ADR-0024](0024-model-capability-and-token-accounting.md)            | Model capability source and token accounting policy               | Proposed; per-model context window and output limits, single token accounting with provider-usage anchoring, explicit budget formula for S2                                    |
+| [ADR-0025](0025-durable-compaction-and-checkpoint-lineage.md)        | Durable compaction and checkpoint lineage                         | Proposed; append-only SQLite v4 checkpoints, deterministic projection pruning, structured template v1, bounded chunking and verifiable branch continuity for S3                |
 
 ## Record format
 

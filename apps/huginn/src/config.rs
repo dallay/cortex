@@ -46,6 +46,7 @@ pub struct Config {
     pub context_tokens: Option<usize>,
     pub max_output_tokens: u32,
     pub context_headroom_tokens: Option<u32>,
+    pub context_prune_tool_output_bytes: Option<usize>,
     pub model_limits: BTreeMap<String, ModelLimitConfig>,
     pub mcp: Vec<ServerConfig>,
     #[serde(default)]
@@ -141,6 +142,7 @@ impl Default for Config {
             context_tokens: None,
             max_output_tokens: 4096,
             context_headroom_tokens: None,
+            context_prune_tool_output_bytes: None,
             model_limits: BTreeMap::new(),
             mcp: vec![],
             permissions: PermissionConfig::default(),
@@ -153,6 +155,13 @@ impl Config {
     pub fn headroom_policy(&self) -> HeadroomPolicy {
         self.context_headroom_tokens
             .map_or(HeadroomPolicy::Default, HeadroomPolicy::Tokens)
+    }
+
+    pub fn tool_output_pruning_policy(&self) -> huginn_core::budget::ToolOutputPruningPolicy {
+        self.context_prune_tool_output_bytes.map_or(
+            huginn_core::budget::ToolOutputPruningPolicy::Default,
+            huginn_core::budget::ToolOutputPruningPolicy::Bytes,
+        )
     }
 
     pub fn model_limits_policy(&self) -> ModelLimitsPolicy {
@@ -351,6 +360,12 @@ impl Config {
             self.max_output_tokens > 0,
             "max_output_tokens must be greater than zero"
         );
+        if let Some(prune_bytes) = self.context_prune_tool_output_bytes {
+            anyhow::ensure!(
+                prune_bytes > 0,
+                "context_prune_tool_output_bytes must be greater than zero"
+            );
+        }
         if let Some(context_tokens) = self.context_tokens {
             anyhow::ensure!(
                 (1024..=1_000_000).contains(&context_tokens),

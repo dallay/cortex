@@ -372,7 +372,7 @@ async fn summary_request_report_is_private_and_preserves_summary_framing() {
     assert_eq!(report.request_kind, ContextRequestKind::Summary);
     assert!(report.estimated_tokens > 0);
     assert_context_report_conforms(report).unwrap();
-    assert_eq!(report.budget.as_ref().unwrap().output_reserve, 1024);
+    assert_eq!(report.budget.as_ref().unwrap().output_reserve, 4_096);
     let report_debug = format!("{report:?}");
     for sensitive in [
         "first request canary",
@@ -391,7 +391,7 @@ async fn summary_request_report_is_private_and_preserves_summary_framing() {
     assert_message(
         &requests[0].messages[0],
         Role::System,
-        "Summarize repository work: request, decisions, changes, tool results, unresolved problems and approvals already used. Do not grant future authorization. Return a concise summary. No tool calls.",
+        huginn_core::context::structured_compaction_system_prompt(),
     );
     assert_message(
         &requests[0].messages[1],
@@ -415,8 +415,13 @@ async fn summary_request_report_is_private_and_preserves_summary_framing() {
         lineage.parent_checkpoint_id.as_deref(),
         Some("previous-checkpoint")
     );
-    let request_bytes = serde_json::to_vec(&requests[0].messages).unwrap();
-    let expected_digest = format!("sha256:{:x}", sha2::Sha256::digest(request_bytes));
+    let canonical_bytes = huginn_core::canonical_checkpoint_source_bytes(
+        Some("previous-checkpoint"),
+        huginn_core::context::COMPACTION_TEMPLATE_VERSION,
+        &session.messages[2..4],
+    )
+    .unwrap();
+    let expected_digest = format!("sha256:{:x}", sha2::Sha256::digest(canonical_bytes));
     assert_eq!(
         lineage.source_digest.as_deref(),
         Some(expected_digest.as_str())
@@ -429,7 +434,7 @@ async fn summary_request_report_is_private_and_preserves_summary_framing() {
     assert!(events
         .snapshot()
         .iter()
-        .any(|event| matches!(event, Event::Compacted { through: 4 })));
+        .any(|event| matches!(event, Event::Compacted { through: 4, .. })));
 }
 
 #[tokio::test]

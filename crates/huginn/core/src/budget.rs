@@ -10,6 +10,10 @@ pub const DEFAULT_HEADROOM_PERCENT: u32 = 10;
 pub const MIN_CONTEXT_WINDOW: u32 = 1_024;
 /// Smallest input budget a resolved configuration may leave for the request.
 pub const MIN_INPUT_BUDGET: u32 = 1_024;
+/// Lower clamp (in bytes) when deriving the deterministic tool-output pruning threshold from `input_budget`.
+pub const MIN_PRUNE_TOOL_OUTPUT_BYTES: usize = 256;
+/// Upper clamp (in bytes) when deriving the deterministic tool-output pruning threshold from `input_budget`.
+pub const MAX_PRUNE_TOOL_OUTPUT_BYTES: usize = 8_192;
 
 /// Single counting abstraction for context budgeting and reporting (ADR-0024 D2).
 /// Exact per-provider tokenizers can implement this trait later without changing callers.
@@ -150,6 +154,29 @@ pub enum HeadroomPolicy {
     ),
 }
 
+/// Rule used to determine when older completed-turn tool outputs are eligible
+/// for deterministic projection pruning before summarization (ADR-0025 D2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ToolOutputPruningPolicy {
+    /// Derives the byte threshold from `input_budget`:
+    /// `(input_budget * 4) / 32`, clamped to `[MIN_PRUNE_TOOL_OUTPUT_BYTES, MAX_PRUNE_TOOL_OUTPUT_BYTES]`.
+    #[default]
+    Default,
+    /// Uses an explicit byte threshold above which eligible tool outputs are pruned.
+    Bytes(usize),
+}
+
+impl ToolOutputPruningPolicy {
+    /// Resolves the byte threshold for a given `input_budget`.
+    pub fn threshold_bytes(self, input_budget: u32) -> usize {
+        match self {
+            Self::Default => ((input_budget as usize).saturating_mul(4) / 32)
+                .clamp(MIN_PRUNE_TOOL_OUTPUT_BYTES, MAX_PRUNE_TOOL_OUTPUT_BYTES),
+            Self::Bytes(bytes) => bytes,
+        }
+    }
+}
+
 /// Resolved token allocation for one model request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ContextBudget {
@@ -278,6 +305,16 @@ impl ContextBudget {
             input_budget,
             source: limits.source,
         })
+    }
+
+    /// Derives the summary output token cap from the resolved turn budget (ADR-0025 D3).
+    ///
+    /// Scales with the model window (`window / 8`, clamped to `[1024, 4096]`) while never
+    /// exceeding the turn's resolved `output_reserve`, giving the 6-section structured template
+    /// adequate room without starving summarization input.
+    pub fn summary_output_cap(self) -> u32 {
+        let ceiling = (self.window / 8).clamp(1_024, 4_096);
+        self.output_reserve.min(ceiling).max(1)
     }
 }
 

@@ -937,7 +937,7 @@ async fn oversized_summary_history_reports_its_category_and_reserved_budget() {
         "{message}"
     );
     assert!(
-        message.contains("window 4096 (source: config, output reserve: 1024)"),
+        message.contains("window 4096 (source: config, output reserve: 100)"),
         "{message}"
     );
     assert!(
