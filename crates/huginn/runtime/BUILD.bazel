@@ -81,6 +81,15 @@ rust_test(
 )
 
 rust_test(
+    name = "instruction_composition",
+    crate_name = "instruction_composition",
+    srcs = ["tests/instruction_composition.rs"],
+    edition = crate_edition(),
+    deps = [":huginn_runtime", "//crates/huginn/core:huginn_core", "//crates/huginn/application:huginn_application", "//crates/huginn/guards:huginn_guards", "//crates/huginn/plugin-api:huginn_plugin_api"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "coding_workflow",
     crate_name = "coding_workflow",
     srcs = ['tests/coding_workflow.rs', 'tests/support/runfiles.rs', 'tests/support/session_storage.rs'],
