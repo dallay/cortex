@@ -613,6 +613,7 @@ async fn main() -> anyhow::Result<()> {
         model_limits: config.model_limits_policy(),
         context_headroom: config.headroom_policy(),
         tool_output_pruning: config.tool_output_pruning_policy(),
+        ..LoopConfig::default()
     };
     let steering = tui.then(|| composition::shared_steering(&mut loop_config));
     let follow_ups = tui.then(|| Arc::new(huginn_core::FollowUpQueue::default()));

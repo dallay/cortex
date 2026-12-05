@@ -92,7 +92,7 @@ impl SqliteSessions {
                 "session database has an invalid version".into(),
             ));
         }
-        if version > 4 {
+        if version > 5 {
             return Err(AgentError::Session(
                 "session database is from a newer version".into(),
             ));
@@ -115,13 +115,44 @@ impl SqliteSessions {
                      template_version INTEGER, \
                      format_compliance TEXT, \
                      trigger TEXT, \
+                     strategy_id TEXT, \
+                     strategy_version INTEGER, \
                      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
                      PRIMARY KEY (session_id, checkpoint_id), \
                      UNIQUE (session_id, seq)\
-                 ); \
-                 PRAGMA user_version=4; \
-                 COMMIT;",
+                 );",
             )
+            .map_err(db_error)?;
+        // Additive v4 -> v5 migration: add nullable strategy_id/strategy_version columns if missing.
+        {
+            let mut stmt = connection
+                .prepare("PRAGMA table_info(session_checkpoints)")
+                .map_err(db_error)?;
+            let columns: std::collections::BTreeSet<String> = stmt
+                .query_map([], |row| row.get::<_, String>(1))
+                .map_err(db_error)?
+                .collect::<std::result::Result<_, _>>()
+                .map_err(db_error)?;
+            drop(stmt);
+            if !columns.contains("strategy_id") {
+                connection
+                    .execute(
+                        "ALTER TABLE session_checkpoints ADD COLUMN strategy_id TEXT",
+                        [],
+                    )
+                    .map_err(db_error)?;
+            }
+            if !columns.contains("strategy_version") {
+                connection
+                    .execute(
+                        "ALTER TABLE session_checkpoints ADD COLUMN strategy_version INTEGER",
+                        [],
+                    )
+                    .map_err(db_error)?;
+            }
+        }
+        connection
+            .execute_batch("PRAGMA user_version=5; COMMIT;")
             .map_err(db_error)?;
         Ok(Self {
             connection: Mutex::new(connection),
@@ -579,6 +610,8 @@ fn decode_checkpoint_row(
     let template_version: Option<i64> = row.get(8)?;
     let format_compliance: Option<String> = row.get(9)?;
     let trigger: Option<String> = row.get(10)?;
+    let strategy_id: Option<String> = row.get(11)?;
+    let strategy_version: Option<i64> = row.get(12)?;
     Ok((|| {
         let template_version = template_version
             .map(|value| {
@@ -603,6 +636,13 @@ fn decode_checkpoint_row(
                 })
             })
             .transpose()?;
+        let strategy_version = strategy_version
+            .map(|value| {
+                u32::try_from(value).map_err(|_| {
+                    AgentError::Session("stored checkpoint strategy_version is invalid".into())
+                })
+            })
+            .transpose()?;
         Ok(ContextCheckpointRecord {
             checkpoint_id,
             parent_checkpoint_id,
@@ -615,6 +655,8 @@ fn decode_checkpoint_row(
             template_version,
             format_compliance,
             trigger,
+            strategy_id,
+            strategy_version,
         })
     })())
 }
@@ -635,7 +677,8 @@ fn insert_checkpoint_row(
             .query_row(
                 "SELECT checkpoint_id, parent_checkpoint_id, source_session_id, \
                         source_from, source_through, source_digest, covered_through, \
-                        summary, template_version, format_compliance, trigger \
+                        summary, template_version, format_compliance, trigger, \
+                        strategy_id, strategy_version \
                  FROM session_checkpoints \
                  WHERE session_id = ?1 AND checkpoint_id = ?2",
                 params![session_id, checkpoint.checkpoint_id],
@@ -653,6 +696,10 @@ fn insert_checkpoint_row(
                 && (checkpoint.format_compliance.is_none()
                     || existing.format_compliance == checkpoint.format_compliance)
                 && (checkpoint.trigger.is_none() || existing.trigger == checkpoint.trigger)
+                && (checkpoint.strategy_id.is_none()
+                    || existing.strategy_id == checkpoint.strategy_id)
+                && (checkpoint.strategy_version.is_none()
+                    || existing.strategy_version == checkpoint.strategy_version)
             {
                 return Ok(());
             }
@@ -672,8 +719,8 @@ fn insert_checkpoint_row(
         "INSERT INTO session_checkpoints (\
             session_id, seq, checkpoint_id, parent_checkpoint_id, source_session_id, \
             source_from, source_through, source_digest, covered_through, summary, \
-            template_version, format_compliance, trigger\
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            template_version, format_compliance, trigger, strategy_id, strategy_version\
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             session_id,
             next_seq,
@@ -690,6 +737,8 @@ fn insert_checkpoint_row(
                 .format_compliance
                 .map(CompactionFormatCompliance::as_str),
             checkpoint.trigger.map(CompactionTrigger::as_str),
+            checkpoint.strategy_id,
+            checkpoint.strategy_version.map(i64::from),
         ],
     )
     .map_err(db_error)?;
@@ -844,7 +893,8 @@ impl SessionStore for SqliteSessions {
                 .query_row(
                     "SELECT checkpoint_id, parent_checkpoint_id, source_session_id, \
                             source_from, source_through, source_digest, covered_through, \
-                            summary, template_version, format_compliance, trigger \
+                            summary, template_version, format_compliance, trigger, \
+                            strategy_id, strategy_version \
                      FROM session_checkpoints \
                      WHERE session_id = ?1 AND checkpoint_id = ?2",
                     params![id, checkpoint_id],
@@ -882,7 +932,8 @@ impl SessionStore for SqliteSessions {
             .prepare(
                 "SELECT checkpoint_id, parent_checkpoint_id, source_session_id, \
                         source_from, source_through, source_digest, covered_through, \
-                        summary, template_version, format_compliance, trigger \
+                        summary, template_version, format_compliance, trigger, \
+                        strategy_id, strategy_version \
                  FROM session_checkpoints \
                  WHERE session_id = ?1 \
                  ORDER BY seq ASC",

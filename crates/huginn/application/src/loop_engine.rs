@@ -43,6 +43,12 @@ pub struct LoopConfig {
     pub context_headroom: huginn_core::budget::HeadroomPolicy,
     /// Deterministic tool-output pruning threshold before summarization (ADR-0025 D2).
     pub tool_output_pruning: huginn_core::budget::ToolOutputPruningPolicy,
+    /// Generation-owned custom context sources (`agent:context-sources@1`, ADR-0026 D1).
+    pub context_sources: Option<Arc<huginn_core::context::ContextSources>>,
+    /// Generation-owned pre-inference context transforms (`agent:context-transforms@1`, ADR-0026 D1).
+    pub context_transforms: Option<Arc<huginn_core::context::ContextTransforms>>,
+    /// Replaceable compaction strategy (`agent:compaction-strategy@1`, ADR-0026 D1).
+    pub compaction_strategy: Option<Arc<dyn huginn_core::context::CompactionStrategy>>,
 }
 impl Default for LoopConfig {
     fn default() -> Self {
@@ -59,7 +65,39 @@ impl Default for LoopConfig {
             model_limits: Default::default(),
             context_headroom: huginn_core::budget::HeadroomPolicy::Default,
             tool_output_pruning: huginn_core::budget::ToolOutputPruningPolicy::Default,
+            context_sources: None,
+            context_transforms: None,
+            compaction_strategy: None,
         }
+    }
+}
+
+/// Default S3/S4 compaction strategy marker registered on `agent:compaction-strategy@1` (ADR-0026 D1).
+///
+/// When active, `StandardLoop` runs its built-in structured-template v1 + bounded-chunking
+/// compaction pipeline and records `huginn.default-compaction` v1 in checkpoint lineage.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct DefaultCompactionStrategy;
+
+#[async_trait]
+impl huginn_core::context::CompactionStrategy for DefaultCompactionStrategy {
+    fn id(&self) -> &str {
+        huginn_core::context::DEFAULT_COMPACTION_STRATEGY_ID
+    }
+
+    fn version(&self) -> u32 {
+        huginn_core::context::DEFAULT_COMPACTION_STRATEGY_VERSION
+    }
+
+    async fn compact(
+        &self,
+        _model: &dyn ModelProvider,
+        _input: &huginn_core::context::CompactionInput<'_>,
+        _cancel: CancellationToken,
+    ) -> Result<huginn_core::context::CompactionOutput> {
+        Err(AgentError::Model(
+            "DefaultCompactionStrategy is executed directly by StandardLoop".into(),
+        ))
     }
 }
 pub struct StandardLoop {
@@ -154,11 +192,25 @@ impl LoopExecution<'_> {
             .filter(|&index| index >= session.summary_through && index < session.messages.len())
             .collect();
         let pruned_bytes = serde_json::to_vec(&pruned_indices)?;
+        let custom_sources_bytes = serde_json::to_vec(
+            &pinned
+                .custom_sources
+                .iter()
+                .map(|(id, fragment)| {
+                    (
+                        id.as_str(),
+                        fragment.label.as_str(),
+                        fragment.content.as_str(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        )?;
         let fields = [
             host_policy.as_slice(),
             pinned.repository_instructions().as_bytes(),
             pinned.skill_catalog().as_bytes(),
             invoked_skill.as_slice(),
+            custom_sources_bytes.as_slice(),
             summary,
             tools.as_slice(),
             pruned_bytes.as_slice(),
@@ -346,6 +398,7 @@ struct PinnedTurnContext {
     combined: String,
     repository_instructions_len: usize,
     invoked_skill: Option<Message>,
+    custom_sources: Vec<(String, huginn_core::context::ContextFragment)>,
 }
 
 struct ContextComposition {
@@ -694,6 +747,25 @@ impl<'a> LoopExecution<'a> {
             )?);
         }
 
+        for (source_id, fragment) in &pinned.custom_sources {
+            let projected = context.get(context_index).ok_or_else(|| {
+                AgentError::Model("context projection omitted custom context source".into())
+            })?;
+            context_index += 1;
+            contributions.push(Self::text_contribution(
+                ContextCategory::CustomSource,
+                ContextOrigin::CustomSource {
+                    id: source_id.clone(),
+                },
+                ContextAuthorityClass::ContextualData,
+                &fragment.content,
+                Some(projected),
+                ContextContributionState::Included {
+                    reason: ContextInclusionReason::AvailableSource,
+                },
+            )?);
+        }
+
         if let Some(summary) = &session.summary {
             let projected = context.get(context_index).ok_or_else(|| {
                 AgentError::Model("context projection omitted active checkpoint".into())
@@ -722,39 +794,78 @@ impl<'a> LoopExecution<'a> {
             )?);
         }
 
-        for (index, message) in session.messages.iter().enumerate() {
-            let (projected, state) = if index < session.summary_through {
-                (
+        let projected_conversation = &context[context_index..];
+        if projected_conversation.len()
+            == session
+                .messages
+                .len()
+                .saturating_sub(session.summary_through)
+        {
+            for (index, message) in session.messages.iter().enumerate() {
+                let (projected, state) = if index < session.summary_through {
+                    (
+                        None,
+                        ContextContributionState::Excluded {
+                            reason: ContextExclusionReason::CoveredByCheckpoint,
+                        },
+                    )
+                } else {
+                    let projected = context.get(context_index).ok_or_else(|| {
+                        AgentError::Model("context projection omitted session message".into())
+                    })?;
+                    context_index += 1;
+                    let reason = if session.pruned_tool_messages.contains(&index)
+                        && message.role == Role::Tool
+                    {
+                        ContextInclusionReason::PrunedToolOutput
+                    } else {
+                        ContextInclusionReason::AfterCheckpointBoundary
+                    };
+                    (
+                        Some(projected),
+                        ContextContributionState::Included { reason },
+                    )
+                };
+                contributions.push(Self::message_contribution(
+                    ContextCategory::ConversationMessage,
+                    ContextOrigin::SessionMessage { index },
+                    ContextAuthorityClass::ContextualData,
+                    message,
+                    projected,
+                    state,
+                )?);
+            }
+        } else {
+            for (index, message) in session.messages[..session.summary_through]
+                .iter()
+                .enumerate()
+            {
+                contributions.push(Self::message_contribution(
+                    ContextCategory::ConversationMessage,
+                    ContextOrigin::SessionMessage { index },
+                    ContextAuthorityClass::ContextualData,
+                    message,
                     None,
                     ContextContributionState::Excluded {
                         reason: ContextExclusionReason::CoveredByCheckpoint,
                     },
-                )
-            } else {
-                let projected = context.get(context_index).ok_or_else(|| {
-                    AgentError::Model("context projection omitted session message".into())
-                })?;
+                )?);
+            }
+            for (offset, projected) in projected_conversation.iter().enumerate() {
                 context_index += 1;
-                let reason = if session.pruned_tool_messages.contains(&index)
-                    && message.role == Role::Tool
-                {
-                    ContextInclusionReason::PrunedToolOutput
-                } else {
-                    ContextInclusionReason::AfterCheckpointBoundary
-                };
-                (
+                contributions.push(Self::message_contribution(
+                    ContextCategory::ConversationMessage,
+                    ContextOrigin::SessionMessage {
+                        index: session.summary_through + offset,
+                    },
+                    ContextAuthorityClass::ContextualData,
+                    projected,
                     Some(projected),
-                    ContextContributionState::Included { reason },
-                )
-            };
-            contributions.push(Self::message_contribution(
-                ContextCategory::ConversationMessage,
-                ContextOrigin::SessionMessage { index },
-                ContextAuthorityClass::ContextualData,
-                message,
-                projected,
-                state,
-            )?);
+                    ContextContributionState::Included {
+                        reason: ContextInclusionReason::AfterCheckpointBoundary,
+                    },
+                )?);
+            }
         }
         if context_index != context.len() {
             return Err(AgentError::Model(
@@ -951,12 +1062,28 @@ impl<'a> LoopExecution<'a> {
         }
     }
 
-    fn assemble_context(
+    fn active_compaction_strategy_identity(&self) -> huginn_core::context::StrategyIdentity {
+        match &self.config.compaction_strategy {
+            Some(strategy) => {
+                huginn_core::context::StrategyIdentity::new(strategy.id(), strategy.version())
+            }
+            None => huginn_core::context::StrategyIdentity::new(
+                huginn_core::context::DEFAULT_COMPACTION_STRATEGY_ID,
+                huginn_core::context::DEFAULT_COMPACTION_STRATEGY_VERSION,
+            ),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn assemble_context(
+        &self,
         session: &Session,
+        protected_before: usize,
         pinned: &PinnedTurnContext,
         tools: &[ToolDefinition],
         budget: huginn_core::budget::ContextBudget,
         include_report: bool,
+        cancel: CancellationToken,
     ) -> Result<ContextComposition> {
         let system = Message::text(
             Role::System,
@@ -978,23 +1105,91 @@ impl<'a> LoopExecution<'a> {
         if let Some(invoked_skill) = &pinned.invoked_skill {
             context.push(invoked_skill.clone());
         }
+        for (_, fragment) in &pinned.custom_sources {
+            context.push(Message::context_frame(
+                &format!("Context source: {}", fragment.label),
+                &fragment.content,
+            ));
+        }
         if let Some(summary) = &session.summary {
             context.push(Message::context_frame("Conversation summary", summary));
         }
-        context.extend(
-            session
-                .messages
-                .iter()
-                .enumerate()
-                .skip(session.summary_through)
-                .map(|(index, message)| Self::projected_message(session, index, message)),
-        );
+        let mut conversation: Vec<Message> = session
+            .messages
+            .iter()
+            .enumerate()
+            .skip(session.summary_through)
+            .map(|(index, message)| Self::projected_message(session, index, message))
+            .collect();
+        let mut applied_transforms = Vec::new();
+        if let Some(transforms) = &self.config.context_transforms {
+            let active_transforms = transforms.active();
+            if !active_transforms.is_empty() {
+                let active_turn_offset = protected_before
+                    .saturating_sub(session.summary_through)
+                    .min(conversation.len());
+                let expected_active_tail = conversation[active_turn_offset..].to_vec();
+                let expected_active_tail_bytes = serde_json::to_vec(&expected_active_tail)?;
+                for (id, transform) in active_transforms {
+                    if cancel.is_cancelled() || self.lifecycle.is_cancelled() {
+                        return Err(AgentError::Cancelled);
+                    }
+                    let req = huginn_core::context::ContextTransformRequest {
+                        budget,
+                        summary_through: session.summary_through,
+                        active_turn_offset: conversation
+                            .len()
+                            .saturating_sub(expected_active_tail.len()),
+                        messages: &conversation,
+                    };
+                    let next = transform.transform(&req, cancel.clone()).await?;
+                    // ADR-0026 D2: host validates transform output fail-closed before dispatch.
+                    if next.iter().any(|m| m.role == Role::System) {
+                        return Err(AgentError::Model(format!(
+                            "context transform '{id}' attempted to inject a system message"
+                        )));
+                    }
+                    if next.len() < expected_active_tail.len()
+                        || serde_json::to_vec(&next[next.len() - expected_active_tail.len()..])?
+                            != expected_active_tail_bytes
+                    {
+                        return Err(AgentError::Model(format!(
+                            "context transform '{id}' modified or dropped the protected active turn"
+                        )));
+                    }
+                    if !huginn_core::context::has_valid_tool_call_pairs_in_slice(&next) {
+                        return Err(AgentError::Model(format!(
+                            "context transform '{id}' broke tool-call/result pairing"
+                        )));
+                    }
+                    conversation = next;
+                    applied_transforms.push(huginn_core::context::StrategyIdentity::new(
+                        transform.id(),
+                        transform.version(),
+                    ));
+                }
+            }
+        }
+        context.extend(conversation);
         let host_policy = context
             .first()
             .ok_or_else(|| AgentError::Model("context projection omitted host policy".into()))?;
-        let projection_digest = Self::projection_digest(session, pinned, host_policy, tools)?;
+        let mut projection_digest = Self::projection_digest(session, pinned, host_policy, tools)?;
+        if !applied_transforms.is_empty() {
+            let transform_bytes = serde_json::to_vec(&context)?;
+            projection_digest = Self::sha256(
+                format!("{projection_digest}:{}", Self::sha256(&transform_bytes)).as_bytes(),
+            );
+        }
+        let compaction_strategy = self.active_compaction_strategy_identity();
         let report = include_report
-            .then(|| Self::turn_context_report(session, pinned, &context, tools, budget))
+            .then(|| {
+                Self::turn_context_report(session, pinned, &context, tools, budget).map(|report| {
+                    report
+                        .with_compaction_strategy(compaction_strategy)
+                        .with_applied_transforms(applied_transforms)
+                })
+            })
             .transpose()?;
         Ok(ContextComposition {
             budget,
@@ -1026,8 +1221,17 @@ impl<'a> LoopExecution<'a> {
         }
         let budget = self.context_budget(model)?;
         let include_report = self.config.context_report_observer.is_some();
-        let mut composition =
-            Self::assemble_context(session, pinned, tools, budget, include_report)?;
+        let mut composition = self
+            .assemble_context(
+                session,
+                protected_before,
+                pinned,
+                tools,
+                budget,
+                include_report,
+                cancel.clone(),
+            )
+            .await?;
         let mut accounting =
             Self::account_composition(session, model, budget, tools, &mut composition)?;
         // ADR-0024 D3: compact when accounted input reaches the model's input budget.
@@ -1037,7 +1241,17 @@ impl<'a> LoopExecution<'a> {
         // ADR-0025 D2: deterministically prune large older tool outputs in the projection
         // before invoking model-based summarization.
         if self.prune_eligible_tool_outputs(session, protected_before, budget) {
-            composition = Self::assemble_context(session, pinned, tools, budget, include_report)?;
+            composition = self
+                .assemble_context(
+                    session,
+                    protected_before,
+                    pinned,
+                    tools,
+                    budget,
+                    include_report,
+                    cancel.clone(),
+                )
+                .await?;
             accounting =
                 Self::account_composition(session, model, budget, tools, &mut composition)?;
             if accounting.total_tokens() < budget.input_budget as usize {
@@ -1071,14 +1285,24 @@ impl<'a> LoopExecution<'a> {
                 through,
                 prunable_before,
                 huginn_core::CompactionTrigger::Auto,
-                cancel,
+                cancel.clone(),
                 sink,
                 turn,
                 step,
                 Some(spent),
             )
             .await?;
-            composition = Self::assemble_context(session, pinned, tools, budget, include_report)?;
+            composition = self
+                .assemble_context(
+                    session,
+                    protected_before,
+                    pinned,
+                    tools,
+                    budget,
+                    include_report,
+                    cancel,
+                )
+                .await?;
             accounting =
                 Self::account_composition(session, model, budget, tools, &mut composition)?;
         }
@@ -1178,13 +1402,17 @@ impl<'a> LoopExecution<'a> {
                 )));
             }
         }
-        let mut composition = Self::assemble_context(
-            session,
-            pinned,
-            tools,
-            budget,
-            self.config.context_report_observer.is_some(),
-        )?;
+        let mut composition = self
+            .assemble_context(
+                session,
+                protected_before,
+                pinned,
+                tools,
+                budget,
+                self.config.context_report_observer.is_some(),
+                cancel,
+            )
+            .await?;
         let accounting =
             Self::account_composition(session, model, budget, tools, &mut composition)?;
         let used = accounting.total_tokens();
@@ -1329,6 +1557,91 @@ impl<'a> LoopExecution<'a> {
         mut spent: Option<&mut u64>,
     ) -> Result<()> {
         let budget = self.context_budget(model)?;
+        // ADR-0026 D1/D2: delegate to a custom CompactionStrategy when substituted,
+        // while keeping host validation, canonical digest, and atomic checkpoint persistence.
+        if let Some(strategy) = self
+            .config
+            .compaction_strategy
+            .as_ref()
+            .filter(|s| s.id() != huginn_core::context::DEFAULT_COMPACTION_STRATEGY_ID)
+        {
+            let input = huginn_core::context::CompactionInput {
+                session_id: &session.id,
+                previous_summary: session.summary.as_deref(),
+                history_messages: &session.messages[session.summary_through..through],
+                summary_through: session.summary_through,
+                through,
+                prunable_before,
+                trigger,
+                budget,
+            };
+            let output = strategy.compact(model, &input, cancel).await?;
+            if output.summary.trim().is_empty() {
+                return Err(AgentError::Model(format!(
+                    "compaction strategy '{}' returned an empty summary",
+                    strategy.id()
+                )));
+            }
+            let parent_checkpoint_id = session
+                .context_checkpoint_lineage
+                .as_ref()
+                .and_then(|lineage| lineage.checkpoint_id.clone());
+            let canonical_source_bytes = huginn_core::canonical_checkpoint_source_bytes(
+                parent_checkpoint_id.as_deref(),
+                output.template_version.unwrap_or(0),
+                &session.messages[session.summary_through..through],
+            )?;
+            let source_digest = Self::sha256(&canonical_source_bytes);
+            let checkpoint_id = uuid::Uuid::new_v4().to_string();
+            let checkpoint = huginn_core::ContextCheckpointRecord {
+                checkpoint_id: checkpoint_id.clone(),
+                parent_checkpoint_id,
+                source_session_id: session.id.clone(),
+                source_from: session.summary_through,
+                source_through: through,
+                source_digest,
+                covered_through: through,
+                summary: output.summary.clone(),
+                template_version: output.template_version,
+                format_compliance: output.format_compliance,
+                trigger: Some(trigger),
+                strategy_id: Some(strategy.id().to_owned()),
+                strategy_version: Some(strategy.version()),
+            };
+            let lineage = checkpoint.lineage();
+            let event = Event::Compacted {
+                through,
+                checkpoint_id: Some(checkpoint_id),
+                trigger: Some(trigger),
+            };
+            let mut compacted = session.for_persistence();
+            compacted.summary = Some(output.summary.clone());
+            compacted.summary_through = through;
+            compacted.context_checkpoint_lineage = Some(lineage.clone());
+            compacted.events.push(event.clone());
+            self.sessions
+                .save_with_checkpoint(&compacted, &checkpoint)
+                .await?;
+            for (message, persisted) in session.messages[..through]
+                .iter_mut()
+                .zip(compacted.messages[..through].iter_mut())
+            {
+                if !message.images.is_empty() {
+                    message.content = std::mem::take(&mut persisted.content);
+                    message.images.clear();
+                }
+            }
+            session.summary = Some(output.summary);
+            session.summary_through = through;
+            session.context_usage_anchor = None;
+            session
+                .pruned_tool_messages
+                .retain(|&index| index >= through);
+            session.context_checkpoint_lineage = Some(lineage);
+            session.events.push(event.clone());
+            sink.emit(event);
+            return Ok(());
+        }
         let initial_from = session.summary_through;
         let (summary_request, input, summary_budget, summary_tokens, fits_single_round) =
             self.build_summary_request(session, through, prunable_before, budget)?;
@@ -1561,6 +1874,8 @@ impl<'a> LoopExecution<'a> {
             template_version: Some(huginn_core::context::COMPACTION_TEMPLATE_VERSION),
             format_compliance: Some(format_compliance),
             trigger: Some(trigger),
+            strategy_id: Some(huginn_core::context::DEFAULT_COMPACTION_STRATEGY_ID.to_owned()),
+            strategy_version: Some(huginn_core::context::DEFAULT_COMPACTION_STRATEGY_VERSION),
         };
         let lineage = checkpoint.lineage();
         let event = Event::Compacted {
@@ -2100,10 +2415,34 @@ impl<'a> LoopExecution<'a> {
             sink,
         )
         .await?;
+        let mut custom_sources = Vec::new();
+        if let Some(sources) = &self.config.context_sources {
+            let request = huginn_core::context::ContextSourceRequest {
+                workspace: &session.workspace,
+                session_id: &session.id,
+                turn_message_count: session.messages.len(),
+            };
+            for (id, source) in sources.active() {
+                if cancel.is_cancelled() || self.lifecycle.is_cancelled() {
+                    return Err(AgentError::Cancelled);
+                }
+                if let Some(fragment) = source.provide(&request, cancel.clone()).await? {
+                    if fragment.label.trim().is_empty() {
+                        return Err(AgentError::Model(format!(
+                            "context source '{id}' returned a fragment with an empty label"
+                        )));
+                    }
+                    if !fragment.content.is_empty() {
+                        custom_sources.push((id, fragment));
+                    }
+                }
+            }
+        }
         Ok(PinnedTurnContext {
             combined,
             repository_instructions_len,
             invoked_skill,
+            custom_sources,
         })
     }
 

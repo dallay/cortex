@@ -42,6 +42,7 @@ living documentation treat Huginn as the canonical name.
 | [ADR-0023](0023-context-projection-and-checkpoint-model.md)         | Modelo de proyección de contexto y checkpoint de sesión           | Accepted; define informes de contexto efímeros, linaje del checkpoint activo y migración del formato de sesión para S1                                                         |
 | [ADR-0024](0024-model-capability-and-token-accounting.md)            | Model capability source and token accounting policy               | Proposed; per-model context window and output limits, single token accounting with provider-usage anchoring, explicit budget formula for S2                                    |
 | [ADR-0025](0025-durable-compaction-and-checkpoint-lineage.md)        | Durable compaction and checkpoint lineage                         | Proposed; append-only SQLite v4 checkpoints, deterministic projection pruning, structured template v1, bounded chunking and verifiable branch continuity for S3                |
+| [ADR-0026](0026-replaceable-context-engineering-strategies.md)       | Replaceable context engineering strategies                        | Proposed; versioned ContextSource, ContextTransform and CompactionStrategy contracts over kernel slots, host-enforced invariants, SQLite v5 strategy lineage and reference alternatives for S4 |
 
 ## Record format
 
