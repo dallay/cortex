@@ -243,6 +243,18 @@ Opening a version 1 session database migrates its marker transactionally to
 version 2; version 1 binaries reject version 2 databases, so downgrade to those
 binaries is not supported after migration.
 
+### Plain output retries
+
+A truncated stream is a transient inference failure, so the loop repeats the request
+(`max_model_retries`). `huginn chat` owns a screen buffer and rolls the partial answer
+back. Plain output (`run`, `resume`, and `--line-mode`) cannot unprint bytes, so its sink
+holds each attempt's assistant text and writes it only when that attempt survives: a
+recovered turn prints its answer once, and a discarded attempt reports
+`[incomplete answer discarded; retrying: attempt N]` on stderr. The trade-off is that
+plain text appears as each attempt closes instead of delta by delta. A turn that never
+recovers still prints the text it received, the only diagnostic left. `--json` keeps
+emitting every event verbatim, so scripts can discard a failed attempt themselves.
+
 ### Environment Variables
 
 | Variable          | Required                    | Description                        |

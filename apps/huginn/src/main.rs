@@ -590,7 +590,7 @@ async fn main() -> anyhow::Result<()> {
             .with_effective_policy(policy_context.effective.clone())
             .for_session(session.id.clone()),
     );
-    let output = Output { json: cli.json };
+    let output = Output::new(cli.json);
     let model = if is_doctor && config.model_readiness() == ModelReadiness::Unconfigured {
         Arc::new(huginn_runtime::model::UnconfiguredModelProvider)
             as Arc<dyn huginn_core::ModelProvider>
