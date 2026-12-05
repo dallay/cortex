@@ -1,5 +1,7 @@
 use crate::{
-    loop_engine::{skill_commands, LoopConfig, LoopExecution, StandardLoop},
+    loop_engine::{
+        skill_commands, DefaultCompactionStrategy, LoopConfig, LoopExecution, StandardLoop,
+    },
     providers::ProvidersPlugin,
 };
 use async_trait::async_trait;
@@ -106,6 +108,73 @@ impl Plugin for InferenceHooksPlugin {
     }
 }
 
+pub struct ContextSourcesPlugin(pub Arc<huginn_core::context::ContextSources>);
+#[async_trait]
+impl Plugin for ContextSourcesPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            id: "core.context-sources".into(),
+            provides: vec![huginn_core::context::context_sources_id()],
+            requires: vec![],
+        }
+    }
+    async fn activate(&mut self, ctx: &mut PluginContext) -> Result<()> {
+        ctx.provide(
+            huginn_core::context::context_sources_id(),
+            huginn_core::context::ContextSourcesService(self.0.clone()),
+        )
+    }
+}
+
+pub struct ContextTransformsPlugin(pub Arc<huginn_core::context::ContextTransforms>);
+#[async_trait]
+impl Plugin for ContextTransformsPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            id: "core.context-transforms".into(),
+            provides: vec![huginn_core::context::context_transforms_id()],
+            requires: vec![],
+        }
+    }
+    async fn activate(&mut self, ctx: &mut PluginContext) -> Result<()> {
+        ctx.provide(
+            huginn_core::context::context_transforms_id(),
+            huginn_core::context::ContextTransformsService(self.0.clone()),
+        )
+    }
+}
+
+pub struct CompactionStrategyPlugin {
+    pub plugin_id: String,
+    pub strategy: Arc<dyn huginn_core::context::CompactionStrategy>,
+}
+
+impl CompactionStrategyPlugin {
+    pub fn default_strategy() -> Self {
+        Self {
+            plugin_id: "core.compaction-strategy".into(),
+            strategy: Arc::new(DefaultCompactionStrategy),
+        }
+    }
+}
+
+#[async_trait]
+impl Plugin for CompactionStrategyPlugin {
+    fn manifest(&self) -> Manifest {
+        Manifest {
+            id: self.plugin_id.clone(),
+            provides: vec![huginn_core::context::compaction_strategy_id()],
+            requires: vec![],
+        }
+    }
+    async fn activate(&mut self, ctx: &mut PluginContext) -> Result<()> {
+        ctx.provide(
+            huginn_core::context::compaction_strategy_id(),
+            huginn_core::context::CompactionStrategyService(self.strategy.clone()),
+        )
+    }
+}
+
 /// Host-owned registry where plugins add restrict-only tool hooks.
 pub struct HooksPlugin(pub Arc<ToolHooks>);
 #[async_trait]
@@ -171,12 +240,36 @@ impl Plugin for LoopPlugin {
                 instructions_id(),
                 tool_hooks_id(),
                 huginn_core::hooks::inference_hooks_id(),
+                huginn_core::context::context_sources_id(),
+                huginn_core::context::context_transforms_id(),
+                huginn_core::context::compaction_strategy_id(),
             ],
         }
     }
     async fn activate(&mut self, ctx: &mut PluginContext) -> Result<()> {
         let mut config = self.0.clone();
         adopt_hook_registries(ctx, &mut config)?;
+        config.context_sources = Some(
+            ctx.resolve::<huginn_core::context::ContextSourcesService>(
+                &huginn_core::context::context_sources_id(),
+            )?
+            .0
+            .clone(),
+        );
+        config.context_transforms = Some(
+            ctx.resolve::<huginn_core::context::ContextTransformsService>(
+                &huginn_core::context::context_transforms_id(),
+            )?
+            .0
+            .clone(),
+        );
+        config.compaction_strategy = Some(
+            ctx.resolve::<huginn_core::context::CompactionStrategyService>(
+                &huginn_core::context::compaction_strategy_id(),
+            )?
+            .0
+            .clone(),
+        );
         let implementation = StandardLoop {
             model: ctx.resolve::<ModelService>(&model_id())?.0.clone(),
             tools: ctx.resolve::<ToolsService>(&tools_id())?.0.clone(),
@@ -275,6 +368,9 @@ struct LeasedAgentLoop {
     /// Acquired per operation: a substituted registry must be the one evaluated.
     hooks: ServiceSlotHandle<ToolHooksService>,
     inference_hooks: ServiceSlotHandle<huginn_core::hooks::InferenceHooksService>,
+    context_sources: ServiceSlotHandle<huginn_core::context::ContextSourcesService>,
+    context_transforms: ServiceSlotHandle<huginn_core::context::ContextTransformsService>,
+    compaction_strategy: ServiceSlotHandle<huginn_core::context::CompactionStrategyService>,
     tools: Arc<dyn ToolRegistry>,
     instructions: Arc<dyn InstructionSource>,
     config: LoopConfig,
@@ -308,10 +404,16 @@ impl LeasedAgentLoop {
         &self,
         hooks: &ToolHooksService,
         inference_hooks: &huginn_core::hooks::InferenceHooksService,
+        context_sources: &huginn_core::context::ContextSourcesService,
+        context_transforms: &huginn_core::context::ContextTransformsService,
+        compaction_strategy: &huginn_core::context::CompactionStrategyService,
     ) -> LoopConfig {
         let mut config = self.config.clone();
         config.hooks = Some(hooks.0.clone());
         config.inference_hooks = Some(inference_hooks.0.clone());
+        config.context_sources = Some(context_sources.0.clone());
+        config.context_transforms = Some(context_transforms.0.clone());
+        config.compaction_strategy = Some(compaction_strategy.0.clone());
         config
     }
 }
@@ -361,7 +463,16 @@ impl AgentLoop for LeasedAgentLoop {
         let sessions = self.sessions.acquire()?;
         let hooks = self.hooks.acquire()?;
         let inference_hooks = self.inference_hooks.acquire()?;
-        let config = self.live_config(&hooks, &inference_hooks);
+        let context_sources = self.context_sources.acquire()?;
+        let context_transforms = self.context_transforms.acquire()?;
+        let compaction_strategy = self.compaction_strategy.acquire()?;
+        let config = self.live_config(
+            &hooks,
+            &inference_hooks,
+            &context_sources,
+            &context_transforms,
+            &compaction_strategy,
+        );
         self.execution(&model, &sessions, &config)
             .run_with_images(session, prompt, images, approvals, events, cancellation)
             .await
@@ -379,7 +490,16 @@ impl AgentLoop for LeasedAgentLoop {
         let sessions = self.sessions.acquire()?;
         let hooks = self.hooks.acquire()?;
         let inference_hooks = self.inference_hooks.acquire()?;
-        let config = self.live_config(&hooks, &inference_hooks);
+        let context_sources = self.context_sources.acquire()?;
+        let context_transforms = self.context_transforms.acquire()?;
+        let compaction_strategy = self.compaction_strategy.acquire()?;
+        let config = self.live_config(
+            &hooks,
+            &inference_hooks,
+            &context_sources,
+            &context_transforms,
+            &compaction_strategy,
+        );
         self.execution(&model, &sessions, &config)
             .compact(session, events, cancellation)
             .await
@@ -424,6 +544,18 @@ impl Plugin for LeasedLoopPlugin {
             inference_hooks: ctx.service_slot_handle::<huginn_core::hooks::InferenceHooksService>(
                 &huginn_core::hooks::inference_hooks_id(),
             )?,
+            context_sources: ctx
+                .service_slot_handle::<huginn_core::context::ContextSourcesService>(
+                    &huginn_core::context::context_sources_id(),
+                )?,
+            context_transforms: ctx
+                .service_slot_handle::<huginn_core::context::ContextTransformsService>(
+                    &huginn_core::context::context_transforms_id(),
+                )?,
+            compaction_strategy: ctx
+                .service_slot_handle::<huginn_core::context::CompactionStrategyService>(
+                    &huginn_core::context::compaction_strategy_id(),
+                )?,
             tools: ctx.resolve::<ToolsService>(&tools_id())?.0.clone(),
             instructions: ctx
                 .resolve::<InstructionsService>(&instructions_id())?
@@ -464,6 +596,9 @@ pub async fn build(
     supervisor.register(Box::new(InstructionsPlugin(instructions)))?;
     supervisor.register(Box::new(HooksPlugin(Arc::default())))?;
     supervisor.register(Box::new(InferenceHooksPlugin(Arc::default())))?;
+    supervisor.register(Box::new(ContextSourcesPlugin(Arc::default())))?;
+    supervisor.register(Box::new(ContextTransformsPlugin(Arc::default())))?;
+    supervisor.register(Box::new(CompactionStrategyPlugin::default_strategy()))?;
     supervisor.register(leased_loop_plugin(config))?;
     if let Err(error) = supervisor.start().await {
         supervisor.shutdown().await;

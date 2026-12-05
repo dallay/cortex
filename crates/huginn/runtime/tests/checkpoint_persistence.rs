@@ -37,6 +37,8 @@ mod v4_checkpoint_tests {
             template_version: Some(1),
             format_compliance: Some(CompactionFormatCompliance::Structured),
             trigger: Some(CompactionTrigger::Auto),
+            strategy_id: Some("huginn.default-compaction".into()),
+            strategy_version: Some(1),
         }
     }
 
@@ -83,7 +85,7 @@ mod v4_checkpoint_tests {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
 
         let raw: String = connection
             .query_row(
@@ -245,15 +247,76 @@ mod v4_checkpoint_tests {
     }
 
     #[test]
-    fn version_five_database_is_rejected() {
+    fn version_six_database_is_rejected() {
         let directory = private_tempdir();
         let database = directory.path().join("sessions.db");
         let connection = rusqlite::Connection::open(&database).unwrap();
-        connection.pragma_update(None, "user_version", 5).unwrap();
+        connection.pragma_update(None, "user_version", 6).unwrap();
         drop(connection);
 
         let error = SqliteSessions::open(&database).err().unwrap();
         assert!(error.to_string().contains("newer version"));
+    }
+
+    #[tokio::test]
+    async fn version_four_database_migrates_to_v5_and_preserves_existing_checkpoints() {
+        let directory = private_tempdir();
+        let database = directory.path().join("sessions.db");
+        let session_id = Session::new(directory.path().to_path_buf()).id;
+        let v4_session_json = serde_json::json!({
+            "id": session_id,
+            "workspace": directory.path().to_string_lossy(),
+            "messages": [
+                {"role": "user", "content": "t1"},
+                {"role": "assistant", "content": "r1"},
+                {"role": "user", "content": "t2"}
+            ],
+            "events": [],
+            "active_checkpoint_id": "cp-v4",
+            "interrupted": false,
+            "turn_seq": 1
+        })
+        .to_string();
+
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE sessions (id TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP); \
+                 CREATE TABLE session_checkpoints (\
+                     session_id TEXT NOT NULL, seq INTEGER NOT NULL, checkpoint_id TEXT NOT NULL, \
+                     parent_checkpoint_id TEXT, source_session_id TEXT NOT NULL, source_from INTEGER NOT NULL, \
+                     source_through INTEGER NOT NULL, source_digest TEXT NOT NULL, covered_through INTEGER NOT NULL, \
+                     summary TEXT NOT NULL, template_version INTEGER, format_compliance TEXT, trigger TEXT, \
+                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (session_id, checkpoint_id), UNIQUE (session_id, seq)\
+                 ); \
+                 PRAGMA user_version=4;",
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO sessions(id, data) VALUES (?1, ?2)",
+                rusqlite::params![session_id, v4_session_json],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO session_checkpoints (\
+                     session_id, seq, checkpoint_id, source_session_id, source_from, source_through, \
+                     source_digest, covered_through, summary, template_version, format_compliance, trigger\
+                 ) VALUES (?1, 1, 'cp-v4', ?1, 0, 2, ?2, 2, 'v4 summary', 1, 'structured', 'auto')",
+                rusqlite::params![session_id, format!("sha256:{}", "c".repeat(64))],
+            )
+            .unwrap();
+        drop(connection);
+
+        let store = SqliteSessions::open(&database).unwrap();
+        let loaded = store.load(&session_id).await.unwrap();
+        assert_eq!(loaded.summary.as_deref(), Some("v4 summary"));
+        let chain = store.list_checkpoints(&session_id).await.unwrap();
+        assert_eq!(chain.len(), 1);
+        assert_eq!(chain[0].checkpoint_id, "cp-v4");
+        assert_eq!(chain[0].strategy_id, None);
+        assert_eq!(chain[0].strategy_version, None);
     }
 
     #[tokio::test]
@@ -293,6 +356,8 @@ mod v4_checkpoint_tests {
             template_version: Some(1),
             format_compliance: Some(CompactionFormatCompliance::Structured),
             trigger: Some(CompactionTrigger::Auto),
+            strategy_id: Some("huginn.default-compaction".into()),
+            strategy_version: Some(1),
         };
         source.apply_active_checkpoint(&cp1);
         source.events = vec![
@@ -325,6 +390,8 @@ mod v4_checkpoint_tests {
             template_version: Some(1),
             format_compliance: Some(CompactionFormatCompliance::Structured),
             trigger: Some(CompactionTrigger::Auto),
+            strategy_id: Some("huginn.default-compaction".into()),
+            strategy_version: Some(1),
         };
         source.apply_active_checkpoint(&cp2);
         source.events.extend([

@@ -1,6 +1,7 @@
 //! Adapter composition. The application kernel contracts are re-exported for compatibility.
 pub use huginn_application::composition::{
-    instructions_id, loop_id, model_id, sessions_id, tools_id, HooksPlugin, InferenceHooksPlugin,
+    instructions_id, loop_id, model_id, sessions_id, tools_id, CompactionStrategyPlugin,
+    ContextSourcesPlugin, ContextTransformsPlugin, HooksPlugin, InferenceHooksPlugin,
     InstructionsPlugin, LoopPlugin, ModelPlugin, SessionsPlugin, ToolsPlugin,
 };
 use huginn_application::{composition::leased_loop_plugin, loop_engine::LoopConfig};
@@ -146,6 +147,9 @@ async fn build_native_plugin(
     ))))?;
     supervisor.register(Box::new(HooksPlugin(Arc::default())))?;
     supervisor.register(Box::new(InferenceHooksPlugin(Arc::default())))?;
+    supervisor.register(Box::new(ContextSourcesPlugin(Arc::default())))?;
+    supervisor.register(Box::new(ContextTransformsPlugin(Arc::default())))?;
+    supervisor.register(Box::new(CompactionStrategyPlugin::default_strategy()))?;
     if let Some(guards) = guards {
         supervisor.register(Box::new(huginn_guards::GuardsPlugin(guards)))?;
     }
