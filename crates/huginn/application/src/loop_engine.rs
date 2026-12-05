@@ -9,9 +9,9 @@ use huginn_core::{
         ContextReportObserver, ContextRequestKind,
     },
     hooks::{ToolHooks, ToolOutcome},
-    AgentError, AgentLoop, ApprovalPolicy, CancellationToken, ContextCheckpointLineage, Event,
-    EventSink, InstructionSource, Message, ModelDelta, ModelProvider, ModelRequest, Result, Role,
-    Session, SessionStore, StepId, ToolCall, ToolContext, ToolDefinition, ToolRegistry,
+    AgentError, AgentLoop, ApprovalPolicy, CancellationToken, Event, EventSink, InstructionSource,
+    Message, ModelDelta, ModelProvider, ModelRequest, Result, Role, Session, SessionStore, StepId,
+    ToolCall, ToolContext, ToolDefinition, ToolRegistry,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -41,6 +41,8 @@ pub struct LoopConfig {
     pub model_limits: crate::model_limits::ModelLimitsPolicy,
     /// Headroom kept below the window (ADR-0024 D3).
     pub context_headroom: huginn_core::budget::HeadroomPolicy,
+    /// Deterministic tool-output pruning threshold before summarization (ADR-0025 D2).
+    pub tool_output_pruning: huginn_core::budget::ToolOutputPruningPolicy,
 }
 impl Default for LoopConfig {
     fn default() -> Self {
@@ -56,6 +58,7 @@ impl Default for LoopConfig {
             max_output_tokens: 4096,
             model_limits: Default::default(),
             context_headroom: huginn_core::budget::HeadroomPolicy::Default,
+            tool_output_pruning: huginn_core::budget::ToolOutputPruningPolicy::Default,
         }
     }
 }
@@ -144,6 +147,13 @@ impl LoopExecution<'_> {
             .unwrap_or_default();
         let summary = session.summary.as_deref().unwrap_or_default().as_bytes();
         let tools = serde_json::to_vec(tools)?;
+        let pruned_indices: Vec<usize> = session
+            .pruned_tool_messages
+            .iter()
+            .copied()
+            .filter(|&index| index >= session.summary_through && index < session.messages.len())
+            .collect();
+        let pruned_bytes = serde_json::to_vec(&pruned_indices)?;
         let fields = [
             host_policy.as_slice(),
             pinned.repository_instructions().as_bytes(),
@@ -151,6 +161,7 @@ impl LoopExecution<'_> {
             invoked_skill.as_slice(),
             summary,
             tools.as_slice(),
+            pruned_bytes.as_slice(),
         ];
         let mut bytes = Vec::new();
         for field in fields {
@@ -158,6 +169,61 @@ impl LoopExecution<'_> {
             bytes.extend_from_slice(field);
         }
         Ok(Self::sha256(&bytes))
+    }
+
+    fn pruned_tool_placeholder(message: &Message) -> String {
+        let content_digest = Self::sha256(message.content.as_bytes());
+        huginn_core::context::pruned_tool_output_placeholder(
+            message.tool_call_id.as_deref(),
+            message.content.len(),
+            &content_digest,
+        )
+    }
+
+    fn projected_message(session: &Session, index: usize, message: &Message) -> Message {
+        if session.pruned_tool_messages.contains(&index) && message.role == Role::Tool {
+            let mut projected = message.clone();
+            projected.content = Self::pruned_tool_placeholder(message);
+            projected
+        } else {
+            message.clone()
+        }
+    }
+
+    fn prune_eligible_tool_outputs(
+        &self,
+        session: &mut Session,
+        protected_before: usize,
+        budget: huginn_core::budget::ContextBudget,
+    ) -> bool {
+        let prunable_through = huginn_core::context::prunable_tool_boundary(
+            &session.messages,
+            session.summary_through,
+            protected_before,
+        );
+        if prunable_through <= session.summary_through {
+            return false;
+        }
+        let threshold = self
+            .config
+            .tool_output_pruning
+            .threshold_bytes(budget.input_budget);
+        let mut pruned_any = false;
+        for index in session.summary_through..prunable_through {
+            if session.pruned_tool_messages.contains(&index) {
+                continue;
+            }
+            let message = &session.messages[index];
+            if message.role != Role::Tool || message.content.len() <= threshold {
+                continue;
+            }
+            let placeholder = Self::pruned_tool_placeholder(message);
+            if placeholder.len() < message.content.len() {
+                session.pruned_tool_messages.insert(index);
+                pruned_any = true;
+            }
+        }
+        pruned_any
     }
 
     fn account_input_tokens(
@@ -669,11 +735,16 @@ impl<'a> LoopExecution<'a> {
                     AgentError::Model("context projection omitted session message".into())
                 })?;
                 context_index += 1;
+                let reason = if session.pruned_tool_messages.contains(&index)
+                    && message.role == Role::Tool
+                {
+                    ContextInclusionReason::PrunedToolOutput
+                } else {
+                    ContextInclusionReason::AfterCheckpointBoundary
+                };
                 (
                     Some(projected),
-                    ContextContributionState::Included {
-                        reason: ContextInclusionReason::AfterCheckpointBoundary,
-                    },
+                    ContextContributionState::Included { reason },
                 )
             };
             contributions.push(Self::message_contribution(
@@ -910,7 +981,14 @@ impl<'a> LoopExecution<'a> {
         if let Some(summary) = &session.summary {
             context.push(Message::context_frame("Conversation summary", summary));
         }
-        context.extend(session.messages[session.summary_through..].iter().cloned());
+        context.extend(
+            session
+                .messages
+                .iter()
+                .enumerate()
+                .skip(session.summary_through)
+                .map(|(index, message)| Self::projected_message(session, index, message)),
+        );
         let host_policy = context
             .first()
             .ok_or_else(|| AgentError::Model("context projection omitted host policy".into()))?;
@@ -956,6 +1034,16 @@ impl<'a> LoopExecution<'a> {
         if accounting.total_tokens() < budget.input_budget as usize {
             return Ok(composition);
         }
+        // ADR-0025 D2: deterministically prune large older tool outputs in the projection
+        // before invoking model-based summarization.
+        if self.prune_eligible_tool_outputs(session, protected_before, budget) {
+            composition = Self::assemble_context(session, pinned, tools, budget, include_report)?;
+            accounting =
+                Self::account_composition(session, model, budget, tools, &mut composition)?;
+            if accounting.total_tokens() < budget.input_budget as usize {
+                return Ok(composition);
+            }
+        }
         let complete_turns = complete_turn_ends(
             &session.messages[..protected_before],
             session.summary_through,
@@ -972,10 +1060,17 @@ impl<'a> LoopExecution<'a> {
                     "tool history is not safe to compact".into(),
                 ));
             }
+            let prunable_before = huginn_core::context::prunable_tool_boundary(
+                &session.messages,
+                session.summary_through,
+                protected_before,
+            );
             self.summarize(
                 model,
                 session,
                 through,
+                prunable_before,
+                huginn_core::CompactionTrigger::Auto,
                 cancel,
                 sink,
                 turn,
@@ -1055,10 +1150,17 @@ impl<'a> LoopExecution<'a> {
                 "context overflow cannot reduce the existing summary boundary".into(),
             ));
         }
+        let prunable_before = huginn_core::context::prunable_tool_boundary(
+            &session.messages,
+            session.summary_through,
+            protected_before,
+        );
         self.summarize(
             model,
             session,
             through,
+            prunable_before,
+            huginn_core::CompactionTrigger::Overflow,
             cancel.clone(),
             sink,
             turn,
@@ -1104,36 +1206,52 @@ impl<'a> LoopExecution<'a> {
         }
         Ok(composition)
     }
-    #[allow(clippy::too_many_arguments)]
-    async fn summarize(
+    fn build_summary_request_with_cap(
         &self,
-        model: &dyn ModelProvider,
-        session: &mut Session,
+        session: &Session,
         through: usize,
-        cancel: CancellationToken,
-        sink: &dyn EventSink,
-        turn: huginn_core::TurnId,
-        step: StepId,
-        spent: Option<&mut u64>,
-    ) -> Result<()> {
-        let budget = self.context_budget(model)?;
-        let limits = self
+        prunable_before: usize,
+        budget: huginn_core::budget::ContextBudget,
+        summary_output_cap: u32,
+    ) -> Result<(
+        ModelRequest,
+        String,
+        huginn_core::budget::ContextBudget,
+        usize,
+    )> {
+        let summary_budget = huginn_core::budget::ContextBudget {
+            window: budget.window,
+            output_reserve: summary_output_cap,
+            headroom: budget.headroom,
+            input_budget: budget
+                .window
+                .saturating_sub(budget.headroom)
+                .saturating_sub(summary_output_cap),
+            source: budget.source,
+        };
+        let prune_threshold = self
             .config
-            .model_limits
-            .resolve(model.attribution().as_ref(), model.model_limits());
-        let summary_output_cap = limits
-            .max_output_tokens
-            .filter(|&max_output| max_output > 0)
-            .map_or(1024, |max_output| 1024_u32.min(max_output));
+            .tool_output_pruning
+            .threshold_bytes(summary_budget.input_budget);
         let mut history_messages = session.messages[session.summary_through..through].to_vec();
-        for message in &mut history_messages {
+        for (offset, message) in history_messages.iter_mut().enumerate() {
             message.content = message.persistence_content();
             message.images.clear();
+            let absolute_index = session.summary_through + offset;
+            if absolute_index < prunable_before
+                && message.role == Role::Tool
+                && message.content.len() > prune_threshold
+            {
+                let placeholder = Self::pruned_tool_placeholder(message);
+                if placeholder.len() < message.content.len() {
+                    message.content = placeholder;
+                }
+            }
         }
         let input = serde_json::to_string(&history_messages)?;
         let mut summary_messages = vec![Message::text(
             Role::System,
-            "Summarize repository work: request, decisions, changes, tool results, unresolved problems and approvals already used. Do not grant future authorization. Return a concise summary. No tool calls.",
+            huginn_core::context::structured_compaction_system_prompt(),
         )];
         if let Some(summary) = &session.summary {
             summary_messages.push(Message::context_frame(
@@ -1150,40 +1268,220 @@ impl<'a> LoopExecution<'a> {
             tools: vec![],
             max_tokens: summary_output_cap,
         };
-        let summary_budget = huginn_core::budget::ContextBudget {
-            window: budget.window,
-            output_reserve: summary_output_cap,
-            headroom: budget.headroom,
-            input_budget: budget
-                .window
-                .saturating_sub(budget.headroom)
-                .saturating_sub(summary_output_cap),
-            source: budget.source,
-        };
         let summary_message_bytes = serde_json::to_vec(&summary_request.messages)?;
         let summary_tokens = Self::count_bytes(&summary_message_bytes);
-        if summary_tokens.saturating_add(summary_output_cap as usize)
-            > budget.window.saturating_sub(budget.headroom) as usize
-        {
-            let report = Self::summary_context_report(
+        Ok((summary_request, input, summary_budget, summary_tokens))
+    }
+
+    fn build_summary_request(
+        &self,
+        session: &Session,
+        through: usize,
+        prunable_before: usize,
+        budget: huginn_core::budget::ContextBudget,
+    ) -> Result<(
+        ModelRequest,
+        String,
+        huginn_core::budget::ContextBudget,
+        usize,
+        bool,
+    )> {
+        let preferred_cap = budget.summary_output_cap();
+        let max_usable = budget.window.saturating_sub(budget.headroom) as usize;
+        let (req, inp, s_budget, s_tokens) = self.build_summary_request_with_cap(
+            session,
+            through,
+            prunable_before,
+            budget,
+            preferred_cap,
+        )?;
+        if s_tokens.saturating_add(preferred_cap as usize) <= max_usable {
+            return Ok((req, inp, s_budget, s_tokens, true));
+        }
+        let fallback_cap = 1_024_u32.min(budget.output_reserve).max(1);
+        if fallback_cap < preferred_cap {
+            let (fb_req, fb_inp, fb_budget, fb_tokens) = self.build_summary_request_with_cap(
                 session,
-                &input,
-                &summary_request.messages,
-                summary_budget,
-                summary_tokens,
+                through,
+                prunable_before,
+                budget,
+                fallback_cap,
             )?;
-            return Err(AgentError::Model(Self::fit_failure_diagnostic(
+            if fb_tokens.saturating_add(fallback_cap as usize) <= max_usable {
+                return Ok((fb_req, fb_inp, fb_budget, fb_tokens, true));
+            }
+        }
+        Ok((req, inp, s_budget, s_tokens, false))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn summarize(
+        &self,
+        model: &dyn ModelProvider,
+        session: &mut Session,
+        through: usize,
+        prunable_before: usize,
+        trigger: huginn_core::CompactionTrigger,
+        cancel: CancellationToken,
+        sink: &dyn EventSink,
+        turn: huginn_core::TurnId,
+        step: StepId,
+        mut spent: Option<&mut u64>,
+    ) -> Result<()> {
+        let budget = self.context_budget(model)?;
+        let initial_from = session.summary_through;
+        let (summary_request, input, summary_budget, summary_tokens, fits_single_round) =
+            self.build_summary_request(session, through, prunable_before, budget)?;
+        if fits_single_round {
+            return self
+                .summarize_single_round(
+                    model,
+                    session,
+                    through,
+                    trigger,
+                    summary_request,
+                    &input,
+                    summary_budget,
+                    summary_tokens,
+                    cancel,
+                    sink,
+                    turn,
+                    step,
+                    spent,
+                )
+                .await;
+        }
+
+        // ADR-0025 D4: bounded multi-round chunking along complete_turn_ends.
+        let mut completed_rounds = 0_usize;
+        for _ in 0..huginn_core::context::MAX_COMPACTION_CHUNK_ROUNDS {
+            if session.summary_through >= through {
+                break;
+            }
+            if cancel.is_cancelled() || self.lifecycle.is_cancelled() {
+                return Err(AgentError::Cancelled);
+            }
+            if let (Some(limit), Some(spent_tokens)) =
+                (self.config.max_turn_tokens, spent.as_deref())
+            {
+                if *spent_tokens >= limit {
+                    return Err(AgentError::Model(format!(
+                        "turn budget exhausted ({spent_tokens}/{limit} tokens) during chunked compaction; chunking completed {completed_rounds} round(s), covered [{initial_from}..{}), uncovered [{}..{through})",
+                        session.summary_through, session.summary_through
+                    )));
+                }
+            }
+            let candidates =
+                complete_turn_ends(&session.messages[..through], session.summary_through);
+            let mut lo = 0_usize;
+            let mut hi = candidates.len();
+            let mut chosen = None;
+            while lo < hi {
+                if cancel.is_cancelled() || self.lifecycle.is_cancelled() {
+                    return Err(AgentError::Cancelled);
+                }
+                let mid = lo + (hi - lo) / 2;
+                let candidate = candidates[mid];
+                let (req, inp, s_budget, s_tokens, fits) =
+                    self.build_summary_request(session, candidate, prunable_before, budget)?;
+                if fits {
+                    chosen = Some((candidate, req, inp, s_budget, s_tokens));
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            let Some((chunk_through, req, inp, s_budget, s_tokens)) = chosen else {
+                let (req, inp, s_budget, s_tokens, _) =
+                    self.build_summary_request(session, through, prunable_before, budget)?;
+                let report =
+                    Self::summary_context_report(session, &inp, &req.messages, s_budget, s_tokens)?;
+                let base = Self::fit_failure_diagnostic(
+                    "history exceeds compaction budget",
+                    session,
+                    through,
+                    &report,
+                    ContextBudgetAccounting::Estimated {
+                        estimated_tokens: s_tokens,
+                    },
+                    s_budget,
+                    s_budget.output_reserve,
+                );
+                return Err(AgentError::Model(format!(
+                    "{base}; chunking completed {completed_rounds} round(s), covered [{initial_from}..{}), uncovered [{}..{through})",
+                    session.summary_through, session.summary_through
+                )));
+            };
+            if let Err(error) = self
+                .summarize_single_round(
+                    model,
+                    session,
+                    chunk_through,
+                    trigger,
+                    req,
+                    &inp,
+                    s_budget,
+                    s_tokens,
+                    cancel.clone(),
+                    sink,
+                    turn,
+                    step,
+                    spent.as_deref_mut(),
+                )
+                .await
+            {
+                if matches!(error, AgentError::Cancelled) {
+                    return Err(error);
+                }
+                return Err(AgentError::Model(format!(
+                    "{error}; chunking completed {completed_rounds} round(s), covered [{initial_from}..{}), uncovered [{}..{through})",
+                    session.summary_through, session.summary_through
+                )));
+            }
+            completed_rounds += 1;
+        }
+
+        if session.summary_through < through {
+            let (req, inp, s_budget, s_tokens, _) =
+                self.build_summary_request(session, through, prunable_before, budget)?;
+            let report =
+                Self::summary_context_report(session, &inp, &req.messages, s_budget, s_tokens)?;
+            let base = Self::fit_failure_diagnostic(
                 "history exceeds compaction budget",
                 session,
                 through,
                 &report,
                 ContextBudgetAccounting::Estimated {
-                    estimated_tokens: summary_tokens,
+                    estimated_tokens: s_tokens,
                 },
-                summary_budget,
-                summary_output_cap,
+                s_budget,
+                s_budget.output_reserve,
+            );
+            return Err(AgentError::Model(format!(
+                "{base}; chunking reached limit after {completed_rounds} round(s), covered [{initial_from}..{}), uncovered [{}..{through})",
+                session.summary_through, session.summary_through
             )));
         }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn summarize_single_round(
+        &self,
+        model: &dyn ModelProvider,
+        session: &mut Session,
+        through: usize,
+        trigger: huginn_core::CompactionTrigger,
+        summary_request: ModelRequest,
+        input: &str,
+        summary_budget: huginn_core::budget::ContextBudget,
+        summary_tokens: usize,
+        cancel: CancellationToken,
+        sink: &dyn EventSink,
+        turn: huginn_core::TurnId,
+        step: StepId,
+        spent: Option<&mut u64>,
+    ) -> Result<()> {
         let report = self
             .config
             .context_report_observer
@@ -1191,7 +1489,7 @@ impl<'a> LoopExecution<'a> {
             .map(|_| {
                 Self::summary_context_report(
                     session,
-                    &input,
+                    input,
                     &summary_request.messages,
                     summary_budget,
                     summary_tokens,
@@ -1199,7 +1497,16 @@ impl<'a> LoopExecution<'a> {
             })
             .transpose()?;
         self.observe_context_report(report.as_ref());
-        let source_digest = Self::sha256(&serde_json::to_vec(&summary_request.messages)?);
+        let parent_checkpoint_id = session
+            .context_checkpoint_lineage
+            .as_ref()
+            .and_then(|lineage| lineage.checkpoint_id.clone());
+        let canonical_source_bytes = huginn_core::canonical_checkpoint_source_bytes(
+            parent_checkpoint_id.as_deref(),
+            huginn_core::context::COMPACTION_TEMPLATE_VERSION,
+            &session.messages[session.summary_through..through],
+        )?;
+        let source_digest = Self::sha256(&canonical_source_bytes);
         let mut usage = huginn_core::RequestUsageAccumulator::default();
         let mut produced_output = false;
         let summary = self
@@ -1239,24 +1546,36 @@ impl<'a> LoopExecution<'a> {
                 "compaction returned an invalid summary".into(),
             ));
         }
-        let lineage = ContextCheckpointLineage {
-            checkpoint_id: Some(uuid::Uuid::new_v4().to_string()),
-            parent_checkpoint_id: session
-                .context_checkpoint_lineage
-                .as_ref()
-                .and_then(|lineage| lineage.checkpoint_id.clone()),
-            source_session_id: Some(session.id.clone()),
-            source_from: Some(session.summary_through),
-            source_through: Some(through),
-            source_digest: Some(source_digest),
+        let checkpoint_id = uuid::Uuid::new_v4().to_string();
+        let format_compliance =
+            huginn_core::context::evaluate_compaction_format_compliance(&summary.content);
+        let checkpoint = huginn_core::ContextCheckpointRecord {
+            checkpoint_id: checkpoint_id.clone(),
+            parent_checkpoint_id,
+            source_session_id: session.id.clone(),
+            source_from: session.summary_through,
+            source_through: through,
+            source_digest,
+            covered_through: through,
+            summary: summary.content.clone(),
+            template_version: Some(huginn_core::context::COMPACTION_TEMPLATE_VERSION),
+            format_compliance: Some(format_compliance),
+            trigger: Some(trigger),
         };
-        let event = Event::Compacted { through };
+        let lineage = checkpoint.lineage();
+        let event = Event::Compacted {
+            through,
+            checkpoint_id: Some(checkpoint_id),
+            trigger: Some(trigger),
+        };
         let mut compacted = session.for_persistence();
         compacted.summary = Some(summary.content.clone());
         compacted.summary_through = through;
         compacted.context_checkpoint_lineage = Some(lineage.clone());
         compacted.events.push(event.clone());
-        self.sessions.save(&compacted).await?;
+        self.sessions
+            .save_with_checkpoint(&compacted, &checkpoint)
+            .await?;
 
         for (message, persisted) in session.messages[..through]
             .iter_mut()
@@ -1270,6 +1589,9 @@ impl<'a> LoopExecution<'a> {
         session.summary = Some(summary.content);
         session.summary_through = through;
         session.context_usage_anchor = None;
+        session
+            .pruned_tool_messages
+            .retain(|&index| index >= through);
         session.context_checkpoint_lineage = Some(lineage);
         session.events.push(event.clone());
         sink.emit(event);
@@ -2292,10 +2614,17 @@ impl LoopExecution<'_> {
             ));
         }
         let model = self.pin_model(cancellation.clone()).await?;
+        let prunable_before = huginn_core::context::prunable_tool_boundary(
+            &session.messages,
+            session.summary_through,
+            session.messages.len(),
+        );
         self.summarize(
             model.as_deref().unwrap_or(self.model),
             session,
             through,
+            prunable_before,
+            huginn_core::CompactionTrigger::Manual,
             cancellation,
             events,
             huginn_core::TurnId::UNKNOWN,

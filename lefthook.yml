@@ -68,6 +68,19 @@ pre-push:
           exit 1
         }
 
+    bazel-inventory:
+      # Catch missing Bazel BUILD targets or dev/bazel/cargo_inventory.json entries
+      # before push instead of discovering them in the advisory Bazel CI job.
+      run: |
+        if ! command -v bazel >/dev/null 2>&1; then
+          echo "bazel is not installed; skipping the Bazel inventory check"
+          exit 0
+        fi
+        python3 dev/bazel/check_inventory.py >/dev/null || {
+          echo "Bazel inventory is out of sync with Cargo targets. Update BUILD.bazel and run 'python3 dev/bazel/generate_build_files.py --inventory dev/bazel/cargo_inventory.json', then verify with 'python3 dev/bazel/check_inventory.py'." >&2
+          exit 1
+        }
+
     test:
       run: cargo test --workspace
 

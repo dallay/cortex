@@ -65,6 +65,8 @@ pub enum ContextInclusionReason {
     SelectedSkill,
     ActiveCheckpoint,
     AfterCheckpointBoundary,
+    /// Tool output replaced in the projection by a deterministic byte-stable placeholder (ADR-0025 D2).
+    PrunedToolOutput,
     SummarySource,
 }
 
@@ -219,4 +221,97 @@ impl ContextReport {
 
 pub trait ContextReportObserver: Send + Sync {
     fn observe(&self, report: &ContextReport);
+}
+
+/// Exclusive upper index in `messages` eligible for deterministic tool-output pruning (ADR-0025 D2).
+///
+/// Protects the active turn (`messages[protected_before..]`) and the immediately preceding
+/// completed turn. Returns `summary_through` when fewer than two completed turns exist before
+/// `protected_before`.
+pub fn prunable_tool_boundary(
+    messages: &[crate::Message],
+    summary_through: usize,
+    protected_before: usize,
+) -> usize {
+    let clamped_protected = protected_before.min(messages.len());
+    if summary_through >= clamped_protected {
+        return summary_through;
+    }
+    let complete_turns = crate::complete_turn_ends(&messages[..clamped_protected], summary_through);
+    complete_turns
+        .iter()
+        .rev()
+        .nth(1)
+        .copied()
+        .unwrap_or(summary_through)
+}
+
+/// Version of the structured compaction template (ADR-0025 D3).
+pub const COMPACTION_TEMPLATE_VERSION: u32 = 1;
+
+/// Maximum progressive chunking rounds when unsummarized history exceeds `summary_budget`
+/// (ADR-0025 D4).
+pub const MAX_COMPACTION_CHUNK_ROUNDS: usize = 3;
+
+/// Required Markdown section headings for structured compaction template v1 (ADR-0025 D3).
+pub const COMPACTION_TEMPLATE_SECTIONS: [&str; 6] = [
+    "## Goal & User Constraints",
+    "## Decisions & Rationale",
+    "## Workspace State & Files",
+    "## Tool & Verification Outcomes",
+    "## Open Issues & Next Steps",
+    "## Non-Authorization Notice",
+];
+
+/// System prompt for structured compaction template v1 (ADR-0025 D3).
+///
+/// Begins with `"Summarize repository work"` for contract continuity and includes the
+/// six structured sections plus a defense-in-depth non-authorization notice (enforcement
+/// remains ADR-0007 and ADR-0022).
+pub const fn structured_compaction_system_prompt() -> &'static str {
+    "Summarize repository work using the following six Markdown sections in order:\n\
+     ## Goal & User Constraints\n\
+     ## Decisions & Rationale\n\
+     ## Workspace State & Files\n\
+     ## Tool & Verification Outcomes\n\
+     ## Open Issues & Next Steps\n\
+     ## Non-Authorization Notice\n\n\
+     Record requests, decisions, file changes, tool/test outcomes, unresolved problems, and approvals already used. \
+     Under Non-Authorization Notice, state explicitly that past approvals do not grant future authorization. \
+     Return a concise structured summary. No tool calls."
+}
+
+/// Evaluates whether a compaction summary includes all six v1 template headings (ADR-0025 D3).
+///
+/// Validation is fail-soft on formatting: non-empty summaries that omit headings remain usable
+/// and are classified as `UnstructuredFallback` for quality tracking (#835).
+pub fn evaluate_compaction_format_compliance(summary: &str) -> crate::CompactionFormatCompliance {
+    let present = COMPACTION_TEMPLATE_SECTIONS.iter().all(|heading| {
+        summary
+            .lines()
+            .any(|line| line.trim().eq_ignore_ascii_case(heading))
+    });
+    if present {
+        crate::CompactionFormatCompliance::Structured
+    } else {
+        crate::CompactionFormatCompliance::UnstructuredFallback
+    }
+}
+
+/// Deterministic, byte-stable placeholder emitted in the projection for a pruned `Role::Tool`
+/// message (ADR-0025 D2).
+///
+/// Depends solely on `tool_call_id`, `original_bytes` and `content_sha256` so provider prefix
+/// caches remain stable across iterations. Explicitly reminds the model that the original output
+/// remains in session history and may only be inspected via read-only tools without replaying
+/// effects (ADR-0007).
+pub fn pruned_tool_output_placeholder(
+    tool_call_id: Option<&str>,
+    original_bytes: usize,
+    content_sha256: &str,
+) -> String {
+    let id = tool_call_id.unwrap_or("unknown");
+    format!(
+        "[tool output pruned from projection; tool_call_id={id}; original_bytes={original_bytes}; sha256={content_sha256}; original retained in session history — inspect via read-only tools only, do not replay effects]"
+    )
 }

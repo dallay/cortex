@@ -817,8 +817,16 @@ impl AgentLoop for StepLoop {
         }
         session.summary = Some(summary.content);
         session.summary_through = through;
-        self.record(session, Event::Compacted { through }, events)
-            .await
+        self.record(
+            session,
+            Event::Compacted {
+                through,
+                checkpoint_id: None,
+                trigger: None,
+            },
+            events,
+        )
+        .await
     }
 }
 

@@ -229,11 +229,21 @@ async fn branch_session_if_requested(
     }
     anyhow::ensure!(source.workspace.is_dir(), "saved workspace is unavailable");
 
-    let branch = match turn {
-        Some(ordinal) => source.fork_completed_turn(*ordinal)?,
-        None => source.fork_completed_head()?,
+    let checkpoints = sessions.list_checkpoints(&source.id).await?;
+    let (branch, copied_checkpoints) = match turn {
+        Some(ordinal) => source.fork_completed_turn_with_checkpoints(
+            *ordinal,
+            &checkpoints,
+            huginn_runtime::sessions::sha256_digest,
+        )?,
+        None => source.fork_completed_head_with_checkpoints(
+            &checkpoints,
+            huginn_runtime::sessions::sha256_digest,
+        )?,
     };
-    sessions.create(&branch).await?;
+    sessions
+        .create_with_checkpoints(&branch, &copied_checkpoints)
+        .await?;
     if cli.json {
         println!(
             "{}",
@@ -602,6 +612,7 @@ async fn main() -> anyhow::Result<()> {
         max_output_tokens: config.max_output_tokens,
         model_limits: config.model_limits_policy(),
         context_headroom: config.headroom_policy(),
+        tool_output_pruning: config.tool_output_pruning_policy(),
     };
     let steering = tui.then(|| composition::shared_steering(&mut loop_config));
     let follow_ups = tui.then(|| Arc::new(huginn_core::FollowUpQueue::default()));

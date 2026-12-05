@@ -224,7 +224,11 @@ fn session_with_recovered_interrupted_turn() -> Session {
             count: 1,
         },
         Event::TurnFinished { turn: TurnId(3) },
-        Event::Compacted { through: 10 },
+        Event::Compacted {
+            through: 10,
+            checkpoint_id: None,
+            trigger: None,
+        },
     ];
     session.summary = Some("summary of both completed turns".into());
     session.summary_through = 10;

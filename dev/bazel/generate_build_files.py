@@ -1510,15 +1510,21 @@ def merge_inventory(
         except (OSError, json.JSONDecodeError):
             existing = []
     modeled = {(plan.directory, plan.package_id): plan for plan in plans}
+    existing_by_key: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+    for entry in existing:
+        existing_by_key[inventory_sort_key(entry)] = entry
+    hand_tuned_directories = {
+        plan.directory
+        for plan in plans
+        if (root / plan.directory / "BUILD.bazel").is_file()
+        and not (root / plan.directory / "BUILD.bazel")
+        .read_text()
+        .startswith(GENERATED_MARKER)
+    }
     merged: list[dict[str, Any]] = []
     seen: set[tuple[str, str, str, str]] = set()
     for entry in existing:
-        key = (
-            str(entry.get("manifest", "")),
-            str(entry.get("package_id", "")),
-            str(entry.get("target", "")),
-            str(entry.get("kinds", "")),
-        )
+        key = inventory_sort_key(entry)
         if key in seen:
             continue
         directory = str(entry.get("manifest", "")).rsplit("/", 1)[0]
@@ -1527,7 +1533,16 @@ def merge_inventory(
             continue
         seen.add(key)
         merged.append(entry)
-    merged.extend(inventory_entries(plans))
+    for generated in inventory_entries(plans):
+        key = inventory_sort_key(generated)
+        directory = str(generated.get("manifest", "")).rsplit("/", 1)[0]
+        preserved = existing_by_key.get(key)
+        if preserved is not None and (
+            directory in hand_tuned_directories or "exclusion" in preserved
+        ):
+            merged.append(preserved)
+        else:
+            merged.append(generated)
     modeled_directories = {plan.directory for plan in plans}
     for package in all_packages:
         directory = package_directory(package, root)

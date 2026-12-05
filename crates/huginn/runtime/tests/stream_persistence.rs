@@ -243,7 +243,7 @@ async fn manual_compaction_summarizes_every_complete_turn_without_splitting_tool
             .is_some_and(|summary| !summary.is_empty()));
         assert_eq!(model.requests.lock().unwrap().len(), 1);
         assert!(sink.events.lock().unwrap().iter().any(|event| {
-            matches!(event, Event::Compacted { through } if *through == turn_count * 4)
+            matches!(event, Event::Compacted { through, .. } if *through == turn_count * 4)
         }));
         let requests = model.requests.lock().unwrap();
         let history_frame = requests[0]
