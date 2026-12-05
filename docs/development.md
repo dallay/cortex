@@ -67,6 +67,8 @@ detener ambos procesos.
 | Huginn                       | `just huginn-test`                                                                                              | Runs the Huginn architecture guard and product test suite.                                                                 |
 | Dashboard                    | `pnpm --filter @dallay/rook-dashboard exec vitest run`                                                          | Runs the dashboard unit tests.                                                                                             |
 | Dashboard types and lint     | `pnpm --filter @dallay/rook-dashboard run typecheck` and `pnpm --filter @dallay/rook-dashboard exec biome ci .` | Matches the frontend CI checks.                                                                                            |
+| Dashboard conventions        | `node .github/scripts/check-dashboard-conventions.cjs`                                                          | Locale key parity, `*.spec.ts` naming and location, and color literals. Matches the frontend CI checks.                    |
+| Workspace dependency inheritance | `python3 .github/scripts/check-workspace-deps.py`                                                          | A member manifest inherits a `[workspace.dependencies]` version with `workspace = true`. Matches the backend CI checks.     |
 | Rook Docker smoke test       | `just dev-up`                                                                                                   | Starts the isolated backend container. See the [Docker testing guide](../dev/README.md#path-1--smoke-test-container).      |
 | Dashboard/API Playwright E2E | `just test-e2e`                                                                                                 | Requires Docker and the E2E image. See the [Docker testing guide](../dev/README.md#path-2--playwright-e2e-against-docker). |
 | Multi-distribution E2E       | `dev/e2e-test.sh test`                                                                                          | See the [multi-distribution guide](../dev/README.md#path-3--multi-distro-e2e).                                             |
@@ -142,6 +144,8 @@ lefthook run pre-push
 ```
 
 The `pre-push` hook runs the secret scan, Clippy, and workspace tests. The secret-scan script distinguishes findings from scanner failures. If `ggshield` is missing, it warns and skips unless `CORTEX_SECRET_SCAN_REQUIRED` is set to a value other than `0`, `false`, `no`, or `off`; in required mode, it fails closed. See `scripts/pre-push-secret-scan.sh` and its regression test, `scripts/pre-push-secret-scan.test.sh`, for exact behavior.
+
+The `pre-commit` hook runs the workspace dependency check when a `Cargo.toml` is staged, and the dashboard conventions check when a dashboard file is staged. Both read the whole repository and finish in under 100 ms, so the `glob` only decides when they run. The `commit-msg` hook runs `commitlint`, which rejects AI attribution.
 
 ## Documentation checks
 
