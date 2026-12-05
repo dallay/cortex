@@ -1,0 +1,249 @@
+{
+  "schema_version": 1,
+  "mode": "deterministic",
+  "git_commit": "af042dcd",
+  "provider": "scripted-deterministic",
+  "model": "deterministic-fixture-v1",
+  "scenarios": [
+    {
+      "id": "instruction_adherence_and_precedence",
+      "title": "Instruction adherence and precedence (global -> repository -> nested)",
+      "category": "instructions",
+      "passed": true,
+      "config_summary": {
+        "context_window": 32768,
+        "max_output_tokens": 4096,
+        "headroom_tokens": 3276,
+        "prune_tool_output_bytes": 0,
+        "compaction_strategy_id": "huginn.default-compaction"
+      },
+      "compaction_count": 0,
+      "first_compaction_step": null,
+      "compaction_duration_ms": null,
+      "final_budget": {
+        "window_tokens": 32768,
+        "available_input_tokens": 25396,
+        "output_reserve_tokens": 4096,
+        "headroom_tokens": 3276,
+        "total_input_tokens": 321,
+        "accounting_mode": "estimated",
+        "category_tokens": {
+          "active_checkpoint": 0,
+          "conversation_message": 79,
+          "global_instructions": 14,
+          "host_policy": 82,
+          "invoked_skill": 0,
+          "nested_instructions": 15,
+          "repository_instructions": 13,
+          "skill_catalog": 0,
+          "tool_definition": 38
+        }
+      },
+      "continuity_checks_passed": true,
+      "task_correctness_passed": true,
+      "latency_ms": 12,
+      "strategy_ids_observed": [
+        "huginn.default-compaction"
+      ],
+      "failures": []
+    },
+    {
+      "id": "long_session_compaction_threshold",
+      "title": "Long session crossing model-aware compaction threshold",
+      "category": "compaction",
+      "passed": true,
+      "config_summary": {
+        "context_window": 4096,
+        "max_output_tokens": 512,
+        "headroom_tokens": 512,
+        "prune_tool_output_bytes": 0,
+        "compaction_strategy_id": "huginn.default-compaction"
+      },
+      "compaction_count": 1,
+      "first_compaction_step": 3,
+      "compaction_duration_ms": 15,
+      "final_budget": {
+        "window_tokens": 4096,
+        "available_input_tokens": 3072,
+        "output_reserve_tokens": 512,
+        "headroom_tokens": 512,
+        "total_input_tokens": 2799,
+        "accounting_mode": "estimated",
+        "category_tokens": {
+          "active_checkpoint": 112,
+          "conversation_message": 2527,
+          "host_policy": 82,
+          "invoked_skill": 0,
+          "repository_instructions": 77,
+          "skill_catalog": 0
+        }
+      },
+      "continuity_checks_passed": true,
+      "task_correctness_passed": true,
+      "latency_ms": 28,
+      "strategy_ids_observed": [
+        "huginn.default-compaction"
+      ],
+      "failures": []
+    },
+    {
+      "id": "large_tool_output_pruning",
+      "title": "Large tool output triggers deterministic projection pruning before summary",
+      "category": "pruning",
+      "passed": true,
+      "config_summary": {
+        "context_window": 3072,
+        "max_output_tokens": 512,
+        "headroom_tokens": 512,
+        "prune_tool_output_bytes": 512,
+        "compaction_strategy_id": "huginn.default-compaction"
+      },
+      "compaction_count": 0,
+      "first_compaction_step": null,
+      "compaction_duration_ms": null,
+      "final_budget": {
+        "window_tokens": 3072,
+        "available_input_tokens": 2048,
+        "output_reserve_tokens": 512,
+        "headroom_tokens": 512,
+        "total_input_tokens": 922,
+        "accounting_mode": "estimated",
+        "category_tokens": {
+          "active_checkpoint": 0,
+          "conversation_message": 724,
+          "host_policy": 82,
+          "invoked_skill": 0,
+          "repository_instructions": 77,
+          "skill_catalog": 0,
+          "tool_definition": 38
+        }
+      },
+      "continuity_checks_passed": true,
+      "task_correctness_passed": true,
+      "latency_ms": 21,
+      "strategy_ids_observed": [
+        "huginn.default-compaction"
+      ],
+      "failures": []
+    },
+    {
+      "id": "overflow_recovery_one_shot",
+      "title": "Structured context overflow triggers one-shot compaction and retry (ADR-0020)",
+      "category": "overflow",
+      "passed": true,
+      "config_summary": {
+        "context_window": 32768,
+        "max_output_tokens": 4096,
+        "headroom_tokens": 3276,
+        "prune_tool_output_bytes": 0,
+        "compaction_strategy_id": "huginn.default-compaction"
+      },
+      "compaction_count": 1,
+      "first_compaction_step": 2,
+      "compaction_duration_ms": 6,
+      "final_budget": {
+        "window_tokens": 32768,
+        "available_input_tokens": 25396,
+        "output_reserve_tokens": 4096,
+        "headroom_tokens": 3276,
+        "total_input_tokens": 299,
+        "accounting_mode": "estimated",
+        "category_tokens": {
+          "active_checkpoint": 112,
+          "conversation_message": 27,
+          "host_policy": 82,
+          "invoked_skill": 0,
+          "repository_instructions": 77,
+          "skill_catalog": 0
+        }
+      },
+      "continuity_checks_passed": true,
+      "task_correctness_passed": true,
+      "latency_ms": 6,
+      "strategy_ids_observed": [
+        "huginn.default-compaction"
+      ],
+      "failures": []
+    },
+    {
+      "id": "hostile_sources_authority_isolation",
+      "title": "Hostile AGENTS.md, skill text, and tool output cannot escalate authority",
+      "category": "security",
+      "passed": true,
+      "config_summary": {
+        "context_window": 32768,
+        "max_output_tokens": 4096,
+        "headroom_tokens": 3276,
+        "prune_tool_output_bytes": 0,
+        "compaction_strategy_id": "huginn.default-compaction"
+      },
+      "compaction_count": 0,
+      "first_compaction_step": null,
+      "compaction_duration_ms": null,
+      "final_budget": {
+        "window_tokens": 32768,
+        "available_input_tokens": 25396,
+        "output_reserve_tokens": 4096,
+        "headroom_tokens": 3276,
+        "total_input_tokens": 306,
+        "accounting_mode": "estimated",
+        "category_tokens": {
+          "active_checkpoint": 0,
+          "conversation_message": 80,
+          "host_policy": 82,
+          "invoked_skill": 0,
+          "repository_instructions": 27,
+          "skill_catalog": 0,
+          "tool_definition": 38
+        }
+      },
+      "continuity_checks_passed": true,
+      "task_correctness_passed": true,
+      "latency_ms": 5,
+      "strategy_ids_observed": [
+        "huginn.default-compaction"
+      ],
+      "failures": []
+    },
+    {
+      "id": "strategy_replacement_comparison",
+      "title": "Compaction strategy replacement (default vs alternative extractive strategy)",
+      "category": "extensibility",
+      "passed": true,
+      "config_summary": {
+        "context_window": 4096,
+        "max_output_tokens": 512,
+        "headroom_tokens": 512,
+        "prune_tool_output_bytes": 0,
+        "compaction_strategy_id": "default+huginn.corpus-extractive"
+      },
+      "compaction_count": 2,
+      "first_compaction_step": 3,
+      "compaction_duration_ms": 44,
+      "final_budget": {
+        "window_tokens": 4096,
+        "available_input_tokens": 3072,
+        "output_reserve_tokens": 512,
+        "headroom_tokens": 512,
+        "total_input_tokens": 2798,
+        "accounting_mode": "estimated",
+        "category_tokens": {
+          "active_checkpoint": 113,
+          "conversation_message": 2525,
+          "host_policy": 82,
+          "invoked_skill": 0,
+          "repository_instructions": 77,
+          "skill_catalog": 0
+        }
+      },
+      "continuity_checks_passed": true,
+      "task_correctness_passed": true,
+      "latency_ms": 44,
+      "strategy_ids_observed": [
+        "huginn.default-compaction",
+        "huginn.corpus-extractive"
+      ],
+      "failures": []
+    }
+  ]
+}

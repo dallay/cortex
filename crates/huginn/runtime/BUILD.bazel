@@ -90,6 +90,16 @@ rust_test(
 )
 
 rust_test(
+    name = "context_quality_corpus",
+    crate_name = "context_quality_corpus",
+    srcs = ["tests/context_quality_corpus.rs"],
+    compile_data = ["tests/fixtures/context_corpus_scenarios.json"],
+    edition = crate_edition(),
+    deps = [":huginn_runtime", "//crates/huginn/core:huginn_core", "//crates/huginn/application:huginn_application", "//crates/huginn/guards:huginn_guards", "//crates/huginn/plugin-api:huginn_plugin_api"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "coding_workflow",
     crate_name = "coding_workflow",
     srcs = ['tests/coding_workflow.rs', 'tests/support/runfiles.rs', 'tests/support/session_storage.rs'],
