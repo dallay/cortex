@@ -35,8 +35,36 @@ const AI_TOOLS = [
 ];
 
 const AI_TOOL = new RegExp(`\\b(?:${AI_TOOLS.join('|')})\\b`, 'i');
+
+// Some tool names are also human first names. A bare name is not enough for a
+// co-author trailer: the identity must also look like a tool (a bot login or a
+// vendor address). "Devin Smith <devin@example.com>" is a person.
+const HUMAN_NAMES = new Set([
+  'claude',
+  'devin',
+  'jules',
+  'gemini',
+  'junie',
+  'goose',
+  'cline',
+]);
+const AI_VENDOR =
+    /@(?:[a-z0-9-]+\.)*(?:anthropic|openai|cursor|codeium|windsurf|devin|coderabbit|augmentcode|jetbrains|google)\.[a-z]{2,}/i;
+const BOT_LOGIN = /\[bot\]/i;
+
 const CO_AUTHOR = /^\s*co-authored-by:\s*(.*)$/i;
-const GENERATED = /^\s*(?:generated|written|created|authored)\s+(?:with|by)\s+(.*)$/i;
+const GENERATED = /^[^\p{L}\p{N}]*(?:generated|written|created|authored)\s+(?:with|by)\s+(.*)$/iu;
+
+function namesAiTool(identity) {
+  const match = identity.match(AI_TOOL);
+  if (!match) {
+    return false;
+  }
+  if (!HUMAN_NAMES.has(match[0].toLowerCase())) {
+    return true;
+  }
+  return BOT_LOGIN.test(identity) || AI_VENDOR.test(identity);
+}
 
 function aiAttribution(parsed) {
   const lines = [parsed.header, parsed.body, parsed.footer]
@@ -46,7 +74,7 @@ function aiAttribution(parsed) {
   const problems = [];
   for (const line of lines) {
     const trailer = line.match(CO_AUTHOR);
-    if (trailer && AI_TOOL.test(trailer[1])) {
+    if (trailer && namesAiTool(trailer[1])) {
       problems.push(`"${line.trim()}" credits an AI tool as co-author`);
     }
     const generated = line.match(GENERATED);

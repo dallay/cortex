@@ -73,6 +73,25 @@ it('rejects every AI tool that appears in this repository history', () => {
   }
 });
 
+it('passes a human co-author whose name matches an AI tool', () => {
+  const trailers = [
+    'Co-authored-by: Devin Smith <devin@example.com>',
+    'Co-authored-by: Claude Monet <claude@example.com>',
+    'Co-authored-by: Jules Verne <jules@example.com>',
+  ];
+  for (const trailer of trailers) {
+    assert.deepEqual(aiAttribution(message(`fix: x\n\n${trailer}`)), [true], trailer);
+  }
+});
+
+it('rejects a decorated generated-with footer', () => {
+  const [ok, error] = aiAttribution(
+      message('docs: explain retries\n\n🤖 Generated with Claude Code'),
+  );
+  assert.equal(ok, false);
+  assert.match(error, /credits an AI tool as the author/);
+});
+
 it('rejects a generated-with footer', () => {
   const [ok, error] = aiAttribution(
       message('docs: explain retries\n\nGenerated with Claude Code'),
