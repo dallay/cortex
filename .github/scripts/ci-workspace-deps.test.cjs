@@ -40,11 +40,11 @@ function baseline(root, allow) {
   return file;
 }
 
-function run(root, allow = {}) {
+function run(root, allow = {}, cwd) {
   return spawnSync(
       'python3',
       [script, '--root', root, '--baseline', baseline(root, allow)],
-      {encoding: 'utf8'},
+      {encoding: 'utf8', ...(cwd ? {cwd} : {})},
   );
 }
 
@@ -110,6 +110,38 @@ it('compares the package name for a renamed dependency', () => {
   const result = run(root);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /sha repeats a version/);
+});
+
+it('compares the package name for a workspace alias', () => {
+  const root = workspace({});
+  fs.writeFileSync(
+      path.join(root, 'Cargo.toml'),
+      '[workspace]\nmembers = ["crates/app"]\nresolver = "2"\n\n' +
+      '[workspace.dependencies]\nsha = { package = "sha2", version = "0.10.9" }\n',
+  );
+  fs.writeFileSync(
+      path.join(root, 'crates/app/Cargo.toml'),
+      '[dependencies]\nsha2 = "0.11"\n',
+  );
+  const result = run(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /sha2 repeats a version/);
+});
+
+it('resolves member globs against --root, not the working directory', () => {
+  const root = workspace({});
+  fs.writeFileSync(
+      path.join(root, 'Cargo.toml'),
+      '[workspace]\nmembers = ["crates/*"]\nresolver = "2"\n\n' +
+      '[workspace.dependencies]\nsha2 = "0.10.9"\n',
+  );
+  fs.writeFileSync(
+      path.join(root, 'crates/app/Cargo.toml'),
+      '[dependencies]\nsha2 = "0.11"\n',
+  );
+  const result = run(root, {}, fs.mkdtempSync(path.join(os.tmpdir(), 'elsewhere-')));
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, /crates\/app\/Cargo\.toml/);
 });
 
 it('a baseline entry silences only the declaration it names', () => {
