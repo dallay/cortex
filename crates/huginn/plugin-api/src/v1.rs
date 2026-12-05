@@ -108,8 +108,10 @@ pub mod context {
         CompactionOutput, CompactionStrategy, CompactionStrategyService, ContextAuthorityClass,
         ContextCategory, ContextFragment, ContextOrigin, ContextReport, ContextSource,
         ContextSourceRequest, ContextSources, ContextSourcesService, ContextTransform,
-        ContextTransformRequest, ContextTransforms, ContextTransformsService, StrategyIdentity,
+        ContextTransformRequest, ContextTransforms, ContextTransformsService, InstructionDocument,
+        InstructionScope, PromptGuidanceConfig, ResolvedInstructions, StrategyIdentity,
         DEFAULT_COMPACTION_STRATEGY_ID, DEFAULT_COMPACTION_STRATEGY_VERSION,
+        DEFAULT_INSTRUCTION_BUDGET_BYTES,
     };
 }
 

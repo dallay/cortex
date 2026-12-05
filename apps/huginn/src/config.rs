@@ -51,6 +51,12 @@ pub struct Config {
     pub mcp: Vec<ServerConfig>,
     #[serde(default)]
     pub permissions: PermissionConfig,
+    /// Optional non-protected agent guidance customization (ADR-0027 D5).
+    #[serde(default)]
+    pub prompt: PromptConfig,
+    /// Optional instruction discovery and budget settings (ADR-0027 D1/D3).
+    #[serde(default)]
+    pub instructions: InstructionsConfig,
     /// TUI preferences — populated from `[ui]` in `config.toml`. REQ-10,
     /// REQ-11: default-tolerant; inner structs do **not** carry
     /// `deny_unknown_fields`.
@@ -58,6 +64,20 @@ pub struct Config {
     pub ui: UiConfig,
     #[serde(skip)]
     pub provider_explicit: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct PromptConfig {
+    pub guidance_override: Option<String>,
+    pub guidance_append: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct InstructionsConfig {
+    pub global_dir: Option<PathBuf>,
+    pub max_total_bytes: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -146,6 +166,8 @@ impl Default for Config {
             model_limits: BTreeMap::new(),
             mcp: vec![],
             permissions: PermissionConfig::default(),
+            prompt: PromptConfig::default(),
+            instructions: InstructionsConfig::default(),
             ui: UiConfig::defaults(),
             provider_explicit: false,
         }
@@ -162,6 +184,32 @@ impl Config {
             huginn_core::budget::ToolOutputPruningPolicy::Default,
             huginn_core::budget::ToolOutputPruningPolicy::Bytes,
         )
+    }
+
+    pub fn prompt_guidance(&self) -> huginn_core::context::PromptGuidanceConfig {
+        huginn_core::context::PromptGuidanceConfig {
+            guidance_override: self.prompt.guidance_override.clone(),
+            guidance_append: self.prompt.guidance_append.clone(),
+        }
+    }
+
+    pub fn instruction_loader_config(
+        &self,
+    ) -> huginn_runtime::instructions::InstructionLoaderConfig {
+        let default_global = cortex_home_dir().join(HUGINN_HOME_DIR);
+        huginn_runtime::instructions::InstructionLoaderConfig {
+            global_dir: Some(
+                self.instructions
+                    .global_dir
+                    .clone()
+                    .unwrap_or(default_global),
+            ),
+            max_total_bytes: self
+                .instructions
+                .max_total_bytes
+                .unwrap_or(huginn_core::context::DEFAULT_INSTRUCTION_BUDGET_BYTES),
+            guards: None,
+        }
     }
 
     pub fn model_limits_policy(&self) -> ModelLimitsPolicy {
@@ -311,12 +359,17 @@ impl Config {
             .ok()
             .and_then(|value| value.as_table().map(|table| table.contains_key("provider")))
             .unwrap_or(false);
-        toml::from_str::<Self>(text)
+        let config = toml::from_str::<Self>(text)
             .map(|mut config| {
                 config.provider_explicit = provider_explicit;
                 config
             })
-            .context("invalid Huginn TOML configuration")
+            .context("invalid Huginn TOML configuration")?;
+        config
+            .prompt_guidance()
+            .validate()
+            .context("invalid [prompt] configuration")?;
+        Ok(config)
     }
     pub fn create_model(&self) -> anyhow::Result<std::sync::Arc<dyn huginn_core::ModelProvider>> {
         if self.model_readiness() == ModelReadiness::Unconfigured {

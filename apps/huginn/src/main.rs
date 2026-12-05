@@ -613,6 +613,7 @@ async fn main() -> anyhow::Result<()> {
         model_limits: config.model_limits_policy(),
         context_headroom: config.headroom_policy(),
         tool_output_pruning: config.tool_output_pruning_policy(),
+        prompt_guidance: config.prompt_guidance(),
         ..LoopConfig::default()
     };
     let steering = tui.then(|| composition::shared_steering(&mut loop_config));
@@ -620,7 +621,14 @@ async fn main() -> anyhow::Result<()> {
     let access = huginn_application::connections::ConnectionAccess::new(Arc::new(
         huginn_runtime::connections::HostSecrets::default(),
     ));
-    let mut supervisor = composition::build_native_with_connections_and_guards(
+    let instructions = Arc::new(
+        huginn_runtime::instructions::ConfiguredFilesystemInstructions::new(
+            config
+                .instruction_loader_config()
+                .with_guards(guards.clone()),
+        ),
+    );
+    let mut supervisor = composition::build_native_with_connections_and_guards_and_instructions(
         model.clone(),
         access.clone(),
         registry.clone(),
@@ -628,6 +636,7 @@ async fn main() -> anyhow::Result<()> {
         loop_config,
         config.tool_timeout_secs,
         guards.clone(),
+        instructions,
     )
     .await?;
     drop(model);
