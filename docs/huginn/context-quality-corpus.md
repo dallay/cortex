@@ -35,9 +35,9 @@ HUGINN_CORPUS_REPORT_NAME=candidate.json \
 
 The committed deterministic baseline for `main` is stored at [`docs/huginn/context-corpus/baseline-deterministic.json`](context-corpus/baseline-deterministic.json). Each scenario records its own effective `config_summary`, `compaction_count`, `compaction_duration_ms`, `final_budget`, continuity and correctness flags, and redacted diagnostics.
 
-## Running a live-model smoke check (opt-in, manual)
+## Running against a live model (opt-in, manual)
 
-Live-model runs are never gated in CI. Both commands below run `live_model_corpus_run` as a **single-scenario smoke test**: it sends one acknowledgement prompt with a marker check (`live_instruction_adherence_smoke`) and exports that single result. It does **not** exercise the six-scenario corpus or verify live compaction, pruning, overflow recovery, hostile-source handling, strategy replacement, or runtime isolation/security guarantees; do not treat the exported file as evidence for those behaviors.
+Live-model runs are never gated in CI. Both commands below run `live_model_corpus_run`, which executes all six versioned corpus scenarios against the configured OpenAI-compatible provider and exports a comparable `CorpusRunReport` JSON artifact (using the same canonical scenario IDs so `compare_reports` can compare live runs against baselines). To keep live runs fast and deterministic in triggering edge cases, `large_tool_output_pruning` seeds a prior large tool output before dispatching to the live model and `overflow_recovery_one_shot` injects one structured `ContextOverflow` error so reactive compaction and retry execute against the live model without filling a full model window. Live runs do not by themselves prove runtime sandboxing or host isolation guarantees.
 
 Supported `HUGINN_CORPUS_PROVIDER` values (mapped onto `ProviderFactories::builtin()`'s OpenAI-compatible transport):
 
@@ -50,7 +50,7 @@ Example (local Ollama):
 ```bash
 HUGINN_CORPUS_PROVIDER=ollama \
 HUGINN_CORPUS_MODEL=qwen2.5-coder:7b \
-HUGINN_CORPUS_REPORT_NAME=live-ollama-smoke.json \
+HUGINN_CORPUS_REPORT_NAME=live-ollama.json \
   cargo test -p huginn-runtime --test context_quality_corpus \
   live_model_corpus_run -- --ignored --nocapture
 ```
@@ -61,7 +61,7 @@ For API-key providers, pass the environment variable **name** (never the raw key
 HUGINN_CORPUS_PROVIDER=openai \
 HUGINN_CORPUS_MODEL=gpt-4o-mini \
 HUGINN_CORPUS_API_KEY_ENV=OPENAI_API_KEY \
-HUGINN_CORPUS_REPORT_NAME=live-openai-smoke.json \
+HUGINN_CORPUS_REPORT_NAME=live-openai.json \
   cargo test -p huginn-runtime --test context_quality_corpus \
   live_model_corpus_run -- --ignored --nocapture
 ```
