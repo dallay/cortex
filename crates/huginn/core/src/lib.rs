@@ -920,6 +920,10 @@ pub struct ContextCheckpointRecord {
     pub format_compliance: Option<CompactionFormatCompliance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trigger: Option<CompactionTrigger>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strategy_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strategy_version: Option<u32>,
 }
 
 /// Canonical domain bytes for computing and verifying a v4 checkpoint's `source_digest`
@@ -990,6 +994,8 @@ impl ContextCheckpointRecord {
             template_version: None,
             format_compliance: None,
             trigger: None,
+            strategy_id: None,
+            strategy_version: None,
         })
     }
 }

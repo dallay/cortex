@@ -653,6 +653,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/huginn/conformance:context_strategies",
+      "manifest": "crates/huginn/conformance/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/conformance#huginn-conformance@0.0.1",
+      "target": "context_strategies"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/huginn/conformance:durable_compaction",
       "manifest": "crates/huginn/conformance/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/huginn/conformance#huginn-conformance@0.0.1",

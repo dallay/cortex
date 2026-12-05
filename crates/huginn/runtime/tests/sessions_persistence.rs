@@ -308,7 +308,7 @@ async fn version_one_database_migrates_and_loads_sessions_without_branch_metadat
     let version: i64 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 5);
 }
 
 #[cfg(unix)]
@@ -476,7 +476,7 @@ fn future_session_database_versions_are_rejected() {
     let directory = private_tempdir();
     let database = directory.path().join("sessions.db");
     let connection = rusqlite::Connection::open(&database).unwrap();
-    connection.pragma_update(None, "user_version", 5).unwrap();
+    connection.pragma_update(None, "user_version", 6).unwrap();
     drop(connection);
 
     let error = SqliteSessions::open(&database).err().unwrap();

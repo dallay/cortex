@@ -1656,6 +1656,9 @@ async fn publish_into_supervisor(
         Box::new(composition::InferenceHooksPlugin(
             host.inference_hooks.clone(),
         )),
+        Box::new(composition::ContextSourcesPlugin(Arc::default())),
+        Box::new(composition::ContextTransformsPlugin(Arc::default())),
+        Box::new(composition::CompactionStrategyPlugin::default_strategy()),
     ];
     for plugin in services {
         supervisor

@@ -1,7 +1,42 @@
-use std::collections::BTreeMap;
+use async_trait::async_trait;
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    sync::{Arc, Mutex, MutexGuard, Weak},
+};
 
 pub const CONTEXT_ESTIMATOR_ID: &str = "huginn-utf8-bytes-div-four";
 pub const CONTEXT_ESTIMATOR_VERSION: u32 = 1;
+pub const DEFAULT_COMPACTION_STRATEGY_ID: &str = "huginn.default-compaction";
+pub const DEFAULT_COMPACTION_STRATEGY_VERSION: u32 = 1;
+
+pub fn context_sources_id() -> crate::kernel::ServiceId {
+    crate::kernel::ServiceId::new("agent:context-sources", 1)
+}
+
+pub fn context_transforms_id() -> crate::kernel::ServiceId {
+    crate::kernel::ServiceId::new("agent:context-transforms", 1)
+}
+
+pub fn compaction_strategy_id() -> crate::kernel::ServiceId {
+    crate::kernel::ServiceId::new("agent:compaction-strategy", 1)
+}
+
+/// Stable identifier and monotonic version for a context strategy or transform (ADR-0026 D4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StrategyIdentity {
+    pub id: String,
+    pub version: u32,
+}
+
+impl StrategyIdentity {
+    pub fn new(id: impl Into<String>, version: u32) -> Self {
+        Self {
+            id: id.into(),
+            version,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ContextCategory {
@@ -9,6 +44,7 @@ pub enum ContextCategory {
     RepositoryInstructions,
     SkillCatalog,
     InvokedSkill,
+    CustomSource,
     ActiveCheckpoint,
     ConversationMessage,
     SummaryHistory,
@@ -23,6 +59,7 @@ impl ContextCategory {
             Self::RepositoryInstructions => "repository_instructions",
             Self::SkillCatalog => "skill_catalog",
             Self::InvokedSkill => "invoked_skill",
+            Self::CustomSource => "custom_source",
             Self::ActiveCheckpoint => "active_checkpoint",
             Self::ConversationMessage => "conversation_message",
             Self::SummaryHistory => "summary_history",
@@ -44,6 +81,7 @@ pub enum ContextOrigin {
     RepositoryInstructions,
     SkillCatalog,
     InvokedSkill,
+    CustomSource { id: String },
     ActiveCheckpoint,
     SessionMessage { index: usize },
     SummaryInput,
@@ -181,6 +219,8 @@ pub struct ContextReport {
     pub category_estimates: BTreeMap<ContextCategory, ContextCategoryEstimate>,
     pub estimated_tokens: usize,
     pub budget: Option<ContextBudgetReport>,
+    pub compaction_strategy: Option<StrategyIdentity>,
+    pub applied_transforms: Vec<StrategyIdentity>,
 }
 
 impl ContextReport {
@@ -210,6 +250,8 @@ impl ContextReport {
             category_estimates,
             estimated_tokens,
             budget: None,
+            compaction_strategy: None,
+            applied_transforms: Vec::new(),
         }
     }
 
@@ -217,10 +259,384 @@ impl ContextReport {
         self.budget = Some(budget);
         self
     }
+
+    pub fn with_compaction_strategy(mut self, strategy: StrategyIdentity) -> Self {
+        self.compaction_strategy = Some(strategy);
+        self
+    }
+
+    pub fn with_applied_transforms(mut self, transforms: Vec<StrategyIdentity>) -> Self {
+        self.applied_transforms = transforms;
+        self
+    }
 }
 
 pub trait ContextReportObserver: Send + Sync {
     fn observe(&self, report: &ContextReport);
+}
+
+/// Request metadata provided to a `ContextSource` when composing a turn projection (ADR-0026 D1).
+#[derive(Debug, Clone, Copy)]
+pub struct ContextSourceRequest<'a> {
+    pub workspace: &'a Path,
+    pub session_id: &'a str,
+    pub turn_message_count: usize,
+}
+
+/// Attributed contextual data fragment returned by a `ContextSource`.
+///
+/// The host always classifies this fragment as `ContextAuthorityClass::ContextualData`,
+/// frames it with host-owned delimiters, and neutralizes embedded delimiters (ADR-0022, ADR-0026 D2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextFragment {
+    pub label: String,
+    pub content: String,
+}
+
+/// Replaceable/additive source of attributed contextual data (ADR-0026 D1).
+#[async_trait]
+pub trait ContextSource: Send + Sync {
+    fn id(&self) -> &str;
+    fn version(&self) -> u32;
+    async fn provide(
+        &self,
+        request: &ContextSourceRequest<'_>,
+        cancel: crate::CancellationToken,
+    ) -> crate::Result<Option<ContextFragment>>;
+}
+
+/// Projected conversation slice passed to a `ContextTransform` before inference (ADR-0026 D1, D2).
+///
+/// Transforms never receive `HostPolicy` or `ToolDefinition`s and never mutate `Session.messages`.
+#[derive(Debug, Clone, Copy)]
+pub struct ContextTransformRequest<'a> {
+    pub budget: crate::budget::ContextBudget,
+    /// Index of the first message in `messages` within `Session.messages` (`session.summary_through`).
+    pub summary_through: usize,
+    /// Offset within `messages` where the protected active turn begins.
+    pub active_turn_offset: usize,
+    /// Projected conversation messages (`session.messages[summary_through..]`, after prior transforms).
+    pub messages: &'a [crate::Message],
+}
+
+/// Pre-inference transform operating strictly on the projected conversation slice (ADR-0026 D1).
+#[async_trait]
+pub trait ContextTransform: Send + Sync {
+    fn id(&self) -> &str;
+    fn version(&self) -> u32;
+    async fn transform(
+        &self,
+        request: &ContextTransformRequest<'_>,
+        cancel: crate::CancellationToken,
+    ) -> crate::Result<Vec<crate::Message>>;
+}
+
+/// Input handed to a `CompactionStrategy` (ADR-0026 D1).
+#[derive(Debug, Clone, Copy)]
+pub struct CompactionInput<'a> {
+    pub session_id: &'a str,
+    pub previous_summary: Option<&'a str>,
+    pub history_messages: &'a [crate::Message],
+    pub summary_through: usize,
+    pub through: usize,
+    pub prunable_before: usize,
+    pub trigger: crate::CompactionTrigger,
+    pub budget: crate::budget::ContextBudget,
+}
+
+/// Output returned by a `CompactionStrategy`; validated fail-closed by the host before persisting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompactionOutput {
+    pub summary: String,
+    pub template_version: Option<u32>,
+    pub format_compliance: Option<crate::CompactionFormatCompliance>,
+}
+
+/// Replaceable compaction strategy service contract (`agent:compaction-strategy@1`, ADR-0026 D1).
+#[async_trait]
+pub trait CompactionStrategy: Send + Sync {
+    fn id(&self) -> &str;
+    fn version(&self) -> u32;
+    async fn compact(
+        &self,
+        model: &dyn crate::ModelProvider,
+        input: &CompactionInput<'_>,
+        cancel: crate::CancellationToken,
+    ) -> crate::Result<CompactionOutput>;
+}
+
+pub struct ContextSourcesService(pub Arc<ContextSources>);
+pub struct ContextTransformsService(pub Arc<ContextTransforms>);
+pub struct CompactionStrategyService(pub Arc<dyn CompactionStrategy>);
+
+struct StrategyEntry<T> {
+    owner: Option<crate::kernel::Activation>,
+    generation: u64,
+    item: T,
+}
+
+struct SourceCleanup {
+    registry: Weak<ContextSources>,
+    id: String,
+    generation: u64,
+}
+
+impl Drop for SourceCleanup {
+    fn drop(&mut self) {
+        if let Some(registry) = self.registry.upgrade() {
+            let mut entries = registry.lock();
+            if entries
+                .get(&self.id)
+                .is_some_and(|entry| entry.generation == self.generation)
+            {
+                entries.remove(&self.id);
+            }
+        }
+    }
+}
+
+struct TransformCleanup {
+    registry: Weak<ContextTransforms>,
+    id: String,
+    generation: u64,
+}
+
+impl Drop for TransformCleanup {
+    fn drop(&mut self) {
+        if let Some(registry) = self.registry.upgrade() {
+            let mut entries = registry.lock();
+            if entries
+                .get(&self.id)
+                .is_some_and(|entry| entry.generation == self.generation)
+            {
+                entries.remove(&self.id);
+            }
+        }
+    }
+}
+
+fn valid_strategy_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+/// Generation-owned registry for `ContextSource` contributors (ADR-0026 D1).
+#[derive(Default)]
+pub struct ContextSources {
+    entries: Mutex<BTreeMap<String, StrategyEntry<Arc<dyn ContextSource>>>>,
+}
+
+impl ContextSources {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<String, StrategyEntry<Arc<dyn ContextSource>>>> {
+        self.entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Registers a `ContextSource` owned by the current plugin activation generation.
+    pub fn register(
+        self: &Arc<Self>,
+        ctx: &mut crate::kernel::PluginContext,
+        id: String,
+        source: Arc<dyn ContextSource>,
+    ) -> crate::Result<()> {
+        if !valid_strategy_id(&id) {
+            return Err(crate::AgentError::Composition(
+                "invalid context source id".into(),
+            ));
+        }
+        let mut entries = self.lock();
+        if entries.contains_key(&id) {
+            return Err(crate::AgentError::Composition(format!(
+                "context source collision: {id}"
+            )));
+        }
+        entries.insert(
+            id.clone(),
+            StrategyEntry {
+                owner: Some(ctx.activation()),
+                generation: ctx.generation(),
+                item: source,
+            },
+        );
+        drop(entries);
+        ctx.own_resource(SourceCleanup {
+            registry: Arc::downgrade(self),
+            id,
+            generation: ctx.generation(),
+        });
+        Ok(())
+    }
+
+    /// Registers a host-owned `ContextSource` outside plugin activation (for direct composition/tests).
+    pub fn register_host(&self, id: String, source: Arc<dyn ContextSource>) -> crate::Result<()> {
+        if !valid_strategy_id(&id) {
+            return Err(crate::AgentError::Composition(
+                "invalid context source id".into(),
+            ));
+        }
+        let mut entries = self.lock();
+        if entries.contains_key(&id) {
+            return Err(crate::AgentError::Composition(format!(
+                "context source collision: {id}"
+            )));
+        }
+        entries.insert(
+            id,
+            StrategyEntry {
+                owner: None,
+                generation: 0,
+                item: source,
+            },
+        );
+        Ok(())
+    }
+
+    /// Returns all currently active sources in deterministic ID order.
+    pub fn active(&self) -> Vec<(String, Arc<dyn ContextSource>)> {
+        self.lock()
+            .iter()
+            .filter(|(_, entry)| {
+                entry
+                    .owner
+                    .as_ref()
+                    .is_none_or(crate::kernel::Activation::is_active)
+            })
+            .map(|(id, entry)| (id.clone(), entry.item.clone()))
+            .collect()
+    }
+}
+
+/// Generation-owned registry for pre-inference `ContextTransform` pipelines (ADR-0026 D1).
+#[derive(Default)]
+pub struct ContextTransforms {
+    entries: Mutex<BTreeMap<String, StrategyEntry<Arc<dyn ContextTransform>>>>,
+}
+
+impl ContextTransforms {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<String, StrategyEntry<Arc<dyn ContextTransform>>>> {
+        self.entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Registers a `ContextTransform` owned by the current plugin activation generation.
+    pub fn register(
+        self: &Arc<Self>,
+        ctx: &mut crate::kernel::PluginContext,
+        id: String,
+        transform: Arc<dyn ContextTransform>,
+    ) -> crate::Result<()> {
+        if !valid_strategy_id(&id) {
+            return Err(crate::AgentError::Composition(
+                "invalid context transform id".into(),
+            ));
+        }
+        let mut entries = self.lock();
+        if entries.contains_key(&id) {
+            return Err(crate::AgentError::Composition(format!(
+                "context transform collision: {id}"
+            )));
+        }
+        entries.insert(
+            id.clone(),
+            StrategyEntry {
+                owner: Some(ctx.activation()),
+                generation: ctx.generation(),
+                item: transform,
+            },
+        );
+        drop(entries);
+        ctx.own_resource(TransformCleanup {
+            registry: Arc::downgrade(self),
+            id,
+            generation: ctx.generation(),
+        });
+        Ok(())
+    }
+
+    /// Registers a host-owned `ContextTransform` outside plugin activation (for direct composition/tests).
+    pub fn register_host(
+        &self,
+        id: String,
+        transform: Arc<dyn ContextTransform>,
+    ) -> crate::Result<()> {
+        if !valid_strategy_id(&id) {
+            return Err(crate::AgentError::Composition(
+                "invalid context transform id".into(),
+            ));
+        }
+        let mut entries = self.lock();
+        if entries.contains_key(&id) {
+            return Err(crate::AgentError::Composition(format!(
+                "context transform collision: {id}"
+            )));
+        }
+        entries.insert(
+            id,
+            StrategyEntry {
+                owner: None,
+                generation: 0,
+                item: transform,
+            },
+        );
+        Ok(())
+    }
+
+    /// Returns all currently active transforms in deterministic ID order.
+    pub fn active(&self) -> Vec<(String, Arc<dyn ContextTransform>)> {
+        self.lock()
+            .iter()
+            .filter(|(_, entry)| {
+                entry
+                    .owner
+                    .as_ref()
+                    .is_none_or(crate::kernel::Activation::is_active)
+            })
+            .map(|(id, entry)| (id.clone(), entry.item.clone()))
+            .collect()
+    }
+}
+
+/// Validates that every tool call in `messages` has an ordered matching result (ADR-0026 D2).
+pub fn has_valid_tool_call_pairs_in_slice(messages: &[crate::Message]) -> bool {
+    let mut pending = std::collections::BTreeSet::new();
+    for message in messages {
+        match &message.role {
+            crate::Role::Assistant => {
+                if !pending.is_empty() {
+                    return false;
+                }
+                for call in &message.tool_calls {
+                    if call.id.is_empty() || !pending.insert(call.id.as_str()) {
+                        return false;
+                    }
+                }
+            }
+            crate::Role::Tool => {
+                let Some(id) = message.tool_call_id.as_deref() else {
+                    return false;
+                };
+                if !pending.remove(id) {
+                    return false;
+                }
+            }
+            crate::Role::User | crate::Role::System if !pending.is_empty() => return false,
+            crate::Role::User | crate::Role::System => {}
+        }
+    }
+    pending.is_empty()
 }
 
 /// Exclusive upper index in `messages` eligible for deterministic tool-output pruning (ADR-0025 D2).
