@@ -1049,6 +1049,9 @@ pub struct Session {
     /// In-memory indices of `Role::Tool` messages currently projected as deterministic
     /// placeholders (ADR-0025 D2); never persisted, keeps prefix caches byte-stable.
     pub pruned_tool_messages: BTreeSet<usize>,
+    /// In-memory nested instruction documents discovered on tool access during this session
+    /// (ADR-0027 D4); never persisted, isolated per session.
+    pub nested_instructions: Vec<context::InstructionDocument>,
     /// Optional lineage for the active context checkpoint.
     pub context_checkpoint_lineage: Option<ContextCheckpointLineage>,
     /// A persisted unfinished turn is recovered, never automatically replayed.
@@ -1237,6 +1240,7 @@ impl<'de> Deserialize<'de> for Session {
             summary_through,
             context_usage_anchor: None,
             pruned_tool_messages: BTreeSet::new(),
+            nested_instructions: Vec::new(),
             context_checkpoint_lineage,
             interrupted: stored.interrupted,
             turn_seq: stored.turn_seq,
@@ -1347,6 +1351,7 @@ impl Session {
             summary_through,
             context_usage_anchor: None,
             pruned_tool_messages: BTreeSet::new(),
+            nested_instructions: Vec::new(),
             context_checkpoint_lineage,
             interrupted: stored.interrupted,
             turn_seq: stored.turn_seq,
@@ -1676,6 +1681,7 @@ impl Session {
             summary_through: self.summary_through,
             context_usage_anchor: None,
             pruned_tool_messages: BTreeSet::new(),
+            nested_instructions: Vec::new(),
             context_checkpoint_lineage: self.context_checkpoint_lineage.clone(),
             interrupted: self.interrupted,
             turn_seq: self.turn_seq,
@@ -1695,6 +1701,7 @@ impl Session {
             summary_through: 0,
             context_usage_anchor: None,
             pruned_tool_messages: BTreeSet::new(),
+            nested_instructions: Vec::new(),
             context_checkpoint_lineage: None,
             interrupted: false,
             turn_seq: 0,

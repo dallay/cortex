@@ -208,6 +208,7 @@ impl Config {
                 .instructions
                 .max_total_bytes
                 .unwrap_or(huginn_core::context::DEFAULT_INSTRUCTION_BUDGET_BYTES),
+            guards: None,
         }
     }
 

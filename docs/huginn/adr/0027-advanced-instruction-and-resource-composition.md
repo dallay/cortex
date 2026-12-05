@@ -50,7 +50,7 @@ Each `InstructionDocument` carries:
 - `bytes`: UTF-8 byte length
 - `state`: `ContextContributionState::{Included, Excluded(ContextExclusionReason)}`
 
-Each document is recorded as an individual contribution in `ContextReport` under `ContextAuthorityClass::DelegatedTaskInstruction` (never `Role::System`), using `ContextOrigin::{GlobalInstruction, RepositoryInstruction, NestedInstruction}` with its escaped label.
+Each document is recorded as an individual contribution in `ContextReport` under `ContextAuthorityClass::DelegatedGuidance` (never `Role::System`), using `ContextOrigin::{GlobalInstruction, RepositoryInstruction, NestedInstruction}` with its escaped label.
 
 ### 3. Fail-closed security invariants vs budgeted visible omission (D3)
 
@@ -75,7 +75,7 @@ When a tool call executes against a path inside `project_root` below `workspace`
 
 - After the tool executes, the host invokes `InstructionSource::discover_nested(&session.workspace, &target_path)`.
 - Newly discovered `AGENTS.md` documents whose `canonical_key` has not yet been loaded in the current session are recorded as session-scoped nested deltas (deduplicated per canonical path, subject to the same per-file and total instruction budget).
-- On subsequent inferences in the session, nested deltas are projected inside the host-framed lower-authority context envelope (`DelegatedTaskInstruction`), never mutating `Session.messages` or `Role::System`, and are reported individually in `ContextReport`.
+- On subsequent inferences in the session, nested deltas are projected inside the host-framed lower-authority context envelope (`ContextAuthorityClass::DelegatedGuidance`), never mutating `Session.messages` or `Role::System`, and are reported individually in `ContextReport`.
 
 ### 5. Configurable non-protected agent guidance (D5)
 

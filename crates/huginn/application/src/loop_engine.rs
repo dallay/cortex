@@ -409,6 +409,8 @@ struct TurnInput<'a> {
 
 struct PinnedTurnContext {
     instructions: huginn_core::context::ResolvedInstructions,
+    /// Preserves non-empty legacy `InstructionSource::load` text if nested docs are later merged.
+    legacy_prefix: Option<String>,
     skill_catalog: String,
     invoked_skill: Option<Message>,
     custom_sources: Vec<(String, huginn_core::context::ContextFragment)>,
@@ -446,28 +448,70 @@ impl PinnedTurnContext {
     }
 
     /// Merge newly discovered nested `AGENTS.md` documents into the structured instruction set,
-    /// deduplicating by canonical path and re-applying broadest-first budget omission (ADR-0027 D4).
-    fn merge_nested(&mut self, discovered: Vec<huginn_core::context::InstructionDocument>) -> bool {
-        let mut added = false;
-        let mut docs = self.instructions.documents.clone();
+    /// deduplicating by canonical path, enforcing the cumulative 512-file ceiling before mutating
+    /// state, and re-applying broadest-first budget omission (ADR-0027 D3/D4).
+    ///
+    /// Returns the newly added documents (empty when all were already loaded).
+    fn merge_nested(
+        &mut self,
+        discovered: Vec<huginn_core::context::InstructionDocument>,
+    ) -> Result<Vec<huginn_core::context::InstructionDocument>> {
+        let mut unseen_keys = std::collections::HashSet::new();
+        let mut to_add = Vec::new();
         for doc in discovered {
-            if self.loaded_canonical_keys.insert(doc.canonical_key.clone()) {
-                docs.push(doc);
-                added = true;
+            if !self.loaded_canonical_keys.contains(&doc.canonical_key)
+                && unseen_keys.insert(doc.canonical_key.clone())
+            {
+                to_add.push(doc);
             }
         }
-        if added {
-            self.instructions = huginn_core::context::ResolvedInstructions::from_documents(
-                docs,
-                self.instructions.budget_bytes,
-            );
+        if to_add.is_empty() {
+            return Ok(Vec::new());
         }
-        added
+        let cumulative = self
+            .loaded_canonical_keys
+            .len()
+            .saturating_add(to_add.len());
+        if cumulative > huginn_core::context::MAX_INSTRUCTION_FILES {
+            return Err(AgentError::Configuration(format!(
+                "workspace instructions exceed {} files; reduce them before running",
+                huginn_core::context::MAX_INSTRUCTION_FILES
+            )));
+        }
+        let mut docs = self.instructions.documents.clone();
+        for doc in &to_add {
+            self.loaded_canonical_keys.insert(doc.canonical_key.clone());
+            docs.push(doc.clone());
+        }
+        let total_budget = self.instructions.budget_bytes;
+        if let Some(ref prefix) = self.legacy_prefix {
+            let remaining_budget = total_budget.saturating_sub(prefix.len());
+            let mut nested_resolved =
+                huginn_core::context::ResolvedInstructions::from_documents(docs, remaining_budget);
+            let nested_body = nested_resolved
+                .rendered
+                .strip_prefix(huginn_core::context::INSTRUCTION_PREAMBLE)
+                .unwrap_or(&nested_resolved.rendered);
+            let mut combined = String::with_capacity(prefix.len() + nested_body.len() + 1);
+            combined.push_str(prefix);
+            if !prefix.ends_with('\n') && !nested_body.starts_with('\n') {
+                combined.push('\n');
+            }
+            combined.push_str(nested_body);
+            nested_resolved.rendered = combined;
+            nested_resolved.budget_bytes = total_budget;
+            self.instructions = nested_resolved;
+        } else {
+            self.instructions =
+                huginn_core::context::ResolvedInstructions::from_documents(docs, total_budget);
+        }
+        Ok(to_add)
     }
 }
 
 /// Extract candidate filesystem paths from tool call arguments for nested-on-access instruction
-/// discovery (ADR-0027 D4).
+/// discovery (ADR-0027 D4). Preserves original non-empty path strings including valid leading
+/// or trailing filename whitespace.
 fn extract_tool_target_paths(arguments: &serde_json::Value) -> Vec<std::path::PathBuf> {
     let Some(map) = arguments.as_object() else {
         return Vec::new();
@@ -476,9 +520,8 @@ fn extract_tool_target_paths(arguments: &serde_json::Value) -> Vec<std::path::Pa
     let mut paths = Vec::new();
     for key in PATH_KEYS {
         if let Some(value) = map.get(key).and_then(serde_json::Value::as_str) {
-            let trimmed = value.trim();
-            if !trimmed.is_empty() {
-                paths.push(std::path::PathBuf::from(trimmed));
+            if !value.trim().is_empty() {
+                paths.push(std::path::PathBuf::from(value));
             }
         }
     }
@@ -774,6 +817,18 @@ impl<'a> LoopExecution<'a> {
                 repository_state,
             )?);
         } else {
+            if let Some(ref legacy) = pinned.legacy_prefix {
+                contributions.push(Self::text_contribution(
+                    ContextCategory::RepositoryInstructions,
+                    ContextOrigin::RepositoryInstructions,
+                    ContextAuthorityClass::DelegatedGuidance,
+                    legacy,
+                    None,
+                    ContextContributionState::Included {
+                        reason: ContextInclusionReason::AvailableSource,
+                    },
+                )?);
+            }
             for doc in &pinned.instructions.documents {
                 let section = doc.rendered_section();
                 contributions.push(ContextContribution {
@@ -2470,13 +2525,50 @@ impl<'a> LoopExecution<'a> {
                 self.execute_tool(call, session, &scope).await?;
                 let mut nested_added = false;
                 for target_path in target_paths {
+                    // Enforce host tool-hook restrictions before discovering nested instructions.
+                    if let Some(hooks) = &self.config.hooks {
+                        let check_call = huginn_core::ToolCall {
+                            id: String::new(),
+                            name: "read_file".into(),
+                            arguments: serde_json::json!({
+                                "path": target_path.to_string_lossy()
+                            }),
+                        };
+                        if hooks.before(&check_call, &hook_context).await.is_some() {
+                            continue;
+                        }
+                    }
                     let discovered = tokio::select! {
                         biased;
                         _ = scope.cancel.cancelled() => return Err(AgentError::Cancelled),
                         _ = self.lifecycle.cancelled() => return Err(AgentError::Cancelled),
                         result = self.instructions.discover_nested(&session.workspace, &target_path) => result?,
                     };
-                    if pinned.merge_nested(discovered) {
+                    let mut allowed = Vec::with_capacity(discovered.len());
+                    for doc in discovered {
+                        if let Some(hooks) = &self.config.hooks {
+                            let check_resolved = huginn_core::ToolCall {
+                                id: String::new(),
+                                name: "read_file".into(),
+                                arguments: serde_json::json!({ "path": doc.canonical_key }),
+                            };
+                            if hooks.before(&check_resolved, &hook_context).await.is_some() {
+                                continue;
+                            }
+                        }
+                        allowed.push(doc);
+                    }
+                    let added = pinned.merge_nested(allowed)?;
+                    if !added.is_empty() {
+                        for doc in added {
+                            if !session
+                                .nested_instructions
+                                .iter()
+                                .any(|existing| existing.canonical_key == doc.canonical_key)
+                            {
+                                session.nested_instructions.push(doc);
+                            }
+                        }
                         nested_added = true;
                     }
                 }
@@ -2552,6 +2644,10 @@ impl<'a> LoopExecution<'a> {
             _ = self.lifecycle.cancelled() => return Err(AgentError::Cancelled),
             result = self.instructions.load_structured(&session.workspace) => result?,
         };
+        let legacy_prefix = (instructions.is_legacy
+            && instructions.documents.is_empty()
+            && !instructions.rendered.is_empty())
+        .then(|| instructions.rendered.clone());
         let loaded_canonical_keys = instructions
             .documents
             .iter()
@@ -2580,13 +2676,18 @@ impl<'a> LoopExecution<'a> {
                 }
             }
         }
-        let pinned = PinnedTurnContext {
+        let mut pinned = PinnedTurnContext {
             instructions,
+            legacy_prefix,
             skill_catalog: metadata,
             invoked_skill,
             custom_sources,
             loaded_canonical_keys,
         };
+        // Seed with non-persisted nested instructions already discovered earlier in this session.
+        if !session.nested_instructions.is_empty() {
+            pinned.merge_nested(session.nested_instructions.clone())?;
+        }
         self.record(
             session,
             Event::ContextPinned {

@@ -1,4 +1,9 @@
 use crate::tools::resolve_path;
+use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, OpenOptions},
+};
 use huginn_core::{
     context::{
         ContextContributionState, ContextInclusionReason, InstructionDocument, InstructionScope,
@@ -8,7 +13,10 @@ use huginn_core::{
 };
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::ffi::OsStr;
+use std::io::Read as _;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 /// Instruction file discovered in every directory of the project chain.
 const INSTRUCTION_FILE: &str = "AGENTS.md";
@@ -32,13 +40,15 @@ const RULES_DEPTH: usize = 2;
 const GLOBAL_RULES_DIRECTORY: &str = "rules";
 
 /// Configuration for structured multi-layer instruction loading (ADR-0027 D1/D3).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct InstructionLoaderConfig {
     /// Optional user-global instructions directory (e.g., `~/.cortex/huginn`).
     /// When `None`, only workspace/repository instructions are loaded.
     pub global_dir: Option<PathBuf>,
     /// Maximum total bytes across included instruction layers before broadest-first omission.
     pub max_total_bytes: usize,
+    /// Optional host guardrails enforced on requested and resolved instruction paths.
+    pub guards: Option<Arc<huginn_guards::Guardrails>>,
 }
 
 impl Default for InstructionLoaderConfig {
@@ -46,7 +56,15 @@ impl Default for InstructionLoaderConfig {
         Self {
             global_dir: None,
             max_total_bytes: DEFAULT_INSTRUCTION_BUDGET_BYTES,
+            guards: None,
         }
+    }
+}
+
+impl InstructionLoaderConfig {
+    pub fn with_guards(mut self, guards: Arc<huginn_guards::Guardrails>) -> Self {
+        self.guards = Some(guards);
+        self
     }
 }
 
@@ -160,6 +178,7 @@ pub fn load_structured(
                     global_label(&candidate),
                     &mut loaded,
                     "global instruction outside the global instructions directory",
+                    config.guards.as_deref(),
                 )? {
                     documents.push(doc);
                 }
@@ -188,9 +207,10 @@ pub fn load_structured(
             &root,
             &candidate,
             InstructionScope::Repository,
-            label(&candidate),
+            structured_repo_label(&candidate),
             &mut loaded,
             "instruction outside the project",
+            config.guards.as_deref(),
         )? {
             documents.push(doc);
         }
@@ -208,6 +228,16 @@ pub fn load_structured(
 /// Paths outside `workspace` (or equal to `workspace`) return an empty list. Symlink escapes,
 /// non-regular files, invalid UTF-8, or files > 64 KiB fail closed.
 pub fn discover_nested(workspace: &Path, accessed_path: &Path) -> Result<Vec<InstructionDocument>> {
+    discover_nested_with_guards(workspace, accessed_path, None)
+}
+
+/// Same as [`discover_nested`], enforcing host [`huginn_guards::Guardrails`] on both requested
+/// and resolved instruction paths before opening or reading them.
+pub fn discover_nested_with_guards(
+    workspace: &Path,
+    accessed_path: &Path,
+    guards: Option<&huginn_guards::Guardrails>,
+) -> Result<Vec<InstructionDocument>> {
     let workspace = workspace.canonicalize()?;
     let root = project_root(&workspace);
 
@@ -270,6 +300,7 @@ pub fn discover_nested(workspace: &Path, accessed_path: &Path) -> Result<Vec<Ins
                 label(&candidate),
                 &mut loaded,
                 "instruction outside the project",
+                guards,
             )? {
                 documents.push(doc);
             }
@@ -279,6 +310,43 @@ pub fn discover_nested(workspace: &Path, accessed_path: &Path) -> Result<Vec<Ins
     Ok(documents)
 }
 
+fn open_file_in_pinned_root(
+    trust_root: &Path,
+    relative_resolved: &Path,
+) -> std::io::Result<cap_std::fs::File> {
+    let root_dir = Dir::open_ambient_dir(trust_root, ambient_authority())?;
+    let mut dir = root_dir;
+    let mut components = relative_resolved
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => Some(part),
+            _ => None,
+        })
+        .peekable();
+    let mut file_name: Option<&OsStr> = None;
+    while let Some(part) = components.next() {
+        if components.peek().is_some() {
+            dir = dir.open_dir(part)?;
+        } else {
+            file_name = Some(part);
+        }
+    }
+    let name = file_name.ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "instruction path has no file name",
+        )
+    })?;
+    let mut options = OpenOptions::new();
+    options.read(true).follow(FollowSymlinks::No);
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    dir.open_with(name, &options)
+}
+
 fn read_instruction_document(
     trust_root: &Path,
     candidate: &Path,
@@ -286,7 +354,16 @@ fn read_instruction_document(
     doc_label: String,
     loaded: &mut HashSet<PathBuf>,
     escape_message: &str,
+    guards: Option<&huginn_guards::Guardrails>,
 ) -> Result<Option<InstructionDocument>> {
+    if let Some(guards) = guards {
+        if guards
+            .check_path(trust_root, &trust_root.join(candidate))
+            .is_err()
+        {
+            return Ok(None);
+        }
+    }
     let resolved = match resolve_path(trust_root, &candidate.to_string_lossy(), false) {
         Ok(resolved) => resolved,
         Err(AgentError::Tool(_)) => {
@@ -294,10 +371,19 @@ fn read_instruction_document(
         }
         Err(error) => return Err(error),
     };
+    if let Some(guards) = guards {
+        if guards.check_path(trust_root, &resolved).is_err() {
+            return Ok(None);
+        }
+    }
     if !loaded.insert(resolved.clone()) {
         return Ok(None);
     }
-    let metadata = std::fs::metadata(&resolved)?;
+    let rel_resolved = resolved
+        .strip_prefix(trust_root)
+        .map_err(|_| AgentError::Configuration(escape_message.into()))?;
+    let file = open_file_in_pinned_root(trust_root, rel_resolved)?;
+    let metadata = file.metadata()?;
     if !metadata.is_file() {
         return Err(AgentError::Configuration(format!(
             "{} is not a regular file",
@@ -310,7 +396,17 @@ fn read_instruction_document(
             candidate.display()
         )));
     }
-    let content = std::fs::read_to_string(&resolved)?;
+    let mut raw = Vec::new();
+    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut raw)?;
+    if raw.len() as u64 > MAX_FILE_BYTES {
+        return Err(AgentError::Configuration(format!(
+            "{} exceeds 64 KiB",
+            candidate.display()
+        )));
+    }
+    let content = String::from_utf8(raw).map_err(|error| {
+        std::io::Error::new(std::io::ErrorKind::InvalidData, error.utf8_error())
+    })?;
     let bytes = content.len();
     let digest = Sha256::digest(content.as_bytes());
     let mut content_hash = String::with_capacity(7 + digest.len() * 2);
@@ -334,6 +430,14 @@ fn read_instruction_document(
         bytes,
         state: ContextContributionState::Included { reason },
     }))
+}
+
+fn structured_repo_label(candidate: &Path) -> String {
+    if candidate.file_name() == Some(OsStr::new(INSTRUCTION_FILE)) {
+        label(candidate)
+    } else {
+        escape_label(&candidate.display().to_string())
+    }
 }
 
 fn global_label(candidate: &Path) -> String {
@@ -402,7 +506,7 @@ fn rules_files_under(root: &Path, base: &Path) -> Result<Vec<PathBuf>> {
                 if depth < RULES_DEPTH {
                     pending.push((path, depth + 1));
                 }
-            } else if file_type.is_file()
+            } else if (file_type.is_file() || file_type.is_symlink())
                 && depth < RULES_DEPTH
                 && path
                     .extension()
@@ -534,9 +638,12 @@ impl huginn_core::InstructionSource for ConfiguredFilesystemInstructions {
     ) -> Result<Vec<InstructionDocument>> {
         let workspace = workspace.to_path_buf();
         let accessed_path = accessed_path.to_path_buf();
-        tokio::task::spawn_blocking(move || discover_nested(&workspace, &accessed_path))
-            .await
-            .map_err(|_| AgentError::Configuration("nested instruction discovery failed".into()))?
+        let guards = self.config.guards.clone();
+        tokio::task::spawn_blocking(move || {
+            discover_nested_with_guards(&workspace, &accessed_path, guards.as_deref())
+        })
+        .await
+        .map_err(|_| AgentError::Configuration("nested instruction discovery failed".into()))?
     }
 }
 
@@ -720,6 +827,7 @@ mod regression_tests {
             &InstructionLoaderConfig {
                 global_dir: Some(global.path().to_path_buf()),
                 max_total_bytes: DEFAULT_INSTRUCTION_BUDGET_BYTES,
+                guards: None,
             },
         )
         .unwrap();
@@ -762,6 +870,7 @@ mod regression_tests {
             &InstructionLoaderConfig {
                 global_dir: Some(global.path().to_path_buf()),
                 max_total_bytes: INSTRUCTION_PREAMBLE.len() + 720,
+                guards: None,
             },
         )
         .unwrap();
@@ -800,6 +909,7 @@ mod regression_tests {
             &InstructionLoaderConfig {
                 global_dir: Some(global.path().to_path_buf()),
                 max_total_bytes: DEFAULT_INSTRUCTION_BUDGET_BYTES,
+                guards: None,
             },
         )
         .unwrap_err();
@@ -854,5 +964,78 @@ mod regression_tests {
 
         let err = discover_nested(root.path(), &root.path().join("sub/file.rs")).unwrap_err();
         assert!(err.to_string().contains("outside the project"));
+    }
+
+    #[test]
+    fn structured_loader_gives_distinct_repo_relative_labels_to_rules_and_keeps_contiguous_suffix()
+    {
+        let global = tempfile::tempdir().unwrap();
+        // Small global file (20 bytes) — must STILL be omitted when the larger repo root fails budget.
+        std::fs::write(global.path().join("AGENTS.md"), "tiny global").unwrap();
+
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join(".git")).unwrap();
+        std::fs::write(root.path().join("AGENTS.md"), "R".repeat(500)).unwrap();
+        std::fs::create_dir_all(root.path().join(".agents/rules")).unwrap();
+        std::fs::write(root.path().join(".agents/rules/a.md"), "rule a").unwrap();
+        std::fs::write(root.path().join(".agents/rules/b.md"), "rule b").unwrap();
+
+        let resolved = load_structured(
+            root.path(),
+            &InstructionLoaderConfig {
+                global_dir: Some(global.path().to_path_buf()),
+                // Fits preamble + a.md + b.md, but NOT the 500-byte root AGENTS.md.
+                max_total_bytes: INSTRUCTION_PREAMBLE.len() + 200,
+                guards: None,
+            },
+        )
+        .unwrap();
+
+        let rule_labels: Vec<&str> = resolved
+            .included_documents()
+            .map(|d| d.label.as_str())
+            .collect();
+        assert_eq!(
+            rule_labels,
+            vec![".agents/rules/a.md", ".agents/rules/b.md"]
+        );
+
+        // Both global (even though tiny!) and root must be omitted as a contiguous broadest prefix.
+        let omitted_labels: Vec<&str> = resolved
+            .omitted_documents()
+            .map(|d| d.label.as_str())
+            .collect();
+        assert_eq!(omitted_labels, vec!["global", "the project root"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn structured_loader_follows_in_root_global_rule_symlinks_and_deduplicates() {
+        let global = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(global.path().join("rules")).unwrap();
+        std::fs::write(global.path().join("shared.md"), "shared global rule").unwrap();
+        std::os::unix::fs::symlink(
+            global.path().join("shared.md"),
+            global.path().join("rules/01-alias.md"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(
+            global.path().join("shared.md"),
+            global.path().join("rules/02-dup.md"),
+        )
+        .unwrap();
+
+        let workspace = tempfile::tempdir().unwrap();
+        let resolved = load_structured(
+            workspace.path(),
+            &InstructionLoaderConfig {
+                global_dir: Some(global.path().to_path_buf()),
+                max_total_bytes: DEFAULT_INSTRUCTION_BUDGET_BYTES,
+                guards: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(resolved.documents.len(), 1);
+        assert_eq!(resolved.documents[0].content, "shared global rule");
     }
 }

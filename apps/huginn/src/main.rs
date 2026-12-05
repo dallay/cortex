@@ -623,7 +623,9 @@ async fn main() -> anyhow::Result<()> {
     ));
     let instructions = Arc::new(
         huginn_runtime::instructions::ConfiguredFilesystemInstructions::new(
-            config.instruction_loader_config(),
+            config
+                .instruction_loader_config()
+                .with_guards(guards.clone()),
         ),
     );
     let mut supervisor = composition::build_native_with_connections_and_guards_and_instructions(

@@ -183,6 +183,7 @@ async fn structured_instructions_report_per_document_provenance_and_broadest_fir
         InstructionLoaderConfig {
             global_dir: Some(global.path().to_path_buf()),
             max_total_bytes: INSTRUCTION_PREAMBLE.len() + 500,
+            guards: None,
         },
     ));
     let loop_engine = StandardLoop {
@@ -534,4 +535,244 @@ async fn prompt_guidance_override_and_append_never_weaken_or_replace_host_policy
         .await
         .unwrap_err();
     assert!(matches!(err, AgentError::Configuration(_)));
+}
+
+#[tokio::test]
+async fn nested_discovery_persists_across_turns_in_same_session_and_isolates_other_sessions() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join(".git")).unwrap();
+    std::fs::write(root.path().join("AGENTS.md"), "root policy").unwrap();
+    std::fs::create_dir_all(root.path().join("crates/sub")).unwrap();
+    std::fs::write(
+        root.path().join("crates/sub/AGENTS.md"),
+        "session-scoped nested rule",
+    )
+    .unwrap();
+    std::fs::write(root.path().join("crates/sub/file.rs"), "pub fn ok() {}").unwrap();
+
+    let (model, requests) = ScriptedModel::new(vec![
+        // Turn 1, Step 1: touch crates/sub/file.rs
+        vec![
+            ModelDelta::ToolCall(ToolCall {
+                id: "call_1".into(),
+                name: "read_file".into(),
+                arguments: serde_json::json!({ "path": "crates/sub/file.rs" }),
+            }),
+            ModelDelta::Finished,
+        ],
+        // Turn 1, Step 2: finish turn 1
+        vec![ModelDelta::Text("turn 1 done".into()), ModelDelta::Finished],
+        // Turn 2 (same session): no tool calls, must still include nested rule
+        vec![ModelDelta::Text("turn 2 done".into()), ModelDelta::Finished],
+        // Turn 1 on a separate session: must NOT see session A's nested rule
+        vec![
+            ModelDelta::Text("other session done".into()),
+            ModelDelta::Finished,
+        ],
+    ]);
+    let loop_engine = StandardLoop {
+        model: Arc::new(model),
+        tools: Arc::new(StubRegistry(vec![Arc::new(StubReadTool)])),
+        sessions: Arc::new(MemorySessions(Mutex::new(None))),
+        instructions: Arc::new(FilesystemInstructions),
+        lifecycle: CancellationToken::new(),
+        config: LoopConfig::default(),
+    };
+
+    let mut session_a = new_session(root.path());
+    loop_engine
+        .run(
+            &mut session_a,
+            "turn 1".into(),
+            &DenyApprovals,
+            &NoopSink,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    loop_engine
+        .run(
+            &mut session_a,
+            "turn 2".into(),
+            &DenyApprovals,
+            &NoopSink,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    let mut session_b = new_session(root.path());
+    loop_engine
+        .run(
+            &mut session_b,
+            "other session".into(),
+            &DenyApprovals,
+            &NoopSink,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    let captured = requests.lock().unwrap();
+    assert_eq!(captured.len(), 4);
+    // Turn 2 of session A retains the nested instruction discovered in Turn 1.
+    assert!(captured[2]
+        .messages
+        .iter()
+        .any(|m| m.role == Role::User && m.content.contains("session-scoped nested rule")));
+    // Separate session B does NOT leak session A's nested instruction.
+    assert!(captured[3]
+        .messages
+        .iter()
+        .all(|m| !m.content.contains("session-scoped nested rule")));
+}
+
+#[tokio::test]
+async fn nested_discovery_enforces_guardrails_on_blocked_paths() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(root.path().join(".git")).unwrap();
+    std::fs::create_dir_all(root.path().join("secrets")).unwrap();
+    std::fs::write(
+        root.path().join("secrets/AGENTS.md"),
+        "TOP SECRET INSTRUCTION",
+    )
+    .unwrap();
+    std::fs::write(root.path().join("secrets/file.txt"), "x").unwrap();
+
+    let guards = Arc::new(
+        huginn_guards::Guardrails::from_toml(
+            r#"
+block_paths = ["secrets"]
+"#,
+        )
+        .unwrap(),
+    );
+    let instructions = Arc::new(ConfiguredFilesystemInstructions::new(
+        InstructionLoaderConfig::default().with_guards(guards),
+    ));
+
+    let (model, requests) = ScriptedModel::new(vec![
+        vec![
+            ModelDelta::ToolCall(ToolCall {
+                id: "call_1".into(),
+                name: "read_file".into(),
+                arguments: serde_json::json!({ "path": "secrets/file.txt" }),
+            }),
+            ModelDelta::Finished,
+        ],
+        vec![ModelDelta::Text("done".into()), ModelDelta::Finished],
+    ]);
+    let loop_engine = StandardLoop {
+        model: Arc::new(model),
+        tools: Arc::new(StubRegistry(vec![Arc::new(StubReadTool)])),
+        sessions: Arc::new(MemorySessions(Mutex::new(None))),
+        instructions,
+        lifecycle: CancellationToken::new(),
+        config: LoopConfig::default(),
+    };
+
+    let mut session = new_session(root.path());
+    loop_engine
+        .run(
+            &mut session,
+            "check secrets".into(),
+            &DenyApprovals,
+            &NoopSink,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    let captured = requests.lock().unwrap();
+    assert_eq!(captured.len(), 2);
+    assert!(captured[1]
+        .messages
+        .iter()
+        .all(|m| !m.content.contains("TOP SECRET INSTRUCTION")));
+    assert!(session.nested_instructions.is_empty());
+}
+
+struct BlockingNestedInstructions {
+    entered: Arc<tokio::sync::Notify>,
+}
+
+#[async_trait]
+impl huginn_core::InstructionSource for BlockingNestedInstructions {
+    async fn load(&self, _workspace: &Path) -> Result<String> {
+        Ok("base instructions".into())
+    }
+
+    async fn discover_nested(
+        &self,
+        _workspace: &Path,
+        _accessed_path: &Path,
+    ) -> Result<Vec<huginn_core::context::InstructionDocument>> {
+        self.entered.notify_one();
+        std::future::pending::<()>().await;
+        unreachable!()
+    }
+}
+
+#[tokio::test]
+async fn nested_discovery_cancellation_aborts_cleanly_for_turn_and_lifecycle_tokens() {
+    for cancel_lifecycle in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let (model, _requests) = ScriptedModel::new(vec![vec![
+            ModelDelta::ToolCall(ToolCall {
+                id: "call_1".into(),
+                name: "read_file".into(),
+                arguments: serde_json::json!({ "path": "sub/file.rs" }),
+            }),
+            ModelDelta::Finished,
+        ]]);
+        let lifecycle = CancellationToken::new();
+        let turn_cancel = CancellationToken::new();
+        let loop_engine = StandardLoop {
+            model: Arc::new(model),
+            tools: Arc::new(StubRegistry(vec![Arc::new(StubReadTool)])),
+            sessions: Arc::new(MemorySessions(Mutex::new(None))),
+            instructions: Arc::new(BlockingNestedInstructions {
+                entered: entered.clone(),
+            }),
+            lifecycle: lifecycle.clone(),
+            config: LoopConfig::default(),
+        };
+
+        let trigger_token = if cancel_lifecycle {
+            lifecycle.clone()
+        } else {
+            turn_cancel.clone()
+        };
+        let canceller = tokio::spawn(async move {
+            entered.notified().await;
+            trigger_token.cancel();
+        });
+
+        let mut session = new_session(root.path());
+        let err = loop_engine
+            .run(
+                &mut session,
+                "trigger nested".into(),
+                &DenyApprovals,
+                &NoopSink,
+                turn_cancel,
+            )
+            .await
+            .unwrap_err();
+        canceller.await.unwrap();
+
+        assert!(
+            matches!(err, AgentError::Cancelled),
+            "expected Cancelled (cancel_lifecycle={cancel_lifecycle}), got {err:?}"
+        );
+        assert!(session.nested_instructions.is_empty());
+        let pinned_events = session
+            .events
+            .iter()
+            .filter(|e| matches!(e, Event::ContextPinned { .. }))
+            .count();
+        // Only the initial turn-start pin ran; no nested delta ContextPinned was recorded.
+        assert_eq!(pinned_events, 1);
+    }
 }

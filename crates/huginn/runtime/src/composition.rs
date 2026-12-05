@@ -95,6 +95,9 @@ pub async fn build_native_with_connections_and_guards(
     timeout_secs: u64,
     guards: Arc<huginn_guards::Guardrails>,
 ) -> Result<Supervisor> {
+    let instructions = Arc::new(crate::instructions::ConfiguredFilesystemInstructions::new(
+        crate::instructions::InstructionLoaderConfig::default().with_guards(guards.clone()),
+    ));
     build_native_with_connections_and_guards_and_instructions(
         model,
         access,
@@ -103,7 +106,7 @@ pub async fn build_native_with_connections_and_guards(
         config,
         timeout_secs,
         guards,
-        Arc::new(crate::instructions::FilesystemInstructions),
+        instructions,
     )
     .await
 }
