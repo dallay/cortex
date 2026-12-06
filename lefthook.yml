@@ -49,6 +49,18 @@ pre-commit:
       glob: "{Cargo.toml,crates/**/Cargo.toml,apps/**/Cargo.toml}"
       run: python3 .github/scripts/check-workspace-deps.py
 
+    # Convention: .agents/AGENTS.md · rules: cooldown-alignment,
+    # unsafe-code-deny, clippy-deny-warnings, managed-symlinks,
+    # makefile-targets. Whole-tree read; the glob only decides when it runs.
+    repo-invariants:
+      glob: "{Cargo.toml,crates/**/Cargo.toml,apps/**/Cargo.toml,.cargo/config.toml,renovate.json,justfile,Makefile,.agents/agentsync.toml,.github/workflows/*.yml,AGENTS.md,CLAUDE.md,GEMINI.md}"
+      run: python3 .github/scripts/check-repo-invariants.py
+
+    # Convention: .agents/contexts/rook.md · rule: rook-architecture.
+    rook-architecture:
+      glob: "{Cargo.toml,crates/**/Cargo.toml,apps/**/Cargo.toml}"
+      run: python3 .github/scripts/check-rook-architecture.py
+
 pre-push:
   parallel: false
   commands:

@@ -234,6 +234,10 @@ jobs:
         run: python3 .github/scripts/check-huginn-architecture.py
       - name: Enforce workspace dependency inheritance
         run: python3 .github/scripts/check-workspace-deps.py
+      - name: Enforce repository invariants
+        run: python3 .github/scripts/check-repo-invariants.py
+      - name: Enforce Rook architecture boundaries
+        run: python3 .github/scripts/check-rook-architecture.py
       - name: Check workspace
         run: cargo check --workspace
 

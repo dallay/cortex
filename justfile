@@ -564,6 +564,8 @@ ci-clippy: (_ci-header "clippy...")
 ci-check: (_ci-header "cargo check...")
     @python3 .github/scripts/check-huginn-architecture.py
     @python3 .github/scripts/check-workspace-deps.py
+    @python3 .github/scripts/check-repo-invariants.py
+    @python3 .github/scripts/check-rook-architecture.py
     @cargo check --workspace
 
 # Run all Rust workspace tests

@@ -16,6 +16,7 @@ All paths below are relative to the repository root.
 - Dependencies point inward: the domain must not depend on axum, reqwest or
   SQLite; use cases must not depend on transport details. Reuse `ProviderPort`,
   `RouterPort`, `CachePort`, `AuditPort` and established repository ports.
+  Enforced by: `check-rook-architecture.py` · `rook-architecture` (crate dependency edges only: axum, reqwest, SQLite and transport crates; other transport coupling is reviewed).
 - Keep `shared-kernel`, `test-support` and generic utilities product-neutral.
 - Consult `docs/rook/architecture.md` and relevant ADRs in `docs/rook/adr/`.
   For affected contracts, read `docs/rook/api.md`, `docs/rook/configuration.md`
