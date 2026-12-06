@@ -18,7 +18,18 @@
 		"rules": {
 			"preset": "recommended",
 			"style": {
-				"useVueMultiWordComponentNames": "off"
+				"useVueMultiWordComponentNames": "off",
+				"noRestrictedImports": {
+					"level": "error",
+					"options": {
+						"patterns": [
+							{
+								"group": ["../*", "../**"],
+								"message": "Use the @/ alias from the tsconfig paths (for example @/lib/api) instead of a parent-relative import. Convention: .agents/contexts/dashboard.md"
+							}
+						]
+					}
+				}
 			}
 		}
 	},

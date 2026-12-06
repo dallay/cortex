@@ -7,33 +7,33 @@ const routes: RouteRecordRaw[] = [
 	{
 		path: "/login",
 		name: "Login",
-		component: () => import("../views/LoginView.vue"),
+		component: () => import("@/views/LoginView.vue"),
 		meta: { guestOnly: true },
 	},
 	{
 		path: "/",
-		component: () => import("../views/sidebar/index.vue"),
+		component: () => import("@/views/sidebar/index.vue"),
 		meta: { requiresAuth: true },
 		children: [
 			{
 				path: "",
 				name: "Home",
-				component: () => import("../views/HomeView.vue"),
+				component: () => import("@/views/HomeView.vue"),
 			},
 			{
 				path: "endpoints",
 				name: "Endpoints",
-				component: () => import("../views/EndpointsView.vue"),
+				component: () => import("@/views/EndpointsView.vue"),
 			},
 			{
 				path: "api-keys",
 				name: "API Keys",
-				component: () => import("../views/ApiKeysView.vue"),
+				component: () => import("@/views/ApiKeysView.vue"),
 			},
 			{
 				path: "api-keys/new",
 				name: "API Keys Create",
-				component: () => import("../views/ApiKeysView.vue"),
+				component: () => import("@/views/ApiKeysView.vue"),
 			},
 			{
 				// Provider section — nested so `route.matched.length === 3` on
@@ -45,13 +45,13 @@ const routes: RouteRecordRaw[] = [
 					{
 						path: "",
 						name: "Providers",
-						component: () => import("../views/ProvidersView.vue"),
+						component: () => import("@/views/ProvidersView.vue"),
 						meta: { title: "providers.catalog.title" },
 					},
 					{
 						path: ":providerKind",
 						name: "Provider Details",
-						component: () => import("../views/ProviderDetailsView.vue"),
+						component: () => import("@/views/ProviderDetailsView.vue"),
 						meta: {
 							title: "providers.details.title",
 							// 3-level breadcrumb opt-in. The sidebar reads this and
@@ -76,7 +76,7 @@ const routes: RouteRecordRaw[] = [
 					{
 						path: "quota",
 						name: "Providers Quota",
-						component: () => import("../views/ProvidersQuotaView.vue"),
+						component: () => import("@/views/ProvidersQuotaView.vue"),
 						meta: { title: "providers.quota.title" },
 					},
 				],
@@ -84,42 +84,42 @@ const routes: RouteRecordRaw[] = [
 			{
 				path: "combos",
 				name: "Combos",
-				component: () => import("../views/CombosView.vue"),
+				component: () => import("@/views/CombosView.vue"),
 			},
 			{
 				path: "model-aliases",
 				name: "Model Aliases",
-				component: () => import("../views/ModelAliasesView.vue"),
+				component: () => import("@/views/ModelAliasesView.vue"),
 			},
 			{
 				path: "usage",
 				name: "Usage",
-				component: () => import("../views/UsageView.vue"),
+				component: () => import("@/views/UsageView.vue"),
 			},
 			{
 				path: "rate-limits",
 				name: "Rate Limits",
-				component: () => import("../views/RateLimitsView.vue"),
+				component: () => import("@/views/RateLimitsView.vue"),
 			},
 			{
 				path: "cache",
 				name: "Cache",
-				component: () => import("../views/CacheView.vue"),
+				component: () => import("@/views/CacheView.vue"),
 			},
 			{
 				path: "resilience",
 				name: "Resilience",
-				component: () => import("../views/ResilienceView.vue"),
+				component: () => import("@/views/ResilienceView.vue"),
 			},
 			{
 				path: "telemetry",
 				name: "Telemetry",
-				component: () => import("../views/TelemetryView.vue"),
+				component: () => import("@/views/TelemetryView.vue"),
 			},
 			{
 				path: "settings",
 				name: "Settings",
-				component: () => import("../views/SettingsView.vue"),
+				component: () => import("@/views/SettingsView.vue"),
 			},
 		],
 	},
