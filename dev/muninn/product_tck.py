@@ -73,6 +73,8 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--profile', action='append', choices=PROFILES, metavar='PROFILE',
                         help='Ejecuta solo el perfil indicado; se puede repetir')
+    parser.add_argument('--preserve-conversation-owner', action='store_true',
+                        help='Use an explicit decoder for the user_id the pinned adapter discards')
     args = parser.parse_args()
     try:
         profiles = select_profiles(args.profile, PROFILES)
@@ -85,19 +87,10 @@ def main():
     with tempfile.TemporaryDirectory() as directory, ProductFixture(args.binary) as fixture:
         suite = Path(directory) / 'suite'
         hashes = prepare_suite(args.sources, suite)
-        (suite / 'v1/conftest.py').write_text('''import pytest_asyncio
-from tck.adapters.http_bridge import HTTPBridgeAdapter
-@pytest_asyncio.fixture
-async def adapter():
-    adapter = HTTPBridgeAdapter(base_url=URL)
-    await adapter.setup()
-    await adapter.clear_all_data()
-    try:
-        yield adapter
-    finally:
-        await adapter.clear_all_data()
-        await adapter.teardown()
-'''.replace('URL', repr(fixture.url)))
+        (suite / 'v1/conftest.py').write_text(
+            (base / 'product_tck_conftest.py').read_text(encoding='utf-8'),
+            encoding='utf-8',
+        )
         inventory = args.output.resolve() / 'collection.json'
         (suite / 'inventory_plugin.py').write_text('''import json
 from pathlib import Path
@@ -107,8 +100,16 @@ def pytest_collection_modifyitems(items):
     Path(OUTPUT).write_text(json.dumps([{'nodeid': i.nodeid, 'markers': sorted({m.name for m in i.iter_markers()})} for i in items], indent=2))
 '''.replace('OUTPUT', repr(str(inventory))))
         import os
-        env = {**os.environ, 'PYTHONPATH': str(args.sources.resolve()) + ':' + str(suite),
-               'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1', 'PYTHONDONTWRITEBYTECODE': '1'}
+        env = {**os.environ, 'PYTHONPATH': os.pathsep.join(map(str, (args.sources.resolve(), suite, base))),
+               'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1', 'PYTHONDONTWRITEBYTECODE': '1',
+               'MUNINN_TCK_BRIDGE_URL': fixture.url,
+               'MUNINN_TCK_BINARY': str(fixture.binary),
+               'MUNINN_TCK_FIXTURE_URI': fixture.uri,
+               'MUNINN_TCK_FIXTURE_PASSWORD': fixture.password,
+               'MUNINN_TCK_OWNER_TOKEN': fixture.owner_token,
+               'MUNINN_TCK_ADMIN_TOKEN': fixture.admin_token,
+               'MUNINN_TCK_PRESERVE_CONVERSATION_OWNER':
+                   '1' if args.preserve_conversation_owner else '0'}
         env.pop('PYTEST_ADDOPTS', None)
         env.pop('PYTEST_PLUGINS', None)
         command = [sys.executable, '-m', 'pytest', '-c', str(base / 'tck-pytest.ini'),
@@ -144,7 +145,11 @@ def pytest_collection_modifyitems(items):
                                 'receipt': receipt}
         summary = {'commit': lock['commit'], 'historical_commit': lock['historical_commit'],
                    'binary_sha256': fixture.binary_sha256, 'neo4j_image_id': fixture.image,
-                   'provider': 'hash', 'inference': False, 'official_test_hashes': hashes,
+                   'provider': 'hash', 'inference': False,
+                   'bridge_owner_mode': 'authenticated_manifest_fixture_owners',
+                   'conversation_decoder': ('preserve_wire_owner'
+                                            if args.preserve_conversation_owner else 'pinned'),
+                   'official_test_hashes': hashes,
                    'collected': len(items), 'bronze': sum('bronze' in i['markers'] for i in items),
                    'silver': sum('silver' in i['markers'] for i in items), 'profiles': results}
         (args.output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
