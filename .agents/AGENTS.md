@@ -42,8 +42,10 @@ Hexagonal architecture is a dependency and responsibility model, not a requireme
 - Apply least privilege, secure defaults, explicit permission boundaries, and defense in depth.
 - Never hardcode, expose, or log credentials, tokens, secrets, or sensitive payloads.
 - Preserve workspace `unsafe_code = "deny"` and clippy with `-D warnings`. Do not weaken them to make a change compile.
+  Enforced by: `check-repo-invariants.py` · `unsafe-code-deny`, `clippy-deny-warnings` (the workspace lints table, member inheritance, the justfile recipes and the workflow clippy steps).
 - Preserve the blocking CI security gates: gitleaks (`.gitleaks.toml`), semgrep ERROR findings for Rust, Dockerfiles and GitHub Actions, trivy, and cargo audit. `just ci-audit` executes `cargo audit` as a blocking gate: if the audit fails, CI fails. It does not replace other security controls.
 - Resolve Rust dependencies through the Cargo publish-age cooldown configured in `.cargo/config.toml`. Keep that window aligned with the Renovate `minimumReleaseAge`, and review dependency updates as before: a cooldown reduces supply-chain risk but does not replace review.
+  Enforced by: `check-repo-invariants.py` · `cooldown-alignment` (the global window only; Renovate package overrides are not checked).
 - Fail securely on authorization and integrity violations. Do not silently bypass security controls to maintain availability.
 - Protect against injection, path traversal, unauthorized execution, sensitive data disclosure, and resource exhaustion where applicable.
 - Evaluate the security impact of new dependencies, external integrations, and changes to execution permissions.
@@ -83,12 +85,14 @@ Product-specific design systems, component conventions, and interaction contract
 ## Source of truth
 
 - Edit `.agents/AGENTS.md`; root-level instructions and agent-specific destinations are managed through `.agents/agentsync.toml`. Do not replace managed symlinks with standalone copies.
+  Enforced by: `check-repo-invariants.py` · `managed-symlinks` (only destinations declared `type = "symlink"`; AgentSync module maps are reviewed).
 - Keep global principles here and product-specific rules in `.agents/contexts/`. See `.agents/contexts/README.md` for scope and synchronization checks. After editing canonical instructions or mappings, run `pnpm agents:sync`; avoid duplicated or conflicting instructions.
 - Derive versions from `rust-toolchain.toml`, manifests, and CI. Do not duplicate versions or package inventories.
   **Why**: one table decides each version. Repeating a version in a member manifest already produced two resolved versions of `sha2` in `Cargo.lock` (`0.10.9` from the workspace table, `0.11.1` from the Rook crates).
   Enforced by: `check-workspace-deps.py` · `workspace-deps` (only in workspace member manifests: a dependency declared in `[workspace.dependencies]` is inherited with `workspace = true`).
 - Consult `Cargo.toml`, root `package.json`, and CI for workspace boundaries. Preserve the single Cargo workspace and root `pnpm-lock.yaml`; CI rejects `pnpm-lock.yaml` or `pnpm-workspace.yaml` inside the dashboard. Use pnpm exclusively.
 - `justfile` is the canonical task runner. A tracked `Makefile` mirrors the public recipes as an optional alternative and runs tools directly without invoking `just`; `docs/development.md` owns the details.
+  Enforced by: `check-repo-invariants.py` · `makefile-targets` (only: every Makefile target has a justfile recipe and the Makefile never invokes `just`; the reverse direction is not enforced).
 - MCP definitions and synchronization destinations belong in `.agents/agentsync.toml`, not this document.
 
 ## Documentation on demand
