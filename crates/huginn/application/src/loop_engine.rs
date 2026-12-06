@@ -17,7 +17,12 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
+    time::{Duration, Instant},
 };
+
+/// Observes the duration of a successfully completed compaction operation.
+pub type CompactionDurationObserver =
+    dyn Fn(huginn_core::CompactionTrigger, Duration) + Send + Sync;
 
 #[derive(Clone)]
 pub struct LoopConfig {
@@ -30,6 +35,8 @@ pub struct LoopConfig {
     pub steering: Option<Arc<huginn_core::SteeringQueue>>,
     /// Ephemeral host-side observer; reports never enter provider requests or session history.
     pub context_report_observer: Option<Arc<dyn ContextReportObserver>>,
+    /// Ephemeral observer for successful compaction operation durations.
+    pub compaction_duration_observer: Option<Arc<CompactionDurationObserver>>,
     /// Tokens the whole turn may spend, summed from provider usage reports. `None`
     /// leaves the turn unbounded, which is the historical behavior.
     pub max_turn_tokens: Option<u64>,
@@ -60,6 +67,7 @@ impl Default for LoopConfig {
             inference_hooks: None,
             steering: None,
             context_report_observer: None,
+            compaction_duration_observer: None,
             max_turn_tokens: None,
             max_model_retries: 0,
             max_iterations: 20,
@@ -1217,6 +1225,16 @@ impl<'a> LoopExecution<'a> {
         }
     }
 
+    fn observe_compaction_duration(
+        &self,
+        trigger: huginn_core::CompactionTrigger,
+        duration: Duration,
+    ) {
+        if let Some(observer) = &self.config.compaction_duration_observer {
+            observer(trigger, duration);
+        }
+    }
+
     fn active_compaction_strategy_identity(&self) -> huginn_core::context::StrategyIdentity {
         match &self.config.compaction_strategy {
             Some(strategy) => {
@@ -1734,6 +1752,7 @@ impl<'a> LoopExecution<'a> {
         step: StepId,
         mut spent: Option<&mut u64>,
     ) -> Result<()> {
+        let compaction_started = Instant::now();
         let budget = self.context_budget(model)?;
         // ADR-0026 D1/D2: delegate to a custom CompactionStrategy when substituted,
         // while keeping host validation, canonical digest, and atomic checkpoint persistence.
@@ -1818,13 +1837,14 @@ impl<'a> LoopExecution<'a> {
             session.context_checkpoint_lineage = Some(lineage);
             session.events.push(event.clone());
             sink.emit(event);
+            self.observe_compaction_duration(trigger, compaction_started.elapsed());
             return Ok(());
         }
         let initial_from = session.summary_through;
         let (summary_request, input, summary_budget, summary_tokens, fits_single_round) =
             self.build_summary_request(session, through, prunable_before, budget)?;
         if fits_single_round {
-            return self
+            let result = self
                 .summarize_single_round(
                     model,
                     session,
@@ -1841,6 +1861,10 @@ impl<'a> LoopExecution<'a> {
                     spent,
                 )
                 .await;
+            if result.is_ok() {
+                self.observe_compaction_duration(trigger, compaction_started.elapsed());
+            }
+            return result;
         }
 
         // ADR-0025 D4: bounded multi-round chunking along complete_turn_ends.
@@ -1953,6 +1977,7 @@ impl<'a> LoopExecution<'a> {
                 session.summary_through, session.summary_through
             )));
         }
+        self.observe_compaction_duration(trigger, compaction_started.elapsed());
         Ok(())
     }
 

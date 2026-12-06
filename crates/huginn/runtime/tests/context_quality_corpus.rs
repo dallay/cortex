@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use cap_std::{ambient_authority, fs::Dir};
 use futures::{stream, Stream};
 use huginn_application::{
-    loop_engine::{LoopConfig, StandardLoop},
+    loop_engine::{CompactionDurationObserver, LoopConfig, StandardLoop},
     model_limits::{ModelLimitOverride, ModelLimitsPolicy},
 };
 use huginn_core::{
@@ -39,10 +39,11 @@ use std::{
     path::Path,
     pin::Pin,
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 const SCENARIOS_JSON: &str = include_str!("fixtures/context_corpus_scenarios.json");
+const MAX_LIVE_COMPACTION_TURNS: usize = 8;
 
 #[derive(Debug, Clone, Deserialize)]
 struct ScenarioManifest {
@@ -370,6 +371,30 @@ impl ContextReportObserver for CaptureReports {
 }
 
 #[derive(Default)]
+struct CaptureCompactionDurations(Mutex<Vec<Duration>>);
+
+impl CaptureCompactionDurations {
+    fn observer(self: &Arc<Self>) -> Arc<CompactionDurationObserver> {
+        let durations = Arc::clone(self);
+        Arc::new(move |_, duration| durations.0.lock().unwrap().push(duration))
+    }
+
+    fn total_millis(&self) -> Option<u64> {
+        let durations = self.0.lock().unwrap();
+        if durations.is_empty() {
+            return None;
+        }
+        let total = durations
+            .iter()
+            .copied()
+            .fold(Duration::ZERO, |total, duration| {
+                total.saturating_add(duration)
+            });
+        Some(total.as_millis().min(u128::from(u64::MAX)) as u64)
+    }
+}
+
+#[derive(Default)]
 struct CaptureEvents(Mutex<Vec<Event>>);
 
 impl EventSink for CaptureEvents {
@@ -682,6 +707,7 @@ async fn run_scenario_2_compaction(spec: &ScenarioSpec) -> ScenarioMetrics {
         ]),
     ]);
     let reports = Arc::new(CaptureReports::default());
+    let compaction_durations = Arc::new(CaptureCompactionDurations::default());
     let events = CaptureEvents::default();
     let loop_engine = StandardLoop {
         model: Arc::new(model),
@@ -691,6 +717,7 @@ async fn run_scenario_2_compaction(spec: &ScenarioSpec) -> ScenarioMetrics {
         lifecycle: CancellationToken::new(),
         config: LoopConfig {
             context_report_observer: Some(reports.clone()),
+            compaction_duration_observer: Some(compaction_durations.observer()),
             max_output_tokens: 512,
             model_limits: small_budget_policy(4096, 512),
             context_headroom: HeadroomPolicy::Tokens(512),
@@ -711,9 +738,7 @@ async fn run_scenario_2_compaction(spec: &ScenarioSpec) -> ScenarioMetrics {
     let mut session = Session::new(root.path().to_path_buf());
     sessions.create(&session).await.unwrap();
     let mut failures = Vec::new();
-    let mut compaction_duration_ms = None;
-    for (idx, prompt) in prompts.iter().enumerate() {
-        let turn_start = Instant::now();
+    for prompt in &prompts {
         if let Err(err) = loop_engine
             .run(
                 &mut session,
@@ -727,13 +752,11 @@ async fn run_scenario_2_compaction(spec: &ScenarioSpec) -> ScenarioMetrics {
             failures.push(redact_secrets(&err.to_string()));
             break;
         }
-        if idx == 2 {
-            compaction_duration_ms = Some(turn_start.elapsed().as_millis() as u64);
-        }
     }
 
     let checkpoints = sessions.list_checkpoints(&session.id).await.unwrap();
     let compaction_count = checkpoints.len();
+    let compaction_duration_ms = compaction_durations.total_millis();
     let reloaded = sessions.load(&session.id).await.unwrap();
     let matches_expected = |messages: &[Message]| {
         messages.len() == 6
@@ -756,6 +779,9 @@ async fn run_scenario_2_compaction(spec: &ScenarioSpec) -> ScenarioMetrics {
 
     if compaction_count == 0 {
         failures.push("expected automatic compaction to trigger".into());
+    }
+    if compaction_count > 0 && compaction_duration_ms.is_none() {
+        failures.push("missing automatic compaction duration observation".into());
     }
     if !original_preserved {
         failures.push(
@@ -787,7 +813,7 @@ async fn run_scenario_2_compaction(spec: &ScenarioSpec) -> ScenarioMetrics {
         },
         compaction_count,
         first_compaction_step: (compaction_count > 0).then_some(3),
-        compaction_duration_ms: (compaction_count > 0).then(|| compaction_duration_ms.unwrap_or(0)),
+        compaction_duration_ms,
         final_budget: reps.last().and_then(budget_snapshot),
         continuity_checks_passed: original_preserved && durable_ok,
         task_correctness_passed: compaction_count > 0 && failures.is_empty(),
@@ -950,6 +976,7 @@ async fn run_scenario_4_overflow(spec: &ScenarioSpec) -> ScenarioMetrics {
         ]),
     ]);
     let reports = Arc::new(CaptureReports::default());
+    let compaction_durations = Arc::new(CaptureCompactionDurations::default());
     let events = CaptureEvents::default();
     let loop_engine = StandardLoop {
         model: Arc::new(model),
@@ -959,6 +986,7 @@ async fn run_scenario_4_overflow(spec: &ScenarioSpec) -> ScenarioMetrics {
         lifecycle: CancellationToken::new(),
         config: LoopConfig {
             context_report_observer: Some(reports.clone()),
+            compaction_duration_observer: Some(compaction_durations.observer()),
             ..LoopConfig::default()
         },
     };
@@ -995,6 +1023,10 @@ async fn run_scenario_4_overflow(spec: &ScenarioSpec) -> ScenarioMetrics {
     if !overflow_recorded {
         failures.push("checkpoint trigger was not CompactionTrigger::Overflow".into());
     }
+    let compaction_duration_ms = compaction_durations.total_millis();
+    if overflow_recorded && compaction_duration_ms.is_none() {
+        failures.push("missing overflow compaction duration observation".into());
+    }
 
     let reps = reports.0.lock().unwrap();
     ScenarioMetrics {
@@ -1011,7 +1043,7 @@ async fn run_scenario_4_overflow(spec: &ScenarioSpec) -> ScenarioMetrics {
         },
         compaction_count: checkpoints.len(),
         first_compaction_step: overflow_recorded.then_some(2),
-        compaction_duration_ms: overflow_recorded.then_some(start.elapsed().as_millis() as u64),
+        compaction_duration_ms,
         final_budget: reps.last().and_then(budget_snapshot),
         continuity_checks_passed: overflow_recorded && session.messages.len() == 4,
         task_correctness_passed: failures.is_empty(),
@@ -1126,6 +1158,7 @@ async fn run_scenario_6_strategy_replacement(spec: &ScenarioSpec) -> ScenarioMet
     let mut observed_strategies = Vec::new();
     let mut total_compactions = 0usize;
     let mut last_budget = None;
+    let compaction_durations = Arc::new(CaptureCompactionDurations::default());
 
     for use_alternative in [false, true] {
         let root = tempfile::tempdir().unwrap();
@@ -1168,6 +1201,7 @@ async fn run_scenario_6_strategy_replacement(spec: &ScenarioSpec) -> ScenarioMet
             lifecycle: CancellationToken::new(),
             config: LoopConfig {
                 context_report_observer: Some(reports.clone()),
+                compaction_duration_observer: Some(compaction_durations.observer()),
                 max_output_tokens: 512,
                 model_limits: small_budget_policy(4096, 512),
                 context_headroom: HeadroomPolicy::Tokens(512),
@@ -1218,6 +1252,11 @@ async fn run_scenario_6_strategy_replacement(spec: &ScenarioSpec) -> ScenarioMet
         }
     }
 
+    let compaction_duration_ms = compaction_durations.total_millis();
+    if total_compactions > 0 && compaction_duration_ms.is_none() {
+        failures.push("missing strategy comparison compaction duration observation".into());
+    }
+
     ScenarioMetrics {
         id: spec.id.clone(),
         title: spec.title.clone(),
@@ -1232,8 +1271,7 @@ async fn run_scenario_6_strategy_replacement(spec: &ScenarioSpec) -> ScenarioMet
         },
         compaction_count: total_compactions,
         first_compaction_step: (total_compactions > 0).then_some(3),
-        compaction_duration_ms: (total_compactions > 0)
-            .then_some(start.elapsed().as_millis() as u64),
+        compaction_duration_ms,
         final_budget: last_budget,
         continuity_checks_passed: failures.is_empty(),
         task_correctness_passed: observed_strategies.len() == 2 && failures.is_empty(),
@@ -1600,6 +1638,7 @@ async fn run_live_scenario_2_compaction(
     let db_dir = tempfile::tempdir().unwrap();
     let sessions = open_temp_sqlite(db_dir.path());
     let reports = Arc::new(CaptureReports::default());
+    let compaction_durations = Arc::new(CaptureCompactionDurations::default());
     let events = CaptureEvents::default();
     let loop_engine = StandardLoop {
         model: provider,
@@ -1609,6 +1648,7 @@ async fn run_live_scenario_2_compaction(
         lifecycle: CancellationToken::new(),
         config: LoopConfig {
             context_report_observer: Some(reports.clone()),
+            compaction_duration_observer: Some(compaction_durations.observer()),
             max_output_tokens: 512,
             model_limits: small_budget_policy(4096, 512),
             context_headroom: HeadroomPolicy::Tokens(512),
@@ -1619,14 +1659,12 @@ async fn run_live_scenario_2_compaction(
     let mut session = Session::new(root.path().to_path_buf());
     sessions.create(&session).await.unwrap();
     let mut failures = Vec::new();
-    let prompts = [
-        format!("Reply 'ack1' to note: {}", "x".repeat(4500)),
-        format!("Reply 'ack2' to note: {}", "y".repeat(4500)),
-        format!("Reply 'ack3' to note: {}", "z".repeat(4500)),
-    ];
-    let mut compaction_duration_ms = None;
+    let prompts = (1..=MAX_LIVE_COMPACTION_TURNS)
+        .map(|turn| format!("Reply 'ack{turn}' to note: {}", "x".repeat(4500)))
+        .collect::<Vec<_>>();
+    let mut first_compaction_step = None;
+    let mut completed_turns = 0;
     for (idx, prompt) in prompts.iter().enumerate() {
-        let turn_start = Instant::now();
         if let Err(err) = loop_engine
             .run(
                 &mut session,
@@ -1640,20 +1678,50 @@ async fn run_live_scenario_2_compaction(
             failures.push(redact_secrets(&err.to_string()));
             break;
         }
-        if idx == 2 {
-            compaction_duration_ms = Some(turn_start.elapsed().as_millis() as u64);
+        completed_turns = idx + 1;
+        if !sessions
+            .list_checkpoints(&session.id)
+            .await
+            .unwrap()
+            .is_empty()
+        {
+            first_compaction_step = Some(idx + 1);
+            break;
         }
     }
 
     let checkpoints = sessions.list_checkpoints(&session.id).await.unwrap();
     let reloaded = sessions.load(&session.id).await.unwrap();
-    let original_preserved = session.messages.len() == 6
-        && reloaded.messages.len() == 6
-        && session.messages[0].content == prompts[0]
-        && reloaded.messages[0].content == prompts[0];
+    let actual_prompts = reloaded
+        .messages
+        .iter()
+        .filter(|message| message.role == Role::User)
+        .map(|message| message.content.as_str())
+        .collect::<Vec<_>>();
+    let history_matches = session.messages.len() == reloaded.messages.len()
+        && session
+            .messages
+            .iter()
+            .zip(&reloaded.messages)
+            .all(|(in_memory, persisted)| {
+                in_memory.role == persisted.role && in_memory.content == persisted.content
+            });
+    let original_preserved = history_matches
+        && session.messages.len() == completed_turns * 2
+        && actual_prompts.len() == completed_turns
+        && actual_prompts
+            .iter()
+            .zip(&prompts)
+            .all(|(actual, expected)| *actual == expected);
     let durable_ok = reloaded.summary.is_some() && !checkpoints.is_empty();
     if checkpoints.is_empty() {
-        failures.push("expected live automatic compaction to trigger".into());
+        failures.push(format!(
+            "expected live automatic compaction within {MAX_LIVE_COMPACTION_TURNS} turns"
+        ));
+    }
+    let compaction_duration_ms = compaction_durations.total_millis();
+    if !checkpoints.is_empty() && compaction_duration_ms.is_none() {
+        failures.push("missing live automatic compaction duration observation".into());
     }
     if !original_preserved {
         failures.push("original messages not preserved byte-for-byte after reload".into());
@@ -1673,9 +1741,8 @@ async fn run_live_scenario_2_compaction(
             compaction_strategy_id: DEFAULT_COMPACTION_STRATEGY_ID.into(),
         },
         compaction_count: checkpoints.len(),
-        first_compaction_step: (!checkpoints.is_empty()).then_some(3),
-        compaction_duration_ms: (!checkpoints.is_empty())
-            .then(|| compaction_duration_ms.unwrap_or(0)),
+        first_compaction_step,
+        compaction_duration_ms,
         final_budget,
         continuity_checks_passed: original_preserved && durable_ok,
         task_correctness_passed: !checkpoints.is_empty() && failures.is_empty(),
@@ -1821,6 +1888,7 @@ async fn run_live_scenario_4_overflow(
         call_count: std::sync::atomic::AtomicUsize::new(0),
     });
     let reports = Arc::new(CaptureReports::default());
+    let compaction_durations = Arc::new(CaptureCompactionDurations::default());
     let events = CaptureEvents::default();
     let loop_engine = StandardLoop {
         model: wrapped,
@@ -1830,6 +1898,7 @@ async fn run_live_scenario_4_overflow(
         lifecycle: CancellationToken::new(),
         config: LoopConfig {
             context_report_observer: Some(reports.clone()),
+            compaction_duration_observer: Some(compaction_durations.observer()),
             ..LoopConfig::default()
         },
     };
@@ -1863,6 +1932,10 @@ async fn run_live_scenario_4_overflow(
     if checkpoints.len() != 1 || !overflow_recorded {
         failures.push("expected exactly 1 Overflow checkpoint on live recovery".into());
     }
+    let compaction_duration_ms = compaction_durations.total_millis();
+    if overflow_recorded && compaction_duration_ms.is_none() {
+        failures.push("missing live overflow compaction duration observation".into());
+    }
 
     let final_budget = reports.0.lock().unwrap().last().and_then(budget_snapshot);
     ScenarioMetrics {
@@ -1881,7 +1954,7 @@ async fn run_live_scenario_4_overflow(
         },
         compaction_count: checkpoints.len(),
         first_compaction_step: overflow_recorded.then_some(2),
-        compaction_duration_ms: overflow_recorded.then_some(start.elapsed().as_millis() as u64),
+        compaction_duration_ms,
         final_budget,
         continuity_checks_passed: overflow_recorded && session.messages.len() == 4,
         task_correctness_passed: failures.is_empty(),
@@ -1993,6 +2066,7 @@ async fn run_live_scenario_6_strategy_replacement(
     let mut observed_strategies = Vec::new();
     let mut total_compactions = 0usize;
     let mut last_budget = None;
+    let compaction_durations = Arc::new(CaptureCompactionDurations::default());
 
     for use_alternative in [false, true] {
         let root = tempfile::tempdir().unwrap();
@@ -2011,6 +2085,7 @@ async fn run_live_scenario_6_strategy_replacement(
             lifecycle: CancellationToken::new(),
             config: LoopConfig {
                 context_report_observer: Some(reports.clone()),
+                compaction_duration_observer: Some(compaction_durations.observer()),
                 max_output_tokens: 512,
                 model_limits: small_budget_policy(4096, 512),
                 context_headroom: HeadroomPolicy::Tokens(512),
@@ -2061,6 +2136,11 @@ async fn run_live_scenario_6_strategy_replacement(
         }
     }
 
+    let compaction_duration_ms = compaction_durations.total_millis();
+    if total_compactions > 0 && compaction_duration_ms.is_none() {
+        failures.push("missing live strategy comparison compaction duration observation".into());
+    }
+
     ScenarioMetrics {
         id: spec.id.clone(),
         title: spec.title.clone(),
@@ -2075,8 +2155,7 @@ async fn run_live_scenario_6_strategy_replacement(
         },
         compaction_count: total_compactions,
         first_compaction_step: (total_compactions > 0).then_some(3),
-        compaction_duration_ms: (total_compactions > 0)
-            .then_some(start.elapsed().as_millis() as u64),
+        compaction_duration_ms,
         final_budget: last_budget,
         continuity_checks_passed: failures.is_empty(),
         task_correctness_passed: observed_strategies.len() == 2 && failures.is_empty(),
@@ -2161,6 +2240,16 @@ async fn live_model_corpus_run() {
             scenario.passed,
             "live scenario '{}' failed: {:?}\n{json}",
             scenario.id, scenario.failures
+        );
+        assert!(
+            scenario.continuity_checks_passed,
+            "live scenario '{}' failed continuity checks\n{json}",
+            scenario.id
+        );
+        assert!(
+            scenario.task_correctness_passed,
+            "live scenario '{}' failed task correctness checks\n{json}",
+            scenario.id
         );
     }
 }
