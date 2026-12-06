@@ -14,7 +14,7 @@ For the full repository setup, use `just setup`. It also verifies Rust and creat
 
 ## Run locally
 
-To start both processes together, run this command from the repository root:
+To start both processes together, install `cargo-watch` first (`cargo install cargo-watch`), then run this command from the repository root:
 
 ```bash
 just rook
