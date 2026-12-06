@@ -131,16 +131,29 @@ struct OutputState {
     out: Box<dyn Write + Send>,
     /// Text of the attempt in flight; discarded when that attempt is retried.
     pending: String,
+    /// First stdout failure. A partial write is never replayed, so this is the only
+    /// record that output was lost.
+    failure: Option<std::io::Error>,
 }
 
 impl OutputState {
+    /// Writes once and gives up on the first failure: a failed write may have left a
+    /// prefix on stdout, so retrying the same bytes would duplicate it.
+    fn write(&mut self, bytes: &[u8]) {
+        if self.failure.is_some() {
+            return;
+        }
+        if let Err(error) = self.out.write_all(bytes).and_then(|()| self.out.flush()) {
+            self.failure = Some(error);
+        }
+    }
+
     fn flush_pending(&mut self) {
         if self.pending.is_empty() {
             return;
         }
-        let _ = self.out.write_all(self.pending.as_bytes());
-        let _ = self.out.flush();
-        self.pending.clear();
+        let pending = std::mem::take(&mut self.pending);
+        self.write(pending.as_bytes());
     }
 }
 
@@ -151,8 +164,22 @@ impl Output {
             state: Mutex::new(OutputState {
                 out: Box::new(std::io::stdout()),
                 pending: String::new(),
+                failure: None,
             }),
         }
+    }
+
+    /// Emits the answer of the turn that just ended. The engine emits a turn boundary
+    /// for every completed turn, but a cancelled or failed run can end without one, so
+    /// the caller that owns the run flushes instead of relying on the next event.
+    pub fn flush(&self) {
+        self.state().flush_pending();
+    }
+
+    /// Takes the first stdout failure so the command fails instead of silently
+    /// dropping the answer.
+    pub fn take_failure(&self) -> Option<std::io::Error> {
+        self.state().failure.take()
     }
 
     /// Presentation is user-facing, so a panic elsewhere must not silence it.
@@ -167,6 +194,7 @@ impl Output {
             state: Mutex::new(OutputState {
                 out: Box::new(out),
                 pending: String::new(),
+                failure: None,
             }),
         }
     }
@@ -191,10 +219,9 @@ impl EventSink for Output {
         if self.json {
             // Machine consumers read every event unchanged, including the retry marker
             // that tells them to discard the failed attempt's text.
-            if let Ok(encoded) = live_event_json(&event) {
-                let mut state = self.state();
-                let _ = writeln!(state.out, "{encoded}");
-                let _ = state.out.flush();
+            if let Ok(mut encoded) = live_event_json(&event) {
+                encoded.push('\n');
+                self.state().write(encoded.as_bytes());
             }
             return;
         }
@@ -223,11 +250,7 @@ impl EventSink for Output {
             Event::Steered { count, .. } => {
                 eprintln!("\nDelivered {count} steering message(s).")
             }
-            Event::TurnFinished { .. } => {
-                let mut state = self.state();
-                let _ = state.out.write_all(b"\n");
-                let _ = state.out.flush();
-            }
+            Event::TurnFinished { .. } => self.state().write(b"\n"),
             // Attempt-scoped, silent bookkeeping, and operator-invisible events.
             _ => {}
         }
@@ -405,6 +428,43 @@ mod tests {
             "machine consumers must receive the raw event stream: {lines}"
         );
         assert!(lines.contains("\"attempt\":1"));
+    }
+
+    #[test]
+    fn a_failed_write_is_reported_once_and_never_replayed() {
+        struct Closed;
+        impl std::io::Write for Closed {
+            fn write(&mut self, _bytes: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "stdout closed",
+                ))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let output = Output::with_writer(false, Closed);
+        output.emit(Event::Text {
+            step: StepId(1),
+            text: "answer".into(),
+        });
+        output.emit(Event::TurnFinished { turn: TurnId(1) });
+
+        let failure = output
+            .take_failure()
+            .expect("a lost write must fail the command");
+        assert_eq!(failure.kind(), std::io::ErrorKind::BrokenPipe);
+        assert!(
+            output.take_failure().is_none(),
+            "the failure is reported once"
+        );
+        output.flush();
+        assert!(
+            output.take_failure().is_none(),
+            "a failed write is never retried"
+        );
     }
 
     #[test]
