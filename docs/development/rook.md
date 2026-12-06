@@ -41,8 +41,8 @@ RUST_LOG=debug cargo run -p rook
 
 ## Desarrollo conjunto con el dashboard
 
-Desde la raíz del repositorio, ejecuta `just rook` para iniciar Rook y el
-dashboard a la vez. Cargo Watch reinicia el backend cuando cambia código Rust;
+Desde la raíz del repositorio, ejecuta `just rook` o `make rook` para iniciar
+Rook y el dashboard a la vez. Cargo Watch reinicia el backend cuando cambia código Rust;
 Vite aplica HMR al dashboard. El comando requiere `cargo-watch` y pnpm con las
 dependencias del dashboard instaladas. Los puertos `3773` y `4747` deben estar
 libres; pulsa Ctrl-C para detener ambos procesos.
