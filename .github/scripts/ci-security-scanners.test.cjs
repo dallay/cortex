@@ -56,6 +56,61 @@ it('limits the audited OSV exceptions to temporary unmaintained warnings', () =>
   }
 });
 
+it('keeps the scheduled full-history Gitleaks scan reporting-only', () => {
+  const workflow = read('.github/workflows/security-deep.yml');
+  const job = workflow.split('\n  gitleaks-history:\n')[1]
+      .split('\n  semgrep-full:\n')[0];
+  assert.match(workflow, /- cron: '17 3 \* \* 1-5'/);
+  assert.match(job, /fetch-depth: 0/);
+  assert.match(job, /--config \.gitleaks\.toml/);
+  assert.match(job, /--log-opts="--all"/);
+  assert.match(job, /--redact=100/);
+  assert.match(job, /--report-format sarif/);
+  assert.match(job, /--exit-code 0/);
+  assert.match(job, /category: gitleaks-history/);
+  assert.match(job, /security-events: write/);
+});
+
+it('binds the Gitleaks history triage record to the allowlist configuration', () => {
+  const allowed = new Set();
+  for (const block of read('.gitleaks.toml')
+      .split(/^\[\[rules\.allowlists\]\]$/m).slice(1)) {
+    const paths = block.match(/^paths = \[(.*)\]$/m)?.[1];
+    if (!paths) continue;
+    for (const raw of paths.matchAll(/'''([^']*)'''/g)) {
+      allowed.add(raw[1].replace(/^\^/, '').replace(/\$$/, '')
+          .replace(/\\\./g, '.'));
+    }
+  }
+  assert.ok(allowed.size > 0);
+  const documented = new Set(
+      [...read('docs/security/gitleaks-history-triage.md')
+          .matchAll(/^\| `([^`]+)` \| (?:Triaged here|Closed earlier) \|/gm)]
+          .map((match) => match[1]));
+  for (const path of allowed) {
+    assert.ok(documented.has(path), `${path} is allowlisted but not documented`);
+  }
+  for (const path of documented) {
+    assert.ok(allowed.has(path), `${path} is documented but not allowlisted`);
+  }
+});
+
+it('keeps the Gitleaks history triage record free of credential literals', () => {
+  const record = read('docs/security/gitleaks-history-triage.md');
+  const rules = read('.gitleaks.toml').split(/^\[\[rules\]\]$/m).slice(1);
+  let checked = 0;
+  for (const block of rules) {
+    const id = block.match(/^id = "([^"]+)"$/m)?.[1];
+    const regex = block.match(/^regex = '''(.*)'''$/m)?.[1];
+    if (!id || !regex) continue;
+    checked += 1;
+    const pattern = new RegExp(regex.replace(/^\(\?i\)/, ''), 'gi');
+    assert.equal(record.match(pattern), null,
+        `${id} matched a literal in the triage record`);
+  }
+  assert.ok(checked > 0);
+});
+
 it('keeps nightly Semgrep reporting at all severities and the PR scan at ERROR', () => {
   assert.match(semgrepPr, /--severity ERROR/);
   assert.match(semgrepPr,
