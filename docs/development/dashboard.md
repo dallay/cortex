@@ -1,6 +1,6 @@
 # Rook Dashboard Development
 
-The dashboard is a Vue single-page application. During local development, run the Rook backend and the Vite dashboard server in separate terminals. Run commands from the repository root unless a step says otherwise.
+The dashboard is a Vue single-page application. During local development, start the Rook backend and Vite dashboard together with `just rook` or `make rook`, or run them in separate terminals. Run commands from the repository root unless a step says otherwise.
 
 ## Setup
 
@@ -13,6 +13,15 @@ pnpm install
 For the full repository setup, use `just setup`. It also verifies Rust and creates the default Rook configuration when absent.
 
 ## Run locally
+
+To start both processes together, run this command from the repository root:
+
+```bash
+just rook
+# Or: make rook
+```
+
+Stop both processes with `Ctrl+C` in that terminal. To run them separately, use two terminals:
 
 In the first terminal, start Rook:
 
@@ -35,7 +44,7 @@ cd apps/rook/dashboard
 API_TARGET=http://127.0.0.1:8081 pnpm dev
 ```
 
-Stop both processes with `Ctrl+C` in their respective terminals.
+When you start the processes separately, stop each with `Ctrl+C` in its terminal.
 
 ## Focused dashboard checks
 

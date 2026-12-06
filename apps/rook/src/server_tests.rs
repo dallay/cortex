@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use std::net::SocketAddr;
 
 use axum::{extract::ConnectInfo, routing::get, Router};
@@ -39,6 +41,69 @@ async fn make_service_injects_actual_tcp_peer_address() {
     assert!(response.status().is_success());
     assert_eq!(response.text().await.expect("peer body"), "::1");
     server.abort();
+}
+
+#[tokio::test]
+async fn production_router_serves_http_over_a_tcp_listener() {
+    let root = tempfile::tempdir().expect("temporary data directory");
+    let config: crate::config::RookConfig = toml::from_str(&format!(
+        r#"
+[server]
+host = "127.0.0.1"
+port = 0
+[routing]
+strategy = "priority"
+[cache]
+enabled = false
+ttl_secs = 60
+[provider_crud]
+enabled = false
+[rate_limiting]
+enabled = false
+[database]
+db_path = {:?}
+"#,
+        root.path().join("rook.db").display().to_string()
+    ))
+    .expect("test config");
+    let container = crate::RookContainer::build(&config)
+        .await
+        .expect("test container");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind ephemeral TCP port");
+    let address = listener.local_addr().expect("listener address");
+    let router = super::build_router(&container);
+    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        super::serve(listener, router, container, async move {
+            let _ = shutdown_rx.await;
+        })
+        .await
+        .expect("serve production router");
+    });
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .expect("HTTP client");
+
+    let response = client
+        .get(format!("http://{address}/login"))
+        .send()
+        .await
+        .expect("HTTP request reaches Rook");
+    shutdown_tx.send(()).expect("send graceful shutdown signal");
+    tokio::time::timeout(Duration::from_secs(5), server)
+        .await
+        .expect("server shuts down promptly")
+        .expect("server task joins");
+
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let login: serde_json::Value = response.json().await.expect("login response JSON");
+    assert!(login["csrf_token"]
+        .as_str()
+        .is_some_and(|token| !token.is_empty()));
 }
 
 #[tokio::test]

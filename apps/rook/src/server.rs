@@ -1,5 +1,6 @@
 // server — HTTP server bootstrap
 
+use std::future::Future;
 use std::net::SocketAddr;
 
 use anyhow::Context;
@@ -42,7 +43,26 @@ pub async fn run(container: RookContainer, config: ServerConfig) -> anyhow::Resu
         }
     };
 
-    let router = transport_axum::router(
+    info!(addr = %addr, "starting rook server");
+
+    let listener = match TcpListener::bind(addr).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            container.shutdown().await?;
+            return Err(error.into());
+        }
+    };
+    serve(
+        listener,
+        build_router(&container),
+        container,
+        shutdown_signal(),
+    )
+    .await
+}
+
+fn build_router(container: &RookContainer) -> Router {
+    transport_axum::router(
         container.usecases.clone(),
         container.authz_config.clone(),
         container.login_rate_limiter.clone(),
@@ -58,24 +78,25 @@ pub async fn run(container: RookContainer, config: ServerConfig) -> anyhow::Resu
     .nest("/dashboard/", crate::dashboard::dashboard_routes())
     // Serve dashboard SPA at root path (/) for convenience
     // This allows accessing the dashboard at http://host/ directly
-    .fallback(crate::dashboard::root_handler);
+    .fallback(crate::dashboard::root_handler)
+}
 
-    info!(addr = %addr, "starting rook server");
-
-    let listener = match TcpListener::bind(addr).await {
-        Ok(listener) => listener,
-        Err(error) => {
-            container.shutdown().await?;
-            return Err(error.into());
-        }
-    };
+async fn serve<F>(
+    listener: TcpListener,
+    router: Router,
+    container: RookContainer,
+    shutdown: F,
+) -> anyhow::Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
     let periodic_sweep = spawn_periodic_usage_retention_sweep(
         container.usage_repository.clone(),
         container.usage_config.retention_days,
         container.usage_config.sweep_interval_hours,
     );
     let server_result = axum::serve(listener, make_service(router))
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(shutdown)
         .await
         .context("server error");
 

@@ -4,7 +4,7 @@ export ARGS
 .PHONY: help dev dev-build dev-run dev-up dev-down dev-logs dev-shell dev-restart dev-status dev-clean
 .PHONY: check clippy clippy-fail-fast fmt fmt-check test test-unit test-integration test-doc
 .PHONY: test-e2e-build test-e2e test-e2e-dev test-e2e-cleanup test-e2e-install-deps coverage coverage-text
-.PHONY: build build-app build-targets huginn-run huginn-architecture huginn-test run init-config
+.PHONY: build build-app build-targets huginn-run huginn-architecture huginn-test run rook init-config
 .PHONY: run-dashboard dashboard-install db-reset kill-backend setup doctor doctor-test audit outdated unused hack spellcheck
 .PHONY: check-providers check-infra check-domain doc doc-open clean push target-size
 .PHONY: ci-install ci-contract ci-doctor-test ci-labeler-test ci-dashboard-build ci-coverage-rust
@@ -136,6 +136,10 @@ huginn-test:
 run:
 	cargo run -p rook
 
+# Run the Rook backend and dashboard together for development
+rook:
+	python3 dev/rook-dev.py
+
 init-config:
 	@mkdir -p ~/.cortex/rook
 	@if [ -f ~/.cortex/rook/config.toml ]; then \
@@ -167,8 +171,9 @@ setup:
 	@bash scripts/setup-codegraph.sh
 	@echo
 	@printf '\033[0;32mSetup complete! Next steps:\033[0m\n'
-	@echo '  make run          # Start the Rook backend'
-	@echo '  make run-dashboard  # Start the Vue dashboard (in another terminal)'
+	@echo '  make rook         # Start the Rook backend and dashboard together'
+	@echo '  make run          # Start only the Rook backend'
+	@echo '  make run-dashboard  # Start only the Vue dashboard'
 	@echo '  make doctor       # Verify your environment'
 
 # Diagnostics and dependency checks
