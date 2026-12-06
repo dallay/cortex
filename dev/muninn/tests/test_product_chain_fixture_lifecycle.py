@@ -23,6 +23,31 @@ with patch.dict(sys.modules, {'httpx': httpx_stub, 'neo4j': neo4j_stub}):
 
 
 class ProductFixtureLifecycleTests(unittest.TestCase):
+    def test_bridge_readiness_and_calls_use_fixture_owned_credentials(self):
+        with tempfile.NamedTemporaryFile() as binary:
+            fixture = product_chain_fixture.ProductFixture(binary.name)
+        fixture.uri = 'bolt://127.0.0.1:17687'
+        fixture.password = 'synthetic-only'
+        process = Mock()
+        process.poll.return_value = None
+        response = Mock(status_code=204)
+        response.is_success = True
+        with (
+            patch.object(product_chain_fixture.subprocess, 'Popen', return_value=process) as popen,
+            patch.object(product_chain_fixture.httpx, 'post', return_value=response) as post,
+        ):
+            fixture.start_bridge()
+            fixture.call('clear_all_data')
+            fixture.call('cypher_query')
+        env = popen.call_args.kwargs['env']
+        owner = env['MUNINN_BRIDGE_HTTP_BEARER_TOKEN']
+        admin = env['MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN']
+        self.assertNotEqual(owner, admin)
+        self.assertEqual(env['MUNINN_BRIDGE_OWNER_IDENTIFIER'], 'tck')
+        self.assertEqual(post.call_args_list[0].kwargs['headers'], {'Authorization': f'Bearer {owner}'})
+        self.assertEqual(post.call_args_list[1].kwargs['headers'], {'Authorization': f'Bearer {owner}'})
+        self.assertEqual(post.call_args_list[2].kwargs['headers'], {'Authorization': f'Bearer {admin}'})
+
     def test_container_removal_is_attempted_when_driver_close_fails(self):
         with tempfile.NamedTemporaryFile() as binary:
             fixture = product_chain_fixture.ProductFixture(binary.name)

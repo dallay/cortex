@@ -16,12 +16,15 @@ from neo4j import GraphDatabase
 
 
 class ProductFixture:
-    def __init__(self, binary):
+    def __init__(self, binary, *, owner_identifier='tck'):
         self.binary = Path(binary).resolve()
         self.binary_sha256 = hashlib.sha256(self.binary.read_bytes()).hexdigest()
         self.container = None
         self.process = None
         self.driver = None
+        self.owner_identifier = owner_identifier
+        self.owner_token = secrets.token_urlsafe(32)
+        self.admin_token = secrets.token_urlsafe(32)
 
     def start_bridge(self):
         with socket.socket() as sock:
@@ -29,7 +32,11 @@ class ProductFixture:
             port = sock.getsockname()[1]
         self.url = f'http://127.0.0.1:{port}'
         env = {**os.environ, 'NAM_NEO4J__URI': self.uri,
-               'NAM_NEO4J__PASSWORD': self.password, 'NAM_EMBEDDING__PROVIDER': 'hash'}
+               'NAM_NEO4J__PASSWORD': self.password, 'NAM_EMBEDDING__PROVIDER': 'hash',
+               'NAM_NEO4J__USERNAME': 'neo4j',
+               'MUNINN_BRIDGE_HTTP_BEARER_TOKEN': self.owner_token,
+               'MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN': self.admin_token,
+               'MUNINN_BRIDGE_OWNER_IDENTIFIER': self.owner_identifier}
         self.process = subprocess.Popen([str(self.binary), 'bridge', '--host', '127.0.0.1', '--port', str(port),
                                          '--allow-destructive-clear'], env=env,
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -37,7 +44,7 @@ class ProductFixture:
             if self.process.poll() is not None:
                 raise RuntimeError('El producto no pudo iniciar')
             try:
-                if httpx.post(self.url + '/setup', json={}, timeout=1).is_success:
+                if self._post('setup', {}, timeout=1).is_success:
                     return
             except httpx.HTTPError:
                 pass
@@ -54,8 +61,15 @@ class ProductFixture:
                 self.process.wait(timeout=10)
             self.process = None
 
+    def _post(self, method, arguments, *, timeout):
+        token = self.admin_token if method == 'cypher_query' else self.owner_token
+        return httpx.post(
+            self.url + '/' + method, json=arguments, timeout=timeout,
+            headers={'Authorization': f'Bearer {token}'}, trust_env=False,
+        )
+
     def call(self, method, **arguments):
-        response = httpx.post(self.url + '/' + method, json=arguments, timeout=30)
+        response = self._post(method, arguments, timeout=30)
         if not response.is_success:
             raise RuntimeError(f'{method}: HTTP {response.status_code}')
         return response.json() if response.content else None
