@@ -14,6 +14,8 @@ const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 
 const script = path.join(__dirname, 'check-dashboard-conventions.cjs');
+const biome = path.join(__dirname, '../../apps/rook/dashboard/node_modules/.bin/biome');
+const dashboardRoot = path.join(__dirname, '../../apps/rook/dashboard');
 const SRC = 'apps/rook/dashboard/src';
 
 function dashboard(files) {
@@ -162,6 +164,58 @@ it('passes in the token file and in vendored components', () => {
   });
   const result = run(root);
   assert.equal(result.status, 0, result.stderr);
+});
+
+it('fails on parent-relative template-literal dynamic imports but allows same-directory imports', () => {
+  const root = dashboard({
+    'views/HomeView.ts': [
+      'const local = import(`./helper`);',
+      'const parent = import(`../components/${name}.vue`);',
+      'const explicitParent = import(`./../components/${name}.vue`);',
+      'const literalParent = import(`./../components/App.vue`);',
+    ].join('\n'),
+  });
+  const result = run(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /HomeView\.ts:2: parent-relative dynamic import/);
+  assert.match(result.stderr, /HomeView\.ts:3: parent-relative dynamic import/);
+  assert.match(result.stderr, /HomeView\.ts:4: parent-relative dynamic import/);
+  assert.doesNotMatch(result.stderr, /HomeView\.ts:1:/);
+});
+
+it('Biome rejects parent-relative import spellings but allows same-directory imports', () => {
+  const cases = [
+    ['..', true],
+    ['../helper', true],
+    ['../deep/helper', true],
+    ['./..', true],
+    ['./../helper', true],
+    ['./../../helper', true],
+    ['./../../../helper', true],
+    ['./helper', false],
+    ['@/helper', false],
+  ];
+  const probeDirectory = fs.mkdtempSync(path.join(dashboardRoot, 'src/.import-rules-'));
+  try {
+    for (const [specifier, rejected] of cases) {
+      const probe = path.join(probeDirectory, 'probe.ts');
+      fs.writeFileSync(
+          probe,
+          `export const value = import(${JSON.stringify(specifier)});\n`,
+      );
+      const result = spawnSync(
+          biome,
+          ['lint', '--config-path', dashboardRoot, probe],
+          {cwd: dashboardRoot, encoding: 'utf8'},
+      );
+      assert.equal(result.status === 1, rejected, `${specifier}: ${result.stdout}${result.stderr}`);
+      if (rejected) {
+        assert.match(result.stdout + result.stderr, /noRestrictedImports/);
+      }
+    }
+  } finally {
+    fs.rmSync(probeDirectory, {recursive: true, force: true});
+  }
 });
 
 it('passes on template anchors and ids that start with a hash', () => {

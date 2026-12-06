@@ -209,6 +209,7 @@ const routeCases = [
   ['apps/rook/benches/router.rs', ['backend']],
   ['apps/rook/new-directory/data.bin', ['backend']],
   ['.github/scripts/check-huginn-architecture.py', ['backend']],
+  ['.agents/agentsync.toml', ['backend']],
   ['.github/scripts/check-workspace-deps.py', ['backend']],
   ['.github/scripts/workspace-deps-baseline.json', ['backend']],
   ['.github/scripts/check-dashboard-conventions.cjs', ['frontend']],
@@ -264,6 +265,7 @@ const routeCases = [
   ['dev/e2e/run-api-keys-e2e.sh', ['docker']],
   ['apps/rook/dashboard/e2e/login.spec.ts', ['frontend', 'docker']],
   ['docs/development.md', ['docs']],
+  ['.agents/contexts/dashboard.md', ['docs']],
 ];
 
 it('covers the whole Rook package without listing directories', () => {

@@ -144,6 +144,26 @@ it('fails when a member does not inherit the workspace lints table', () => {
   assert.match(result.stderr, /crates\/app\/Cargo\.toml: the package does not inherit/);
 });
 
+it('requires each clippy invocation to pass -D warnings', () => {
+  const result = run(repo({
+    justfile: JUSTFILE.replace(
+        'cargo clippy --workspace --all-targets -- -D warnings',
+        'cargo clippy --workspace --all-targets -- -A warnings'),
+  }));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /clippy recipe does not pass -D warnings/);
+});
+
+it('does not accept an unrelated -D warnings mention in a just recipe', () => {
+  const result = run(repo({
+    justfile: JUSTFILE.replace(
+        'cargo clippy --workspace --all-targets -- -D warnings',
+        'cargo clippy --workspace --all-targets && echo -D warnings'),
+  }));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /clippy recipe does not pass -D warnings/);
+});
+
 it('fails when the clippy recipe stops denying warnings', () => {
   const result = run(repo({
     justfile: JUSTFILE.replace(
@@ -201,6 +221,21 @@ it('fails on a split clippy command that never reaches -D warnings', () => {
   assert.match(result.stderr, /the clippy step runs without -D warnings/);
 });
 
+it('ignores clippy mentions in workflow metadata', () => {
+  const result = run(repo({
+    '.github/workflows/ci.yml': `name: cargo clippy --workspace without -D warnings\njobs:\n  build:\n    name: cargo clippy --workspace without -D warnings\n    steps:\n      - name: cargo clippy without warnings flag\n        run: echo ok\n`,
+  }));
+  assert.equal(result.status, 0, result.stderr);
+});
+
+it('checks clippy commands in YAML block scalars without scanning metadata', () => {
+  const result = run(repo({
+    '.github/workflows/ci.yml': `name: cargo clippy --workspace without -D warnings\njobs:\n  build:\n    steps:\n      - name: cargo clippy --workspace without -D warnings\n        run: >-\n          cargo clippy --workspace\n`,
+  }));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /the clippy step runs without -D warnings/);
+});
+
 it('ignores clippy mentions in workflow comments', () => {
   const result = run(repo({
     '.github/workflows/ci.yml': `${WORKFLOW}# run cargo clippy for exploration only\n`,
@@ -252,9 +287,28 @@ it('fails when the Makefile shells out to just', () => {
   assert.match(result.stderr, /the target runs `just`/);
 });
 
+it('checks every explicit Makefile target before a static pattern separator', () => {
+  const result = run(repo({
+    Makefile: `${MAKEFILE}.PHONY: build coverage\nbuild coverage: %.out: %.src\n\tcargo build --workspace\n`,
+  }));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /the coverage target has no justfile recipe/);
+});
+
+it('finds just commands after echo or printf shell segments', () => {
+  for (const command of [
+    `@echo preparing; just build`,
+    `@printf '%s\\n' ready && just build`,
+  ]) {
+    const result = run(repo({Makefile: `build:\n\t${command}\n`}));
+    assert.equal(result.status, 1, command);
+    assert.match(result.stderr, /the target runs `just`/);
+  }
+});
+
 it('keeps help text that mentions just out of the violation', () => {
   const result = run(repo({
-    Makefile: "build:\n\t@printf '%s\\n' 'just is the recommended interface'\n\tcargo build --workspace\n",
+    Makefile: "build:\n\t@printf '%s\\n' 'just is the recommended interface; just build'\n\tcargo build --workspace\n",
   }));
   assert.equal(result.status, 0, result.stderr);
 });

@@ -15,8 +15,8 @@ Both contracts remain mandatory. Paths below are relative to
   or hardcode colors.
   Enforced by: `check-dashboard-conventions.cjs` · `design-tokens` (only for color literals outside `src/style.css` and `src/components/ui`; component reuse is reviewed).
 - Import workspace modules through the `@/` alias defined in `tsconfig.json` and
-  `vite.config.ts`; do not write parent-relative (`../`) specifiers, including
-  lazy route components.
+  `vite.config.ts`, or use a same-directory (`./`) specifier. Do not write
+  parent-relative (`../`) specifiers, including lazy route components.
   Enforced by: `biome` · `style.noRestrictedImports` (vendored components under `src/components/ui` are not linted).
 - All visible text uses vue-i18n. Update both `src/locales/en.json` and
   `src/locales/es.json` in the same change.
