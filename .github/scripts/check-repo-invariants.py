@@ -223,6 +223,11 @@ def managed_symlinks(root: Path) -> list[str]:
             destination = root / target["destination"]
             source = (root / ".agents" / target["source"]).resolve()
             location = f"{agent}.{name} → {target['destination']}"
+            if not destination.exists() and not destination.is_symlink():
+                # AgentSync destinations are gitignored generated files. They
+                # exist in developer checkouts after `agents:sync`, but a clean
+                # CI checkout can legitimately omit them.
+                continue
             if not destination.is_symlink():
                 errors.append(violation(
                     location, "the destination is a standalone copy, not a symlink",

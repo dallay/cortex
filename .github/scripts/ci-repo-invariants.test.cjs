@@ -208,6 +208,13 @@ it('ignores clippy mentions in workflow comments', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
+it('accepts a missing ignored managed destination', () => {
+  const root = repo();
+  fs.rmSync(path.join(root, 'CLAUDE.md'));
+  const result = run(root);
+  assert.equal(result.status, 0, result.stderr);
+});
+
 it('fails when a managed destination is a standalone copy', () => {
   const root = repo();
   fs.rmSync(path.join(root, 'CLAUDE.md'));

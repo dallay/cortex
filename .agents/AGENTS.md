@@ -85,7 +85,7 @@ Product-specific design systems, component conventions, and interaction contract
 ## Source of truth
 
 - Edit `.agents/AGENTS.md`; root-level instructions and agent-specific destinations are managed through `.agents/agentsync.toml`. Do not replace managed symlinks with standalone copies.
-  Enforced by: `check-repo-invariants.py` · `managed-symlinks` (only destinations declared `type = "symlink"`; AgentSync module maps are reviewed).
+  Enforced by: `check-repo-invariants.py` · `managed-symlinks` (only destinations declared `type = "symlink"`; absent gitignored outputs are allowed, but existing destinations must be correct links; AgentSync module maps are reviewed).
 - Keep global principles here and product-specific rules in `.agents/contexts/`. See `.agents/contexts/README.md` for scope and synchronization checks. After editing canonical instructions or mappings, run `pnpm agents:sync`; avoid duplicated or conflicting instructions.
 - Derive versions from `rust-toolchain.toml`, manifests, and CI. Do not duplicate versions or package inventories.
   **Why**: one table decides each version. Repeating a version in a member manifest already produced two resolved versions of `sha2` in `Cargo.lock` (`0.10.9` from the workspace table, `0.11.1` from the Rook crates).
