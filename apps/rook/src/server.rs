@@ -17,6 +17,17 @@ use crate::usage_retention::{
 };
 
 pub async fn run(container: RookContainer, config: ServerConfig) -> anyhow::Result<()> {
+    run_with_shutdown(container, config, shutdown_signal()).await
+}
+
+async fn run_with_shutdown<F>(
+    container: RookContainer,
+    config: ServerConfig,
+    shutdown: F,
+) -> anyhow::Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
     // Run startup retention sweep BEFORE accepting traffic.
     // Failures warn but do not prevent server start.
     let startup_deleted = run_startup_usage_retention_sweep(
@@ -52,13 +63,7 @@ pub async fn run(container: RookContainer, config: ServerConfig) -> anyhow::Resu
             return Err(error.into());
         }
     };
-    serve(
-        listener,
-        build_router(&container),
-        container,
-        shutdown_signal(),
-    )
-    .await
+    serve(listener, build_router(&container), container, shutdown).await
 }
 
 fn build_router(container: &RookContainer) -> Router {

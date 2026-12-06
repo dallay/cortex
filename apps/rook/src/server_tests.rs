@@ -10,6 +10,41 @@ async fn peer_address(ConnectInfo(address): ConnectInfo<SocketAddr>) -> String {
     address.ip().to_string()
 }
 
+fn server_config(host: &str, port: u16) -> crate::config::ServerConfig {
+    crate::config::ServerConfig {
+        host: host.to_string(),
+        port,
+        codex_accounts: None,
+        health_check_interval_secs: 30,
+    }
+}
+
+async fn test_container(database_path: &std::path::Path) -> crate::RookContainer {
+    let config: crate::config::RookConfig = toml::from_str(&format!(
+        r#"
+[server]
+host = "127.0.0.1"
+port = 0
+[routing]
+strategy = "priority"
+[cache]
+enabled = false
+ttl_secs = 60
+[provider_crud]
+enabled = false
+[rate_limiting]
+enabled = false
+[database]
+db_path = {:?}
+"#,
+        database_path.display().to_string()
+    ))
+    .expect("test config");
+    crate::RookContainer::build(&config)
+        .await
+        .expect("test container")
+}
+
 #[tokio::test]
 async fn make_service_injects_actual_tcp_peer_address() {
     let router = Router::new().route("/peer", get(peer_address));
@@ -46,29 +81,7 @@ async fn make_service_injects_actual_tcp_peer_address() {
 #[tokio::test]
 async fn production_router_serves_http_over_a_tcp_listener() {
     let root = tempfile::tempdir().expect("temporary data directory");
-    let config: crate::config::RookConfig = toml::from_str(&format!(
-        r#"
-[server]
-host = "127.0.0.1"
-port = 0
-[routing]
-strategy = "priority"
-[cache]
-enabled = false
-ttl_secs = 60
-[provider_crud]
-enabled = false
-[rate_limiting]
-enabled = false
-[database]
-db_path = {:?}
-"#,
-        root.path().join("rook.db").display().to_string()
-    ))
-    .expect("test config");
-    let container = crate::RookContainer::build(&config)
-        .await
-        .expect("test container");
+    let container = test_container(&root.path().join("rook.db")).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind ephemeral TCP port");
@@ -104,6 +117,57 @@ db_path = {:?}
     assert!(login["csrf_token"]
         .as_str()
         .is_some_and(|token| !token.is_empty()));
+}
+
+#[tokio::test]
+async fn run_rejects_an_invalid_server_address() {
+    let root = tempfile::tempdir().expect("temporary data directory");
+    let container = test_container(&root.path().join("rook.db")).await;
+
+    let error = super::run(container, server_config("invalid-address", 0))
+        .await
+        .expect_err("invalid server address is rejected");
+
+    assert!(error.to_string().contains("invalid address"));
+}
+
+#[tokio::test]
+async fn run_starts_on_an_ephemeral_port_and_shuts_down() {
+    let root = tempfile::tempdir().expect("temporary data directory");
+    let container = test_container(&root.path().join("rook.db")).await;
+
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        super::run_with_shutdown(container, server_config("127.0.0.1", 0), async {}),
+    )
+    .await
+    .expect("server shuts down promptly")
+    .expect("server starts and shuts down without error");
+}
+
+#[tokio::test]
+async fn run_rejects_a_server_port_that_is_already_in_use() {
+    let occupied_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind occupied listener");
+    let occupied_port = occupied_listener
+        .local_addr()
+        .expect("occupied listener address")
+        .port();
+    let root = tempfile::tempdir().expect("temporary data directory");
+    let container = test_container(&root.path().join("rook.db")).await;
+
+    let error = super::run(container, server_config("127.0.0.1", occupied_port))
+        .await
+        .expect_err("occupied server port is rejected");
+
+    assert_eq!(
+        error
+            .downcast_ref::<std::io::Error>()
+            .expect("bind error is preserved")
+            .kind(),
+        std::io::ErrorKind::AddrInUse
+    );
 }
 
 #[tokio::test]
