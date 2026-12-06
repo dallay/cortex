@@ -418,12 +418,21 @@ pub struct SpatialLocationHit {
     pub distance_km: f64,
 }
 
-/// Session-scoped location projection via `EXTRACTED_FROM` (`BOLT-08-13`).
+/// Shared location with conversation references restricted to the selected owner.
 #[derive(Debug, Clone)]
 pub struct SessionLocation {
     pub entity: Entity,
     pub coordinates: Option<GeoPoint>,
     pub conversation_ids: Vec<Uuid>,
+}
+
+/// Conversation namespace used to restrict a geographic search.
+#[derive(Debug, Clone, Copy)]
+pub struct SpatialSession<'a> {
+    /// Scope selected by a trusted caller; not an authentication credential.
+    pub owner: &'a OwnerScope,
+    /// Session identifier within the owner's namespace.
+    pub session_id: &'a str,
 }
 
 /// Persistence port for geographic retrieval and location projection (`BOLT-08-03/13/14`).
@@ -442,6 +451,31 @@ pub trait SpatialStore: Send + Sync {
         limit: i64,
     ) -> MemoryResult<Vec<SpatialLocationHit>>;
 
+    /// Find locations mentioned in one owner-scoped session, ordered by distance.
+    async fn search_locations_near_in_session(
+        &self,
+        _center: GeoPoint,
+        _radius_km: f64,
+        _limit: i64,
+        _session: SpatialSession<'_>,
+    ) -> MemoryResult<Vec<SpatialLocationHit>> {
+        Err(MemoryError::NotSupported(
+            "session spatial search is unavailable".into(),
+        ))
+    }
+
+    /// Find locations in a box that were mentioned in one owner-scoped session.
+    async fn search_locations_in_bounding_box_in_session(
+        &self,
+        _bbox: BoundingBox,
+        _limit: i64,
+        _session: SpatialSession<'_>,
+    ) -> MemoryResult<Vec<SpatialLocationHit>> {
+        Err(MemoryError::NotSupported(
+            "session spatial search is unavailable".into(),
+        ))
+    }
+
     async fn get_location_coordinates(&self, entity_id: Uuid) -> MemoryResult<Option<GeoPoint>>;
 
     async fn get_locations(
@@ -449,6 +483,19 @@ pub trait SpatialStore: Send + Sync {
         session_id: Option<&str>,
         limit: i64,
     ) -> MemoryResult<Vec<SessionLocation>>;
+
+    /// Project locations with optional coordinate filtering and scoped conversation references.
+    async fn get_locations_for_owner(
+        &self,
+        _owner: &OwnerScope,
+        _session_id: Option<&str>,
+        _has_coordinates: bool,
+        _limit: i64,
+    ) -> MemoryResult<Vec<SessionLocation>> {
+        Err(MemoryError::NotSupported(
+            "scoped location projection is unavailable".into(),
+        ))
+    }
 }
 
 /// Validate a Cypher label or property identifier (`[A-Za-z_][A-Za-z0-9_]*`).
