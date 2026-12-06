@@ -718,6 +718,13 @@ jobs:
         options: >-
           --tmpfs /data:rw,noexec,nosuid,size=1g
           --tmpfs /logs:rw,noexec,nosuid,size=256m
+      spatial:
+        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        env:
+          NEO4J_AUTH: neo4j/${{ github.run_id }}-${{ github.run_attempt }}-coverage
+        options: >-
+          --tmpfs /data:rw,noexec,nosuid,size=1g
+          --tmpfs /logs:rw,noexec,nosuid,size=256m
       isolation:
         image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
         env:
@@ -816,6 +823,8 @@ jobs:
           cargo llvm-cov clean --workspace
           cargo llvm-cov --workspace --all-features --exclude muninn-c1-exporter --exclude muninn-providers --exclude muninn --exclude huginn --no-report
           cargo llvm-cov -p muninn-providers -p muninn --no-report
+          # This explicitly ignored test needs its own fresh graph and the same LLVM profiles.
+          MUNINN_FIXTURE_URI=bolt://spatial:7687 cargo llvm-cov -p muninn-neo4j --test spatial_locations --no-report -- --ignored
           # preference_atomic requires Neo4j transaction/lock timeout configuration
           # that is not available in the community Docker image; skip for coverage.
           # huginn TUI tests are flaky in CI (PTY child hangs); exclude from coverage.

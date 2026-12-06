@@ -2,6 +2,8 @@
 import sys
 from pathlib import Path
 import unittest
+from contextlib import contextmanager
+from types import SimpleNamespace
 
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE))
@@ -97,6 +99,43 @@ class ProductTckValidationTests(unittest.TestCase):
         self.assert_rejected({'case-a'}, report(['case-a'], summary={
             'passed': 1, 'total': 1, 'failed': 1,
         }))
+
+
+class ProductTckTransportTests(unittest.TestCase):
+    def test_parent_provisions_only_selected_owners_and_cleans_up_on_failure(self):
+        from product_tck_transport import CASE_OWNERS, bridge_for_case, profile_connections
+
+        events = []
+        selected, unselected = list(CASE_OWNERS)[:2]
+        default = SimpleNamespace(url='http://127.0.0.1:8000',
+                                  owner_token='default-owner', admin_token='default-admin')
+
+        @contextmanager
+        def peer(owner):
+            events.append(('start', owner))
+            try:
+                yield SimpleNamespace(url='http://127.0.0.1:8001',
+                                      owner_token='scoped-owner', admin_token='scoped-admin')
+            finally:
+                events.append(('stop', owner))
+
+        with self.assertRaisesRegex(RuntimeError, 'profile failure'):
+            with profile_connections(default, {selected, 'v1/test_other.py::test_case'}, peer) as encoded:
+                self.assertEqual(bridge_for_case(encoded, selected)[1], 'scoped-owner')
+                self.assertEqual(bridge_for_case(encoded, 'v1/test_other.py::test_case')[1],
+                                 'default-owner')
+                with self.assertRaisesRegex(KeyError, 'fixture owner'):
+                    bridge_for_case(encoded, unselected)
+                self.assertNotIn('binary', encoded)
+                raise RuntimeError('profile failure')
+        self.assertEqual(events, [('start', CASE_OWNERS[selected]), ('stop', CASE_OWNERS[selected])])
+
+    def test_child_rejects_non_loopback_connection(self):
+        from product_tck_transport import bridge_for_case
+
+        document = '{"default":["http://example.test:8000","owner","admin"],"scoped":{}}'
+        with self.assertRaisesRegex(ValueError, 'loopback'):
+            bridge_for_case(document, 'v1/test_other.py::test_case')
 
 
 if __name__ == '__main__':

@@ -1,5 +1,6 @@
 """TCK normativo sobre producto actual hash en Docker aislado; sin inferencia."""
 import argparse
+from contextlib import contextmanager
 import csv
 import hashlib
 import json
@@ -11,6 +12,7 @@ import tempfile
 from product_chain_fixture import ProductFixture
 from product_tck_report import build_profile_receipt, validate_profile_result
 from product_tck_selector import select_profiles
+from product_tck_transport import profile_connections
 from reference import verify_source_tree
 from rust_tck_spike import (SILVER_SPLIT_PROFILES, load_normative_lock,
                             profile_selector as rust_profile_selector)
@@ -66,6 +68,19 @@ def _select_platinum(items, suite=None):
     return selected, arguments
 
 
+@contextmanager
+def start_peer(fixture, owner):
+    """Start an authenticated peer from the binary selected by the operator."""
+    peer = ProductFixture(fixture.binary, owner_identifier=owner)
+    peer.uri = fixture.uri
+    peer.password = fixture.password
+    try:
+        peer.start_bridge()
+        yield peer
+    finally:
+        peer.stop_bridge()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
@@ -102,14 +117,12 @@ def pytest_collection_modifyitems(items):
         import os
         env = {**os.environ, 'PYTHONPATH': os.pathsep.join(map(str, (args.sources.resolve(), suite, base))),
                'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1', 'PYTHONDONTWRITEBYTECODE': '1',
-               'MUNINN_TCK_BRIDGE_URL': fixture.url,
-               'MUNINN_TCK_BINARY': str(fixture.binary),
-               'MUNINN_TCK_FIXTURE_URI': fixture.uri,
-               'MUNINN_TCK_FIXTURE_PASSWORD': fixture.password,
-               'MUNINN_TCK_OWNER_TOKEN': fixture.owner_token,
-               'MUNINN_TCK_ADMIN_TOKEN': fixture.admin_token,
                'MUNINN_TCK_PRESERVE_CONVERSATION_OWNER':
                    '1' if args.preserve_conversation_owner else '0'}
+        # Never pass executable paths or Bolt credentials into the test child.
+        for key in ('MUNINN_TCK_BINARY', 'MUNINN_TCK_FIXTURE_URI',
+                    'MUNINN_TCK_FIXTURE_PASSWORD', 'MUNINN_TCK_CONNECTIONS'):
+            env.pop(key, None)
         env.pop('PYTEST_ADDOPTS', None)
         env.pop('PYTEST_PLUGINS', None)
         command = [sys.executable, '-m', 'pytest', '-c', str(base / 'tck-pytest.ini'),
@@ -124,8 +137,10 @@ def pytest_collection_modifyitems(items):
         for profile in profiles:
             selected, selector = profile_selector(profile, items, suite)
             report = args.output.resolve() / (profile + '.json')
-            with (args.output / (profile + '.log')).open('w') as log:
-                code = subprocess.run(command + selector + ['--json-report', '--json-report-file=' + str(report), '--json-report-omit=log,streams'], env=env, stdout=log, stderr=log).returncode
+            with profile_connections(fixture, selected, lambda owner: start_peer(fixture, owner)) as connections:
+                profile_env = {**env, 'MUNINN_TCK_CONNECTIONS': connections}
+                with (args.output / (profile + '.log')).open('w') as log:
+                    code = subprocess.run(command + selector + ['--json-report', '--json-report-file=' + str(report), '--json-report-omit=log,streams'], env=profile_env, stdout=log, stderr=log).returncode
             data = json.loads(report.read_text())
             tests = data.get('tests', [])
             observed = [t.get('nodeid') for t in tests if isinstance(t, dict)]
