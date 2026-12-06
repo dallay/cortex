@@ -1,6 +1,7 @@
 //! Product-owned contracts for Huginn, the Cortex coding agent. No terminal or Rook dependencies.
 mod admission;
 pub use admission::SessionOperation;
+pub mod budget;
 pub mod connections;
 pub mod context;
 pub mod kernel;
@@ -241,6 +242,15 @@ pub trait ModelProvider: Send + Sync {
     }
     /// Inference identity used by this provider instance, when known.
     fn attribution(&self) -> Option<UsageAttribution> {
+        None
+    }
+    /// Generation of the active connection backing this provider, if managed by a router.
+    fn connection_generation(&self) -> Option<u64> {
+        None
+    }
+    /// Limits reported by the adapter for the model it serves (ADR-0024 D1, source `adapter`).
+    /// `None` means the adapter does not know; callers fall back to catalog and defaults.
+    fn model_limits(&self) -> Option<crate::budget::ModelLimits> {
         None
     }
     /// Fix the inference identity for one entire turn, including compaction.
@@ -559,6 +569,10 @@ pub enum Event {
     },
     Compacted {
         through: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        checkpoint_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        trigger: Option<CompactionTrigger>,
     },
     /// A retryable inference failure was repeated; no effect had been taken.
     ModelRetried {
@@ -820,6 +834,57 @@ pub trait ToolRegistry: Send + Sync {
     fn get(&self, name: &str) -> Option<Arc<dyn Tool>>;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactionFormatCompliance {
+    Structured,
+    UnstructuredFallback,
+}
+
+impl CompactionFormatCompliance {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Structured => "structured",
+            Self::UnstructuredFallback => "unstructured_fallback",
+        }
+    }
+
+    pub fn from_storage(value: &str) -> Option<Self> {
+        match value {
+            "structured" => Some(Self::Structured),
+            "unstructured_fallback" => Some(Self::UnstructuredFallback),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompactionTrigger {
+    Auto,
+    Overflow,
+    Manual,
+}
+
+impl CompactionTrigger {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Overflow => "overflow",
+            Self::Manual => "manual",
+        }
+    }
+
+    pub fn from_storage(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Auto),
+            "overflow" => Some(Self::Overflow),
+            "manual" => Some(Self::Manual),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextCheckpointLineage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -834,6 +899,105 @@ pub struct ContextCheckpointLineage {
     pub source_through: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_digest: Option<String>,
+}
+
+/// Durable append-only checkpoint record stored authoritatively in `session_checkpoints`
+/// (ADR-0025 D1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextCheckpointRecord {
+    pub checkpoint_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_checkpoint_id: Option<String>,
+    pub source_session_id: String,
+    pub source_from: usize,
+    pub source_through: usize,
+    pub source_digest: String,
+    pub covered_through: usize,
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format_compliance: Option<CompactionFormatCompliance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<CompactionTrigger>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strategy_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strategy_version: Option<u32>,
+}
+
+/// Canonical domain bytes for computing and verifying a v4 checkpoint's `source_digest`
+/// (ADR-0025 D5).
+///
+/// Covers `(parent_checkpoint_id, template_version, normalized messages)` so lineage
+/// verification in `huginn-core` is decoupled from application prompt wording.
+pub fn canonical_checkpoint_source_bytes(
+    parent_checkpoint_id: Option<&str>,
+    template_version: u32,
+    messages: &[Message],
+) -> Result<Vec<u8>> {
+    let normalized: Vec<Message> = messages
+        .iter()
+        .map(|msg| Message {
+            role: msg.role.clone(),
+            content: msg.persistence_content(),
+            images: Vec::new(),
+            tool_calls: msg.tool_calls.clone(),
+            tool_call_id: msg.tool_call_id.clone(),
+        })
+        .collect();
+    let messages_json = serde_json::to_vec(&normalized)?;
+    let parent = parent_checkpoint_id.unwrap_or_default().as_bytes();
+    let version = template_version.to_be_bytes();
+    let mut out =
+        Vec::with_capacity(8 + parent.len() + 8 + version.len() + 8 + messages_json.len());
+    for field in [parent, version.as_slice(), messages_json.as_slice()] {
+        out.extend_from_slice(&(field.len() as u64).to_be_bytes());
+        out.extend_from_slice(field);
+    }
+    Ok(out)
+}
+
+impl ContextCheckpointRecord {
+    /// Extracts lineage metadata corresponding to this durable checkpoint.
+    pub fn lineage(&self) -> ContextCheckpointLineage {
+        ContextCheckpointLineage {
+            checkpoint_id: Some(self.checkpoint_id.clone()),
+            parent_checkpoint_id: self.parent_checkpoint_id.clone(),
+            source_session_id: Some(self.source_session_id.clone()),
+            source_from: Some(self.source_from),
+            source_through: Some(self.source_through),
+            source_digest: Some(self.source_digest.clone()),
+        }
+    }
+
+    /// Validates lineage invariants and non-empty summary content.
+    pub fn is_valid(&self) -> bool {
+        !self.summary.trim().is_empty() && self.lineage().is_valid_for(self.covered_through)
+    }
+
+    /// Builds a durable checkpoint record from the session's active provenanced checkpoint,
+    /// returning `None` when the session has no checkpoint or only an unprovenanced legacy v1/v2
+    /// summary without a `checkpoint_id`.
+    pub fn from_session_active(session: &Session) -> Option<Self> {
+        let summary = session.summary.as_ref()?;
+        let lineage = session.context_checkpoint_lineage.as_ref()?;
+        Some(Self {
+            checkpoint_id: lineage.checkpoint_id.clone()?,
+            parent_checkpoint_id: lineage.parent_checkpoint_id.clone(),
+            source_session_id: lineage.source_session_id.clone()?,
+            source_from: lineage.source_from?,
+            source_through: lineage.source_through?,
+            source_digest: lineage.source_digest.clone()?,
+            covered_through: session.summary_through,
+            summary: summary.clone(),
+            template_version: None,
+            format_compliance: None,
+            trigger: None,
+            strategy_id: None,
+            strategy_version: None,
+        })
+    }
 }
 
 impl ContextCheckpointLineage {
@@ -880,6 +1044,14 @@ pub struct Session {
     pub events: Vec<Event>,
     pub summary: Option<String>,
     pub summary_through: usize,
+    /// In-memory provider usage anchor for the active session (ADR-0024 D2); never persisted.
+    pub context_usage_anchor: Option<budget::ContextUsageAnchor>,
+    /// In-memory indices of `Role::Tool` messages currently projected as deterministic
+    /// placeholders (ADR-0025 D2); never persisted, keeps prefix caches byte-stable.
+    pub pruned_tool_messages: BTreeSet<usize>,
+    /// In-memory nested instruction documents discovered on tool access during this session
+    /// (ADR-0027 D4); never persisted, isolated per session.
+    pub nested_instructions: Vec<context::InstructionDocument>,
     /// Optional lineage for the active context checkpoint.
     pub context_checkpoint_lineage: Option<ContextCheckpointLineage>,
     /// A persisted unfinished turn is recovered, never automatically replayed.
@@ -919,6 +1091,8 @@ struct SessionV3<'a> {
     events: &'a [Event],
     #[serde(skip_serializing_if = "Option::is_none")]
     context_checkpoint: Option<SessionCheckpointV3<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active_checkpoint_id: Option<&'a str>,
     interrupted: bool,
     turn_seq: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -958,6 +1132,7 @@ impl Serialize for Session {
             messages: &self.messages,
             events: &self.events,
             context_checkpoint: checkpoint,
+            active_checkpoint_id: None,
             interrupted: self.interrupted,
             turn_seq: self.turn_seq,
             parent_id: self.parent_id.as_deref(),
@@ -999,6 +1174,8 @@ struct SessionStored {
     summary_through: usize,
     #[serde(default)]
     context_checkpoint: Option<SessionCheckpointStored>,
+    #[serde(default)]
+    active_checkpoint_id: Option<String>,
     interrupted: bool,
     #[serde(default)]
     turn_seq: u64,
@@ -1014,6 +1191,15 @@ impl<'de> Deserialize<'de> for Session {
         D: serde::Deserializer<'de>,
     {
         let stored = SessionStored::deserialize(deserializer)?;
+        if stored.active_checkpoint_id.is_some()
+            && (stored.context_checkpoint.is_some()
+                || stored.summary.is_some()
+                || stored.summary_through != 0)
+        {
+            return Err(serde::de::Error::custom(
+                "session contains both active_checkpoint_id and inline checkpoint data",
+            ));
+        }
         let (summary, summary_through, context_checkpoint_lineage) =
             if let Some(checkpoint) = stored.context_checkpoint {
                 if stored.summary.is_some() || stored.summary_through != 0 {
@@ -1052,6 +1238,9 @@ impl<'de> Deserialize<'de> for Session {
             events: stored.events,
             summary,
             summary_through,
+            context_usage_anchor: None,
+            pruned_tool_messages: BTreeSet::new(),
+            nested_instructions: Vec::new(),
             context_checkpoint_lineage,
             interrupted: stored.interrupted,
             turn_seq: stored.turn_seq,
@@ -1062,6 +1251,123 @@ impl<'de> Deserialize<'de> for Session {
 }
 
 impl Session {
+    /// Serializes the session for durable storage. When `active_checkpoint_id` is `Some`,
+    /// emits the v4 pointer representation without duplicating the checkpoint body (ADR-0025 D1).
+    pub fn to_storage_json(
+        &self,
+        active_checkpoint_id: Option<&str>,
+    ) -> std::result::Result<String, serde_json::Error> {
+        if !self.has_valid_summary_boundary() {
+            return Err(serde::ser::Error::custom(
+                "session contains an invalid active context checkpoint",
+            ));
+        }
+        let checkpoint = if active_checkpoint_id.is_some() {
+            None
+        } else {
+            self.summary.as_deref().map(|summary| {
+                let lineage = self.context_checkpoint_lineage.as_ref();
+                SessionCheckpointV3 {
+                    checkpoint_id: lineage.and_then(|value| value.checkpoint_id.as_deref()),
+                    parent_checkpoint_id: lineage
+                        .and_then(|value| value.parent_checkpoint_id.as_deref()),
+                    source_session_id: lineage.and_then(|value| value.source_session_id.as_deref()),
+                    source_from: lineage.and_then(|value| value.source_from),
+                    source_through: lineage.and_then(|value| value.source_through),
+                    source_digest: lineage.and_then(|value| value.source_digest.as_deref()),
+                    summary,
+                    covered_through: self.summary_through,
+                }
+            })
+        };
+        serde_json::to_string(&SessionV3 {
+            skill_catalog_fingerprint: &self.skill_catalog_fingerprint,
+            id: &self.id,
+            workspace: &self.workspace,
+            messages: &self.messages,
+            events: &self.events,
+            context_checkpoint: checkpoint,
+            active_checkpoint_id,
+            interrupted: self.interrupted,
+            turn_seq: self.turn_seq,
+            parent_id: self.parent_id.as_deref(),
+            forked_at_turn: self.forked_at_turn,
+        })
+    }
+
+    /// Deserializes a stored session JSON payload and returns its optional v4
+    /// `active_checkpoint_id` pointer for hydration from `session_checkpoints`.
+    pub fn from_storage_json(
+        data: &str,
+    ) -> std::result::Result<(Self, Option<String>), serde_json::Error> {
+        let stored: SessionStored = serde_json::from_str(data)?;
+        if stored.active_checkpoint_id.is_some()
+            && (stored.context_checkpoint.is_some()
+                || stored.summary.is_some()
+                || stored.summary_through != 0)
+        {
+            return Err(serde::de::Error::custom(
+                "session contains both active_checkpoint_id and inline checkpoint data",
+            ));
+        }
+        let active_checkpoint_id = stored.active_checkpoint_id.clone();
+        let (summary, summary_through, context_checkpoint_lineage) =
+            if let Some(checkpoint) = stored.context_checkpoint {
+                if stored.summary.is_some() || stored.summary_through != 0 {
+                    return Err(serde::de::Error::custom(
+                        "session contains both legacy summary and context checkpoint",
+                    ));
+                }
+                let lineage = ContextCheckpointLineage {
+                    checkpoint_id: checkpoint.checkpoint_id,
+                    parent_checkpoint_id: checkpoint.parent_checkpoint_id,
+                    source_session_id: checkpoint.source_session_id,
+                    source_from: checkpoint.source_from,
+                    source_through: checkpoint.source_through,
+                    source_digest: checkpoint.source_digest,
+                };
+                let lineage = (lineage.checkpoint_id.is_some()
+                    || lineage.parent_checkpoint_id.is_some()
+                    || lineage.source_session_id.is_some()
+                    || lineage.source_from.is_some()
+                    || lineage.source_through.is_some()
+                    || lineage.source_digest.is_some())
+                .then_some(lineage);
+                (
+                    Some(checkpoint.summary),
+                    checkpoint.covered_through,
+                    lineage,
+                )
+            } else {
+                (stored.summary, stored.summary_through, None)
+            };
+        let session = Self {
+            skill_catalog_fingerprint: stored.skill_catalog_fingerprint,
+            id: stored.id,
+            workspace: stored.workspace,
+            messages: stored.messages,
+            events: stored.events,
+            summary,
+            summary_through,
+            context_usage_anchor: None,
+            pruned_tool_messages: BTreeSet::new(),
+            nested_instructions: Vec::new(),
+            context_checkpoint_lineage,
+            interrupted: stored.interrupted,
+            turn_seq: stored.turn_seq,
+            parent_id: stored.parent_id,
+            forked_at_turn: stored.forked_at_turn,
+        };
+        Ok((session, active_checkpoint_id))
+    }
+
+    /// Hydrates the active checkpoint fields in memory from an authoritative checkpoint record.
+    pub fn apply_active_checkpoint(&mut self, checkpoint: &ContextCheckpointRecord) {
+        self.summary = Some(checkpoint.summary.clone());
+        self.summary_through = checkpoint.covered_through;
+        self.context_checkpoint_lineage = Some(checkpoint.lineage());
+    }
+
     /// Whether the active checkpoint covers a valid exclusive message boundary.
     pub fn has_valid_summary_boundary(&self) -> bool {
         if self.summary.is_none() {
@@ -1164,16 +1470,97 @@ impl Session {
             branch.summary_through = 0;
             branch.context_checkpoint_lineage = None;
         }
-        if branch
-            .events
-            .iter()
-            .any(|event| matches!(event, Event::Compacted { through } if *through > message_end))
-        {
+        if branch.events.iter().any(
+            |event| matches!(event, Event::Compacted { through, .. } if *through > message_end),
+        ) {
             return Err(AgentError::Session(
                 "cannot branch because a compacted event exceeds the selected history".into(),
             ));
         }
         Ok(branch)
+    }
+
+    /// Creates an independent branch at the latest completed head while copying and verifying
+    /// all append-only checkpoints whose `covered_through <= self.messages.len()` (ADR-0025 D5).
+    pub fn fork_completed_head_with_checkpoints(
+        &self,
+        checkpoints: &[ContextCheckpointRecord],
+        hash_bytes: impl Fn(&[u8]) -> String,
+    ) -> Result<(Self, Vec<ContextCheckpointRecord>)> {
+        let mut branch = self.fork_completed_head()?;
+        let copied =
+            self.verify_and_filter_checkpoints(checkpoints, branch.messages.len(), hash_bytes)?;
+        if let Some(latest) = copied.last() {
+            branch.apply_active_checkpoint(latest);
+        }
+        Ok((branch, copied))
+    }
+
+    /// Creates an independent branch after the one-based `turn_ordinal`, selecting the latest
+    /// valid checkpoint with `covered_through <= message_end` from `checkpoints` and verifying
+    /// canonical `source_digest` values for v4 checkpoints (ADR-0025 D5).
+    pub fn fork_completed_turn_with_checkpoints(
+        &self,
+        turn_ordinal: u64,
+        checkpoints: &[ContextCheckpointRecord],
+        hash_bytes: impl Fn(&[u8]) -> String,
+    ) -> Result<(Self, Vec<ContextCheckpointRecord>)> {
+        let message_ends = complete_turn_ends(&self.messages, 0);
+        let turn_count = u64::try_from(message_ends.len()).map_err(|_| {
+            AgentError::Session("completed turn count exceeds supported range".into())
+        })?;
+        if turn_ordinal == turn_count {
+            return self.fork_completed_head_with_checkpoints(checkpoints, hash_bytes);
+        }
+        let mut branch = self.fork_completed_turn(turn_ordinal)?;
+        let message_end = branch.messages.len();
+        let copied = self.verify_and_filter_checkpoints(checkpoints, message_end, hash_bytes)?;
+        if let Some(latest) = copied.last() {
+            branch.apply_active_checkpoint(latest);
+        } else if branch.summary_through > message_end {
+            branch.summary = None;
+            branch.summary_through = 0;
+            branch.context_checkpoint_lineage = None;
+        }
+        Ok((branch, copied))
+    }
+
+    fn verify_and_filter_checkpoints(
+        &self,
+        checkpoints: &[ContextCheckpointRecord],
+        message_end: usize,
+        hash_bytes: impl Fn(&[u8]) -> String,
+    ) -> Result<Vec<ContextCheckpointRecord>> {
+        let mut copied = Vec::new();
+        for checkpoint in checkpoints {
+            if checkpoint.covered_through > message_end {
+                continue;
+            }
+            if !checkpoint.is_valid()
+                || checkpoint.source_through > message_end
+                || checkpoint.source_from >= checkpoint.source_through
+            {
+                return Err(AgentError::Session(
+                    "cannot branch because a checkpoint has invalid lineage bounds".into(),
+                ));
+            }
+            if let Some(template_version) = checkpoint.template_version {
+                let bytes = canonical_checkpoint_source_bytes(
+                    checkpoint.parent_checkpoint_id.as_deref(),
+                    template_version,
+                    &self.messages[checkpoint.source_from..checkpoint.source_through],
+                )?;
+                let expected = hash_bytes(&bytes);
+                if checkpoint.source_digest != expected {
+                    return Err(AgentError::Session(format!(
+                        "cannot branch because checkpoint {} failed source_digest verification",
+                        checkpoint.checkpoint_id
+                    )));
+                }
+            }
+            copied.push(checkpoint.clone());
+        }
+        Ok(copied)
     }
 
     fn completed_turn_event_ends(&self) -> Result<Vec<(TurnId, usize)>> {
@@ -1292,6 +1679,9 @@ impl Session {
             events: self.events.clone(),
             summary: self.summary.clone(),
             summary_through: self.summary_through,
+            context_usage_anchor: None,
+            pruned_tool_messages: BTreeSet::new(),
+            nested_instructions: Vec::new(),
             context_checkpoint_lineage: self.context_checkpoint_lineage.clone(),
             interrupted: self.interrupted,
             turn_seq: self.turn_seq,
@@ -1309,6 +1699,9 @@ impl Session {
             events: vec![],
             summary: None,
             summary_through: 0,
+            context_usage_anchor: None,
+            pruned_tool_messages: BTreeSet::new(),
+            nested_instructions: Vec::new(),
             context_checkpoint_lineage: None,
             interrupted: false,
             turn_seq: 0,
@@ -1353,6 +1746,34 @@ pub trait SessionStore: Send + Sync {
     }
     async fn load(&self, id: &str) -> Result<Session>;
     async fn list(&self) -> Result<Vec<SessionInfo>>;
+    /// Atomically appends `checkpoint` and persists the updated `session` (ADR-0025 D1).
+    /// Simple in-memory test doubles inherit a fallback to `save(session)`.
+    async fn save_with_checkpoint(
+        &self,
+        session: &Session,
+        _checkpoint: &ContextCheckpointRecord,
+    ) -> Result<()> {
+        self.save(session).await
+    }
+    /// Inserts a new session with its copied append-only checkpoint chain atomically (ADR-0025 D5).
+    /// Fails closed when `checkpoints` is non-empty and the store does not implement durable
+    /// checkpoint chain persistence.
+    async fn create_with_checkpoints(
+        &self,
+        session: &Session,
+        checkpoints: &[ContextCheckpointRecord],
+    ) -> Result<()> {
+        if !checkpoints.is_empty() {
+            return Err(AgentError::Session(
+                "session store does not support persisting checkpoint history".into(),
+            ));
+        }
+        self.create(session).await
+    }
+    /// Returns all append-only checkpoints persisted for `session_id` in insertion order.
+    async fn list_checkpoints(&self, _session_id: &str) -> Result<Vec<ContextCheckpointRecord>> {
+        Ok(Vec::new())
+    }
 }
 /// Optional operations declared by an implementation for its current configuration.
 ///
@@ -1465,6 +1886,24 @@ pub fn sessions_id() -> kernel::ServiceId {
 #[async_trait]
 pub trait InstructionSource: Send + Sync {
     async fn load(&self, workspace: &std::path::Path) -> Result<String>;
+
+    /// Load instructions with per-document provenance, scope, and visible budget omission (ADR-0027 D2).
+    async fn load_structured(
+        &self,
+        workspace: &std::path::Path,
+    ) -> Result<context::ResolvedInstructions> {
+        let rendered = self.load(workspace).await?;
+        Ok(context::ResolvedInstructions::legacy(rendered))
+    }
+
+    /// Discover nested `AGENTS.md` files for a project-local path touched by a tool (ADR-0027 D4).
+    async fn discover_nested(
+        &self,
+        _workspace: &std::path::Path,
+        _accessed_path: &std::path::Path,
+    ) -> Result<Vec<context::InstructionDocument>> {
+        Ok(Vec::new())
+    }
 }
 pub struct InstructionsService(pub Arc<dyn InstructionSource>);
 

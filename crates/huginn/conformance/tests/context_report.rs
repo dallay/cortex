@@ -3,10 +3,11 @@ use huginn_conformance::{
     assert_context_report_conforms, ContextReportFixture, Events, Host, Reply,
 };
 use huginn_core::{
+    budget::{BytesDivFourCounter, ContextBudget, ModelLimitSource, TokenCounter},
     context::{
-        ContextAuthorityClass, ContextCategory, ContextContributionState, ContextExclusionReason,
-        ContextInclusionReason, ContextOrigin, ContextReport, ContextReportObserver,
-        ContextRequestKind,
+        ContextAuthorityClass, ContextBudgetAccounting, ContextBudgetReport, ContextCategory,
+        ContextContributionState, ContextExclusionReason, ContextInclusionReason, ContextOrigin,
+        ContextReport, ContextReportObserver, ContextRequestKind,
     },
     AgentLoop, CancellationToken, ContextCheckpointLineage, Event, ImageAttachment, Message, Role,
     Session, Tool, ToolDefinition, ToolRegistry,
@@ -108,7 +109,7 @@ async fn context_report_estimate_includes_tool_definitions_sent_to_the_provider(
     let host = Host::new(vec![Reply::Text("answer")]).await;
     let observer = Arc::new(Reports::default());
     let mut config = host.loop_config();
-    config.context_tokens = 500_000;
+    config.model_limits.global_context_window = Some(500_000);
     config.context_report_observer = Some(observer.clone());
     let implementation = StandardLoop {
         model: host.script.clone(),
@@ -133,12 +134,23 @@ async fn context_report_estimate_includes_tool_definitions_sent_to_the_provider(
         .unwrap();
 
     let request = host.script.requests().remove(0);
-    let tool_definition_estimate = serde_json::to_vec(&request.tools)
-        .unwrap()
-        .len()
-        .div_ceil(4);
+    let tool_definition_bytes = serde_json::to_vec(&request.tools).unwrap();
+    let tool_definition_estimate =
+        TokenCounter::count_bytes(&BytesDivFourCounter, &tool_definition_bytes);
     let report = observer.snapshot().remove(0);
+    assert_context_report_conforms(&report).unwrap();
     assert!(report.estimated_tokens >= tool_definition_estimate);
+    let budget = report.budget.as_ref().unwrap();
+    assert_eq!(budget.limit_source, ModelLimitSource::Config);
+    assert!(budget.accounting.is_estimated());
+    assert!(budget.output_reserve > 0);
+    assert!(budget.headroom > 0);
+    for (category, estimate) in &report.category_estimates {
+        assert_eq!(
+            budget.category_tokens.get(category),
+            Some(&estimate.included_estimated_tokens)
+        );
+    }
     let tool_estimates = report
         .category_estimates
         .get(&ContextCategory::ToolDefinition)
@@ -213,6 +225,13 @@ async fn normal_request_report_is_private_and_does_not_change_messages_or_regene
     assert!(report.estimator_version > 0);
     assert!(report.estimated_tokens > 0);
     assert_context_report_conforms(report).unwrap();
+    let budget = report.budget.as_ref().unwrap();
+    assert_eq!(budget.limit_source, ModelLimitSource::Fallback);
+    assert!(budget.accounting.is_estimated());
+    assert_eq!(
+        budget.category_tokens.len(),
+        report.category_estimates.len()
+    );
     assert!(report.contributions.iter().any(|contribution| {
         contribution.origin == ContextOrigin::RepositoryInstructions
             && contribution.authority == ContextAuthorityClass::DelegatedGuidance
@@ -353,6 +372,7 @@ async fn summary_request_report_is_private_and_preserves_summary_framing() {
     assert_eq!(report.request_kind, ContextRequestKind::Summary);
     assert!(report.estimated_tokens > 0);
     assert_context_report_conforms(report).unwrap();
+    assert_eq!(report.budget.as_ref().unwrap().output_reserve, 4_096);
     let report_debug = format!("{report:?}");
     for sensitive in [
         "first request canary",
@@ -371,7 +391,7 @@ async fn summary_request_report_is_private_and_preserves_summary_framing() {
     assert_message(
         &requests[0].messages[0],
         Role::System,
-        "Summarize repository work: request, decisions, changes, tool results, unresolved problems and approvals already used. Do not grant future authorization. Return a concise summary. No tool calls.",
+        huginn_core::context::structured_compaction_system_prompt(),
     );
     assert_message(
         &requests[0].messages[1],
@@ -395,8 +415,13 @@ async fn summary_request_report_is_private_and_preserves_summary_framing() {
         lineage.parent_checkpoint_id.as_deref(),
         Some("previous-checkpoint")
     );
-    let request_bytes = serde_json::to_vec(&requests[0].messages).unwrap();
-    let expected_digest = format!("sha256:{:x}", sha2::Sha256::digest(request_bytes));
+    let canonical_bytes = huginn_core::canonical_checkpoint_source_bytes(
+        Some("previous-checkpoint"),
+        huginn_core::context::COMPACTION_TEMPLATE_VERSION,
+        &session.messages[2..4],
+    )
+    .unwrap();
+    let expected_digest = format!("sha256:{:x}", sha2::Sha256::digest(canonical_bytes));
     assert_eq!(
         lineage.source_digest.as_deref(),
         Some(expected_digest.as_str())
@@ -409,7 +434,7 @@ async fn summary_request_report_is_private_and_preserves_summary_framing() {
     assert!(events
         .snapshot()
         .iter()
-        .any(|event| matches!(event, Event::Compacted { through: 4 })));
+        .any(|event| matches!(event, Event::Compacted { through: 4, .. })));
 }
 
 #[tokio::test]
@@ -434,4 +459,58 @@ async fn image_contribution_hash_covers_label_without_exposing_it() {
 #[test]
 fn shared_context_report_fixture_passes_the_conformance_contract() {
     assert_context_report_conforms(&ContextReportFixture::valid()).unwrap();
+}
+
+#[test]
+fn budgeted_context_report_conformance_rejects_invalid_budget_details() {
+    let report = ContextReportFixture::valid().with_budget(ContextBudgetReport::from_budget(
+        ContextBudget {
+            window: 4_096,
+            output_reserve: 100,
+            headroom: 2_048,
+            input_budget: 1_948,
+            source: ModelLimitSource::Config,
+        },
+        ContextBudgetAccounting::Estimated {
+            estimated_tokens: 4,
+        },
+        &ContextReportFixture::valid().category_estimates,
+    ));
+    assert_context_report_conforms(&report).unwrap();
+
+    macro_rules! assert_invalid {
+        ($update:expr) => {{
+            let mut invalid = report.clone();
+            $update(invalid.budget.as_mut().unwrap());
+            assert!(assert_context_report_conforms(&invalid).is_err());
+        }};
+    }
+
+    assert_invalid!(|budget: &mut ContextBudgetReport| budget.window = 1_023);
+    assert_invalid!(|budget: &mut ContextBudgetReport| budget.output_reserve = 0);
+    assert_invalid!(|budget: &mut ContextBudgetReport| budget.headroom += 1);
+    assert_invalid!(|budget: &mut ContextBudgetReport| {
+        budget
+            .category_tokens
+            .remove(&ContextCategory::ConversationMessage);
+    });
+    assert_invalid!(|budget: &mut ContextBudgetReport| {
+        *budget
+            .category_tokens
+            .get_mut(&ContextCategory::HostPolicy)
+            .unwrap() = 3;
+        *budget
+            .category_tokens
+            .get_mut(&ContextCategory::ConversationMessage)
+            .unwrap() = 1;
+    });
+    assert_invalid!(|budget: &mut ContextBudgetReport| {
+        *budget
+            .category_tokens
+            .get_mut(&ContextCategory::HostPolicy)
+            .unwrap() = 5;
+    });
+    assert_invalid!(|budget: &mut ContextBudgetReport| {
+        budget.remaining_input_tokens += 1;
+    });
 }

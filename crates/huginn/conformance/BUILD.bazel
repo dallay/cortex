@@ -32,6 +32,24 @@ rust_test(
 )
 
 rust_test(
+    name = "context_strategies",
+    crate_name = "context_strategies",
+    srcs = ["tests/context_strategies.rs"],
+    edition = crate_edition(),
+    deps = [":huginn_conformance"] + ["//crates/huginn/application:huginn_application", "//crates/huginn/core:huginn_core", "//crates/huginn/reference-extension:huginn_reference_extension"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "durable_compaction",
+    crate_name = "durable_compaction",
+    srcs = ["tests/durable_compaction.rs"],
+    edition = crate_edition(),
+    deps = [":huginn_conformance"] + ["//crates/huginn/application:huginn_application", "//crates/huginn/core:huginn_core"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "loops",
     crate_name = "loops",
     srcs = ['tests/loops.rs'],

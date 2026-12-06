@@ -30,6 +30,13 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/huginn:config_limits",
+      "manifest": "apps/huginn/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "target": "config_limits"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/huginn:config_resolution",
       "manifest": "apps/huginn/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
@@ -121,6 +128,13 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/huginn:stream_retry_presentation",
+      "manifest": "apps/huginn/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "target": "stream_retry_presentation"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/huginn:tui",
       "manifest": "apps/huginn/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
@@ -163,6 +177,13 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/muninn:banner",
+      "manifest": "apps/muninn/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/muninn#0.0.1",
+      "target": "banner"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/muninn:cli",
       "manifest": "apps/muninn/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/muninn#0.0.1",
@@ -170,7 +191,7 @@
     },
     {
       "kinds": "bin",
-      "label": "//apps/muninn:muninn",
+      "label": "//apps/muninn:muninn_bin",
       "manifest": "apps/muninn/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/muninn#0.0.1",
       "target": "muninn"
@@ -181,13 +202,6 @@
       "manifest": "apps/muninn/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/muninn#0.0.1",
       "target": "muninn"
-    },
-    {
-      "kinds": "test",
-      "label": "//apps/muninn:banner",
-      "manifest": "apps/muninn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/muninn#0.0.1",
-      "target": "banner"
     },
     {
       "kinds": "test",
@@ -520,10 +534,31 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/huginn/application:compaction_durable",
+      "manifest": "crates/huginn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/application#huginn-application@0.0.1",
+      "target": "compaction_durable"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/huginn/application:connections",
       "manifest": "crates/huginn/application/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/huginn/application#huginn-application@0.0.1",
       "target": "connections"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/huginn/application:context_budget_loop",
+      "manifest": "crates/huginn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/application#huginn-application@0.0.1",
+      "target": "context_budget_loop"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/huginn/application:context_pruning",
+      "manifest": "crates/huginn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/application#huginn-application@0.0.1",
+      "target": "context_pruning"
     },
     {
       "kinds": "test",
@@ -624,6 +659,20 @@
       "target": "context_report"
     },
     {
+      "kinds": "test",
+      "label": "//crates/huginn/conformance:context_strategies",
+      "manifest": "crates/huginn/conformance/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/conformance#huginn-conformance@0.0.1",
+      "target": "context_strategies"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/huginn/conformance:durable_compaction",
+      "manifest": "crates/huginn/conformance/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/conformance#huginn-conformance@0.0.1",
+      "target": "durable_compaction"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/huginn/conformance:huginn_conformance",
       "manifest": "crates/huginn/conformance/Cargo.toml",
@@ -643,6 +692,20 @@
       "manifest": "crates/huginn/conformance/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/huginn/conformance#huginn-conformance@0.0.1",
       "target": "substitution"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/huginn/core:context_budget",
+      "manifest": "crates/huginn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/core#huginn-core@0.0.1",
+      "target": "context_budget"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/huginn/core:context_pruning",
+      "manifest": "crates/huginn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/core#huginn-core@0.0.1",
+      "target": "context_pruning"
     },
     {
       "kinds": "test",
@@ -1052,6 +1115,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/huginn/runtime:checkpoint_persistence",
+      "manifest": "crates/huginn/runtime/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/runtime#huginn-runtime@0.0.1",
+      "target": "checkpoint_persistence"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/huginn/runtime:coding_workflow",
       "manifest": "crates/huginn/runtime/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/huginn/runtime#huginn-runtime@0.0.1",
@@ -1070,6 +1140,13 @@
       "manifest": "crates/huginn/runtime/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/huginn/runtime#huginn-runtime@0.0.1",
       "target": "connections"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/huginn/runtime:context_quality_corpus",
+      "manifest": "crates/huginn/runtime/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/runtime#huginn-runtime@0.0.1",
+      "target": "context_quality_corpus"
     },
     {
       "kinds": "test",
@@ -1098,6 +1175,13 @@
       "manifest": "crates/huginn/runtime/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/huginn/runtime#huginn-runtime@0.0.1",
       "target": "inference_adapters"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/huginn/runtime:instruction_composition",
+      "manifest": "crates/huginn/runtime/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/huginn/runtime#huginn-runtime@0.0.1",
+      "target": "instruction_composition"
     },
     {
       "kinds": "test",

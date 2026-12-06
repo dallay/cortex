@@ -35,6 +35,20 @@ pre-commit:
       run: pnpm exec biome check --write --diagnostic-level=error --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
       stage_fixed: true
 
+    # Convention: .agents/contexts/dashboard.md · rule: spec-colocation,
+    # locale-parity, design-tokens. Whole-tree read; the glob only decides when
+    # it runs.
+    dashboard-conventions:
+      glob: "apps/rook/dashboard/**"
+      run: node .github/scripts/check-dashboard-conventions.cjs
+
+    # Convention: .agents/AGENTS.md · rule: workspace-deps. The root manifest
+    # counts too: adding a dependency to [workspace.dependencies] can turn a
+    # member declaration into a violation.
+    workspace-deps:
+      glob: "{Cargo.toml,crates/**/Cargo.toml,apps/**/Cargo.toml}"
+      run: python3 .github/scripts/check-workspace-deps.py
+
 pre-push:
   parallel: false
   commands:
@@ -51,6 +65,19 @@ pre-push:
         fi
         bash dev/bazel/sync_lockfiles.sh --check || {
           echo "The Bazel lockfiles are stale. Run 'just bazel-sync' and commit the result." >&2
+          exit 1
+        }
+
+    bazel-inventory:
+      # Catch missing Bazel BUILD targets or dev/bazel/cargo_inventory.json entries
+      # before push instead of discovering them in the advisory Bazel CI job.
+      run: |
+        if ! command -v bazel >/dev/null 2>&1; then
+          echo "bazel is not installed; skipping the Bazel inventory check"
+          exit 0
+        fi
+        python3 dev/bazel/check_inventory.py >/dev/null || {
+          echo "Bazel inventory is out of sync with Cargo targets. Update BUILD.bazel and run 'python3 dev/bazel/generate_build_files.py --inventory dev/bazel/cargo_inventory.json', then verify with 'python3 dev/bazel/check_inventory.py'." >&2
           exit 1
         }
 

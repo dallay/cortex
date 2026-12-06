@@ -1,0 +1,425 @@
+{
+  "generated": "2026-12-04",
+  "providers": {
+    "chatgpt-siwc": {
+      "gpt-4.1": {
+        "context": 1047576,
+        "output": 32768
+      },
+      "gpt-4.1-mini": {
+        "context": 1047576,
+        "output": 32768
+      },
+      "gpt-4o": {
+        "context": 128000,
+        "output": 16384
+      },
+      "gpt-4o-2024-08-06": {
+        "context": 128000,
+        "output": 16384
+      },
+      "gpt-4o-2024-11-20": {
+        "context": 128000,
+        "output": 16384
+      },
+      "gpt-4o-mini": {
+        "context": 128000,
+        "output": 16384
+      },
+      "gpt-5": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5-mini": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5-nano": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.1": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.2": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.2-pro": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.3-codex": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.4": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.4-mini": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.4-nano": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.4-pro": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.5": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.5-pro": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.6": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.6-luna": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.6-sol": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.6-terra": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6-astra": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6-astra-healthcare": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6-luna": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6-sol": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.1-sol": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.1-sol-healthcare": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.1-terra": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.2-astra": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.2-astra-healthcare": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.2-sol": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.2-sol-healthcare": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-daybreak-blue-latest": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-daybreak-red-latest": {
+        "context": 272000,
+        "output": 128000
+      },
+      "o3": {
+        "context": 200000,
+        "output": 100000
+      },
+      "o3-pro": {
+        "context": 200000,
+        "output": 100000
+      },
+      "text-embedding-3-large": {
+        "context": 8191,
+        "output": 3072
+      },
+      "text-embedding-3-small": {
+        "context": 8191,
+        "output": 1536
+      },
+      "text-embedding-ada-002": {
+        "context": 8192,
+        "output": 1536
+      }
+    },
+    "ollama-cloud": {
+      "beam": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "deepseek-v4-pro": {
+        "context": 1048576,
+        "output": 65536
+      },
+      "deepseek-v4-pro:0813": {
+        "context": 1048576,
+        "output": 65536
+      },
+      "deepseek-v4.1-flash": {
+        "context": 1048576,
+        "output": 384000
+      },
+      "deepseek-v4.1-flash:1017": {
+        "context": 1048576,
+        "output": 384000
+      },
+      "ergo": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "glm-5.2": {
+        "context": 976000,
+        "output": 131072
+      },
+      "glm-5.3": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "glm-5.3-flash": {
+        "context": 1000000,
+        "output": 131072
+      },
+      "glm-5.4": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "hy4": {
+        "context": 983040,
+        "output": 65536
+      },
+      "inkling-2-small": {
+        "context": 1048576,
+        "output": 262144
+      },
+      "mimo-v2.6-flash": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "mimo-v2.6-pro": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "minimax-m3": {
+        "context": 512000,
+        "output": 131072
+      },
+      "minimax-m3.1-flash": {
+        "context": 1000000,
+        "output": 524288
+      },
+      "mistral-large-4": {
+        "context": 1048576,
+        "output": 262144
+      },
+      "muse-spark-open": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "nemotron-3-nano:30b": {
+        "context": 1048576,
+        "output": 131072
+      },
+      "nemotron-3-super": {
+        "context": 262144,
+        "output": 65536
+      },
+      "nemotron-3-ultra": {
+        "context": 262144,
+        "output": 128000
+      }
+    },
+    "openai": {
+      "gpt-4.1": {
+        "context": 1047576,
+        "output": 32768
+      },
+      "gpt-4.1-mini": {
+        "context": 1047576,
+        "output": 32768
+      },
+      "gpt-4o": {
+        "context": 128000,
+        "output": 16384
+      },
+      "gpt-4o-2024-08-06": {
+        "context": 128000,
+        "output": 16384
+      },
+      "gpt-4o-2024-11-20": {
+        "context": 128000,
+        "output": 16384
+      },
+      "gpt-4o-mini": {
+        "context": 128000,
+        "output": 16384
+      },
+      "gpt-5": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5-mini": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5-nano": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.1": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.2": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.2-pro": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.3-codex": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.4": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.4-mini": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.4-nano": {
+        "context": 272000,
+        "output": 128000
+      },
+      "gpt-5.4-pro": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.5": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.5-pro": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.6": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.6-luna": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.6-sol": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-5.6-terra": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6-astra": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6-astra-healthcare": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6-luna": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6-sol": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.1-sol": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.1-sol-healthcare": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.1-terra": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.2-astra": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.2-astra-healthcare": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.2-sol": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-6.2-sol-healthcare": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-daybreak-blue-latest": {
+        "context": 922000,
+        "output": 128000
+      },
+      "gpt-daybreak-red-latest": {
+        "context": 272000,
+        "output": 128000
+      },
+      "o3": {
+        "context": 200000,
+        "output": 100000
+      },
+      "o3-pro": {
+        "context": 200000,
+        "output": 100000
+      },
+      "text-embedding-3-large": {
+        "context": 8191,
+        "output": 3072
+      },
+      "text-embedding-3-small": {
+        "context": 8191,
+        "output": 1536
+      },
+      "text-embedding-ada-002": {
+        "context": 8192,
+        "output": 1536
+      }
+    }
+  },
+  "schema": 1,
+  "source": "https://models.dev/api.json"
+}

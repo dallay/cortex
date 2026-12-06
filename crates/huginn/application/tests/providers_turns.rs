@@ -260,8 +260,11 @@ async fn automatic_and_manual_compaction_hold_the_original_selection() {
         let connection = connect(&management, &catalog, "recording", "one").await;
         select(&management, &connection, "alpha").await;
         let mut engine = engine(router.0.clone(), None);
-        engine.config.context_tokens = if manual { 10000 } else { 5000 };
-        engine.config.max_output_tokens = 100;
+        engine.config.model_limits.global_context_window = Some(if manual { 10000 } else { 2600 });
+        engine.config.max_output_tokens = if manual { 100 } else { 1400 };
+        if !manual {
+            engine.config.context_headroom = huginn_core::budget::HeadroomPolicy::Tokens(100);
+        }
         let task = tokio::spawn(async move {
             let mut session = history();
             if manual {

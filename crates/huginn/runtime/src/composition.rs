@@ -1,6 +1,7 @@
 //! Adapter composition. The application kernel contracts are re-exported for compatibility.
 pub use huginn_application::composition::{
-    instructions_id, loop_id, model_id, sessions_id, tools_id, HooksPlugin, InferenceHooksPlugin,
+    instructions_id, loop_id, model_id, sessions_id, tools_id, CompactionStrategyPlugin,
+    ContextSourcesPlugin, ContextTransformsPlugin, HooksPlugin, InferenceHooksPlugin,
     InstructionsPlugin, LoopPlugin, ModelPlugin, SessionsPlugin, ToolsPlugin,
 };
 use huginn_application::{composition::leased_loop_plugin, loop_engine::LoopConfig};
@@ -55,6 +56,7 @@ pub async fn build_native(
         config,
         timeout_secs,
         None,
+        Arc::new(crate::instructions::FilesystemInstructions),
     )
     .await
 }
@@ -78,6 +80,7 @@ pub async fn build_native_with_connections(
         config,
         timeout_secs,
         None,
+        Arc::new(crate::instructions::FilesystemInstructions),
     )
     .await
 }
@@ -92,6 +95,34 @@ pub async fn build_native_with_connections_and_guards(
     timeout_secs: u64,
     guards: Arc<huginn_guards::Guardrails>,
 ) -> Result<Supervisor> {
+    let instructions = Arc::new(crate::instructions::ConfiguredFilesystemInstructions::new(
+        crate::instructions::InstructionLoaderConfig::default().with_guards(guards.clone()),
+    ));
+    build_native_with_connections_and_guards_and_instructions(
+        model,
+        access,
+        registry,
+        sessions,
+        config,
+        timeout_secs,
+        guards,
+        instructions,
+    )
+    .await
+}
+
+/// Guarded composition with an explicit [`huginn_core::InstructionSource`] (ADR-0027 D1/D3).
+#[allow(clippy::too_many_arguments)]
+pub async fn build_native_with_connections_and_guards_and_instructions(
+    model: Arc<dyn ModelProvider>,
+    access: Arc<huginn_application::connections::ConnectionAccess>,
+    registry: crate::tools::Registry,
+    sessions: Arc<dyn SessionStore>,
+    config: LoopConfig,
+    timeout_secs: u64,
+    guards: Arc<huginn_guards::Guardrails>,
+    instructions: Arc<dyn huginn_core::InstructionSource>,
+) -> Result<Supervisor> {
     build_native_plugin(
         Box::new(
             huginn_application::providers::ProvidersPlugin::with_credentials_and_legacy(
@@ -103,6 +134,7 @@ pub async fn build_native_with_connections_and_guards(
         config,
         timeout_secs,
         Some(guards),
+        instructions,
     )
     .await
 }
@@ -114,6 +146,7 @@ async fn build_native_plugin(
     mut config: LoopConfig,
     timeout_secs: u64,
     guards: Option<Arc<huginn_guards::Guardrails>>,
+    instructions: Arc<dyn huginn_core::InstructionSource>,
 ) -> Result<Supervisor> {
     let skills = Arc::new(crate::skills::FilesystemSkillLoader::new(configured_home(
         std::env::var_os("HOME"),
@@ -141,11 +174,12 @@ async fn build_native_plugin(
         supervisor.register(Box::new(crate::tools::NativeToolPlugin(tool)))?;
     }
     supervisor.register(Box::new(SessionsPlugin(sessions)))?;
-    supervisor.register(Box::new(InstructionsPlugin(Arc::new(
-        crate::instructions::FilesystemInstructions,
-    ))))?;
+    supervisor.register(Box::new(InstructionsPlugin(instructions)))?;
     supervisor.register(Box::new(HooksPlugin(Arc::default())))?;
     supervisor.register(Box::new(InferenceHooksPlugin(Arc::default())))?;
+    supervisor.register(Box::new(ContextSourcesPlugin(Arc::default())))?;
+    supervisor.register(Box::new(ContextTransformsPlugin(Arc::default())))?;
+    supervisor.register(Box::new(CompactionStrategyPlugin::default_strategy()))?;
     if let Some(guards) = guards {
         supervisor.register(Box::new(huginn_guards::GuardsPlugin(guards)))?;
     }

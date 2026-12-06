@@ -94,6 +94,45 @@ pub fn assert_context_report_conforms(report: &ContextReport) -> std::result::Re
     {
         return Err("context report category estimates do not match its contributions".into());
     }
+    if let Some(budget) = &report.budget {
+        if budget.window < huginn_core::budget::MIN_CONTEXT_WINDOW {
+            return Err("context budget window is below the minimum".into());
+        }
+        if budget.output_reserve == 0 {
+            return Err("context budget output reserve must be greater than zero".into());
+        }
+        if u64::from(budget.output_reserve)
+            + u64::from(budget.headroom)
+            + u64::from(budget.input_budget)
+            != u64::from(budget.window)
+        {
+            return Err("context budget allocations do not match its window".into());
+        }
+        if budget.category_tokens.len() != report.category_estimates.len()
+            || report
+                .category_estimates
+                .iter()
+                .any(|(category, estimate)| {
+                    budget.category_tokens.get(category)
+                        != Some(&estimate.included_estimated_tokens)
+                })
+        {
+            return Err("context budget category tokens do not match the report".into());
+        }
+        let category_tokens_total = budget
+            .category_tokens
+            .values()
+            .try_fold(0_usize, |total, tokens| total.checked_add(*tokens))
+            .ok_or_else(|| "context budget category token total overflows".to_owned())?;
+        if category_tokens_total != report.estimated_tokens {
+            return Err("context budget category token total does not match the report".into());
+        }
+        let remaining_input_tokens =
+            (budget.input_budget as usize).saturating_sub(budget.accounting.total_tokens());
+        if budget.remaining_input_tokens != remaining_input_tokens {
+            return Err("context budget remaining input tokens are incorrect".into());
+        }
+    }
     Ok(())
 }
 
@@ -1617,6 +1656,9 @@ async fn publish_into_supervisor(
         Box::new(composition::InferenceHooksPlugin(
             host.inference_hooks.clone(),
         )),
+        Box::new(composition::ContextSourcesPlugin(Arc::default())),
+        Box::new(composition::ContextTransformsPlugin(Arc::default())),
+        Box::new(composition::CompactionStrategyPlugin::default_strategy()),
     ];
     for plugin in services {
         supervisor

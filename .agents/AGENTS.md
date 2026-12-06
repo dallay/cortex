@@ -85,8 +85,10 @@ Product-specific design systems, component conventions, and interaction contract
 - Edit `.agents/AGENTS.md`; root-level instructions and agent-specific destinations are managed through `.agents/agentsync.toml`. Do not replace managed symlinks with standalone copies.
 - Keep global principles here and product-specific rules in `.agents/contexts/`. See `.agents/contexts/README.md` for scope and synchronization checks. After editing canonical instructions or mappings, run `pnpm agents:sync`; avoid duplicated or conflicting instructions.
 - Derive versions from `rust-toolchain.toml`, manifests, and CI. Do not duplicate versions or package inventories.
+  **Why**: one table decides each version. Repeating a version in a member manifest already produced two resolved versions of `sha2` in `Cargo.lock` (`0.10.9` from the workspace table, `0.11.1` from the Rook crates).
+  Enforced by: `check-workspace-deps.py` · `workspace-deps` (only in workspace member manifests: a dependency declared in `[workspace.dependencies]` is inherited with `workspace = true`).
 - Consult `Cargo.toml`, root `package.json`, and CI for workspace boundaries. Preserve the single Cargo workspace and root `pnpm-lock.yaml`; CI rejects `pnpm-lock.yaml` or `pnpm-workspace.yaml` inside the dashboard. Use pnpm exclusively.
-- `justfile` is the canonical task runner. Do not assume a `Makefile` exists; none is tracked in this repository.
+- `justfile` is the canonical task runner. A tracked `Makefile` mirrors the public recipes as an optional alternative and runs tools directly without invoking `just`; `docs/development.md` owns the details.
 - MCP definitions and synchronization destinations belong in `.agents/agentsync.toml`, not this document.
 
 ## Documentation on demand
@@ -126,4 +128,5 @@ If documentation and implementation disagree, verify the behavior against code, 
 - Do not execute destructive operations, expose secrets, or change production resources without the appropriate authorization.
 - Keep durable change artifacts in `.agents/sdd/changes/` and RPI tasks in `.agents/rpi/plan/tasks/`.
 - Use Conventional Commits without AI attribution.
+  Enforced by: `commitlint` · `no-ai-attribution` (only in the local `commit-msg` hook; CI does not re-check messages).
 - Keep this file an operational contract: durable principles, critical invariants, and references—not duplicated README content, directory inventories, or tool manuals.

@@ -308,7 +308,7 @@ async fn version_one_database_migrates_and_loads_sessions_without_branch_metadat
     let version: i64 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, 5);
 }
 
 #[cfg(unix)]
@@ -406,19 +406,10 @@ async fn load_rejects_checkpoint_lineage_that_disagrees_with_its_exclusive_bound
     drop(store);
 
     let connection = rusqlite::Connection::open(&database).unwrap();
-    let data: String = connection
-        .query_row(
-            "SELECT data FROM sessions WHERE id=?1",
-            [&session.id],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let mut data: serde_json::Value = serde_json::from_str(&data).unwrap();
-    data["context_checkpoint"]["source_through"] = serde_json::json!(2);
     connection
         .execute(
-            "UPDATE sessions SET data=?1 WHERE id=?2",
-            rusqlite::params![serde_json::to_string(&data).unwrap(), session.id.clone()],
+            "UPDATE session_checkpoints SET source_through = 2 WHERE session_id = ?1 AND checkpoint_id = 'checkpoint-1'",
+            rusqlite::params![session.id.clone()],
         )
         .unwrap();
     drop(connection);
@@ -466,13 +457,17 @@ async fn version_three_round_trips_the_single_active_checkpoint_and_its_lineage(
         )
         .unwrap();
     let data: serde_json::Value = serde_json::from_str(&data).unwrap();
-    assert_eq!(data["context_checkpoint"]["covered_through"], 1);
-    assert_eq!(
-        data["context_checkpoint"]["parent_checkpoint_id"],
-        "checkpoint-parent"
-    );
+    assert_eq!(data["active_checkpoint_id"], "checkpoint-current");
+    assert!(data.get("context_checkpoint").is_none());
     assert!(data.get("summary").is_none());
     assert!(data.get("summary_through").is_none());
+    let chain = store.list_checkpoints(&session.id).await.unwrap();
+    assert_eq!(chain.len(), 1);
+    assert_eq!(chain[0].covered_through, 1);
+    assert_eq!(
+        chain[0].parent_checkpoint_id.as_deref(),
+        Some("checkpoint-parent")
+    );
 }
 
 #[cfg(unix)]
@@ -481,7 +476,7 @@ fn future_session_database_versions_are_rejected() {
     let directory = private_tempdir();
     let database = directory.path().join("sessions.db");
     let connection = rusqlite::Connection::open(&database).unwrap();
-    connection.pragma_update(None, "user_version", 4).unwrap();
+    connection.pragma_update(None, "user_version", 6).unwrap();
     drop(connection);
 
     let error = SqliteSessions::open(&database).err().unwrap();

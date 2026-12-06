@@ -98,8 +98,24 @@ huginn --workspace "$WS" chat
 
 Prompt count alone does not guarantee compaction. If the default context budget
 is too large for a short acceptance run, use a separate TOML configuration with
-a smaller valid `context_tokens` budget and `max_output_tokens` below half that
-budget. Record those values and whether compaction actually occurred.
+a smaller `context_tokens` budget that satisfies the ADR-0024 input-budget
+formula:
+
+```toml
+context_tokens = 8192
+max_output_tokens = 2048
+context_headroom_tokens = 2048
+```
+
+This leaves `8192 - 2048 - 2048 = 4096` input tokens, which is above the
+1,024-token minimum. Configurations that passed the former half-window rule can
+now fail validation. For example, `context_tokens = 4096` and
+`max_output_tokens = 2000` leave only `4096 - 2000 - 2048 = 48` input tokens
+with default headroom, below the 1,024-token minimum. The example previously
+passed because `2000 < 2048` under the half-window rule. Lower
+`context_headroom_tokens` to 1024 or increase `context_tokens`; with 1024
+headroom, the example leaves 1072 input tokens. Record the selected values and
+whether compaction actually occurred.
 
 ```bash
 # Manual compaction — type /compact at the huginn> prompt; /summarize is an

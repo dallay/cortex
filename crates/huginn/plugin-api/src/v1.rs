@@ -98,6 +98,23 @@ pub mod tools {
     };
 }
 
+/// Replaceable context engineering strategies over kernel service slots (ADR-0026).
+///
+/// The host enforces `HostPolicy` immutability, `ContextualData` framing, active-turn
+/// preservation, and tool-call/result pairing fail-closed before dispatch.
+pub mod context {
+    pub use huginn_core::context::{
+        compaction_strategy_id, context_sources_id, context_transforms_id, CompactionInput,
+        CompactionOutput, CompactionStrategy, CompactionStrategyService, ContextAuthorityClass,
+        ContextCategory, ContextFragment, ContextOrigin, ContextReport, ContextSource,
+        ContextSourceRequest, ContextSources, ContextSourcesService, ContextTransform,
+        ContextTransformRequest, ContextTransforms, ContextTransformsService, InstructionDocument,
+        InstructionScope, PromptGuidanceConfig, ResolvedInstructions, StrategyIdentity,
+        DEFAULT_COMPACTION_STRATEGY_ID, DEFAULT_COMPACTION_STRATEGY_VERSION,
+        DEFAULT_INSTRUCTION_BUDGET_BYTES,
+    };
+}
+
 pub fn contributions_id() -> ServiceId {
     ServiceId::new("agent:ui-contributions", 1)
 }

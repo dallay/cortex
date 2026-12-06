@@ -362,8 +362,12 @@ async fn multi_inference_turn_aggregates_tool_continuation_and_compaction() {
     // Small enough so the pre-seeded completed turns trigger in-turn compaction,
     // while leaving room for the summary request itself.
     let config = LoopConfig {
-        context_tokens: 4000,
-        max_output_tokens: 100,
+        max_output_tokens: 1400,
+        model_limits: huginn_application::model_limits::ModelLimitsPolicy {
+            global_context_window: Some(2600),
+            ..Default::default()
+        },
+        context_headroom: huginn_core::budget::HeadroomPolicy::Tokens(100),
         ..Default::default()
     };
     let (engine, _) = make_loop(

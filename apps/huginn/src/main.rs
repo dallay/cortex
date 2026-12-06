@@ -229,11 +229,21 @@ async fn branch_session_if_requested(
     }
     anyhow::ensure!(source.workspace.is_dir(), "saved workspace is unavailable");
 
-    let branch = match turn {
-        Some(ordinal) => source.fork_completed_turn(*ordinal)?,
-        None => source.fork_completed_head()?,
+    let checkpoints = sessions.list_checkpoints(&source.id).await?;
+    let (branch, copied_checkpoints) = match turn {
+        Some(ordinal) => source.fork_completed_turn_with_checkpoints(
+            *ordinal,
+            &checkpoints,
+            huginn_runtime::sessions::sha256_digest,
+        )?,
+        None => source.fork_completed_head_with_checkpoints(
+            &checkpoints,
+            huginn_runtime::sessions::sha256_digest,
+        )?,
     };
-    sessions.create(&branch).await?;
+    sessions
+        .create_with_checkpoints(&branch, &copied_checkpoints)
+        .await?;
     if cli.json {
         println!(
             "{}",
@@ -580,7 +590,7 @@ async fn main() -> anyhow::Result<()> {
             .with_effective_policy(policy_context.effective.clone())
             .for_session(session.id.clone()),
     );
-    let output = Output { json: cli.json };
+    let output = Output::new(cli.json);
     let model = if is_doctor && config.model_readiness() == ModelReadiness::Unconfigured {
         Arc::new(huginn_runtime::model::UnconfiguredModelProvider)
             as Arc<dyn huginn_core::ModelProvider>
@@ -599,15 +609,26 @@ async fn main() -> anyhow::Result<()> {
         // One transient inference failure is worth repeating; effects never are.
         max_model_retries: 1,
         max_iterations: config.max_iterations,
-        context_tokens: config.context_tokens,
         max_output_tokens: config.max_output_tokens,
+        model_limits: config.model_limits_policy(),
+        context_headroom: config.headroom_policy(),
+        tool_output_pruning: config.tool_output_pruning_policy(),
+        prompt_guidance: config.prompt_guidance(),
+        ..LoopConfig::default()
     };
     let steering = tui.then(|| composition::shared_steering(&mut loop_config));
     let follow_ups = tui.then(|| Arc::new(huginn_core::FollowUpQueue::default()));
     let access = huginn_application::connections::ConnectionAccess::new(Arc::new(
         huginn_runtime::connections::HostSecrets::default(),
     ));
-    let mut supervisor = composition::build_native_with_connections_and_guards(
+    let instructions = Arc::new(
+        huginn_runtime::instructions::ConfiguredFilesystemInstructions::new(
+            config
+                .instruction_loader_config()
+                .with_guards(guards.clone()),
+        ),
+    );
+    let mut supervisor = composition::build_native_with_connections_and_guards_and_instructions(
         model.clone(),
         access.clone(),
         registry.clone(),
@@ -615,6 +636,7 @@ async fn main() -> anyhow::Result<()> {
         loop_config,
         config.tool_timeout_secs,
         guards.clone(),
+        instructions,
     )
     .await?;
     drop(model);
@@ -778,12 +800,13 @@ async fn run_prompt_loop(
         let prompt = prompts::expand(session, prompt)?;
         prompt_adapter.reset_turn();
         let cancel = CancellationToken::new();
-        return interruptible(
+        let result = interruptible(
             cancel.clone(),
             implementation.run(session, prompt, policy, output, cancel),
         )
-        .await
-        .map_err(anyhow::Error::from);
+        .await;
+        finish_presentation(output)?;
+        return result.map_err(anyhow::Error::from);
     }
     let terminal_input = input.context("missing terminal input")?;
     loop {
@@ -816,12 +839,13 @@ async fn run_prompt_loop(
         // reader that handles approvals.
         if matches!(line.as_str(), "/compact" | "/summarize") {
             let cancel = CancellationToken::new();
-            if let Err(error) = interruptible(
+            let outcome = interruptible(
                 cancel.clone(),
                 run_compact(implementation, session, terminal_input, output, cancel),
             )
-            .await
-            {
+            .await;
+            finish_presentation(output)?;
+            if let Err(error) = outcome {
                 eprintln!("\n{error}");
             }
             continue;
@@ -835,16 +859,31 @@ async fn run_prompt_loop(
         };
         prompt_adapter.reset_turn();
         let cancel = CancellationToken::new();
-        if let Err(error) = interruptible(
+        let outcome = interruptible(
             cancel.clone(),
             implementation.run(session, line, policy, output, cancel),
         )
-        .await
-        {
+        .await;
+        finish_presentation(output)?;
+        if let Err(error) = outcome {
             eprintln!("\n{error}");
         }
     }
     Ok(())
+}
+
+/// Emits the text of the turn that just ended and surfaces a broken stdout.
+///
+/// A completed turn emits its own boundary, but a cancelled or failed run can end
+/// without one, so the run that owns the sink flushes here rather than waiting for a
+/// later event. A failed write must fail the command instead of silently dropping the
+/// answer the user asked for.
+fn finish_presentation(output: &Output) -> anyhow::Result<()> {
+    output.flush();
+    match output.take_failure() {
+        Some(failure) => Err(anyhow::anyhow!("could not write command output: {failure}")),
+        None => Ok(()),
+    }
 }
 
 async fn interruptible<T>(
