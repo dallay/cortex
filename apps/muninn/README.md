@@ -28,6 +28,46 @@ The current evidence includes validated schema migrations and coordination, Bron
 
 Some areas remain incomplete or unverified, including full reference parity, ANN acceptance, and production authorization and persistence guarantees for every MCP profile. See [Muninn's status and limitations](../../docs/muninn/README.md#compatibility-status) and the [pinned reference gaps](../../docs/muninn/reference-lock.md) for current evidence.
 
+## OCI release and private pilot
+
+Every Muninn release has its own changelog and `muninn@vX.Y.Z` tag.
+CI builds and tests the exact tagged commit on Linux amd64 and arm64.
+The release workflow publishes the two tested images to
+`ghcr.io/dallay/muninn:X.Y.Z` when `MUNINN_RELEASE_PUBLICATION_ENABLED` is
+`true`. Muninn does not use or change the Rook publication switch. Enable
+the Muninn switch before merging the generated release PR; the publication
+job is triggered only when Release Please creates a Muninn release.
+Release Please scopes the component to `apps/muninn`. If a change is limited
+to library crates but belongs in a Muninn release, include its release note
+under Unreleased in the application changelog in that change.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2321a470cc3a078a33044af8140ee80a84a224b67cab54bd324f368f5109ab14 -->
+
+After Release Please opens its version PR, keep Cargo and Bazel in sync.
+If necessary, run `cargo metadata --format-version 1` to refresh the workspace
+lockfile. Run `just bazel-sync` to refresh the Bazel lockfiles.
+
+Before running the generator, update the `package_id` on every inventory entry
+for each package whose version changed in
+`dev/bazel/cargo_inventory.json`. Match the ID from
+`cargo metadata --locked --no-deps --format-version 1`, keeping the
+`<workspace>` placeholder in place of the absolute checkout path. Preserve each
+entry's Bazel label or reviewed exclusion. `just bazel-sync` does not update
+the inventory.
+
+Run `python3 dev/bazel/generate_build_files.py --inventory dev/bazel/cargo_inventory.json`.
+Review the generated diffs and validate with `cargo metadata --locked
+--format-version 1` and `python3 dev/bazel/check_inventory.py` before merging.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+See the [private Docker pilot](../../deploy/muninn/README.md) to start the
+persistent Neo4j store and connect a compatible MCP client over stdio. The
+first deployment does not expose Neo4j or an MCP listener on the network.
+The image includes no embedding models; the pilot uses no remote providers.
+
 ## Quick Start
 
 ### Requirements
@@ -73,7 +113,8 @@ cargo run --release -p muninn -- schema
 | `mcp --owner-scope <scope>` | Serve MCP tools over stdio by default. |
 | `bridge` | Serve the agent-memory TCK HTTP bridge for compatibility testing. |
 
-The MCP `owner-scope` selects a data scope; it is **not authentication**. The MCP HTTP transport binds to loopback by default. Do not expose it on a network without an appropriate access-control boundary.
+The MCP `owner-scope` selects a data scope; it is **not authentication**. The product CLI only supports a static bearer token over loopback HTTP.
+Do not publish that listener to a network.
 
 The `bridge` command requires `MUNINN_BRIDGE_HTTP_BEARER_TOKEN` and an owner
 identifier from `--owner-identifier` or `MUNINN_BRIDGE_OWNER_IDENTIFIER`. The
@@ -96,6 +137,7 @@ run Cypher queries.
 
 ## Documentation
 
+- [Security policy](../../SECURITY.md) — supported versions and reporting.
 - [Muninn documentation index](../../docs/muninn/README.md) — compatibility status, evidence, and technical references.
 - [Architecture](../../docs/muninn/architecture.md) — crate structure, memory tiers, and integrations.
 - [Pinned reference and gaps](../../docs/muninn/reference-lock.md) — compatibility evidence and unverified areas.

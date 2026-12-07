@@ -13,17 +13,18 @@ function read(relativePath) {
 
 const security = read('SECURITY.md');
 
-it('describes both product versions as pre-GA without inventing support',
+it('describes all product versions as pre-GA without inventing support',
     () => {
       const manifest = JSON.parse(read('.release-please-manifest.json'));
       assert.deepEqual(Object.keys(manifest).sort(),
-          ['apps/huginn', 'apps/rook']);
+          ['apps/huginn', 'apps/muninn', 'apps/rook']);
       assert.match(security, /Current pre-GA position/);
       assert.match(security, /No supported released version/);
       assert.match(security,
           /no guaranteed acknowledgment, fix, or disclosure\s+SLA/i);
       assert.doesNotMatch(security, /(?:>=\s*2\.x|1\.x).*:white_check_mark:/);
 
+      assert.match(security, /\| Muninn\s*\| Pre-GA pilot distribution\s*\| No supported released version/);
       for (const product of ['Rook', 'Huginn']) {
         assert.match(
             security,
@@ -40,6 +41,7 @@ it('links the policy from the product documentation entry points', () => {
     'apps/rook/README.md',
     'docs/rook/README.md',
     'docs/huginn/README.md',
+    'apps/muninn/README.md',
   ];
   for (const docPath of productDocs) {
     const link = '../../SECURITY.md';
