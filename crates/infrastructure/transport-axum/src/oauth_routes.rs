@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Path, Query, State},
-    http::StatusCode,
-    response::Html,
+    http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode},
+    response::{Html, IntoResponse, Response},
     routing::{delete, get, post},
     Json, Router,
 };
@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use shared_kernel::{ConnectionId, ProviderId};
 
 use super::{provider_dto::oauth_status, provider_dto::ConnectionConfigDto, HttpError};
+use crate::oauth_callback::{self, CallbackOutcome, Locale};
 
 type Usecases = Arc<rook_usecases::RookUsecases>;
 
@@ -192,29 +193,54 @@ async fn disconnect(
 
 async fn callback(
     State(usecases): State<Usecases>,
+    headers: HeaderMap,
     Query(query): Query<OAuthQuery>,
-) -> Result<Html<&'static str>, HttpError> {
+) -> Response {
+    let locale = Locale::from_headers(&headers);
     if query.error.is_some() {
         if let Some(state) = query.state.as_deref() {
-            manage_connections(&usecases)?
-                .cancel_oauth_authorization(state)
-                .await;
+            if let Ok(connections) = manage_connections(&usecases) {
+                connections.cancel_oauth_authorization(state).await;
+            }
         }
-        return Ok(Html("<!doctype html><title>Authorization cancelled</title><p>Authorization was cancelled. You may close this window.</p>"));
+        return callback_page(StatusCode::OK, locale, CallbackOutcome::Cancelled);
     }
-    let state = query
-        .state
-        .as_deref()
-        .ok_or_else(|| validation_error("OAuth state is required"))?;
-    let code = query
-        .code
-        .as_deref()
-        .ok_or_else(|| validation_error("OAuth code is required"))?;
-    manage_connections(&usecases)?
-        .complete_oauth_authorization(state, code)
-        .await
-        .map_err(map_error)?;
-    Ok(Html("<!doctype html><title>Provider connected</title><p>Provider connected successfully. You may close this window and return to Rook.</p>"))
+    let Some(state) = query.state.as_deref() else {
+        return callback_page(StatusCode::BAD_REQUEST, locale, CallbackOutcome::Error);
+    };
+    let Some(code) = query.code.as_deref() else {
+        return callback_page(StatusCode::BAD_REQUEST, locale, CallbackOutcome::Error);
+    };
+    let connections = match manage_connections(&usecases) {
+        Ok(connections) => connections,
+        Err(error) => return callback_page(error.status, locale, CallbackOutcome::Error),
+    };
+    match connections.complete_oauth_authorization(state, code).await {
+        Ok(_) => callback_page(StatusCode::OK, locale, CallbackOutcome::Success),
+        Err(error) => callback_page(map_error(error).status, locale, CallbackOutcome::Error),
+    }
+}
+
+fn callback_page(status: StatusCode, locale: Locale, outcome: CallbackOutcome) -> Response {
+    let mut response = Html(oauth_callback::render(locale, outcome)).into_response();
+    *response.status_mut() = status;
+    let headers = response.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        HeaderName::from_static("referrer-policy"),
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        HeaderName::from_static("content-security-policy"),
+        HeaderValue::from_static(
+            "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        ),
+    );
+    response
 }
 
 fn connection_status(connection: &ProviderConnection) -> serde_json::Value {

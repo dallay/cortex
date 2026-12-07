@@ -15,6 +15,7 @@ rust_library(
     srcs = glob(["src/**/*.rs"]),
     crate_name = "transport_axum",
     crate_root = "src/lib.rs",
+    compile_data = ["src/oauth_callback_template.html", "src/oauth_callback_wordmark.svg"],
     edition = crate_edition(),
     deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/models-catalog:models_catalog"] + all_crate_deps(normal = True),
     proc_macro_deps = all_crate_deps(proc_macro = True),
