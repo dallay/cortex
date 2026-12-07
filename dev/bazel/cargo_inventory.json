@@ -179,28 +179,28 @@
       "kinds": "test",
       "label": "//apps/muninn:banner",
       "manifest": "apps/muninn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/muninn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/muninn#0.1.0",
       "target": "banner"
     },
     {
       "kinds": "test",
       "label": "//apps/muninn:cli",
       "manifest": "apps/muninn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/muninn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/muninn#0.1.0",
       "target": "cli"
     },
     {
       "kinds": "bin",
       "label": "//apps/muninn:muninn_bin",
       "manifest": "apps/muninn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/muninn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/muninn#0.1.0",
       "target": "muninn"
     },
     {
       "kinds": "lib",
       "label": "//apps/muninn:muninn",
       "manifest": "apps/muninn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/muninn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/muninn#0.1.0",
       "target": "muninn"
     },
     {
