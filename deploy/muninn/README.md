@@ -118,9 +118,20 @@ MCP discovery/tool list, a synthetic write, owner-override rejection and context
 retrieval after stopping and recreating Neo4j against the retained temporary
 volume. It needs no credentials from your pilot.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8097d9c74f2493f66edff32e239603864bd74ec813f77489dfe3832f4aa44747 -->
+
+The smoke script requires `MUNINN_IMAGE` to be exported in the shell, even if
+Compose already reads it from `.env`. If you already exported it during setup,
+run `python3 smoke.py` directly. Otherwise, export the image you want to verify:
+
 ```bash
+export MUNINN_IMAGE='ghcr.io/dallay/muninn:<version>'
 python3 smoke.py
 ```
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 To stop the actual pilot without deleting its data:
 

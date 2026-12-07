@@ -41,12 +41,27 @@ Release Please scopes the component to `apps/muninn`. If a change is limited
 to library crates but belongs in a Muninn release, include its release note
 under Unreleased in the application changelog in that change.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2321a470cc3a078a33044af8140ee80a84a224b67cab54bd324f368f5109ab14 -->
+
 After Release Please opens its version PR, keep Cargo and Bazel in sync.
 If necessary, run `cargo metadata --format-version 1` to refresh the workspace
-lockfile, then `just bazel-sync` and
-`python3 dev/bazel/generate_build_files.py --inventory dev/bazel/cargo_inventory.json`.
+lockfile. Run `just bazel-sync` to refresh the Bazel lockfiles.
+
+Before running the generator, update the `package_id` on every inventory entry
+for each package whose version changed in
+`dev/bazel/cargo_inventory.json`. Match the ID from
+`cargo metadata --locked --no-deps --format-version 1`, keeping the
+`<workspace>` placeholder in place of the absolute checkout path. Preserve each
+entry's Bazel label or reviewed exclusion. `just bazel-sync` does not update
+the inventory.
+
+Run `python3 dev/bazel/generate_build_files.py --inventory dev/bazel/cargo_inventory.json`.
 Review the generated diffs and validate with `cargo metadata --locked
 --format-version 1` and `python3 dev/bazel/check_inventory.py` before merging.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 See the [private Docker pilot](../../deploy/muninn/README.md) to start the
 persistent Neo4j store and connect a compatible MCP client over stdio. The
