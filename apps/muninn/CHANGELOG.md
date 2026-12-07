@@ -1,14 +1,12 @@
 # Changelog
 
-## [0.1.0](https://github.com/dallay/cortex/compare/muninn@v0.0.1...muninn@v0.1.0) (2026-12-07)
+## 0.1.0 (2026-12-07)
 
 
 ### Features
 
-* add Huginn WASM providers and harden Cortex security ([#801](https://github.com/dallay/cortex/issues/801)) ([d5f4fba](https://github.com/dallay/cortex/commit/d5f4fba5bee28591bf38acf4ec2b4f6a91e5f116))
 * **bazel:** introduce the Bazel bootstrap and an informational crate classifier ([#729](https://github.com/dallay/cortex/issues/729)) ([317e72a](https://github.com/dallay/cortex/commit/317e72aacbb761e47b42638f2b546bb71d1d0d4b))
-* integrate Cortex brand identity across dashboard and CLI apps ([#760](https://github.com/dallay/cortex/issues/760)) ([4697f6a](https://github.com/dallay/cortex/commit/4697f6abff02c80c6f35b9f624bdf865aabf9940))
-* **muninn:** achieve functional parity with Agent Memory on Bolt ([#740](https://github.com/dallay/cortex/issues/740)) ([d8a5446](https://github.com/dallay/cortex/commit/d8a5446d1e2a72e57629cdf12514679f2c093fc0))
+* **muninn:** add tested Agent Memory contract compatibility on Bolt ([#740](https://github.com/dallay/cortex/issues/740)) ([d8a5446](https://github.com/dallay/cortex/commit/d8a5446d1e2a72e57629cdf12514679f2c093fc0))
 * **muninn:** add MiniLM CPU provider with identity ([8279902](https://github.com/dallay/cortex/commit/82799026b918c19b7e780a36b51ac1f9f13005e7))
 * **muninn:** add Rust memory core, Neo4j adapter and TCK bridge ([582cd17](https://github.com/dallay/cortex/commit/582cd17ec7a77aa86e07e205b6cef17ff4427641))
 * **muninn:** add scoped MCP retrieval integration ([eef17a6](https://github.com/dallay/cortex/commit/eef17a615074c92cccda106a5073ba990afce52f))
@@ -47,10 +45,6 @@
 
 * **muninn:** align the enrichment contract test with the pinned write set ([08e715f](https://github.com/dallay/cortex/commit/08e715f1ed2996708cf0bd17f186a7eb85a1ee3e))
 
-
-### Chores
-
-* merge origin/main into memory evaluation branch ([c52e08e](https://github.com/dallay/cortex/commit/c52e08e1686fae4e85dfbe032702da4a61f494f8))
 
 ## Changelog
 
