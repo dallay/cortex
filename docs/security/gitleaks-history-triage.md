@@ -179,7 +179,10 @@ blocking gate, as `SECURITY.md` states.
 `.github/scripts/ci-security-scanners.test.cjs` now asserts this contract and
 the two-way binding between this record and `.gitleaks.toml`: every path
 triaged here must stay allowlisted, and every allowlisted path must stay
-documented here. Neither the scan nor the classification can drift silently.
+documented here. The binding covers both levels of the configuration: the
+rule-level `[[rules.allowlists]]` entries listed in Appendix A and the global
+`[allowlist]` entries listed in Appendix B. Neither the scan nor the
+classification can drift silently.
 
 ## Residual finding — OSV alert #1068, `vue-i18n`
 
@@ -218,12 +221,15 @@ rather than a finding:
 2. A correction upstream in the advisory database, which removes the
    unbounded legacy range.
 
-## Appendix A — Gitleaks allowlist registry
+## Appendix A — Gitleaks rule-level allowlist registry
 
-Every path allowlisted in `.gitleaks.toml`, with the reason recorded in the
-configuration. "Triaged here" marks the paths that carry the 45 open alerts
-classified above; the remaining paths belong to alerts closed by earlier
-triage.
+Every path allowlisted by a rule-level `[[rules.allowlists]]` entry in
+`.gitleaks.toml`, with the reason recorded in the configuration. "Triaged here"
+marks the paths that carry the 45 open alerts classified above; the remaining
+paths belong to alerts closed by earlier triage.
+
+The configuration holds 37 rule-level allowlist entries over 31 distinct paths.
+The global `[allowlist]` entries are listed separately in Appendix B.
 
 | Path | State | Reason recorded in `.gitleaks.toml` |
 | --- | --- | --- |
@@ -258,3 +264,17 @@ triage.
 | `docs/architecture/rook-architecture.html` | Closed earlier | JavaScript token variable assigned the geometry helper in the generated Rook architecture diagram |
 | `docs/deployment.md` | Triaged here | Documentation placeholder for a nonfunctional local Ollama API key in the former deployment guide; documentation placeholder for the hash secret in the former deployment guide |
 | `docs/rook/deployment.md` | Closed earlier | Documentation example showing a nonfunctional Ollama API-key placeholder; documentation placeholders for generated secret values |
+
+## Appendix B — Gitleaks global allowlist registry
+
+The global `[allowlist]` section of `.gitleaks.toml` excludes whole trees from
+every rule. These are structural excludes, not triaged findings: none of them
+carries an alert, and none of them describes repository content. They are
+recorded here so that the binding between this record and the configuration
+covers the whole file, not only the rule-level entries.
+
+| Pattern | Scope | Reason |
+| --- | --- | --- |
+| `node_modules/.*` | Global exclude | Installed dependency tree; not committed and not part of the scanned surface |
+| `target/.*` | Global exclude | Rust build output; not committed and not part of the scanned surface |
+| `\.git/.*` | Global exclude | Git metadata directory; not a tracked path |

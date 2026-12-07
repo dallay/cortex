@@ -71,44 +71,111 @@ it('keeps the scheduled full-history Gitleaks scan reporting-only', () => {
   assert.match(job, /security-events: write/);
 });
 
-it('binds the Gitleaks history triage record to the allowlist configuration', () => {
-  const allowed = new Set();
-  for (const block of read('.gitleaks.toml')
-      .split(/^\[\[rules\.allowlists\]\]$/m).slice(1)) {
-    const paths = block.match(/^paths = \[(.*)\]$/m)?.[1];
-    if (!paths) continue;
-    for (const raw of paths.matchAll(/'''([^']*)'''/g)) {
-      allowed.add(raw[1].replace(/^\^/, '').replace(/\$$/, '')
-          .replace(/\\\./g, '.'));
+const parseGitleaksAllowlists = (source) => {
+  const globalStart = source.search(/^\[allowlist\]$/m);
+  const ruleSource = globalStart === -1 ? source : source.slice(0, globalStart);
+  const globalSource = globalStart === -1 ? '' : source.slice(globalStart);
+  const blocks = ruleSource.split(/^\[\[rules\.allowlists\]\]$/m).slice(1);
+  const declaring = blocks.filter((block) => /^paths\s*=/m.test(block)).length;
+  assert.equal(countPathArrays(ruleSource), declaring,
+      'every rule-level allowlist that declares paths must declare a parseable one');
+  return {
+    rule: new Set(parsePathLiterals(ruleSource).map(normalizeRulePath)),
+    global: new Set(parsePathLiterals(globalSource)),
+  };
+};
+
+const countPathArrays = (source) => {
+  let count = 0;
+  for (const match of source.matchAll(/(?:^|\n)[ \t]*paths\s*=\s*\[/g)) count += 1;
+  return count;
+};
+
+const parsePathLiterals = (source) => {
+  const literals = [];
+  const marker = /(?:^|\n)[ \t]*paths\s*=\s*\[/g;
+  let match;
+  while ((match = marker.exec(source)) !== null) {
+    const start = match.index + match[0].length;
+    let depth = 1;
+    let index = start;
+    while (index < source.length && depth > 0) {
+      if (source[index] === '[') depth += 1;
+      else if (source[index] === ']') depth -= 1;
+      index += 1;
     }
+    assert.equal(depth, 0, 'unterminated paths array in the Gitleaks allowlist');
+    const body = source.slice(start, index - 1);
+    for (const literal of body.matchAll(/'''([\s\S]*?)'''|"([^"]*)"/g)) {
+      literals.push(literal[1] ?? literal[2]);
+    }
+    const residue = body.replace(/'''[\s\S]*?'''|"[^"]*"/g, '').replace(/[,\s]/g, '');
+    assert.equal(residue, '',
+        'the Gitleaks allowlist declares a path expression that is not a literal');
   }
-  assert.ok(allowed.size > 0);
-  const documented = new Set(
-      [...read('docs/security/gitleaks-history-triage.md')
-          .matchAll(/^\| `([^`]+)` \| (?:Triaged here|Closed earlier) \|/gm)]
+  return literals;
+};
+
+const normalizeRulePath = (pattern) => pattern.replace(/^\^/, '').replace(/\$$/, '')
+    .replace(/\\\./g, '.');
+
+it('binds the Gitleaks history triage record to the allowlist configuration', () => {
+  const {rule, global} = parseGitleaksAllowlists(read('.gitleaks.toml'));
+  assert.ok(rule.size > 0);
+  assert.ok(global.size > 0);
+  const record = read('docs/security/gitleaks-history-triage.md');
+  const documentedRule = new Set(
+      [...record.matchAll(/^\| `([^`]+)` \| (?:Triaged here|Closed earlier) \|/gm)]
           .map((match) => match[1]));
-  for (const path of allowed) {
-    assert.ok(documented.has(path), `${path} is allowlisted but not documented`);
+  const documentedGlobal = new Set(
+      [...record.matchAll(/^\| `([^`]+)` \| Global exclude \|/gm)]
+          .map((match) => match[1]));
+  for (const path of rule) {
+    assert.ok(documentedRule.has(path), `${path} is allowlisted but not documented`);
   }
-  for (const path of documented) {
-    assert.ok(allowed.has(path), `${path} is documented but not allowlisted`);
+  for (const path of documentedRule) {
+    assert.ok(rule.has(path), `${path} is documented but not allowlisted`);
+  }
+  for (const path of global) {
+    assert.ok(documentedGlobal.has(path),
+        `${path} is globally allowlisted but not documented`);
+  }
+  for (const path of documentedGlobal) {
+    assert.ok(global.has(path), `${path} is documented but not globally allowlisted`);
   }
 });
 
+// The secret-detection rules of `.gitleaks.toml`, pinned as literals. The test
+// asserts that the configuration still declares exactly these, so a rule change
+// has to be reflected here on purpose. The patterns stay literal on purpose:
+// compiling a regular expression from file content is what `js/regex-injection`
+// reports, and this repository does not silence security findings to keep a
+// change green.
+const gitleaksSecretRules = [
+  ['generic_api_key',
+    String.raw`(?i)(api[_-]?key|apikey|api[_-]?token|apitoken)['"]?\s*[=:]\s*['"]?[a-zA-Z0-9_-]{20,}`],
+  ['aws_access_key', String.raw`AKIA[0-9A-Z]{16}`],
+  ['aws_secret_key',
+    String.raw`(?i)aws[_-]?secret[_-]?access[_-]?key\s*[=:]\s*['"]?[a-zA-Z0-9/+=]{40}`],
+  ['generic_secret',
+    String.raw`(?i)(secret|password|passwd|pwd|token)['"]?\s*[=:]\s*['"]?[a-zA-Z0-9_-]{20,}`],
+  ['openai_gcp_hf_api_key',
+    String.raw`sk-[a-zA-Z0-9]{20,}|AIza[a-zA-Z0-9_-]{35}|hf_[a-zA-Z0-9]{34,}`],
+];
+
 it('keeps the Gitleaks history triage record free of credential literals', () => {
   const record = read('docs/security/gitleaks-history-triage.md');
-  const rules = read('.gitleaks.toml').split(/^\[\[rules\]\]$/m).slice(1);
-  let checked = 0;
-  for (const block of rules) {
-    const id = block.match(/^id = "([^"]+)"$/m)?.[1];
-    const regex = block.match(/^regex = '''(.*)'''$/m)?.[1];
-    if (!id || !regex) continue;
-    checked += 1;
-    const pattern = new RegExp(regex.replace(/^\(\?i\)/, ''), 'gi');
-    assert.equal(record.match(pattern), null,
+  const configured = read('.gitleaks.toml').split(/^\[\[rules\]\]$/m).slice(1)
+      .map((block) => [
+        block.match(/^id = "([^"]+)"$/m)?.[1],
+        block.match(/^regex = '''(.*)'''$/m)?.[1],
+      ]);
+  assert.deepEqual(configured, gitleaksSecretRules);
+  for (const [id, source] of gitleaksSecretRules) {
+    const pattern = new RegExp(source.replace('(?i)', ''), 'i');
+    assert.equal(pattern.test(record), false,
         `${id} matched a literal in the triage record`);
   }
-  assert.ok(checked > 0);
 });
 
 it('keeps nightly Semgrep reporting at all severities and the PR scan at ERROR', () => {
