@@ -100,10 +100,12 @@ class InventoryTests(unittest.TestCase):
             "load_imatrix", "load",
         ])
 
-    def test_codex_profile_store_inventory_is_exactly_eight_sinks(self):
+    def test_codex_profile_store_inventory_is_exact(self):
         entries = [row for row in gate.NEW if row[0] ==
                    "crates/infrastructure/providers-openai/src/codex/mod.rs"]
         self.assertEqual([(row[1], row[2], row[3]) for row in entries], [
+            ("read_account_ciphertext", "let path = root.join(id).join(CREDENTIALS);", "codex-profile-store"),
+            ("update_account", "let profile = root.join(id);", "codex-profile-store"),
             ("load_profiles", "for file in fs::read_dir(root)? {", "codex-profile-store"),
             ("save_account", "fs::File::open(&profile)?.sync_all()?;", "codex-profile-store"),
             ("save_account", "fs::File::open(root)?.sync_all()", "codex-profile-store"),

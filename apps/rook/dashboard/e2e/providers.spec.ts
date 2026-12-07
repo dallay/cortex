@@ -155,13 +155,17 @@ test("Codex opens the official browser login without a provider or API key form"
 	);
 	await page.goto("providers");
 	await page.getByTestId("provider-card-add-openai-codex").click();
-	const dialog = page.getByRole("dialog", { name: "Codex accounts" });
-	await expect(dialog.getByText("Account linked-account")).toBeVisible();
-	await expect(dialog.getByRole("textbox")).toHaveCount(0);
-	await expect(dialog.getByRole("combobox")).toHaveCount(0);
-	await dialog.getByRole("button", { name: "Link a ChatGPT account" }).click();
+	await expect(page).toHaveURL(/\/providers\/openai-codex$/);
+	const section = page.getByTestId("codex-accounts-section");
+	await expect(section.getByText("Account linked-account")).toBeVisible();
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await expect(section.getByRole("combobox")).toHaveCount(0);
+	await page
+		.getByRole("button", { name: "Link a ChatGPT account" })
+		.first()
+		.click();
 	const newTab = context.waitForEvent("page");
-	await dialog
+	await section
 		.getByRole("link", { name: "Continue with ChatGPT (new tab)" })
 		.click();
 	const signIn = await newTab;

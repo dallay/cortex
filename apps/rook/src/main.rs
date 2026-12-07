@@ -574,7 +574,7 @@ mod tests {
             .as_str()
             .expect("setup CSRF token is present");
 
-        let password = "AAAAaaaa1!aaaa";
+        let password = format!("Fake-Test-Pass-{}!", shared_kernel::RequestId::new());
         let setup_response = app
             .clone()
             .oneshot(
