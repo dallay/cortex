@@ -272,6 +272,11 @@ fn default_codex_state_dir(db_path: &str) -> anyhow::Result<Option<std::path::Pa
     // Evidence: docs/security/semgrep-path-exceptions.md#rook-db-dir
     // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
     let db = Path::new(db_path);
+    anyhow::ensure!(
+        !db.components()
+            .any(|c| matches!(c, std::path::Component::ParentDir)),
+        "database.db_path must not contain parent directory traversal ('..')"
+    );
     let Some(parent) = db.parent().filter(|p| !p.as_os_str().is_empty()) else {
         return Ok(None);
     };
@@ -280,7 +285,15 @@ fn default_codex_state_dir(db_path: &str) -> anyhow::Result<Option<std::path::Pa
     } else {
         std::env::current_dir()?.join(parent)
     };
-    let state_dir = abs_parent.join("codex-state");
+    if !abs_parent.exists() {
+        std::fs::create_dir_all(&abs_parent)?;
+    }
+    let canonical_parent = std::fs::canonicalize(&abs_parent)?;
+    let state_dir = canonical_parent.join("codex-state");
+    anyhow::ensure!(
+        state_dir.starts_with(&canonical_parent),
+        "Codex state directory must stay within the database parent directory"
+    );
     match std::fs::symlink_metadata(&state_dir) {
         Ok(meta) => {
             anyhow::ensure!(
@@ -292,7 +305,6 @@ fn default_codex_state_dir(db_path: &str) -> anyhow::Result<Option<std::path::Pa
             );
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::create_dir_all(&abs_parent)?;
             std::fs::DirBuilder::new().mode(0o700).create(&state_dir)?;
         }
         Err(err) => return Err(err.into()),

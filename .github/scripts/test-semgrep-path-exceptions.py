@@ -109,7 +109,7 @@ class InventoryTests(unittest.TestCase):
             ("update_account", "let profile = root.join(id);", "codex-profile-store"),
             ("update_account", "let _ = fs::File::open(&profile).and_then(|f| f.sync_all());", "codex-profile-store"),
             ("load_profiles", "for file in fs::read_dir(root)? {", "codex-profile-store"),
-            ("load_profile_metadata", "let bytes = fs::read(&metadata_path)?;", "codex-profile-store"),
+            ("load_profile_metadata", "let file = fs::File::open(&metadata_path)?;", "codex-profile-store"),
             ("load_profile_metadata", "let Ok(ciphertext) = fs::read_to_string(credentials_path) else {", "codex-profile-store"),
             ("save_account", "fs::File::open(&profile)?.sync_all()?;", "codex-profile-store"),
             ("save_account", "fs::File::open(root)?.sync_all()", "codex-profile-store"),

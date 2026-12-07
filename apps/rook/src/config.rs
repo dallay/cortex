@@ -726,6 +726,15 @@ impl RookConfig {
 }
 
 fn open_config_file(path: &Path) -> std::io::Result<std::fs::File> {
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "configuration path must not contain parent directory traversal ('..')",
+        ));
+    }
     // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
     std::fs::File::open(path)
 }
@@ -1580,5 +1589,12 @@ mod tests {
         tracing::subscriber::with_default(capture, body);
         let messages = sink.lock().expect("warning capture lock").clone();
         messages
+    }
+
+    #[test]
+    fn open_config_file_rejects_parent_dir_traversal() {
+        let err = open_config_file(Path::new("/tmp/rook/../config.toml"))
+            .expect_err("parent directory traversal must be rejected");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
     }
 }
