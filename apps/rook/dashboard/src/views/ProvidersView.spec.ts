@@ -14,9 +14,14 @@ const state = vi.hoisted(() => ({
 	fetch: vi.fn(),
 	providersFetch: vi.fn(),
 	modelsFetch: vi.fn(),
+	routerPush: vi.fn(),
 }));
 
 const api = vi.hoisted(() => ({ getCodexAccounts: vi.fn() }));
+
+vi.mock("vue-router", () => ({
+	useRouter: () => ({ push: state.routerPush }),
+}));
 
 const mockProviders = ref<ProviderConnectionResponse[]>([]);
 
@@ -207,7 +212,7 @@ describe("ProvidersView descriptor requests", () => {
 		expect(codexSection?.props("codexAccountsLoading")).toBe(false);
 	});
 
-	it("keeps disabled and failed account states from becoming a zero count", async () => {
+	it("hides openai-codex when disabled and shows error banner when account fetch fails", async () => {
 		api.getCodexAccounts.mockResolvedValueOnce({
 			enabled: false,
 			accounts: [],
@@ -222,11 +227,7 @@ describe("ProvidersView descriptor requests", () => {
 					(item) => item.kind === "openai-codex",
 				),
 			);
-		expect(disabledSection?.props("codexAccounts")).toMatchObject({
-			enabled: false,
-			accounts: [],
-		});
-		expect(disabledSection?.props("codexAccountsLoading")).toBe(false);
+		expect(disabledSection).toBeUndefined();
 
 		api.getCodexAccounts.mockRejectedValueOnce(new Error("request failed"));
 		const failed = mountView();
@@ -247,37 +248,6 @@ describe("ProvidersView descriptor requests", () => {
 					String(banner.props("message")).includes("Codex accounts"),
 				),
 		).toBe(true);
-	});
-
-	it("applies the linked snapshot and ignores a late initial response", async () => {
-		let resolveInitial!: (snapshot: CodexAccountsResponse) => void;
-		api.getCodexAccounts.mockReturnValueOnce(
-			new Promise((resolve) => {
-				resolveInitial = resolve;
-			}),
-		);
-		const wrapper = mountView();
-		const linkedSnapshot: CodexAccountsResponse = {
-			enabled: true,
-			accounts: [{ id: "new-account" }, { id: "second-account" }],
-			attempt: { id: "attempt-1", status: "linked" },
-		};
-		wrapper
-			.findComponent({ name: "CodexAccountsDialog" })
-			.vm.$emit("linked", linkedSnapshot);
-		await flushPromises();
-
-		resolveInitial({ enabled: true, accounts: [], attempt: null });
-		await flushPromises();
-
-		const codexSection = wrapper
-			.findAllComponents({ name: "ProviderCategorySection" })
-			.find((section) =>
-				(section.props("items") as Array<{ kind: string }>).some(
-					(item) => item.kind === "openai-codex",
-				),
-			);
-		expect(codexSection?.props("codexAccounts")).toEqual(linkedSnapshot);
 	});
 
 	it("shows loading while the descriptor request is pending and items are empty", () => {
@@ -399,7 +369,7 @@ describe("ProvidersView descriptor requests", () => {
 		expect(state.providersFetch).toHaveBeenCalledTimes(2);
 	});
 
-	it("opens a dedicated Codex dialog instead of the API key form", async () => {
+	it("navigates to the OpenAI Codex provider page instead of opening a modal", async () => {
 		const wrapper = mountView();
 		wrapper
 			.findComponent({ name: "ProviderCategorySection" })
@@ -408,9 +378,7 @@ describe("ProvidersView descriptor requests", () => {
 		expect(
 			wrapper.findComponent({ name: "AddProviderDialog" }).props("open"),
 		).toBe(false);
-		expect(
-			wrapper.findComponent({ name: "CodexAccountsDialog" }).props("open"),
-		).toBe(true);
+		expect(state.routerPush).toHaveBeenCalledWith("/providers/openai-codex");
 	});
 
 	it("opens and closes AddProviderDialog on section add, saved, and deleted events", async () => {

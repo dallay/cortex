@@ -88,10 +88,35 @@ async fn list_available_models_internal(
         None => Vec::new(),
     };
     let catalog = usecases.model_catalog.list().await;
+    let mut groups = compute_models_by_provider(&connections, &catalog);
 
-    Ok(ListModelsResponse {
-        models: compute_models_by_provider(&connections, &catalog),
-    })
+    if let Some(codex) = usecases.codex_accounts.as_ref() {
+        if let Ok(snapshot) = codex.list().await {
+            if snapshot.enabled {
+                let codex_models: Vec<String> = rook_core::codex_accounts::DEFAULT_CODEX_MODEL_IDS
+                    .iter()
+                    .map(|m| (*m).to_string())
+                    .collect();
+                for account in snapshot.accounts {
+                    let label = account
+                        .metadata
+                        .email
+                        .as_deref()
+                        .or(account.metadata.name.as_deref())
+                        .unwrap_or(account.id.as_str());
+                    groups.push(ProviderModelsGroup {
+                        provider_id: rook_core::codex_accounts::codex_provider_id_str(&account.id),
+                        provider_name: format!("OpenAI Codex ({label})"),
+                        provider_kind: "openai-codex".to_string(),
+                        models: codex_models.clone(),
+                    });
+                }
+                groups.sort_by(|a, b| a.provider_id.cmp(&b.provider_id));
+            }
+        }
+    }
+
+    Ok(ListModelsResponse { models: groups })
 }
 
 /// HTTP handler: `GET /api/models`

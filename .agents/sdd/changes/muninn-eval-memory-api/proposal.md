@@ -17,23 +17,23 @@ This initiative owns **only** the product evaluation API and keeps three distinc
 ### In Scope
 
 - **Core Metric Primitives (`muninn-core`):**
-  - Pure, deterministic scoring functions: `Recall@k`, Entity F1, Relation F1, and B-cubed F1 (matching `neo4j_agent_memory.core.metrics`).
-  - Typed case & report models: `RetrievalCase`, `AuditCase`, `PreferenceCase`, `ExtractionCase`, `ResolutionCase`, `EvalReport` (with per-dimension results and explicit `skipped: Vec<String>`).
+    - Pure, deterministic scoring functions: `Recall@k`, Entity F1, Relation F1, and B-cubed F1 (matching `neo4j_agent_memory.core.metrics`).
+    - Typed case & report models: `RetrievalCase`, `AuditCase`, `PreferenceCase`, `ExtractionCase`, `ResolutionCase`, `EvalReport` (with per-dimension results and explicit `skipped: Vec<String>`).
 - **Application Orchestrator (`muninn-application::eval`):**
-  - Implement `EvalMemory::run(...)` executing each requested dimension independently:
-    1. **Retrieval relevance:** Recall@k against labeled `(query, expected_entity_ids)` cases.
-    2. **Audit completeness:** Verify `(:Entity)<-[:TOUCHED]-(:ReasoningStep)` coverage for `(entity_id, expected_step_ids)`.
-    3. **Preference fidelity:** Verify `get_preferences_for(active_only = true)` matches expected active preference IDs.
-    4. **Extraction quality:** Run configured extractor and score Relation F1 (if gold relations given) or Entity F1.
-    5. **Resolution quality:** Run configured resolver and score B-cubed F1 against gold clusters.
-  - **Upstream Skipping vs. Release-Gate Enforcement:**
-    - In the product API, if no extractor or resolver is configured on the client, cleanly skip `extraction` / `resolution` (leaving them `None` and recording their names in `EvalReport.skipped`) rather than raising — matching upstream `memory/eval.py`.
-    - In release-gate validation (`SDD-1B` / acceptance runner), **a skipped mandatory dimension MUST NEVER count as `PASS`**.
+    - Implement `EvalMemory::run(...)` executing each requested dimension independently:
+        1. **Retrieval relevance:** Recall@k against labeled `(query, expected_entity_ids)` cases.
+        2. **Audit completeness:** Verify `(:Entity)<-[:TOUCHED]-(:ReasoningStep)` coverage for `(entity_id, expected_step_ids)`.
+        3. **Preference fidelity:** Verify `get_preferences_for(active_only = true)` matches expected active preference IDs.
+        4. **Extraction quality:** Run configured extractor and score Relation F1 (if gold relations given) or Entity F1.
+        5. **Resolution quality:** Run configured resolver and score B-cubed F1 against gold clusters.
+    - **Upstream Skipping vs. Release-Gate Enforcement:**
+        - In the product API, if no extractor or resolver is configured on the client, cleanly skip `extraction` / `resolution` (leaving them `None` and recording their names in `EvalReport.skipped`) rather than raising — matching upstream `memory/eval.py`.
+        - In release-gate validation (`SDD-1B` / acceptance runner), **a skipped mandatory dimension MUST NEVER count as `PASS`**.
 - **Client & Bridge Wiring (`muninn-application`, `muninn-bridge`):**
-  - Expose `client.eval()` on `MemoryClient` and wire `client.eval.run` into `muninn-bridge`.
+    - Expose `client.eval()` on `MemoryClient` and wire `client.eval.run` into `muninn-bridge`.
 - **Verification:**
-  - Deterministic unit tests for all 5 metric calculators, configuration error cases, and clean dimension skipping.
-  - Live Neo4j integration test (`crates/muninn/neo4j/tests/eval_memory.rs`, `MUNINN_REQUIRE_NEO4J=1`) verifying retrieval, audit completeness, and preference fidelity against controlled fixtures.
+    - Deterministic unit tests for all 5 metric calculators, configuration error cases, and clean dimension skipping.
+    - Live Neo4j integration test (`crates/muninn/neo4j/tests/eval_memory.rs`, `MUNINN_REQUIRE_NEO4J=1`) verifying retrieval, audit completeness, and preference fidelity against controlled fixtures.
 
 ### Out of Scope
 
@@ -49,19 +49,19 @@ This initiative owns **only** the product evaluation API and keeps three distinc
 
 ## Affected Areas
 
-| Area | Impact | Description |
-|------|--------|-------------|
-| `crates/muninn/core/src/metrics.rs` & `model.rs` | New / Modified | Pure Recall@k, Entity/Relation F1, B-cubed F1, and `EvalReport` types. |
-| `crates/muninn/application/src/eval.rs` & `client.rs` | New / Modified | `EvalMemory` orchestrator and `client.eval()` accessor. |
-| `crates/muninn/bridge/src/` | Modified | Bridge binding for `client.eval.run`. |
-| `crates/muninn/neo4j/tests/eval_memory.rs` | New | Live Neo4j tests for `BOLT-08-07`. |
+| Area                                                  | Impact         | Description                                                            |
+|-------------------------------------------------------|----------------|------------------------------------------------------------------------|
+| `crates/muninn/core/src/metrics.rs` & `model.rs`      | New / Modified | Pure Recall@k, Entity/Relation F1, B-cubed F1, and `EvalReport` types. |
+| `crates/muninn/application/src/eval.rs` & `client.rs` | New / Modified | `EvalMemory` orchestrator and `client.eval()` accessor.                |
+| `crates/muninn/bridge/src/`                           | Modified       | Bridge binding for `client.eval.run`.                                  |
+| `crates/muninn/neo4j/tests/eval_memory.rs`            | New            | Live Neo4j tests for `BOLT-08-07`.                                     |
 
 ## Risks
 
-| Risk | Likelihood | Mitigation |
-|------|------------|------------|
-| `EvalMemory` output is misreported as overall parity score or H5 acceptance. | High | Document explicitly in types/docs that `EvalReport` is a product diagnostic, not a parity score or H5 acceptance; release gate rejects skipped mandatory dimensions. |
-| Metric rounding or tie-breaking diverges from upstream `core/metrics.py`. | Medium | Cross-check unit tests directly against pinned upstream `core/metrics.py` cases. |
+| Risk                                                                         | Likelihood | Mitigation                                                                                                                                                           |
+|------------------------------------------------------------------------------|------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `EvalMemory` output is misreported as overall parity score or H5 acceptance. | High       | Document explicitly in types/docs that `EvalReport` is a product diagnostic, not a parity score or H5 acceptance; release gate rejects skipped mandatory dimensions. |
+| Metric rounding or tie-breaking diverges from upstream `core/metrics.py`.    | Medium     | Cross-check unit tests directly against pinned upstream `core/metrics.py` cases.                                                                                     |
 
 ## Rollback Plan
 

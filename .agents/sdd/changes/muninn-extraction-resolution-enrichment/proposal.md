@@ -11,14 +11,14 @@ Currently, Muninn implements individual building blocks (explicit extraction, sp
 ### In Scope
 
 - **Combined Extraction Pipeline & GLiNER Adapter (`F-14`, `GM-02`, `GM-04`):**
-  - Implement a composable `ExtractionPipeline` in `muninn-application` supporting ordered stages (e.g., spaCy / GLiNER / LLM) with deterministic entity/relation merging, confidence thresholds, and provenance tracking (`BOLT-07-12..18`, `BOLT-07-25`).
-  - Define an optional GLiNER extractor adapter behind a Cargo feature flag / sidecar port (mirroring the existing spaCy sidecar architecture so core builds stay lightweight and deterministic).
+    - Implement a composable `ExtractionPipeline` in `muninn-application` supporting ordered stages (e.g., spaCy / GLiNER / LLM) with deterministic entity/relation merging, confidence thresholds, and provenance tracking (`BOLT-07-12..18`, `BOLT-07-25`).
+    - Define an optional GLiNER extractor adapter behind a Cargo feature flag / sidecar port (mirroring the existing spaCy sidecar architecture so core builds stay lightweight and deterministic).
 - **Semantic Entity Resolution Parity (`F-14`, `GM-03`):**
-  - Complete hybrid/semantic entity resolution orchestration (exact → fuzzy → embedding similarity → intra-episode clustering) and deduplication review workflows (`BOLT-07-19..22`).
+    - Complete hybrid/semantic entity resolution orchestration (exact → fuzzy → embedding similarity → intra-episode clustering) and deduplication review workflows (`BOLT-07-19..22`).
 - **Automatic Background Enrichment (`F-17`, `GM-06`):**
-  - Implement an opt-in bounded background enrichment worker reusing existing `EnrichmentService` and `GeocodingService` (`crates/muninn/application/src/enrichment.rs`), with bounded queue capacity, non-fatal provider error isolation, graceful shutdown draining, and zero impact on hot-path message latency.
+    - Implement an opt-in bounded background enrichment worker reusing existing `EnrichmentService` and `GeocodingService` (`crates/muninn/application/src/enrichment.rs`), with bounded queue capacity, non-fatal provider error isolation, graceful shutdown draining, and zero impact on hot-path message latency.
 - **Differential & Live Verification (`GM-02`, `GM-03`, `GM-04`, `GM-06`, `GM-07`):**
-  - Execute and record commit-bound receipts using `dev/muninn/gm_h4_runner.py` and `gm05_runner.py` with deterministic mock/local providers and live Neo4j fixtures.
+    - Execute and record commit-bound receipts using `dev/muninn/gm_h4_runner.py` and `gm05_runner.py` with deterministic mock/local providers and live Neo4j fixtures.
 
 ### Out of Scope
 
@@ -35,20 +35,20 @@ Currently, Muninn implements individual building blocks (explicit extraction, sp
 
 ## Affected Areas
 
-| Area | Impact | Description |
-|------|--------|-------------|
-| `crates/muninn/core/src/extraction.rs`, `resolution.rs`, `enrichment.rs` | Modified | Pipeline config, GLiNER port, resolution/dedup review contracts. |
+| Area                                                                            | Impact   | Description                                                                               |
+|---------------------------------------------------------------------------------|----------|-------------------------------------------------------------------------------------------|
+| `crates/muninn/core/src/extraction.rs`, `resolution.rs`, `enrichment.rs`        | Modified | Pipeline config, GLiNER port, resolution/dedup review contracts.                          |
 | `crates/muninn/application/src/extraction.rs`, `resolution.rs`, `enrichment.rs` | Modified | Composable `ExtractionPipeline`, semantic resolver, bounded background enrichment worker. |
-| `crates/muninn/providers/src/` | Modified | Optional feature-gated GLiNER sidecar adapter. |
-| `crates/muninn/neo4j/tests/` & `dev/muninn/` | Modified | Live Neo4j tests and `GM-02/03/04/06/07` differential verification. |
+| `crates/muninn/providers/src/`                                                  | Modified | Optional feature-gated GLiNER sidecar adapter.                                            |
+| `crates/muninn/neo4j/tests/` & `dev/muninn/`                                    | Modified | Live Neo4j tests and `GM-02/03/04/06/07` differential verification.                       |
 
 ## Risks
 
-| Risk | Likelihood | Mitigation |
-|------|------------|------------|
+| Risk                                                                       | Likelihood              | Mitigation                                                                                    |
+|----------------------------------------------------------------------------|-------------------------|-----------------------------------------------------------------------------------------------|
 | GLiNER dependencies bloat default Cargo builds or break cross-platform CI. | High (if unconditional) | Gate behind optional Cargo feature / sidecar protocol matching existing spaCy sidecar design. |
-| Background enrichment worker leaks tasks or stalls shutdown. | Medium | Bounded channel + explicit `stop()` drain + unit concurrency/cancellation tests. |
-| Contention on `application/src/extraction.rs` with `SDD-1C`. | High (if parallel) | Sequence `extraction.rs` implementation strictly after `SDD-1C` lands. |
+| Background enrichment worker leaks tasks or stalls shutdown.               | Medium                  | Bounded channel + explicit `stop()` drain + unit concurrency/cancellation tests.              |
+| Contention on `application/src/extraction.rs` with `SDD-1C`.               | High (if parallel)      | Sequence `extraction.rs` implementation strictly after `SDD-1C` lands.                        |
 
 ## Rollback Plan
 

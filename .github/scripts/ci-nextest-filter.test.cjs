@@ -10,16 +10,21 @@ const selected = {
   AFFECTED_PACKAGES: '["rook-core","rook","rook"]',
 };
 
-test('selects exact packages while preserving workspace compilation and features', () => {
-  assert.equal(nextestFilter(selected), 'package(=rook-core) | package(=rook)');
-});
+test(
+    'selects exact packages while preserving workspace compilation and features',
+    () => {
+      assert.equal(nextestFilter(selected),
+          'package(=rook-core) | package(=rook)');
+    });
 
-test('runs the full suite for unapproved, malformed or specialized selections', () => {
-  for (const change of [
-    {AFFECTED_RUST: 'false'}, {AFFECTED_MODE: 'workspace'},
-    {AFFECTED_PACKAGES: ''}, {AFFECTED_PACKAGES: '[]'},
-    {AFFECTED_PACKAGES: '["rook","muninn"]'}, {AFFECTED_PACKAGES: '["a) | all("]'},
-  ]) {
-    assert.equal(nextestFilter({...selected, ...change}), '');
-  }
-});
+test('runs the full suite for unapproved, malformed or specialized selections',
+    () => {
+      for (const change of [
+        {AFFECTED_RUST: 'false'}, {AFFECTED_MODE: 'workspace'},
+        {AFFECTED_PACKAGES: ''}, {AFFECTED_PACKAGES: '[]'},
+        {AFFECTED_PACKAGES: '["rook","muninn"]'},
+        {AFFECTED_PACKAGES: '["a) | all("]'},
+      ]) {
+        assert.equal(nextestFilter({...selected, ...change}), '');
+      }
+    });

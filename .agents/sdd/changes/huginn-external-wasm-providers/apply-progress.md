@@ -5,10 +5,10 @@
 The two new CLI expectations were tested against the original implementation before the final
 implementation was reapplied:
 
-| Behavior | RED | GREEN |
-|---|---|---|
-| Help discloses the full guest/host data boundary | `cargo test --locked -p huginn --features experimental-wasm --test wasm_providers provider_cli_help_discloses_guest_visible_conversation_data -- --exact --nocapture` failed because help omitted `conversation messages`; after the first fix, it failed again because help omitted `endpoint`. | The same command passed after adding both the guest-visible data and host-only exclusion disclosures. |
-| Missing persisted external provider gives an actionable error | `cargo test --locked -p huginn --features experimental-wasm --test wasm_providers persisted_external_provider_is_not_loaded_without_explicit_component -- --exact --nocapture` failed with the generic `No model configured` error. | The same command passed after detecting the selected unavailable adapter and reporting explicit component loading instructions. The test also confirms no inference request is made. |
+| Behavior                                                      | RED                                                                                                                                                                                                                                                                                              | GREEN                                                                                                                                                                                |
+|---------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Help discloses the full guest/host data boundary              | `cargo test --locked -p huginn --features experimental-wasm --test wasm_providers provider_cli_help_discloses_guest_visible_conversation_data -- --exact --nocapture` failed because help omitted `conversation messages`; after the first fix, it failed again because help omitted `endpoint`. | The same command passed after adding both the guest-visible data and host-only exclusion disclosures.                                                                                |
+| Missing persisted external provider gives an actionable error | `cargo test --locked -p huginn --features experimental-wasm --test wasm_providers persisted_external_provider_is_not_loaded_without_explicit_component -- --exact --nocapture` failed with the generic `No model configured` error.                                                              | The same command passed after detecting the selected unavailable adapter and reporting explicit component loading instructions. The test also confirms no inference request is made. |
 
 The implementation was first applied before running RED. To restore the test-first cycle, only those
 two implementation changes were removed, the failures above were observed, and the changes were
@@ -34,8 +34,7 @@ The `wasm_provider` integration target passed 33/33 tests. The CLI target passed
 
 ## Final validation
 
-- `just huginn-wasm-test` passed after the alternate provider was connected, including runtime outline
-  (16/16), output validation (9/9), provider runtime (33/33), Huginn outline (5/5), provider CLI
+- `just huginn-wasm-test` passed after the alternate provider was connected, including runtime outline (16/16), output validation (9/9), provider runtime (33/33), Huginn outline (5/5), provider CLI
   with feature (7/7), provider CLI without feature (2/2), and the architecture check.
 - `cargo fmt --all -- --check` passed.
 - `cargo clippy --locked -p huginn-runtime -p huginn --features experimental-wasm --all-targets -- -D warnings` passed.

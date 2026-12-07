@@ -30,14 +30,14 @@ The temporary design at `tmp/plans/2026-11-29-huginn-wasm-providers-design.md` i
 ### Approaches
 
 1. **Separate host-backed provider WIT contract (recommended)** — each explicitly selected component declares one provider and supplies static metadata plus request/event codecs. A host wrapper registers it with `ProviderCatalog`; Huginn validates the endpoint and relative route, owns HTTP/SSE framing and Bearer injection, and validates codec outputs.
-   - Pros: matches the existing adapter/catalog/lifecycle boundaries; secrets and network stay in the host; preserves a narrow versioned guest API and existing turn pinning/revocation.
-   - Cons: adds a new experimental WIT contract and requires a canonical JSON schema, per-event decoder lifecycle and provider-specific resource limits.
-   - Effort: Medium.
+    - Pros: matches the existing adapter/catalog/lifecycle boundaries; secrets and network stay in the host; preserves a narrow versioned guest API and existing turn pinning/revocation.
+    - Cons: adds a new experimental WIT contract and requires a canonical JSON schema, per-event decoder lifecycle and provider-specific resource limits.
+    - Effort: Medium.
 
 2. **Extend or reuse the external-tools component contract** — add provider exports to the existing tool component or treat a tool component as a provider.
-   - Pros: superficially shares the component loader and selected-component workflow.
-   - Cons: mixes unrelated capabilities and lifecycle semantics; the current tool contract only exports tools, and ADR-0013 explicitly says other WASM capabilities need a separate contract. It also risks changing the existing WIT surface without solving request streaming, endpoint validation or adapter registration.
-   - Effort: High, with avoidable compatibility risk.
+    - Pros: superficially shares the component loader and selected-component workflow.
+    - Cons: mixes unrelated capabilities and lifecycle semantics; the current tool contract only exports tools, and ADR-0013 explicitly says other WASM capabilities need a separate contract. It also risks changing the existing WIT surface without solving request streaming, endpoint validation or adapter registration.
+    - Effort: High, with avoidable compatibility risk.
 
 ### Recommendation
 

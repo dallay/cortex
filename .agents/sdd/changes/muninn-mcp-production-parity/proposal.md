@@ -11,19 +11,19 @@ Currently, `apps/muninn/src/mcp_command.rs:171-193` registers only 2 read-only t
 ### In Scope
 
 - **Profile Separation (Zero Regression to Milestone 5):**
-  - Preserve `Catalog::ScopedRetrieval` (read-only 2-tool profile) completely untouched for Huginn Milestone 5 (`muninn-memory-evaluation-benchmarking`), retaining host-controlled immutable owner scope, startup/per-call approvals, untrusted-memory handling, bounded limits, and fail-closed behavior.
-  - Add `--profile core` (6 tools): `memory_search`, `memory_get_context`, `memory_store_message`, `memory_add_entity`, `memory_add_preference`, `memory_add_fact`.
-  - Add `--profile extended` (16 tools): core tools plus reasoning trace/step/tool-call tools, entity relationship/merge/graph export tools, and MCP resources/prompts wiring.
+    - Preserve `Catalog::ScopedRetrieval` (read-only 2-tool profile) completely untouched for Huginn Milestone 5 (`muninn-memory-evaluation-benchmarking`), retaining host-controlled immutable owner scope, startup/per-call approvals, untrusted-memory handling, bounded limits, and fail-closed behavior.
+    - Add `--profile core` (6 tools): `memory_search`, `memory_get_context`, `memory_store_message`, `memory_add_entity`, `memory_add_preference`, `memory_add_fact`.
+    - Add `--profile extended` (16 tools): core tools plus reasoning trace/step/tool-call tools, entity relationship/merge/graph export tools, and MCP resources/prompts wiring.
 - **Security & Authorization Boundary:**
-  - Preserve host-bound immutable `HostOwnerScope`; reject any model-supplied `user_identifier` / tenant override fail-closed.
-  - Align with `SDD-1D` memory scope classification (`Private` / `Workspace` / `Global` / `Restricted`).
-  - Keep write profiles explicitly opt-in at the composition root.
+    - Preserve host-bound immutable `HostOwnerScope`; reject any model-supplied `user_identifier` / tenant override fail-closed.
+    - Align with `SDD-1D` memory scope classification (`Private` / `Workspace` / `Global` / `Restricted`).
+    - Keep write profiles explicitly opt-in at the composition root.
 - **Transport Parity (`stdio` + Streamable `http`):**
-  - Retain `stdio` as the default transport.
-  - Add Streamable HTTP (`--transport http` / `streamable-http`) in `muninn-mcp` + `apps/muninn`.
-  - **Authentication Gate (Open Decision #4):** Default to loopback-only binding (`127.0.0.1`); require explicit authentication (recommended: OAuth 2.1 + host-controlled scope mapping, or explicit loopback-only local token mode) before allowing non-loopback HTTP binding. Reject legacy HTTP+SSE or normalize with explicit deprecation warning per spec.
+    - Retain `stdio` as the default transport.
+    - Add Streamable HTTP (`--transport http` / `streamable-http`) in `muninn-mcp` + `apps/muninn`.
+    - **Authentication Gate (Open Decision #4):** Default to loopback-only binding (`127.0.0.1`); require explicit authentication (recommended: OAuth 2.1 + host-controlled scope mapping, or explicit loopback-only local token mode) before allowing non-loopback HTTP binding. Reject legacy HTTP+SSE or normalize with explicit deprecation warning per spec.
 - **End-to-End Verification (`GM-12`):**
-  - Protocol discovery, tool invocation, authorization rejection, persistence round-trip, context retrieval, error propagation, and graceful shutdown against live Neo4j (`MUNINN_REQUIRE_NEO4J=1`).
+    - Protocol discovery, tool invocation, authorization rejection, persistence round-trip, context retrieval, error propagation, and graceful shutdown against live Neo4j (`MUNINN_REQUIRE_NEO4J=1`).
 
 ### Out of Scope
 
@@ -40,19 +40,19 @@ Currently, `apps/muninn/src/mcp_command.rs:171-193` registers only 2 read-only t
 
 ## Affected Areas
 
-| Area | Impact | Description |
-|------|--------|-------------|
-| `crates/muninn/mcp/src/` | Modified | Tool catalog profiles (`ScopedRetrieval`, `Core`, `Extended`), resources/prompts, Streamable HTTP transport & auth middleware. |
-| `apps/muninn/src/mcp_command.rs` & `main.rs` | Modified | CLI `--profile` and `--transport` wiring while preserving `ScopedRetrieval` unchanged. |
-| `crates/muninn/mcp/tests/` & `apps/muninn/` | Modified | Protocol, authorization, cross-tenant rejection, and live `GM-12` integration tests. |
+| Area                                         | Impact   | Description                                                                                                                    |
+|----------------------------------------------|----------|--------------------------------------------------------------------------------------------------------------------------------|
+| `crates/muninn/mcp/src/`                     | Modified | Tool catalog profiles (`ScopedRetrieval`, `Core`, `Extended`), resources/prompts, Streamable HTTP transport & auth middleware. |
+| `apps/muninn/src/mcp_command.rs` & `main.rs` | Modified | CLI `--profile` and `--transport` wiring while preserving `ScopedRetrieval` unchanged.                                         |
+| `crates/muninn/mcp/tests/` & `apps/muninn/`  | Modified | Protocol, authorization, cross-tenant rejection, and live `GM-12` integration tests.                                           |
 
 ## Risks
 
-| Risk | Likelihood | Mitigation |
-|------|------------|------------|
-| Adding write MCP tools inadvertently regresses Huginn Milestone 5 read-only guarantees. | Medium | Separate `ScopedRetrieval` catalog + dedicated non-regression tests asserting zero write tools when `ScopedRetrieval` is selected. |
-| Streamable HTTP exposes private memory without strong auth. | High | Bind `127.0.0.1` by default and fail closed on non-loopback without configured auth/TLS and host-bound owner scope. |
-| Model-supplied arguments attempt to override tenant scope. | High | Reject unknown/scope-override keys at argument validation (same strict allowlist pattern already in `mcp_command.rs`). |
+| Risk                                                                                    | Likelihood | Mitigation                                                                                                                         |
+|-----------------------------------------------------------------------------------------|------------|------------------------------------------------------------------------------------------------------------------------------------|
+| Adding write MCP tools inadvertently regresses Huginn Milestone 5 read-only guarantees. | Medium     | Separate `ScopedRetrieval` catalog + dedicated non-regression tests asserting zero write tools when `ScopedRetrieval` is selected. |
+| Streamable HTTP exposes private memory without strong auth.                             | High       | Bind `127.0.0.1` by default and fail closed on non-loopback without configured auth/TLS and host-bound owner scope.                |
+| Model-supplied arguments attempt to override tenant scope.                              | High       | Reject unknown/scope-override keys at argument validation (same strict allowlist pattern already in `mcp_command.rs`).             |
 
 ## Rollback Plan
 

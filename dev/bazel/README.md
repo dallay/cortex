@@ -141,11 +141,11 @@ Inventory coverage: 296/299 mapped; 3 reviewed exclusions.
 
 The excluded targets are:
 
-| Cargo target                                   | Reason                                                                                                                                                               |
-|------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `crates/domain/rook-core` `probes`             | The hand-tuned `rook-core` `BUILD.bazel` does not define this Cargo test target.                                                                                    |
-| `crates/domain/rook-core` `provider_descriptor` | The hand-tuned `rook-core` `BUILD.bazel` does not define this Cargo test target.                                                                                    |
-| `crates/muninn/c1-exporter` `export_minilm_c1` | The binary requires the non-default `cpu-f32` feature, whose optional `candle-*`, `safetensors`, and `tokenizers` dependencies are not vendored by `crate_universe`. |
+| Cargo target                                    | Reason                                                                                                                                                               |
+|-------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `crates/domain/rook-core` `probes`              | The hand-tuned `rook-core` `BUILD.bazel` does not define this Cargo test target.                                                                                     |
+| `crates/domain/rook-core` `provider_descriptor` | The hand-tuned `rook-core` `BUILD.bazel` does not define this Cargo test target.                                                                                     |
+| `crates/muninn/c1-exporter` `export_minilm_c1`  | The binary requires the non-default `cpu-f32` feature, whose optional `candle-*`, `safetensors`, and `tokenizers` dependencies are not vendored by `crate_universe`. |
 
 The root `BUILD.bazel` now exports `dev/muninn/fixtures/**`. The generator detects those exported
 root-package files and adds their labels as compile data. The `c1-exporter` unit-test target has the

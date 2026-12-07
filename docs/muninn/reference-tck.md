@@ -74,6 +74,7 @@ No tier, embedding semantics, graph retrieval, PostgreSQL, NAMS/GenAI, or
 framework integration is claimed. A later functional acceptance run requires
 real components or a fixture policy with explicit limits; the adapted result
 does not satisfy that gate.
+
 ## Current Muninn product runner
 
 The product runner is separate from the historical oracle above. It uses

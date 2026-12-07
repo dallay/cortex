@@ -116,7 +116,8 @@ it('fails when the cooldown and the Renovate window differ', () => {
   }));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /rule: cooldown-alignment/);
-  assert.match(result.stderr, /global-min-publish-age is "7 days" but renovate\.json/);
+  assert.match(result.stderr,
+      /global-min-publish-age is "7 days" but renovate\.json/);
 });
 
 it('accepts the same cooldown written in different units', () => {
@@ -141,7 +142,8 @@ it('fails when a member does not inherit the workspace lints table', () => {
   }));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /rule: unsafe-code-deny/);
-  assert.match(result.stderr, /crates\/app\/Cargo\.toml: the package does not inherit/);
+  assert.match(result.stderr,
+      /crates\/app\/Cargo\.toml: the package does not inherit/);
 });
 
 it('requires each clippy invocation to pass -D warnings', () => {
@@ -191,7 +193,8 @@ it('fails when a workflow clippy step drops -D warnings', () => {
   }));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /rule: clippy-deny-warnings/);
-  assert.match(result.stderr, /ci\.yml:\d+: the clippy step runs without -D warnings/);
+  assert.match(result.stderr,
+      /ci\.yml:\d+: the clippy step runs without -D warnings/);
 });
 
 it('reads a clippy command split over continuation lines as one', () => {

@@ -58,14 +58,16 @@ it('fails when the domain depends on the transport', () => {
   assert.match(result.stderr, /rule: rook-architecture/);
 });
 
-it('fails when the domain depends on a SQLite crate discovered by suffix', () => {
-  const result = run([
-    pkg('rook-core', ['provider-sqlite']),
-    ...CLEAN.slice(1),
-  ]);
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /the domain must not depend on provider-sqlite/);
-});
+it('fails when the domain depends on a SQLite crate discovered by suffix',
+    () => {
+      const result = run([
+        pkg('rook-core', ['provider-sqlite']),
+        ...CLEAN.slice(1),
+      ]);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr,
+          /the domain must not depend on provider-sqlite/);
+    });
 
 it('fails when a use case depends on the transport', () => {
   const result = run([
@@ -74,7 +76,8 @@ it('fails when a use case depends on the transport', () => {
     ...CLEAN.slice(2),
   ]);
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /rook-usecases: the use cases must not depend on transport-axum/);
+  assert.match(result.stderr,
+      /rook-usecases: the use cases must not depend on transport-axum/);
 });
 
 it('fails when a guarded package leaves the workspace', () => {

@@ -1,9 +1,18 @@
-//! Isolated Codex OAuth links. Credentials never enter the routing registry.
+//! Codex OAuth account store and inference provider support.
 
 mod listener;
 mod oauth;
+pub mod provider;
 #[cfg(test)]
 mod tests;
+
+pub use provider::{codex_provider_id, default_codex_models, CodexProvider};
+
+#[derive(Clone)]
+pub struct CodexRuntimeCredentials {
+    pub access_token: String,
+    pub account_id: Option<String>,
+}
 
 use std::{
     collections::HashSet,
@@ -16,8 +25,9 @@ use std::{
 };
 
 use rook_core::codex_accounts::{
-    codex_redirect_uri, CodexAccount, CodexAccountError as Error, CodexAccounts, CodexAccountsPort,
-    CodexAttempt, CodexCallback, CodexLogin, CodexLoginStatus as Status, CODEX_CALLBACK_PORT,
+    codex_redirect_uri, CodexAccount, CodexAccountError as Error, CodexAccountMetadata,
+    CodexAccounts, CodexAccountsPort, CodexAttempt, CodexCallback, CodexLogin,
+    CodexLoginStatus as Status, CODEX_CALLBACK_PORT,
 };
 use rook_core::KeyManager;
 use shared_kernel::RequestId;
@@ -28,7 +38,9 @@ const MAX_ACCOUNTS: usize = 32;
 const MAX_CONCURRENT_DISCONNECTS: usize = 4;
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 const CREDENTIALS: &str = "tokens.encrypted";
+const METADATA: &str = "metadata.json";
 const MAX_ENCRYPTED_BYTES: u64 = 128 * 1024;
+const MAX_METADATA_BYTES: u64 = 8 * 1024;
 
 pub struct CodexProfileStore {
     inner: Arc<Inner>,
@@ -41,6 +53,8 @@ struct Inner {
     callback_addr: SocketAddr,
     _root_lock: fs::File,
     state: Mutex<State>,
+    refresh_lock: Mutex<()>,
+    on_change: std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     login_timeout: Duration,
 }
 
@@ -100,7 +114,7 @@ impl CodexProfileStore {
                 fs::OpenOptions::new().write(true).open(lock_path)
             })?;
         fs2::FileExt::try_lock_exclusive(&root_lock)?;
-        let accounts = load_profiles(&root)?;
+        let accounts = load_profiles(&root, key_manager.as_ref())?;
         Ok(Self {
             inner: Arc::new(Inner {
                 client,
@@ -118,10 +132,248 @@ impl CodexProfileStore {
                     disconnecting: HashSet::new(),
                     closing: false,
                 }),
+                refresh_lock: Mutex::new(()),
+                on_change: std::sync::Mutex::new(None),
                 login_timeout: LOGIN_TIMEOUT,
             }),
         })
     }
+
+    pub fn set_on_change(&self, callback: Arc<dyn Fn() + Send + Sync>) {
+        if let Ok(mut guard) = self.inner.on_change.lock() {
+            *guard = Some(callback);
+        }
+    }
+
+    pub async fn valid_credentials(&self, id: &str) -> anyhow::Result<CodexRuntimeCredentials> {
+        anyhow::ensure!(valid_id(id), "invalid Codex profile ID");
+        let existing_account = {
+            let state = self.inner.state.lock().await;
+            anyhow::ensure!(!state.closing, "Codex profile store is closing");
+            state
+                .accounts
+                .iter()
+                .find(|account| account.id == id)
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("Codex account not found"))?
+        };
+
+        let root = self.inner.root.clone();
+        let profile_id = id.to_owned();
+        let ciphertext =
+            tokio::task::spawn_blocking(move || read_account_ciphertext(&root, &profile_id))
+                .await
+                .map_err(|_| anyhow::anyhow!("Codex credential read cancelled"))??;
+        let plaintext = self
+            .inner
+            .key_manager
+            .decrypt(&ciphertext)
+            .map_err(|_| anyhow::anyhow!("failed to decrypt Codex credentials"))?;
+        let stored =
+            oauth::parse_serialized_tokens(&plaintext, existing_account.metadata.linked_at)?;
+
+        let now = chrono::Utc::now().timestamp();
+        let needs_refresh = stored
+            .metadata
+            .expires_at
+            .is_some_and(|exp| exp <= now + 60);
+
+        if !needs_refresh {
+            return Ok(CodexRuntimeCredentials {
+                access_token: stored.access_token,
+                account_id: stored
+                    .metadata
+                    .account_id
+                    .or(existing_account.metadata.account_id),
+            });
+        }
+
+        let Some(refresh_token) = stored.refresh_token else {
+            return Ok(CodexRuntimeCredentials {
+                access_token: stored.access_token,
+                account_id: stored
+                    .metadata
+                    .account_id
+                    .or(existing_account.metadata.account_id),
+            });
+        };
+
+        let _refresh_guard = self.inner.refresh_lock.lock().await;
+        // Re-check disk after acquiring the refresh lock in case another task refreshed first.
+        let root_recheck = self.inner.root.clone();
+        let id_recheck = id.to_owned();
+        let latest_ciphertext = tokio::task::spawn_blocking(move || {
+            read_account_ciphertext(&root_recheck, &id_recheck)
+        })
+        .await
+        .map_err(|_| anyhow::anyhow!("Codex credential read cancelled"))??;
+        let latest_plaintext = self
+            .inner
+            .key_manager
+            .decrypt(&latest_ciphertext)
+            .map_err(|_| anyhow::anyhow!("failed to decrypt Codex credentials"))?;
+        let latest =
+            oauth::parse_serialized_tokens(&latest_plaintext, existing_account.metadata.linked_at)?;
+        let now_after_lock = chrono::Utc::now().timestamp();
+        if !latest
+            .metadata
+            .expires_at
+            .is_some_and(|exp| exp <= now_after_lock + 60)
+        {
+            return Ok(CodexRuntimeCredentials {
+                access_token: latest.access_token,
+                account_id: latest
+                    .metadata
+                    .account_id
+                    .or(existing_account.metadata.account_id),
+            });
+        }
+
+        let exchange = self.inner.client.refresh(&refresh_token).await?;
+        let refreshed_tokens = oauth::parse_serialized_tokens(
+            &exchange.serialized_tokens,
+            existing_account.metadata.linked_at,
+        )?;
+        let mut merged_metadata = existing_account.metadata.clone();
+        if exchange.metadata.email.is_some() {
+            merged_metadata.email = exchange.metadata.email;
+        }
+        if exchange.metadata.name.is_some() {
+            merged_metadata.name = exchange.metadata.name;
+        }
+        if exchange.metadata.plan_type.is_some() {
+            merged_metadata.plan_type = exchange.metadata.plan_type;
+        }
+        if exchange.metadata.account_id.is_some() {
+            merged_metadata.account_id = exchange.metadata.account_id;
+        }
+        if exchange.metadata.expires_at.is_some() {
+            merged_metadata.expires_at = exchange.metadata.expires_at;
+        }
+
+        let new_ciphertext = self
+            .inner
+            .key_manager
+            .encrypt(&exchange.serialized_tokens)
+            .map_err(|_| anyhow::anyhow!("failed to encrypt refreshed Codex credentials"))?;
+        let root_write = self.inner.root.clone();
+        let id_write = id.to_owned();
+        let meta_write = merged_metadata.clone();
+        tokio::task::spawn_blocking(move || {
+            update_account(&root_write, &id_write, &new_ciphertext, &meta_write)
+        })
+        .await
+        .map_err(|_| anyhow::anyhow!("Codex credential update cancelled"))??;
+
+        let mut state = self.inner.state.lock().await;
+        if let Some(account) = state.accounts.iter_mut().find(|a| a.id == id) {
+            account.metadata = merged_metadata.clone();
+        }
+        drop(state);
+
+        Ok(CodexRuntimeCredentials {
+            access_token: refreshed_tokens.access_token,
+            account_id: merged_metadata.account_id,
+        })
+    }
+
+    pub async fn build_providers(self: &Arc<Self>) -> Vec<Arc<dyn rook_core::ProviderPort>> {
+        let accounts = {
+            let state = self.inner.state.lock().await;
+            if state.closing {
+                return Vec::new();
+            }
+            state.accounts.clone()
+        };
+        let mut providers = Vec::with_capacity(accounts.len());
+        for account in accounts {
+            match CodexProvider::new(Arc::clone(self), account.id) {
+                Ok(provider) => {
+                    providers.push(Arc::new(provider) as Arc<dyn rook_core::ProviderPort>)
+                }
+                Err(error) => {
+                    tracing::warn!(error = %error, "failed to construct Codex provider");
+                }
+            }
+        }
+        providers
+    }
+}
+
+fn notify_change(inner: &Inner) {
+    let cb = inner.on_change.lock().ok().and_then(|g| g.clone());
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+fn read_account_ciphertext(root: &Path, id: &str) -> anyhow::Result<String> {
+    anyhow::ensure!(valid_id(id), "invalid Codex profile ID");
+    // The profile ID is validated as a UUID-shaped path component before joining the private root.
+    // Evidence: docs/security/semgrep-path-exceptions.md#codex-profile-store
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
+    let path = root.join(id).join(CREDENTIALS);
+    validate_private_file(&path, MAX_ENCRYPTED_BYTES)?;
+    // Validated private credentials file inside the owner-private Codex profile directory.
+    // Evidence: docs/security/semgrep-path-exceptions.md#codex-profile-store
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
+    Ok(fs::read_to_string(path)?)
+}
+
+fn update_account(
+    root: &Path,
+    id: &str,
+    ciphertext: &str,
+    metadata: &CodexAccountMetadata,
+) -> anyhow::Result<()> {
+    use std::io::Write;
+    anyhow::ensure!(
+        ciphertext.len() as u64 <= MAX_ENCRYPTED_BYTES,
+        "Codex ciphertext exceeds limit"
+    );
+    let metadata_bytes = serde_json::to_vec(metadata)?;
+    anyhow::ensure!(
+        metadata_bytes.len() as u64 <= MAX_METADATA_BYTES,
+        "Codex metadata exceeds limit"
+    );
+    anyhow::ensure!(valid_id(id), "invalid Codex profile ID");
+    // The profile ID is validated as a UUID-shaped path component before joining the private root.
+    // Evidence: docs/security/semgrep-path-exceptions.md#codex-profile-store
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
+    let profile = root.join(id);
+    let meta = profile.symlink_metadata()?;
+    anyhow::ensure!(
+        meta.is_dir() && meta.permissions().mode() & 0o077 == 0,
+        "invalid Codex profile directory"
+    );
+
+    let meta_tmp = profile.join("metadata.refresh.tmp");
+    let _ = fs::remove_file(&meta_tmp);
+    let mut meta_file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&meta_tmp)?;
+    meta_file.write_all(&metadata_bytes)?;
+    meta_file.sync_all()?;
+    fs::rename(&meta_tmp, profile.join(METADATA))?;
+
+    let tok_tmp = profile.join("tokens.refresh.tmp");
+    let _ = fs::remove_file(&tok_tmp);
+    let mut tok_file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tok_tmp)?;
+    tok_file.write_all(ciphertext.as_bytes())?;
+    tok_file.sync_all()?;
+    fs::rename(&tok_tmp, profile.join(CREDENTIALS))?;
+
+    // Validated profile directory opened only to sync after atomic token/metadata rename.
+    // Evidence: docs/security/semgrep-path-exceptions.md#codex-profile-store
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
+    let _ = fs::File::open(&profile).and_then(|f| f.sync_all());
+    Ok(())
 }
 
 fn create_private_directory(path: &Path) -> std::io::Result<()> {
@@ -139,7 +391,7 @@ fn create_private_directory(path: &Path) -> std::io::Result<()> {
     }
 }
 
-fn load_profiles(root: &Path) -> anyhow::Result<Vec<CodexAccount>> {
+fn load_profiles(root: &Path, key_manager: &dyn KeyManager) -> anyhow::Result<Vec<CodexAccount>> {
     let mut accounts = vec![];
     // Operator-configured state root is canonicalized and owner-private before enumeration.
     // Evidence: docs/security/semgrep-path-exceptions.md#codex-profile-store
@@ -156,9 +408,14 @@ fn load_profiles(root: &Path) -> anyhow::Result<Vec<CodexAccount>> {
                 && profile.symlink_metadata()?.permissions().mode() & 0o077 == 0,
             "invalid Codex profile directory"
         );
-        match validate_private_file(&profile.join(CREDENTIALS), MAX_ENCRYPTED_BYTES) {
+        let credentials_path = profile.join(CREDENTIALS);
+        match validate_private_file(&credentials_path, MAX_ENCRYPTED_BYTES) {
             Ok(()) => {
-                accounts.push(CodexAccount { id: id.to_owned() });
+                let metadata = load_profile_metadata(&profile, &credentials_path, key_manager)?;
+                accounts.push(CodexAccount {
+                    id: id.to_owned(),
+                    metadata,
+                });
                 anyhow::ensure!(
                     accounts.len() <= MAX_ACCOUNTS,
                     "Codex account limit exceeded"
@@ -172,6 +429,53 @@ fn load_profiles(root: &Path) -> anyhow::Result<Vec<CodexAccount>> {
     }
     accounts.sort_by(|left, right| left.id.cmp(&right.id));
     Ok(accounts)
+}
+
+fn load_profile_metadata(
+    profile: &Path,
+    credentials_path: &Path,
+    key_manager: &dyn KeyManager,
+) -> anyhow::Result<CodexAccountMetadata> {
+    let metadata_path = profile.join(METADATA);
+    match validate_private_file(&metadata_path, MAX_METADATA_BYTES) {
+        Ok(()) => {
+            // Validated private metadata.json inside the owner-private Codex profile directory.
+            // Evidence: docs/security/semgrep-path-exceptions.md#codex-profile-store
+            // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
+            let bytes = fs::read(&metadata_path)?;
+            if let Ok(metadata) = serde_json::from_slice::<CodexAccountMetadata>(&bytes) {
+                return Ok(metadata);
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+
+    let linked_at = credentials_path
+        .symlink_metadata()
+        .ok()
+        .and_then(|info| info.modified().ok())
+        .and_then(|mtime| mtime.duration_since(std::time::UNIX_EPOCH).ok())
+        .and_then(|d| i64::try_from(d.as_secs()).ok());
+
+    // Validated private tokens.encrypted read only for legacy metadata backfill at startup.
+    // Evidence: docs/security/semgrep-path-exceptions.md#codex-profile-store
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
+    let Ok(ciphertext) = fs::read_to_string(credentials_path) else {
+        return Ok(CodexAccountMetadata {
+            linked_at,
+            ..Default::default()
+        });
+    };
+    let Ok(plaintext) = key_manager.decrypt(&ciphertext) else {
+        return Ok(CodexAccountMetadata {
+            linked_at,
+            ..Default::default()
+        });
+    };
+    Ok(oauth::extract_metadata_from_serialized_tokens(
+        &plaintext, linked_at,
+    ))
 }
 
 fn valid_id(id: &str) -> bool {
@@ -193,11 +497,21 @@ fn validate_private_file(path: &Path, max_len: u64) -> std::io::Result<()> {
     Ok(())
 }
 
-fn save_account(root: &Path, id: &str, ciphertext: &str) -> anyhow::Result<()> {
+fn save_account(
+    root: &Path,
+    id: &str,
+    ciphertext: &str,
+    metadata: &CodexAccountMetadata,
+) -> anyhow::Result<()> {
     use std::io::Write;
     anyhow::ensure!(
         ciphertext.len() as u64 <= MAX_ENCRYPTED_BYTES,
         "Codex ciphertext exceeds limit"
+    );
+    let metadata_bytes = serde_json::to_vec(metadata)?;
+    anyhow::ensure!(
+        metadata_bytes.len() as u64 <= MAX_METADATA_BYTES,
+        "Codex metadata exceeds limit"
     );
     anyhow::ensure!(valid_id(id), "invalid Codex profile ID");
     // The profile ID is validated as a UUID-shaped path component before joining the private root.
@@ -209,6 +523,15 @@ fn save_account(root: &Path, id: &str, ciphertext: &str) -> anyhow::Result<()> {
     // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
     fs::DirBuilder::new().mode(0o700).create(&profile)?;
     let write = || -> std::io::Result<()> {
+        let mut meta_file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(profile.join("metadata.tmp"))?;
+        meta_file.write_all(&metadata_bytes)?;
+        meta_file.sync_all()?;
+        fs::rename(profile.join("metadata.tmp"), profile.join(METADATA))?;
+
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -424,19 +747,19 @@ impl CodexProfileStore {
                 let id = state.attempt.as_ref().expect("active attempt").id.clone();
                 let inner = self.inner.clone();
                 state.task = Some(tokio::spawn(async move {
-                    let tokens = match inner
+                    let exchange = match inner
                         .client
                         .exchange(&pending.redirect_uri, &pending.verifier, &code)
                         .await
                     {
-                        Ok(tokens) => tokens,
+                        Ok(exchange) => exchange,
                         Err(_) => {
                             let mut state = inner.state.lock().await;
                             record_failure(&mut state, &id, FailureStage::Exchange);
                             return;
                         }
                     };
-                    let ciphertext = match inner.key_manager.encrypt(&tokens) {
+                    let ciphertext = match inner.key_manager.encrypt(&exchange.serialized_tokens) {
                         Ok(ciphertext) => ciphertext,
                         Err(_) => {
                             let mut state = inner.state.lock().await;
@@ -444,6 +767,7 @@ impl CodexProfileStore {
                             return;
                         }
                     };
+                    let metadata = exchange.metadata;
 
                     let mut state = inner.state.lock().await;
                     if !state.active(&id) || state.closing {
@@ -454,19 +778,25 @@ impl CodexProfileStore {
 
                     let root = inner.root.clone();
                     let profile_id = id.clone();
+                    let metadata_to_save = metadata.clone();
                     let persisted = tokio::task::spawn_blocking(move || {
-                        save_account(&root, &profile_id, &ciphertext)
+                        save_account(&root, &profile_id, &ciphertext, &metadata_to_save)
                     })
                     .await
                     .is_ok_and(|result| result.is_ok());
 
                     let mut state = inner.state.lock().await;
                     state.committing = false;
-                    if persisted && state.active(&id) {
-                        state.accounts.push(CodexAccount { id });
+                    let linked = persisted && state.active(&id);
+                    if linked {
+                        state.accounts.push(CodexAccount { id, metadata });
                         state.finish(Status::Linked);
                     } else {
                         record_failure(&mut state, &id, FailureStage::Persistence);
+                    }
+                    drop(state);
+                    if linked {
+                        notify_change(&inner);
                     }
                 }));
             }
@@ -511,6 +841,11 @@ impl CodexProfileStore {
                 .unwrap_or(Err(RemoveError::Failed));
             let mut state = inner.state.lock().await;
             let result = finish_disconnect(&mut state, &profile_id, removal);
+            let removed = result.is_ok();
+            drop(state);
+            if removed {
+                notify_change(&inner);
+            }
             let _ = response.send(result);
         });
         result.await.unwrap_or(Err(Error::Unavailable))

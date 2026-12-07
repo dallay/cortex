@@ -17,8 +17,8 @@
 import {SearchX} from "@lucide/vue";
 import {computed, onMounted, onScopeDispose, ref} from "vue";
 import {useI18n} from "vue-i18n";
+import {useRouter} from "vue-router";
 import AddProviderDialog from "@/components/AddProviderDialog.vue";
-import CodexAccountsDialog from "@/components/CodexAccountsDialog.vue";
 import CompatibleConnectionsSection from "@/components/CompatibleConnectionsSection.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
@@ -34,6 +34,7 @@ import {CATEGORIES, type ProviderKind} from "@/config/providerCatalog";
 import {type CodexAccountsResponse, useApi} from "@/lib/api";
 
 const {t} = useI18n();
+const router = useRouter();
 const api = useApi();
 
 const {providers, update, test, fetch, loading, error} = useProviders();
@@ -76,15 +77,6 @@ async function fetchCodexAccounts() {
   }
 }
 
-function onCodexLinked(result: CodexAccountsResponse) {
-  codexAccountsRequestId++;
-  codexAccountsController?.abort();
-  codexAccountsController = undefined;
-  codexAccounts.value = result;
-  codexAccountsLoading.value = false;
-  codexAccountsError.value = false;
-}
-
 onScopeDispose(() => codexAccountsController?.abort());
 
 onMounted(() => {
@@ -96,10 +88,12 @@ onMounted(() => {
 
 const filteredByCategory = computed(() => {
   const query = searchQuery.value.trim().toLowerCase();
+  const hideDisabledCodex = codexAccounts.value?.enabled === false;
   const matches = (kind: ProviderKind, displayNameKey: string) =>
-    query === "" ||
-    kind.toLowerCase().includes(query) ||
-    displayNameKey.toLowerCase().includes(query);
+    !(hideDisabledCodex && kind === "openai-codex") &&
+    (query === "" ||
+      kind.toLowerCase().includes(query) ||
+      displayNameKey.toLowerCase().includes(query));
   return CATEGORIES.map((category) => ({
     category,
     items: byCategory(category.kind).value.filter((item) =>
@@ -143,11 +137,9 @@ const visibleSections = computed(() => {
 const addDialogOpen = ref(false);
 const addDialogKind = ref<ProviderKind | undefined>(undefined);
 
-const codexDialogOpen = ref(false);
-
 function openAddDialog(kind: ProviderKind) {
   if (kind === "openai-codex") {
-    codexDialogOpen.value = true;
+    void router.push(`/providers/${kind}`);
     return;
   }
   addDialogKind.value = kind;
@@ -225,12 +217,6 @@ function onDeleted() {
         </template>
       </EmptyState>
     </template>
-
-    <CodexAccountsDialog
-      v-model:open="codexDialogOpen"
-      @accounts-updated="onCodexLinked"
-      @linked="onCodexLinked"
-    />
 
     <AddProviderDialog
       v-model:open="addDialogOpen"

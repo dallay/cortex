@@ -95,13 +95,14 @@ it('fails inside dev-dependencies and target sections', () => {
   assert.match(result.stderr, /\[target\.cfg\(unix\)\.dependencies\] serde/);
 });
 
-it('accepts a path dependency even when the workspace declares the name', () => {
-  const root = workspace({
-    'Cargo.toml': '[dependencies]\nserde = { path = "../serde" }\n',
-  });
-  const result = run(root);
-  assert.equal(result.status, 0, result.stderr);
-});
+it('accepts a path dependency even when the workspace declares the name',
+    () => {
+      const root = workspace({
+        'Cargo.toml': '[dependencies]\nserde = { path = "../serde" }\n',
+      });
+      const result = run(root);
+      assert.equal(result.status, 0, result.stderr);
+    });
 
 it('compares the package name for a renamed dependency', () => {
   const root = workspace({
@@ -139,7 +140,8 @@ it('resolves member globs against --root, not the working directory', () => {
       path.join(root, 'crates/app/Cargo.toml'),
       '[dependencies]\nsha2 = "0.11"\n',
   );
-  const result = run(root, {}, fs.mkdtempSync(path.join(os.tmpdir(), 'elsewhere-')));
+  const result = run(root, {},
+      fs.mkdtempSync(path.join(os.tmpdir(), 'elsewhere-')));
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /crates\/app\/Cargo\.toml/);
 });

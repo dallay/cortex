@@ -52,13 +52,12 @@ invariants:
    `ContextAuthorityClass::ContextualData`, framed with host-owned delimiters
    and delimiter-neutralized before entering the projection; sources never
    create approvals or inject `Role::System` messages.
-3. Every `ContextTransform` receives only the projected conversation slice
-   (never `HostPolicy` or `ToolDefinition`s). After each transform, the host
+3. Every `ContextTransform` receives only the projected conversation slice (never `HostPolicy` or `ToolDefinition`s). After each transform, the host
    validates fail-closed that:
-   - no `Role::System` message was injected,
-   - tool-call/result pairing remains valid,
-   - the active turn messages remain intact,
-   - `Session.messages` and `Session.events` were not mutated.
+    - no `Role::System` message was injected,
+    - tool-call/result pairing remains valid,
+    - the active turn messages remain intact,
+    - `Session.messages` and `Session.events` were not mutated.
 4. Invalid output from any source, transform, or compaction strategy fails
    closed explicitly rather than being silently repaired.
 
@@ -97,19 +96,19 @@ implementations may consume the same `huginn_plugin_api::v1::context` contracts.
 
 - Provide reference implementations in `crates/huginn/reference-extension`
   without modifying `StandardLoop`, provider adapters, or presentation:
-  1. a deterministic `ContextSource` (contributing attributed workspace notes),
-  2. a deterministic `ContextTransform` (alternative projection pruning/trimming
-     over older completed turns),
-  3. a reference `CompactionStrategy` (alternative compaction strategy with its
-     own `strategy_id` and `strategy_version`).
+    1. a deterministic `ContextSource` (contributing attributed workspace notes),
+    2. a deterministic `ContextTransform` (alternative projection pruning/trimming
+       over older completed turns),
+    3. a reference `CompactionStrategy` (alternative compaction strategy with its
+       own `strategy_id` and `strategy_version`).
 - Extend `crates/huginn/conformance` with an S4 substitution suite proving that:
-  - both default and reference alternatives satisfy the same projection,
-    `ContextReport`, checkpoint lineage, and non-destructiveness contracts;
-  - live `Supervisor::substitute` switches compaction strategy between turns
-    without changing `StandardLoop`;
-  - hostile/invalid strategies (injecting `Role::System`, dropping active-turn
-    messages, breaking tool-call pairs, or emitting invalid summaries) are
-    rejected fail-closed.
+    - both default and reference alternatives satisfy the same projection,
+      `ContextReport`, checkpoint lineage, and non-destructiveness contracts;
+    - live `Supervisor::substitute` switches compaction strategy between turns
+      without changing `StandardLoop`;
+    - hostile/invalid strategies (injecting `Role::System`, dropping active-turn
+      messages, breaking tool-call pairs, or emitting invalid summaries) are
+      rejected fail-closed.
 
 ## Alternatives considered
 
@@ -152,12 +151,12 @@ implementations may consume the same `huginn_plugin_api::v1::context` contracts.
   [#835](https://github.com/dallay/cortex/issues/835) (live-model comparison of
   default vs alternative strategies).
 - Recommended incremental delivery order:
-  1. Versioned contracts (`ContextSource`, `ContextTransform`,
-     `CompactionStrategy`) in `huginn-core` + `huginn-plugin-api::v1::context`
-     and `ContextReport` metadata (D1, D4).
-  2. SQLite v5 additive migration for `strategy_id` / `strategy_version` (D5).
-  3. Extract `DefaultCompactionStrategy` and wire host-validated sources,
-     transforms, and turn-scoped slots into `StandardLoop` + `composition`
-     (D2, D3).
-  4. Reference alternatives in `crates/huginn/reference-extension` and S4
-     substitution + hostile-strategy conformance suite (D6).
+    1. Versioned contracts (`ContextSource`, `ContextTransform`,
+       `CompactionStrategy`) in `huginn-core` + `huginn-plugin-api::v1::context`
+       and `ContextReport` metadata (D1, D4).
+    2. SQLite v5 additive migration for `strategy_id` / `strategy_version` (D5).
+    3. Extract `DefaultCompactionStrategy` and wire host-validated sources,
+       transforms, and turn-scoped slots into `StandardLoop` + `composition`
+       (D2, D3).
+    4. Reference alternatives in `crates/huginn/reference-extension` and S4
+       substitution + hostile-strategy conformance suite (D6).

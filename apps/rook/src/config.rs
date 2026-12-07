@@ -14,6 +14,19 @@ pub const CORTEX_HOME_DIR: &str = ".cortex";
 /// Product directory for Rook inside the Cortex home.
 pub const ROOK_HOME_DIR: &str = "rook";
 
+const DEFAULT_CONFIG_TOML: &str = r#"
+[server]
+host = "127.0.0.1"
+port = 3773
+
+[routing]
+strategy = "priority"
+
+[cache]
+enabled = true
+ttl_secs = 300
+"#;
+
 /// Resolve `~/.cortex`, the shared base for every Cortex product.
 ///
 /// Uses the operating system home directory instead of the platform
@@ -239,12 +252,19 @@ pub struct ServerConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CodexAccountsConfig {
+    #[serde(default = "default_codex_enabled")]
+    pub enabled: bool,
     #[serde(default = "default_codex_client_id")]
     pub client_id: String,
-    pub state_dir: std::path::PathBuf,
+    #[serde(default)]
+    pub state_dir: Option<std::path::PathBuf>,
 }
 
-fn default_codex_client_id() -> String {
+const fn default_codex_enabled() -> bool {
+    true
+}
+
+pub fn default_codex_client_id() -> String {
     "app_EMoamEEZ73f0CkXaXp7hrann".into()
 }
 
@@ -538,16 +558,40 @@ const fn default_ip_requests_per_minute() -> u32 {
 impl RookConfig {
     /// Load config from a TOML file, expanding ~ in paths.
     pub fn load(path: &Path) -> anyhow::Result<Self> {
+        Self::load_file(open_config_file(path)?)
+    }
+
+    /// Load config from a TOML file, or use built-in defaults if it is absent.
+    pub fn load_or_default(path: &Path) -> anyhow::Result<Self> {
+        let file = match open_config_file(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                tracing::info!(
+                    config_path = %path.display(),
+                    "configuration file not found; using built-in defaults"
+                );
+                return Self::parse(DEFAULT_CONFIG_TOML);
+            }
+            Err(error) => return Err(error.into()),
+        };
+
+        Self::load_file(file)
+    }
+
+    fn load_file(file: std::fs::File) -> anyhow::Result<Self> {
         const MAX_CONFIG_SIZE_BYTES: u64 = 10 * 1024 * 1024;
         const SIZE_ERROR: &str = "configuration file exceeds maximum allowed size of 10 MiB";
-        let file = std::fs::File::open(path)?; // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
         anyhow::ensure!(file.metadata()?.len() <= MAX_CONFIG_SIZE_BYTES, SIZE_ERROR);
         let mut bytes = Vec::new();
         file.take(MAX_CONFIG_SIZE_BYTES + 1)
             .read_to_end(&mut bytes)?;
         anyhow::ensure!(bytes.len() as u64 <= MAX_CONFIG_SIZE_BYTES, SIZE_ERROR);
         let content = String::from_utf8(bytes).map_err(|error| error.utf8_error())?;
-        let value: toml::Value = toml::from_str(&content)?;
+        Self::parse(&content)
+    }
+
+    fn parse(content: &str) -> anyhow::Result<Self> {
+        let value: toml::Value = toml::from_str(content)?;
         let unsupported_token_cache_keys = ["mode", "providers"].map(|key| {
             value
                 .get("cache")
@@ -679,6 +723,11 @@ impl RookConfig {
             );
         }
     }
+}
+
+fn open_config_file(path: &Path) -> std::io::Result<std::fs::File> {
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
+    std::fs::File::open(path)
 }
 
 #[cfg(test)]

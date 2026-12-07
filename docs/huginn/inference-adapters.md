@@ -122,8 +122,7 @@ Huginn aggregates reported token usage across all inference requests belonging t
 a turn, including tool continuations, in-turn context compaction, and retries.
 
 - **Cumulative vs. incremental semantics**: OpenAI-compatible `/v1/chat/completions`
-  SSE `usage` objects are treated as request-cumulative snapshots
-  (`UsageSemantics::Cumulative`), so multiple usage chunks within one response
+  SSE `usage` objects are treated as request-cumulative snapshots (`UsageSemantics::Cumulative`), so multiple usage chunks within one response
   stream supersede earlier snapshots for that request rather than double-counting.
   Incremental deltas (`UsageSemantics::Incremental`) are summed within a request.
   This incremental-delta behavior does not apply to external WASM guests, which
@@ -137,8 +136,7 @@ a turn, including tool continuations, in-turn context compaction, and retries.
   distinguishable from missing data (`UsageCompleteness::Unknown` or
   `UsageCompleteness::Partial`). Partial subtotals are never presented as complete
   totals.
-- **Attribution**: Each usage event records the pinned inference identity
-  (`provider`, `connection`, `model`, excluding secrets and endpoints). Changing
+- **Attribution**: Each usage event records the pinned inference identity (`provider`, `connection`, `model`, excluding secrets and endpoints). Changing
   the model selection mid-turn applies to the next turn and never reattributes
   consumption already produced by the active turn.
 - **Scope**: Reported usage reflects transport-reported token counts only; it is

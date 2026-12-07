@@ -10,13 +10,13 @@
 
 ## 1. Resumen Ejecutivo de Evidencia Verificada
 
-| Dominio de Verificación | Alcance | Estado Actual | Evidencia / Artefacto |
-|-------------------------|---------|---------------|-----------------------|
-| **Suite TCK Normativo (`b6c72c36`)** | 189 recogidos; 178 seleccionados; 11 Platinum fuera de selección | **Histórico:** 178 PASS (`6be52cb0cf4c`, proveedor `hash`); **pendiente** en HEAD candidato | `docs/muninn/specs/evidence/bolt-tck-2026-11-22.json` |
-| **Escenarios Live Neo4j obligatorios (`MUNINN_REQUIRE_NEO4J=1`)** | 5 targets ejecutados en CI (`consolidation`, `durability_reconnect`, `multi_tenant_isolation`, `preference_relationships`, `summary_isolation`) | **5 / 5 PASS** en Linux CI | `just muninn-bolt-parity` |
-| **Escenarios Live Neo4j extendidos** | 19 targets en `crates/muninn/neo4j/tests/` marcados `#[ignore]` en CI estándar | **Pendiente** de ejecución automatizada por fixture aislado | `just muninn-bolt-parity-target <target>` por cada target |
-| **Superficie de Operaciones Bolt** | 161 mapeadas (138 elegibles, 23 excluidas: 4 driver/proxy, 13 NAMS, 6 embedders/extractors) | **Techo hipotético actual:** 122/138 (88.41%) por brechas conocidas (no paridad medida) | `docs/muninn/specs/bolt-parity-operation-map.csv` |
-| **Trazabilidad API curada** | 49 entradas curadas (`execution_this_run: not_run`, `parity_claim: false`) | **Sincronizada** vía validador automático | `docs/muninn/specs/api-test-traceability.json`, `docs/muninn/specs/api-test-traceability.md` |
+| Dominio de Verificación                                           | Alcance                                                                                                                                         | Estado Actual                                                                               | Evidencia / Artefacto                                                                        |
+|-------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|
+| **Suite TCK Normativo (`b6c72c36`)**                              | 189 recogidos; 178 seleccionados; 11 Platinum fuera de selección                                                                                | **Histórico:** 178 PASS (`6be52cb0cf4c`, proveedor `hash`); **pendiente** en HEAD candidato | `docs/muninn/specs/evidence/bolt-tck-2026-11-22.json`                                        |
+| **Escenarios Live Neo4j obligatorios (`MUNINN_REQUIRE_NEO4J=1`)** | 5 targets ejecutados en CI (`consolidation`, `durability_reconnect`, `multi_tenant_isolation`, `preference_relationships`, `summary_isolation`) | **5 / 5 PASS** en Linux CI                                                                  | `just muninn-bolt-parity`                                                                    |
+| **Escenarios Live Neo4j extendidos**                              | 19 targets en `crates/muninn/neo4j/tests/` marcados `#[ignore]` en CI estándar                                                                  | **Pendiente** de ejecución automatizada por fixture aislado                                 | `just muninn-bolt-parity-target <target>` por cada target                                    |
+| **Superficie de Operaciones Bolt**                                | 161 mapeadas (138 elegibles, 23 excluidas: 4 driver/proxy, 13 NAMS, 6 embedders/extractors)                                                     | **Techo hipotético actual:** 122/138 (88.41%) por brechas conocidas (no paridad medida)     | `docs/muninn/specs/bolt-parity-operation-map.csv`                                            |
+| **Trazabilidad API curada**                                       | 49 entradas curadas (`execution_this_run: not_run`, `parity_claim: false`)                                                                      | **Sincronizada** vía validador automático                                                   | `docs/muninn/specs/api-test-traceability.json`, `docs/muninn/specs/api-test-traceability.md` |
 
 ---
 
@@ -54,12 +54,12 @@ Los siguientes ficheros de prueba existen en el repositorio (los marcados `#[ign
 
 ### `add_preference` — `applies_to` por nombre o tipo de entidad
 
-| Escenario | Agent Memory Bolt (upstream) | Muninn |
-|-----------|------------------------------|--------|
-| Asociar preferencia mediante ID existente | Soportado | Soportado |
-| Asociar mediante nombre de entidad | Soportado | No representable en `Vec<Uuid>` |
-| Resolver mediante nombre y tipo | Soportado | No representable directamente |
-| Crear entidad implícitamente desde la referencia | Soportado en variantes | Rechazado |
+| Escenario                                        | Agent Memory Bolt (upstream) | Muninn                          |
+|--------------------------------------------------|------------------------------|---------------------------------|
+| Asociar preferencia mediante ID existente        | Soportado                    | Soportado                       |
+| Asociar mediante nombre de entidad               | Soportado                    | No representable en `Vec<Uuid>` |
+| Resolver mediante nombre y tipo                  | Soportado                    | No representable directamente   |
+| Crear entidad implícitamente desde la referencia | Soportado en variantes       | Rechazado                       |
 
 `AddPreferenceOptions::applies_to` se define como `Vec<Uuid>`. Esta política estricta protege la integridad referencial y se mantiene como desviación explícita pendiente de decisión normativa (ver `.agents/rpi/plan/tasks/muninn-parity-95-roadmap.md` §5).
 

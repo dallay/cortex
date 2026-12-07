@@ -2,13 +2,13 @@
 
 ## Review Workload Forecast
 
-| Field | Value |
-|-------|-------|
-| Review budget | 400 changed lines |
-| Estimated workload | High |
-| Chained PRs recommended | No |
-| Chain strategy | `size-exception` aprobada por el usuario (2026-11-29) |
-| Work-unit balance | Tres slices acoplados end-to-end: WIT/adapter/host/CLI. |
+| Field                   | Value                                                   |
+|-------------------------|---------------------------------------------------------|
+| Review budget           | 400 changed lines                                       |
+| Estimated workload      | High                                                    |
+| Chained PRs recommended | No                                                      |
+| Chain strategy          | `size-exception` aprobada por el usuario (2026-11-29)   |
+| Work-unit balance       | Tres slices acoplados end-to-end: WIT/adapter/host/CLI. |
 
 ## Slice 1: Contrato WIT, loader y catálogo
 

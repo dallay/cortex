@@ -130,13 +130,9 @@ fn build_api_key_auth_with_secret(
     )
 }
 
-pub fn build_manage_connections(
+pub fn build_provider_key_manager(
     config: &RookConfig,
-    provider_repo: &Arc<dyn ProviderRepositoryPort>,
-    registry: &Arc<dyn ProviderRegistryPort>,
-    model_catalog: &Arc<dyn ModelCatalogPort>,
-    quota_observation_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
-) -> anyhow::Result<Option<ManageConnections>> {
+) -> anyhow::Result<Option<Arc<AesGcmKeyManager>>> {
     if !config.provider_crud.enabled {
         return Ok(None);
     }
@@ -146,13 +142,43 @@ pub fn build_manage_connections(
         AesGcmKeyManager::from_passphrase_and_salt(&passphrase, &salt)
             .map_err(|e| anyhow::anyhow!("invalid provider CRUD encryption config: {e}"))?,
     );
+    Ok(Some(key_manager))
+}
+
+pub fn build_manage_connections(
+    config: &RookConfig,
+    provider_repo: &Arc<dyn ProviderRepositoryPort>,
+    registry: &Arc<dyn ProviderRegistryPort>,
+    model_catalog: &Arc<dyn ModelCatalogPort>,
+    quota_observation_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
+) -> anyhow::Result<Option<ManageConnections>> {
+    let key_manager = build_provider_key_manager(config)?;
+    Ok(build_manage_connections_with_key_manager(
+        config,
+        provider_repo,
+        registry,
+        model_catalog,
+        quota_observation_recorder,
+        key_manager,
+    ))
+}
+
+fn build_manage_connections_with_key_manager(
+    config: &RookConfig,
+    provider_repo: &Arc<dyn ProviderRepositoryPort>,
+    registry: &Arc<dyn ProviderRegistryPort>,
+    model_catalog: &Arc<dyn ModelCatalogPort>,
+    quota_observation_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
+    key_manager: Option<Arc<AesGcmKeyManager>>,
+) -> Option<ManageConnections> {
+    let key_manager = key_manager?;
     let endpoint_policy = config.provider_endpoint_policy.clone();
     let builder: Arc<dyn ProviderBuilderPort> = Arc::new(DynamicProviderBuilder::new(
         model_catalog.clone(),
         quota_observation_recorder,
         Arc::new(config.pricing.clone()),
     ));
-    Ok(Some(
+    Some(
         ManageConnections::new(
             provider_repo.clone(),
             registry.clone(),
@@ -160,7 +186,7 @@ pub fn build_manage_connections(
             builder,
         )
         .with_endpoint_policy(endpoint_policy),
-    ))
+    )
 }
 
 fn build_rate_limit_store(
@@ -185,42 +211,170 @@ fn resolve_setup_token_value(is_initialized: bool) -> Option<String> {
     Some(token)
 }
 
-fn build_codex_accounts(
-    config: &crate::config::ServerConfig,
-) -> anyhow::Result<Option<Arc<dyn rook_core::codex_accounts::CodexAccountsPort>>> {
-    let Some(accounts) = &config.codex_accounts else {
-        return Ok(None);
-    };
-    anyhow::ensure!(
-        config.host == "127.0.0.1",
-        "Codex account linking requires server.host = 127.0.0.1"
-    );
-    #[cfg(unix)]
-    {
-        let passphrase = required_env(
-            "ROOK_CODEX_ENCRYPTION_PASSPHRASE",
-            "server.codex_accounts is configured",
-        )?;
-        let salt = required_env(
-            "ROOK_CODEX_ENCRYPTION_SALT",
-            "server.codex_accounts is configured",
-        )?;
-        let key_manager = Arc::new(
+#[cfg(unix)]
+fn optional_env(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+#[cfg(unix)]
+fn resolve_codex_key_manager(
+    provider_key_manager: Option<&Arc<AesGcmKeyManager>>,
+    explicit_codex_config: bool,
+) -> anyhow::Result<Arc<AesGcmKeyManager>> {
+    let codex_pass = optional_env("ROOK_CODEX_ENCRYPTION_PASSPHRASE");
+    let codex_salt = optional_env("ROOK_CODEX_ENCRYPTION_SALT");
+
+    match (codex_pass, codex_salt) {
+        (Some(passphrase), Some(salt)) => Ok(Arc::new(
             AesGcmKeyManager::from_passphrase_and_salt(&passphrase, &salt)
                 .map_err(|_| anyhow::anyhow!("invalid Codex encryption configuration"))?,
+        )),
+        (Some(_), None) => anyhow::bail!(
+            "ROOK_CODEX_ENCRYPTION_SALT must be set when ROOK_CODEX_ENCRYPTION_PASSPHRASE is set"
+        ),
+        (None, Some(_)) => anyhow::bail!(
+            "ROOK_CODEX_ENCRYPTION_PASSPHRASE must be set when ROOK_CODEX_ENCRYPTION_SALT is set"
+        ),
+        (None, None) => {
+            if let Some(km) = provider_key_manager {
+                return Ok(km.clone());
+            }
+            if explicit_codex_config {
+                let passphrase = required_env(
+                    "ROOK_CODEX_ENCRYPTION_PASSPHRASE",
+                    "server.codex_accounts is configured",
+                )?;
+                let salt = required_env(
+                    "ROOK_CODEX_ENCRYPTION_SALT",
+                    "server.codex_accounts is configured",
+                )?;
+                return Ok(Arc::new(
+                    AesGcmKeyManager::from_passphrase_and_salt(&passphrase, &salt)
+                        .map_err(|_| anyhow::anyhow!("invalid Codex encryption configuration"))?,
+                ));
+            }
+            anyhow::bail!("Codex encryption key manager unavailable")
+        }
+    }
+}
+
+#[cfg(unix)]
+fn default_codex_state_dir(db_path: &str) -> anyhow::Result<Option<std::path::PathBuf>> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+    if db_path.is_empty() || db_path == ":memory:" {
+        return Ok(None);
+    }
+    // Operator-configured SQLite db_path at startup; Path::new derives the sibling codex-state dir.
+    // Evidence: docs/security/semgrep-path-exceptions.md#rook-db-dir
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
+    let db = Path::new(db_path);
+    let Some(parent) = db.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return Ok(None);
+    };
+    let abs_parent = if parent.is_absolute() {
+        parent.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(parent)
+    };
+    let state_dir = abs_parent.join("codex-state");
+    match std::fs::symlink_metadata(&state_dir) {
+        Ok(meta) => {
+            anyhow::ensure!(
+                !meta.file_type().is_symlink()
+                    && meta.is_dir()
+                    && meta.permissions().mode() & 0o077 == 0,
+                "Codex state directory {} must be a private (0700) directory and not a symlink",
+                state_dir.display()
+            );
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(&abs_parent)?;
+            std::fs::DirBuilder::new().mode(0o700).create(&state_dir)?;
+        }
+        Err(err) => return Err(err.into()),
+    }
+    Ok(Some(state_dir))
+}
+
+#[cfg(unix)]
+struct CodexExtraProviders {
+    store: Arc<providers_openai::codex::CodexProfileStore>,
+}
+
+#[cfg(unix)]
+#[async_trait]
+impl rook_core::ExtraProvidersPort for CodexExtraProviders {
+    async fn list_providers(&self) -> Vec<Arc<dyn ProviderPort>> {
+        self.store.build_providers().await
+    }
+}
+
+type CodexChangeCallback = Arc<dyn Fn() + Send + Sync>;
+type RegisterCodexOnChange = Box<dyn FnOnce(CodexChangeCallback)>;
+
+struct CodexAccountsRuntime {
+    port: Arc<dyn rook_core::codex_accounts::CodexAccountsPort>,
+    extra_providers: Arc<dyn rook_core::ExtraProvidersPort>,
+    register_on_change: RegisterCodexOnChange,
+}
+
+fn build_codex_accounts(
+    config: &RookConfig,
+    provider_key_manager: Option<&Arc<AesGcmKeyManager>>,
+) -> anyhow::Result<Option<CodexAccountsRuntime>> {
+    let explicit = config.server.codex_accounts.as_ref();
+    if let Some(accounts) = explicit {
+        if !accounts.enabled {
+            return Ok(None);
+        }
+        anyhow::ensure!(
+            config.server.host == "127.0.0.1",
+            "Codex account linking requires server.host = 127.0.0.1"
         );
-        Ok(Some(Arc::new(
-            providers_openai::codex::CodexProfileStore::open(
-                &accounts.client_id,
-                &accounts.state_dir,
-                key_manager,
-            )?,
-        )))
+    } else if config.server.host != "127.0.0.1" || provider_key_manager.is_none() {
+        return Ok(None);
+    }
+
+    #[cfg(unix)]
+    {
+        let client_id = explicit
+            .map(|a| a.client_id.clone())
+            .unwrap_or_else(crate::config::default_codex_client_id);
+        let state_dir = match explicit.and_then(|a| a.state_dir.clone()) {
+            Some(dir) => dir,
+            None => match default_codex_state_dir(&config.database.db_path)? {
+                Some(dir) => dir,
+                None => return Ok(None),
+            },
+        };
+        let key_manager = resolve_codex_key_manager(provider_key_manager, explicit.is_some())?;
+        let store = Arc::new(providers_openai::codex::CodexProfileStore::open(
+            &client_id,
+            &state_dir,
+            key_manager,
+        )?);
+        let port: Arc<dyn rook_core::codex_accounts::CodexAccountsPort> = store.clone();
+        let extra_providers: Arc<dyn rook_core::ExtraProvidersPort> =
+            Arc::new(CodexExtraProviders {
+                store: store.clone(),
+            });
+        let register_on_change: RegisterCodexOnChange = Box::new(move |cb| store.set_on_change(cb));
+        Ok(Some(CodexAccountsRuntime {
+            port,
+            extra_providers,
+            register_on_change,
+        }))
     }
     #[cfg(not(unix))]
     {
-        let _ = accounts;
-        anyhow::bail!("Codex account linking requires a Unix host");
+        if explicit.is_some() {
+            anyhow::bail!("Codex account linking requires a Unix host");
+        }
+        Ok(None)
     }
 }
 
@@ -234,7 +388,16 @@ impl RookContainer {
     }
 
     pub async fn build(config: &RookConfig) -> anyhow::Result<Self> {
-        let codex_accounts = build_codex_accounts(&config.server)?;
+        let provider_key_manager = build_provider_key_manager(config)?;
+        let codex_runtime = build_codex_accounts(config, provider_key_manager.as_ref())?;
+        let (codex_accounts, codex_extra_providers, codex_on_change) = match codex_runtime {
+            Some(rt) => (
+                Some(rt.port),
+                Some(rt.extra_providers),
+                Some(rt.register_on_change),
+            ),
+            None => (None, None, None),
+        };
         let model_catalog: Arc<dyn ModelCatalogPort> = Arc::new(
             StaticModelCatalog::with_declarations(config.model_catalog.clone())
                 .map_err(anyhow::Error::msg)?,
@@ -324,13 +487,18 @@ impl RookContainer {
             sqlite_usage.clone();
 
         // 7b. ManageConnections (provider CRUD) — shares the recorder with provider adapters.
-        let manage_connections = build_manage_connections(
+        let manage_connections = build_manage_connections_with_key_manager(
             config,
             &provider_repo,
             &registry,
             &model_catalog,
             Some(quota_observation_recorder.clone()),
-        )?;
+            provider_key_manager,
+        )
+        .map(|mc| match codex_extra_providers.clone() {
+            Some(extra) => mc.with_extra_providers(extra),
+            None => mc,
+        });
 
         // 7c. Combo repository — SQLite-backed combo storage.
         // The same SQLite file backs combo aliases (V7 table); a second
@@ -376,6 +544,10 @@ impl RookContainer {
             async {
                 if let Some(ref mc) = manage_connections {
                     mc.refresh_registry().await
+                } else if let Some(ref extra) = codex_extra_providers {
+                    let providers = extra.list_providers().await;
+                    let _ = fallback_router.replace_all(providers);
+                    Ok(())
                 } else {
                     Ok(())
                 }
@@ -463,6 +635,31 @@ impl RookContainer {
             .with_quota_observation_reader(quota_observation_recorder.clone())
             .with_codex_accounts(codex_accounts),
         );
+
+        if let Some(register_on_change) = codex_on_change {
+            let weak_usecases = Arc::downgrade(&usecases);
+            let extra_for_fallback = codex_extra_providers.clone();
+            let router_for_fallback = fallback_router.clone();
+            register_on_change(Arc::new(move || {
+                let extra = extra_for_fallback.clone();
+                let router = router_for_fallback.clone();
+                if let Some(usecases) = weak_usecases.upgrade() {
+                    tokio::spawn(async move {
+                        if let Some(mc) = usecases.manage_connections.as_ref() {
+                            if let Err(error) = mc.refresh_registry().await {
+                                tracing::warn!(
+                                    %error,
+                                    "failed to refresh registry after Codex account change"
+                                );
+                            }
+                        } else if let Some(extra) = extra {
+                            let providers = extra.list_providers().await;
+                            let _ = router.replace_all(providers);
+                        }
+                    });
+                }
+            }));
+        }
 
         // Check initialization state to decide on setup token.
         // Run AFTER usecases is built so we can write the token into it.

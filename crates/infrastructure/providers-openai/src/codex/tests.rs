@@ -17,7 +17,19 @@ impl KeyManager for TestKey {
         Ok("test-ciphertext".into())
     }
     fn decrypt(&self, _: &str) -> Result<String, rook_core::CredentialEncryptionError> {
-        unreachable!()
+        Err(rook_core::CredentialEncryptionError::Decrypt(
+            "test key does not decrypt".into(),
+        ))
+    }
+}
+
+struct RoundTripTestKey;
+impl KeyManager for RoundTripTestKey {
+    fn encrypt(&self, plaintext: &str) -> Result<String, rook_core::CredentialEncryptionError> {
+        Ok(plaintext.to_owned())
+    }
+    fn decrypt(&self, ciphertext: &str) -> Result<String, rook_core::CredentialEncryptionError> {
+        Ok(ciphertext.to_owned())
     }
 }
 
@@ -35,7 +47,13 @@ fn save_account_rejects_profile_ids_that_escape_the_root() {
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
     let escaped = parent.path().join("outside");
 
-    assert!(save_account(&root, "../outside", "ciphertext").is_err());
+    assert!(save_account(
+        &root,
+        "../outside",
+        "ciphertext",
+        &CodexAccountMetadata::default()
+    )
+    .is_err());
     assert!(!escaped.exists());
 }
 
@@ -53,7 +71,13 @@ fn profile_store_rejects_symlink_and_non_private_profile_directories() {
     fs::write(&sentinel, "preserve outside data").unwrap();
     std::os::unix::fs::symlink(&outside, profiles.join(SYMLINK_ID)).unwrap();
 
-    assert!(save_account(&profiles, SYMLINK_ID, "test-ciphertext").is_err());
+    assert!(save_account(
+        &profiles,
+        SYMLINK_ID,
+        "test-ciphertext",
+        &CodexAccountMetadata::default()
+    )
+    .is_err());
     assert!(remove_account(&profiles, SYMLINK_ID).is_err());
     assert_eq!(
         fs::read_to_string(&sentinel).unwrap(),
@@ -105,7 +129,13 @@ async fn committed_profile_remains_linked_after_directory_sync_failure() {
     let root = root();
     let profiles = root.path().join("rook-codex-oauth-v1");
     create_private_directory(&profiles).unwrap();
-    save_account(&profiles, ACCOUNT_ID, "test-ciphertext").unwrap();
+    save_account(
+        &profiles,
+        ACCOUNT_ID,
+        "test-ciphertext",
+        &CodexAccountMetadata::default(),
+    )
+    .unwrap();
     assert!(matches!(
         finish_save_commit(Err(std::io::Error::other("synthetic sync failure"))),
         SaveCommit::CommittedWithSyncWarning
@@ -130,8 +160,20 @@ async fn disconnect_removes_only_the_selected_profile_and_persists_after_restart
     let root = root();
     let profiles = root.path().join("rook-codex-oauth-v1");
     create_private_directory(&profiles).unwrap();
-    save_account(&profiles, FIRST_ID, "test-ciphertext-one").unwrap();
-    save_account(&profiles, SECOND_ID, "test-ciphertext-two").unwrap();
+    save_account(
+        &profiles,
+        FIRST_ID,
+        "test-ciphertext-one",
+        &CodexAccountMetadata::default(),
+    )
+    .unwrap();
+    save_account(
+        &profiles,
+        SECOND_ID,
+        "test-ciphertext-two",
+        &CodexAccountMetadata::default(),
+    )
+    .unwrap();
     let outside = root.path().join("outside");
     fs::write(&outside, "preserve this file").unwrap();
 
@@ -189,7 +231,13 @@ async fn cancelled_disconnect_request_still_updates_memory_after_removal() {
     let root = root();
     let profiles = root.path().join("rook-codex-oauth-v1");
     create_private_directory(&profiles).unwrap();
-    save_account(&profiles, ACCOUNT_ID, "test-ciphertext").unwrap();
+    save_account(
+        &profiles,
+        ACCOUNT_ID,
+        "test-ciphertext",
+        &CodexAccountMetadata::default(),
+    )
+    .unwrap();
     let store = Arc::new(
         CodexProfileStore::open_with_client(
             oauth::Client::new(CLIENT).unwrap(),
@@ -240,7 +288,13 @@ async fn disconnect_sync_failure_removes_deleted_account_from_memory() {
     let root = root();
     let profiles = root.path().join("rook-codex-oauth-v1");
     create_private_directory(&profiles).unwrap();
-    save_account(&profiles, ACCOUNT_ID, "test-ciphertext").unwrap();
+    save_account(
+        &profiles,
+        ACCOUNT_ID,
+        "test-ciphertext",
+        &CodexAccountMetadata::default(),
+    )
+    .unwrap();
     let store = CodexProfileStore::open_with_client(
         oauth::Client::new(CLIENT).unwrap(),
         ephemeral(),
@@ -502,7 +556,8 @@ async fn callback_listener_is_single_use_loopback_and_exchanges_the_exact_redire
     assert_eq!(invalid.status(), reqwest::StatusCode::BAD_REQUEST);
     assert_eq!(invalid.headers()["cache-control"], "no-store");
     let invalid_body = invalid.text().await.unwrap();
-    assert!(invalid_body.contains("<h1 id=\"page-title\">Callback no válido</h1>"));
+    assert!(invalid_body.contains("<html lang=\"en\">"));
+    assert!(invalid_body.contains("<h1 id=\"page-title\">Invalid callback</h1>"));
     assert!(!invalid_body.contains("synthetic-code"));
     assert!(!invalid_body.contains(&"x".repeat(43)));
 
@@ -515,7 +570,8 @@ async fn callback_listener_is_single_use_loopback_and_exchanges_the_exact_redire
     let not_found = http.get(not_found_url).send().await.unwrap();
     assert_eq!(not_found.status(), reqwest::StatusCode::NOT_FOUND);
     let not_found_body = not_found.text().await.unwrap();
-    assert!(not_found_body.contains("<h1 id=\"page-title\">Página no encontrada</h1>"));
+    assert!(not_found_body.contains("<html lang=\"en\">"));
+    assert!(not_found_body.contains("<h1 id=\"page-title\">Page not found</h1>"));
     assert!(!not_found_body.contains("synthetic-state"));
     assert!(!not_found_body.contains("synthetic-code"));
 
@@ -546,9 +602,22 @@ async fn callback_listener_is_single_use_loopback_and_exchanges_the_exact_redire
         .unwrap()
         .contains("default-src 'none'"));
     assert!(!response.text().await.unwrap().contains("synthetic-code"));
-    let competing_result_request = http.get(result_url.clone()).send().await.unwrap();
+    let competing_result_request = http
+        .get(result_url.clone())
+        .header("Accept-Language", "es-ES,es;q=0.9,en-US;q=0.8")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(competing_result_request.status(), reqwest::StatusCode::OK);
-    let browser_result_request = http.get(result_url).send().await.unwrap();
+    let competing_result_body = competing_result_request.text().await.unwrap();
+    assert!(competing_result_body.contains("lang=\"es\""));
+    assert!(competing_result_body.contains("Autorización recibida"));
+    let browser_result_request = http
+        .get(result_url)
+        .header("Accept-Language", "en-US,en;q=0.9,es;q=0.8")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(browser_result_request.status(), reqwest::StatusCode::OK);
     assert_eq!(
         browser_result_request.headers()["cache-control"],
@@ -568,11 +637,12 @@ async fn callback_listener_is_single_use_loopback_and_exchanges_the_exact_redire
     assert!(result_body.contains("<meta name=\"viewport\""));
     assert!(result_body.contains("<main"));
     assert!(
-        result_body.contains("<h1 id=\"page-title\">Autorización recibida</h1>"),
+        result_body.contains("<html lang=\"en\">")
+            && result_body.contains("<h1 id=\"page-title\">Authorization received</h1>"),
         "unexpected result page: {result_body}"
     );
-    assert!(result_body.contains("Rook recibió la autorización"));
-    assert!(result_body.contains("está completando el vínculo de la cuenta"));
+    assert!(result_body.contains("Rook received the authorization"));
+    assert!(result_body.contains("is completing the account link"));
     assert!(result_body.contains("<svg aria-hidden=\"true\""));
     assert!(result_body.contains("#1A1A1A"));
     assert!(result_body.contains("#F7F5F2"));
@@ -722,7 +792,7 @@ async fn callback_listener_renders_cancelled_and_failed_results_without_upstream
     let (cancelled, cancelled_state) =
         callback_result_page_for_error("access_denied", Status::Cancelled).await;
     assert!(
-        cancelled.contains("<h1 id=\"page-title\">Inicio de sesión cancelado</h1>"),
+        cancelled.contains("<h1 id=\"page-title\">Sign-in canceled</h1>"),
         "unexpected cancellation page: {cancelled}"
     );
     assert!(!cancelled.contains("Autorización recibida"));
@@ -733,8 +803,8 @@ async fn callback_listener_renders_cancelled_and_failed_results_without_upstream
 
     let (failed, failed_state) =
         callback_result_page_for_error("server_error", Status::Failed).await;
-    assert!(failed.contains("<h1 id=\"page-title\">No se pudo completar el inicio de sesión</h1>"));
-    assert!(failed.contains("Puedes volver a Rook e intentarlo de nuevo."));
+    assert!(failed.contains("<h1 id=\"page-title\">Sign-in could not be completed</h1>"));
+    assert!(failed.contains("You can return to Rook and try again."));
     assert!(!failed.contains("Autorización recibida"));
     assert!(!failed.contains("completando el vínculo"));
     assert!(!failed.contains("server_error"));
@@ -884,7 +954,10 @@ async fn callback_exchanges_pkce_once_per_account_and_persists_isolated_tokens()
     assert_eq!(list.accounts.len(), 2);
     assert_eq!(
         serde_json::to_value(&list.accounts[0]).unwrap(),
-        serde_json::json!({ "id": list.accounts[0].id })
+        serde_json::json!({
+            "id": list.accounts[0].id,
+            "linkedAt": list.accounts[0].metadata.linked_at,
+        })
     );
     for (index, (id, access_token, id_token)) in saved_accounts.iter().enumerate() {
         assert!(list.accounts.iter().any(|account| account.id == *id));
@@ -1016,4 +1089,171 @@ async fn upstream_redirect_is_not_followed_and_does_not_persist_a_link() {
         .join("rook-codex-oauth-v1")
         .join(attempt.id)
         .exists());
+}
+
+fn fake_jwt(payload: serde_json::Value) -> String {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"RS256","typ":"JWT"}"#);
+    let body = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap());
+    format!("{header}.{body}.sig")
+}
+
+#[test]
+fn extracts_and_sanitizes_metadata_from_openai_jwt_tokens() {
+    let id_token = fake_jwt(serde_json::json!({
+        "email": "  ada@example.com ",
+        "name": "Ada Lovelace",
+        "https://api.openai.com/auth": {
+            "chatgpt_plan_type": "plus",
+            "chatgpt_account_id": "acct-1234"
+        }
+    }));
+    let access_token = fake_jwt(serde_json::json!({
+        "exp": 1_800_000_000i64
+    }));
+    let serialized = serde_json::json!({
+        "access_token": access_token,
+        "id_token": id_token,
+        "token_type": "Bearer",
+        "expires_in": 3600
+    })
+    .to_string();
+
+    let metadata = oauth::extract_metadata_from_serialized_tokens(&serialized, Some(1_700_000_000));
+    assert_eq!(metadata.email.as_deref(), Some("ada@example.com"));
+    assert_eq!(metadata.name.as_deref(), Some("Ada Lovelace"));
+    assert_eq!(metadata.plan_type.as_deref(), Some("plus"));
+    assert_eq!(metadata.account_id.as_deref(), Some("acct-1234"));
+    assert_eq!(metadata.linked_at, Some(1_700_000_000));
+    assert_eq!(metadata.expires_at, Some(1_800_000_000));
+
+    let malicious = serde_json::json!({
+        "access_token": fake_jwt(serde_json::json!({
+            "email": "bad\nemail@example.com",
+            "name": "x".repeat(300)
+        })),
+        "token_type": "Bearer",
+        "expires_in": 600
+    })
+    .to_string();
+    let sanitized = oauth::extract_metadata_from_serialized_tokens(&malicious, Some(1_700_000_000));
+    assert_eq!(sanitized.email, None);
+    assert_eq!(sanitized.name, None);
+    assert_eq!(sanitized.expires_at, Some(1_700_000_600));
+}
+
+#[tokio::test]
+async fn persists_and_reloads_codex_account_metadata_with_private_permissions() {
+    const ACCOUNT_ID: &str = "11111111-1111-4111-8111-111111111111";
+
+    let root = root();
+    let profiles = root.path().join("rook-codex-oauth-v1");
+    create_private_directory(&profiles).unwrap();
+    let metadata = CodexAccountMetadata {
+        email: Some("dev@example.com".into()),
+        name: Some("Dev User".into()),
+        plan_type: Some("pro".into()),
+        account_id: Some("acct-999".into()),
+        linked_at: Some(1_700_000_000),
+        expires_at: Some(1_700_003_600),
+    };
+    save_account(&profiles, ACCOUNT_ID, "test-ciphertext", &metadata).unwrap();
+    let meta_mode = profiles
+        .join(ACCOUNT_ID)
+        .join(METADATA)
+        .symlink_metadata()
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(meta_mode, 0o600);
+
+    let store = CodexProfileStore::open_with_client(
+        oauth::Client::new(CLIENT).unwrap(),
+        ephemeral(),
+        root.path(),
+        Arc::new(TestKey),
+    )
+    .unwrap();
+    let accounts = store.list().await.unwrap().accounts;
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0].id, ACCOUNT_ID);
+    assert_eq!(accounts[0].metadata, metadata);
+    store.shutdown().await;
+}
+
+#[tokio::test]
+async fn backfills_metadata_for_legacy_profiles_without_metadata_file() {
+    const ACCOUNT_ID: &str = "33333333-3333-4333-8333-333333333333";
+
+    let root = root();
+    let profiles = root.path().join("rook-codex-oauth-v1");
+    create_private_directory(&profiles).unwrap();
+    let profile = profiles.join(ACCOUNT_ID);
+    create_private_directory(&profile).unwrap();
+
+    let access_token = fake_jwt(serde_json::json!({
+        "https://api.openai.com/profile": {
+            "email": "legacy@example.com"
+        },
+        "https://api.openai.com/auth": {
+            "chatgpt_plan_type": "free",
+            "chatgpt_account_id": "acct-legacy"
+        },
+        "exp": 1_900_000_000i64
+    }));
+    let serialized = serde_json::json!({
+        "access_token": access_token,
+        "token_type": "Bearer"
+    })
+    .to_string();
+    let creds = profile.join(CREDENTIALS);
+    fs::write(&creds, &serialized).unwrap();
+    fs::set_permissions(&creds, fs::Permissions::from_mode(0o600)).unwrap();
+
+    let store = CodexProfileStore::open_with_client(
+        oauth::Client::new(CLIENT).unwrap(),
+        ephemeral(),
+        root.path(),
+        Arc::new(RoundTripTestKey),
+    )
+    .unwrap();
+    let accounts = store.list().await.unwrap().accounts;
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0].id, ACCOUNT_ID);
+    assert_eq!(
+        accounts[0].metadata.email.as_deref(),
+        Some("legacy@example.com")
+    );
+    assert_eq!(accounts[0].metadata.plan_type.as_deref(), Some("free"));
+    assert_eq!(
+        accounts[0].metadata.account_id.as_deref(),
+        Some("acct-legacy")
+    );
+    assert_eq!(accounts[0].metadata.expires_at, Some(1_900_000_000));
+    assert!(accounts[0].metadata.linked_at.is_some());
+    store.shutdown().await;
+}
+
+#[test]
+fn load_profiles_rejects_non_private_metadata_file() {
+    const ACCOUNT_ID: &str = "44444444-4444-4444-8444-444444444444";
+
+    let root = root();
+    let profiles = root.path().join("rook-codex-oauth-v1");
+    create_private_directory(&profiles).unwrap();
+    save_account(
+        &profiles,
+        ACCOUNT_ID,
+        "test-ciphertext",
+        &CodexAccountMetadata::default(),
+    )
+    .unwrap();
+    fs::set_permissions(
+        profiles.join(ACCOUNT_ID).join(METADATA),
+        fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+
+    assert!(load_profiles(&profiles, &TestKey).is_err());
 }

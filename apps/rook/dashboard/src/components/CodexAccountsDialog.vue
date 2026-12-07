@@ -1,16 +1,31 @@
-<script setup lang="ts">
-import { computed, onScopeDispose, ref, watch } from "vue";
-import { useI18n } from "vue-i18n";
+<script lang="ts" setup>
+import {computed, onScopeDispose, ref, watch} from "vue";
+import {useI18n} from "vue-i18n";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import LoadingState from "@/components/LoadingState.vue";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { type CodexAccountsResponse, useApi } from "@/lib/api";
-import { isLoopbackBrowser } from "@/lib/browserHost";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle
+} from "@/components/ui/alert-dialog";
+import {Button} from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle
+} from "@/components/ui/dialog";
+import {type CodexAccountsResponse, useApi} from "@/lib/api";
+import {isLoopbackBrowser} from "@/lib/browserHost";
 
-const open = defineModel<boolean>("open", { required: true });
-const { t } = useI18n();
+const open = defineModel<boolean>("open", {required: true});
+const {t} = useI18n();
 const api = useApi();
 const snapshot = ref<CodexAccountsResponse>();
 const login = ref<{ id: string; authUrl: string }>();
@@ -73,11 +88,9 @@ async function mutate(action: () => Promise<void>): Promise<boolean> {
   try {
     await action();
     succeeded = true;
-  }
-  catch {
+  } catch {
     if (!disposed) error.value = true;
-  }
-  finally {
+  } finally {
     if (!disposed) busy.value = false;
     if (open.value && !disposed) await refresh();
   }
@@ -101,7 +114,7 @@ function start() {
     }
     if (open.value && generation === dialogGeneration) {
       activeAttemptId.value = result.id;
-      login.value = { id: result.id, authUrl: url.href };
+      login.value = {id: result.id, authUrl: url.href};
     }
   });
 }
@@ -149,8 +162,12 @@ watch(open, (value) => {
     activeAttemptId.value = null;
     stopRefresh();
   }
-}, { immediate: true });
-onScopeDispose(() => { disposed = true; dialogGeneration++; stopRefresh(); });
+}, {immediate: true});
+onScopeDispose(() => {
+  disposed = true;
+  dialogGeneration++;
+  stopRefresh();
+});
 </script>
 
 <template>
@@ -160,8 +177,8 @@ onScopeDispose(() => { disposed = true; dialogGeneration++; stopRefresh(); });
         <DialogTitle>{{ t('providers.codex.title') }}</DialogTitle>
         <DialogDescription>{{ t('providers.codex.description') }}</DialogDescription>
       </DialogHeader>
-      <ErrorBanner v-if="error" :message="t('providers.codex.error')" @retry="retry" />
-      <LoadingState v-if="!snapshot && !error" />
+      <ErrorBanner v-if="error" :message="t('providers.codex.error')" @retry="retry"/>
+      <LoadingState v-if="!snapshot && !error"/>
       <template v-if="snapshot">
         <p v-if="!snapshot.enabled" class="text-sm text-muted-foreground">
           {{ t('providers.codex.disabled') }}
@@ -169,14 +186,20 @@ onScopeDispose(() => { disposed = true; dialogGeneration++; stopRefresh(); });
         <p v-else-if="!browserIsLocal" class="text-sm text-muted-foreground">
           {{ t('providers.codex.remoteBrowser') }}
         </p>
-        <p v-if="snapshot.attempt" role="status" class="text-sm">
+        <p v-if="snapshot.attempt" class="text-sm" role="status">
           {{ t(`providers.codex.status.${snapshot.attempt.status}`) }}
         </p>
-        <ul v-if="snapshot.accounts.length" :aria-label="t('providers.codex.accounts')" class="space-y-2">
-          <li v-for="account in snapshot.accounts" :key="account.id" class="rounded-md border p-3 text-sm">
+        <ul v-if="snapshot.accounts.length" :aria-label="t('providers.codex.accounts')"
+            class="space-y-2">
+          <li v-for="account in snapshot.accounts" :key="account.id"
+              class="rounded-md border p-3 text-sm">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <p class="break-all font-medium">{{ t('providers.codex.accountId', {id: account.id}) }}</p>
-              <Button :data-testid="`codex-disconnect-${account.id}`" type="button" variant="destructive" size="sm" :disabled="busy" @click="requestDisconnect(account.id)">
+              <p class="break-all font-medium">{{
+                  t('providers.codex.accountId', {id: account.id})
+                }}</p>
+              <Button :data-testid="`codex-disconnect-${account.id}`" :disabled="busy"
+                      size="sm" type="button" variant="destructive"
+                      @click="requestDisconnect(account.id)">
                 {{ t('providers.codex.disconnect') }}
               </Button>
             </div>
@@ -184,13 +207,16 @@ onScopeDispose(() => { disposed = true; dialogGeneration++; stopRefresh(); });
         </ul>
         <p v-else class="text-sm text-muted-foreground">{{ t('providers.codex.empty') }}</p>
         <div class="flex flex-wrap gap-2">
-          <Button v-if="snapshot.enabled && browserIsLocal && !pending" data-testid="codex-start" type="button" :disabled="busy" @click="start">
+          <Button v-if="snapshot.enabled && browserIsLocal && !pending" :disabled="busy"
+                  data-testid="codex-start" type="button" @click="start">
             {{ t('providers.codex.start') }}
           </Button>
           <Button v-if="link && browserIsLocal" as-child>
-            <a :href="link" target="_blank" rel="noopener noreferrer">{{ t('providers.codex.continue') }}</a>
+            <a :href="link" rel="noopener noreferrer"
+               target="_blank">{{ t('providers.codex.continue') }}</a>
           </Button>
-          <Button v-if="pending" data-testid="codex-cancel" type="button" variant="outline" :disabled="busy" @click="cancel">
+          <Button v-if="pending" :disabled="busy" data-testid="codex-cancel" type="button"
+                  variant="outline" @click="cancel">
             {{ t('common.cancel') }}
           </Button>
         </div>
@@ -201,11 +227,15 @@ onScopeDispose(() => { disposed = true; dialogGeneration++; stopRefresh(); });
     <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>{{ t('providers.codex.disconnectTitle') }}</AlertDialogTitle>
-        <AlertDialogDescription>{{ t('providers.codex.disconnectDescription') }}</AlertDialogDescription>
+        <AlertDialogDescription>{{
+            t('providers.codex.disconnectDescription')
+          }}
+        </AlertDialogDescription>
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel>{{ t('common.cancel') }}</AlertDialogCancel>
-        <AlertDialogAction data-testid="codex-disconnect-confirm" :disabled="busy" @click="confirmDisconnect">
+        <AlertDialogAction :disabled="busy" data-testid="codex-disconnect-confirm"
+                           @click="confirmDisconnect">
           {{ t('providers.codex.disconnect') }}
         </AlertDialogAction>
       </AlertDialogFooter>

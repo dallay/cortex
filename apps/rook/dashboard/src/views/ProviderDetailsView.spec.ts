@@ -54,16 +54,26 @@ vi.mock("@/composables/useProviderCatalog", () => ({
 // Stub heavy child components
 // ---------------------------------------------------------------------------
 
+const codexSectionStart = vi.hoisted(() => vi.fn());
+
 vi.mock("@/components/AddProviderDialog.vue", () => ({
 	default: defineComponent({ template: '<div data-testid="add-dialog" />' }),
 }));
-vi.mock("@/components/CodexAccountsDialog.vue", () => ({
+vi.mock("@/components/CodexAccountsSection.vue", () => ({
 	default: defineComponent({
-		name: "CodexAccountsDialog",
-		props: ["open"],
-		emits: ["update:open", "linked"],
-		template:
-			'<div data-testid="codex-dialog"><button data-testid="close-codex" @click="$emit(\'update:open\', false)" /></div>',
+		name: "CodexAccountsSection",
+		emits: ["summaryChange"],
+		setup(_, { emit, expose }) {
+			expose({ start: codexSectionStart });
+			emit("summaryChange", {
+				accountCount: 1,
+				canStart: true,
+				busy: false,
+				pending: false,
+			});
+			return {};
+		},
+		template: '<div data-testid="codex-accounts-section" />',
 	}),
 }));
 vi.mock("@/components/ConnectionListItem.vue", () => ({
@@ -191,7 +201,8 @@ describe("ProviderDetailsView", () => {
 		expect(wrapper.text()).toContain("OpenAI");
 	});
 
-	it("returns to the named Providers route after a Codex account is linked", async () => {
+	it("renders CodexAccountsSection for openai-codex and starts linking from the header button", async () => {
+		codexSectionStart.mockClear();
 		const codexDescriptor: ProviderDescriptorResponse = {
 			id: "openai-codex" as ProviderDescriptorResponse["id"],
 			label: "OpenAI Codex",
@@ -212,45 +223,16 @@ describe("ProviderDetailsView", () => {
 			codexDescriptor,
 		]);
 
-		await wrapper.get('[data-testid="add-connection"]').trigger("click");
-		const dialog = wrapper.findComponent({ name: "CodexAccountsDialog" });
-		expect(dialog.props("open")).toBe(true);
-		dialog.vm.$emit("linked", {
-			enabled: true,
-			accounts: [{ id: "linked-account" }],
-			attempt: { id: "attempt-1", status: "linked" },
-		});
-		await flushPromises();
-
-		expect(router.currentRoute.value.name).toBe("Providers");
-	});
-
-	it("does not leave the Codex detail route when its dialog closes manually", async () => {
-		const codexDescriptor: ProviderDescriptorResponse = {
-			id: "openai-codex" as ProviderDescriptorResponse["id"],
-			label: "OpenAI Codex",
-			category: "oauth",
-			protocol: "openAiChat",
-			authKinds: ["apiKey"],
-			supportsOAuth: false,
-			iconKey: "openai",
-			capabilityCeiling: {
-				tools: "unknown",
-				vision: "unknown",
-				reasoning: "unknown",
-				streaming: "unknown",
-				contextTokens: null,
-			},
-		};
-		const { wrapper, router } = await mountView("/providers/openai-codex", [
-			codexDescriptor,
-		]);
+		expect(
+			wrapper.find('[data-testid="codex-accounts-section"]').exists(),
+		).toBe(true);
+		expect(wrapper.find('[data-testid="provider-empty-state"]').exists()).toBe(
+			false,
+		);
+		expect(wrapper.text()).toContain("1 linked account");
 
 		await wrapper.get('[data-testid="add-connection"]').trigger("click");
-		const dialog = wrapper.findComponent({ name: "CodexAccountsDialog" });
-		await dialog.get('[data-testid="close-codex"]').trigger("click");
-		await flushPromises();
-
+		expect(codexSectionStart).toHaveBeenCalledOnce();
 		expect(router.currentRoute.value.name).toBe("Provider Details");
 	});
 

@@ -22,8 +22,7 @@ keyboard, or rendering capabilities to adapters.
   `o3`, `o3-2025-04-16`, `o3-mini`, `o3-mini-2025-01-31`, `o4-mini`,
   `o4-mini-2025-04-16`, `gpt-5`, `gpt-5-2025-08-07`, `gpt-5-mini`,
   `gpt-5-mini-2025-08-07`, `gpt-5-nano`, `gpt-5-nano-2025-08-07` on
-  `https://api.openai.com/v1`) for the **next turn**; Responses-only models
-  (`o3-pro`, `o3-deep-research`, `o4-mini-deep-research`, `gpt-5-pro`,
+  `https://api.openai.com/v1`) for the **next turn**; Responses-only models (`o3-pro`, `o3-deep-research`, `o4-mini-deep-research`, `gpt-5-pro`,
   `gpt-5-codex`, `o1-pro`) and non-reasoning aliases (`o1-mini`, `o1-preview`,
   `gpt-5-chat-latest`) are rejected explicitly without advertising unavailable
   options.
@@ -32,8 +31,7 @@ keyboard, or rendering capabilities to adapters.
   Attached images appear as preview chips above the composer (`Alt+Backspace` or
   `Backspace` on an empty draft removes the last attachment). Limits: 5 MiB per
   image, 4 images per message, and 16 MiB total in-memory per active session.
-  Images are supported on verified OpenAI Chat Completions vision models
-  (`gpt-4o`, `gpt-4o-mini`, `chatgpt-4o-latest`, `gpt-4.1`, `gpt-4.1-mini`,
+  Images are supported on verified OpenAI Chat Completions vision models (`gpt-4o`, `gpt-4o-mini`, `chatgpt-4o-latest`, `gpt-4.1`, `gpt-4.1-mini`,
   `gpt-4.1-nano`, `o1`, `o3`, `o4-mini`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`,
   and their verified dated snapshots on `https://api.openai.com/v1`; excluding
   `o3-mini`, Responses-only models such as `o3-pro` and `gpt-5-pro`, and
@@ -87,8 +85,7 @@ choice is an intentional change for later turns.
 
 Static catalog models are shown as searchable options. For adapters with a
 connection-scoped catalog (Custom OpenAI-compatible, Ollama local, and Ollama
-Cloud), `/model` discovers models from the saved connection under host authority
-(`ConnectionManagement::discover_models`) without asking for credentials again
+Cloud), `/model` discovers models from the saved connection under host authority (`ConnectionManagement::discover_models`) without asking for credentials again
 or exposing secrets to presentation.
 
 The `/model` searchable picker supports catalogs larger than the 256-option

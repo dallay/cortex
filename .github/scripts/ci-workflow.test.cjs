@@ -335,16 +335,27 @@ it('uses the filters tested by the detector', () => {
   }
 });
 
-it('omits Sonar and its coverage producers only for confirmed documentation PRs', () => {
-  const selected = Object.fromEntries(categories.map((key) => [key, 'false']));
-  for (const id of ['sonar', 'build-dashboard', 'coverage', 'test-frontend']) {
-    assert.equal(condition(id, {...selected, docs: 'true', docs_only: 'true'}), false);
-    assert.equal(condition(id, {...selected, docs: 'true', docs_only: 'false'}), true);
-    assert.equal(condition(id, {...selected, github: 'true', docs_only: 'true'}), true);
-  }
-  assert.match(jobBlock('changes'), /docs_only:.*steps\.affected\.outputs\.mode == 'docs-only'/);
-  assert.match(jobBlock('required'), /CHANGES_DOCS_ONLY:.*needs\.changes\.outputs\.docs_only/);
-});
+it('omits Sonar and its coverage producers only for confirmed documentation PRs',
+    () => {
+      const selected = Object.fromEntries(
+          categories.map((key) => [key, 'false']));
+      for (const id of
+          ['sonar', 'build-dashboard', 'coverage', 'test-frontend']) {
+        assert.equal(
+            condition(id, {...selected, docs: 'true', docs_only: 'true'}),
+            false);
+        assert.equal(
+            condition(id, {...selected, docs: 'true', docs_only: 'false'}),
+            true);
+        assert.equal(
+            condition(id, {...selected, github: 'true', docs_only: 'true'}),
+            true);
+      }
+      assert.match(jobBlock('changes'),
+          /docs_only:.*steps\.affected\.outputs\.mode == 'docs-only'/);
+      assert.match(jobBlock('required'),
+          /CHANGES_DOCS_ONLY:.*needs\.changes\.outputs\.docs_only/);
+    });
 
 it('validates SONAR_TOKEN before running PR actions and has no exceptions',
     () => {
@@ -370,7 +381,8 @@ it('imports both LCOV reports without compiling or running tests',
       assert.match(sonar, /needs: \[ changes, coverage, test-frontend \]/);
       assert.match(sonar, /name: coverage-sonar-rust/);
       assert.match(sonar, /name: coverage-frontend/);
-      assert.match(sonar, /ci-lcov\.cjs coverage\/rust-lcov\.info apps\/rook\/dashboard\/coverage\/lcov\.info/);
+      assert.match(sonar,
+          /ci-lcov\.cjs coverage\/rust-lcov\.info apps\/rook\/dashboard\/coverage\/lcov\.info/);
       const scan = sonar.slice(sonar.indexOf('      - name: SonarQube Scan'));
       assert.doesNotMatch(scan, /^        if:/m);
       assert.doesNotMatch(workflow, /pull_request_target/);
@@ -387,7 +399,8 @@ it('keeps the Rust threshold and includes the Muninn product packages', () => {
   assert.match(coverage,
       /cargo llvm-cov report --fail-under-lines 82 --lcov --output-path lcov\.info/);
   assert.match(coverage, /cargo llvm-cov -p huginn --all-features --no-report/);
-  assert.match(coverage, /cargo llvm-cov report --lcov --output-path coverage\/rust-lcov\.info/);
+  assert.match(coverage,
+      /cargo llvm-cov report --lcov --output-path coverage\/rust-lcov\.info/);
 });
 
 it('includes isolated Neo4j preference atomic tests in the 82% Rust coverage profile',
@@ -462,66 +475,80 @@ it('Gitleaks has the full history without persisting credentials', () => {
   assert.doesNotMatch(gitleaks, /--all -n 50|fetch-depth: 50/);
 });
 
-it('Gitleaks scans all push history and validates the PR range with redaction', () => {
-  const scan = jobBlock('gitleaks-pr').match(
-      /^      - name: Analyze commit history\n([\s\S]*?)(?=^      - )/m)?.[1];
-  const script = scan?.match(/^        run: \|\n((?:          .*\n)+)/m)?.[1];
-  assert.ok(script);
-  assert.doesNotMatch(script, /\bgit (?:fetch|push|pull)\b|curl|wget/);
+it('Gitleaks scans all push history and validates the PR range with redaction',
+    () => {
+      const scan = jobBlock('gitleaks-pr').match(
+          /^      - name: Analyze commit history\n([\s\S]*?)(?=^      - )/m)?.[1];
+      const script = scan?.match(
+          /^        run: \|\n((?:          .*\n)+)/m)?.[1];
+      assert.ok(script);
+      assert.doesNotMatch(script, /\bgit (?:fetch|push|pull)\b|curl|wget/);
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gitleaks-ci-'));
-  try {
-    const git = (...args) => execFileSync('git', args, {cwd: dir, stdio: 'pipe'})
-        .toString().trim();
-    git('init', '-q');
-    // Never inherit the developer's global signing configuration. A test
-    // repository must commit without a passphrase prompt.
-    git('-c', 'commit.gpgsign=false', '-c', 'user.name=CI Test',
-        '-c', 'user.email=ci@example.invalid',
-        'commit', '--allow-empty', '-qm', 'base');
-    const base = git('rev-parse', 'HEAD');
-    git('-c', 'commit.gpgsign=false', '-c', 'user.name=CI Test',
-        '-c', 'user.email=ci@example.invalid',
-        'commit', '--allow-empty', '-qm', 'head');
-    const head = git('rev-parse', 'HEAD');
-    const argsFile = path.join(dir, 'gitleaks-args');
-    fs.writeFileSync(path.join(dir, 'gitleaks'),
-        '#!/bin/sh\nprintf "%s\\n" "$@" > "$GITLEAKS_ARGS_FILE"\n',
-        {mode: 0o755});
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gitleaks-ci-'));
+      try {
+        const git = (...args) => execFileSync('git', args,
+            {cwd: dir, stdio: 'pipe'})
+            .toString().trim();
+        git('init', '-q');
+        // Never inherit the developer's global signing configuration. A test
+        // repository must commit without a passphrase prompt.
+        git('-c', 'commit.gpgsign=false', '-c', 'user.name=CI Test',
+            '-c', 'user.email=ci@example.invalid',
+            'commit', '--allow-empty', '-qm', 'base');
+        const base = git('rev-parse', 'HEAD');
+        git('-c', 'commit.gpgsign=false', '-c', 'user.name=CI Test',
+            '-c', 'user.email=ci@example.invalid',
+            'commit', '--allow-empty', '-qm', 'head');
+        const head = git('rev-parse', 'HEAD');
+        const argsFile = path.join(dir, 'gitleaks-args');
+        fs.writeFileSync(path.join(dir, 'gitleaks'),
+            '#!/bin/sh\nprintf "%s\\n" "$@" > "$GITLEAKS_ARGS_FILE"\n',
+            {mode: 0o755});
 
-    const run = (event, before, baseSha = base, headSha = head) => {
-      fs.rmSync(argsFile, {force: true});
-      const result = spawnSync('bash', ['-e', '-o', 'pipefail', '-c', script], {
-        cwd: dir,
-        env: {...process.env, PATH: `${dir}:${process.env.PATH}`,
-          GITHUB_EVENT_NAME: event, PUSH_BEFORE_SHA: before,
-          BASE_SHA: baseSha, HEAD_SHA: headSha, GITLEAKS_ARGS_FILE: argsFile},
-        encoding: 'utf8',
-      });
-      return {result, args: fs.existsSync(argsFile) ?
-        fs.readFileSync(argsFile, 'utf8').trim().split('\n') : null};
-    };
-    for (const before of [base, '0'.repeat(40), '']) {
-      const {result, args} = run('push', before);
-      assert.equal(result.status, 0, result.stderr);
-      assert.ok(args.includes('--log-opts=--all'));
-      assert.ok(args.includes('--redact=100'));
-    }
-    const pr = run('pull_request', base);
-    assert.equal(pr.result.status, 0, pr.result.stderr);
-    for (const arg of [`--log-opts=${base}..${head}`, '--redact=100',
-      '--config', '.gitleaks.toml', '--report-format', 'sarif', '--exit-code', '1']) {
-      assert.ok(pr.args.includes(arg), `missing ${arg}`);
-    }
-    for (const [baseSha, headSha] of [['missing', head], [base, 'missing']]) {
-      const invalid = run('pull_request', base, baseSha, headSha);
-      assert.notEqual(invalid.result.status, 0);
-      assert.equal(invalid.args, null);
-    }
-  } finally {
-    fs.rmSync(dir, {recursive: true, force: true});
-  }
-});
+        const run = (event, before, baseSha = base, headSha = head) => {
+          fs.rmSync(argsFile, {force: true});
+          const result = spawnSync('bash',
+              ['-e', '-o', 'pipefail', '-c', script], {
+                cwd: dir,
+                env: {
+                  ...process.env,
+                  PATH: `${dir}:${process.env.PATH}`,
+                  GITHUB_EVENT_NAME: event,
+                  PUSH_BEFORE_SHA: before,
+                  BASE_SHA: baseSha,
+                  HEAD_SHA: headSha,
+                  GITLEAKS_ARGS_FILE: argsFile
+                },
+                encoding: 'utf8',
+              });
+          return {
+            result, args: fs.existsSync(argsFile) ?
+                fs.readFileSync(argsFile, 'utf8').trim().split('\n') : null
+          };
+        };
+        for (const before of [base, '0'.repeat(40), '']) {
+          const {result, args} = run('push', before);
+          assert.equal(result.status, 0, result.stderr);
+          assert.ok(args.includes('--log-opts=--all'));
+          assert.ok(args.includes('--redact=100'));
+        }
+        const pr = run('pull_request', base);
+        assert.equal(pr.result.status, 0, pr.result.stderr);
+        for (const arg of [`--log-opts=${base}..${head}`, '--redact=100',
+          '--config', '.gitleaks.toml', '--report-format', 'sarif',
+          '--exit-code', '1']) {
+          assert.ok(pr.args.includes(arg), `missing ${arg}`);
+        }
+        for (const [baseSha, headSha] of
+            [['missing', head], [base, 'missing']]) {
+          const invalid = run('pull_request', base, baseSha, headSha);
+          assert.notEqual(invalid.result.status, 0);
+          assert.equal(invalid.args, null);
+        }
+      } finally {
+        fs.rmSync(dir, {recursive: true, force: true});
+      }
+    });
 
 it('fails CI if classifier runner outputs cannot be produced', () => {
   const classifier = namedStep('changes', 'Calculate affected crates');
@@ -997,5 +1024,6 @@ it('runs E2E using the locally loaded BuildKit image', () => {
   assert.match(e2e, /E2E_USE_PREBUILT_IMAGE: "1"/);
   const script = fs.readFileSync(path.resolve(__dirname,
       '../../dev/e2e/run-api-keys-e2e.sh'), 'utf8');
-  assert.match(script, /if \[ "\$\{E2E_USE_PREBUILT_IMAGE:-0\}" = "1" \]; then[\s\S]+?docker image inspect rook:e2e-api-keys >\/dev\/null\nelse\n[\s\S]+?docker build /);
+  assert.match(script,
+      /if \[ "\$\{E2E_USE_PREBUILT_IMAGE:-0\}" = "1" \]; then[\s\S]+?docker image inspect rook:e2e-api-keys >\/dev\/null\nelse\n[\s\S]+?docker build /);
 });

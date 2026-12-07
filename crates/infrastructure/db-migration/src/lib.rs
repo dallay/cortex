@@ -18,6 +18,7 @@ fn build_runner() -> refinery::Runner {
 
 /// Run all pending migrations on the given database path.
 pub fn run_migrations(db_path: &str) -> anyhow::Result<usize> {
+    create_database_parent_directory(db_path)?;
     let mut conn = rusqlite::Connection::open(db_path)?;
     conn.busy_timeout(std::time::Duration::from_millis(
         connection::BUSY_TIMEOUT_MS as u64,
@@ -80,6 +81,23 @@ pub fn run_on_connection(conn: &mut rusqlite::Connection) -> anyhow::Result<usiz
     Ok(count)
 }
 
+fn create_database_parent_directory(db_path: &str) -> anyhow::Result<()> {
+    // Operator-configured SQLite db_path at startup; creates parent directory before migration.
+    // Evidence: docs/security/semgrep-path-exceptions.md#rook-db-dir
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
+    let db = std::path::Path::new(db_path);
+    let Some(parent) = db.parent().filter(|parent| !parent.as_os_str().is_empty()) else {
+        return Ok(());
+    };
+
+    std::fs::create_dir_all(parent).map_err(|error| {
+        anyhow::anyhow!(
+            "failed to create database directory {}: {error}",
+            parent.display()
+        )
+    })
+}
+
 fn is_missing_migration_table(error: &refinery::Error) -> bool {
     let mut source = std::error::Error::source(error);
     while let Some(cause) = source {
@@ -130,6 +148,7 @@ impl MigrationRunner {
     }
 
     pub fn run(&self) -> anyhow::Result<usize> {
+        create_database_parent_directory(&self.db_path)?;
         let mut conn = rusqlite::Connection::open(&self.db_path)?;
         conn.busy_timeout(std::time::Duration::from_millis(
             connection::BUSY_TIMEOUT_MS as u64,
@@ -205,5 +224,26 @@ mod migration_tests {
 
         assert!(first_run > 0);
         assert_eq!(second_run, 0);
+    }
+
+    #[test]
+    fn run_migrations_creates_missing_parent_directories() {
+        let directory = tempfile::tempdir().unwrap();
+        let db_path = directory.path().join("rook").join("state.sqlite");
+
+        run_migrations(db_path.to_str().unwrap()).expect("fresh database path is created");
+
+        assert!(db_path.is_file());
+    }
+
+    #[test]
+    fn migration_runner_creates_missing_parent_directories() {
+        let directory = tempfile::tempdir().unwrap();
+        let db_path = directory.path().join("rook").join("state.sqlite");
+        let runner = MigrationRunner::new(db_path.to_string_lossy().into_owned());
+
+        runner.run().expect("fresh database path is created");
+
+        assert!(db_path.is_file());
     }
 }

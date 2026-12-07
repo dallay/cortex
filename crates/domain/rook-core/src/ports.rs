@@ -406,6 +406,13 @@ pub trait ProviderRegistryPort: Send + Sync {
     fn remove(&self, id: &ProviderId) -> Result<(), RegistryError>;
 }
 
+/// Supplies additional runtime providers (e.g., local OAuth accounts) to be
+/// merged into the routing registry whenever connections are refreshed.
+#[async_trait]
+pub trait ExtraProvidersPort: Send + Sync {
+    async fn list_providers(&self) -> Vec<Arc<dyn ProviderPort>>;
+}
+
 // ---------------------------------------------------------------------------
 // ProviderRepositoryPort — persistence for provider connections
 // ---------------------------------------------------------------------------

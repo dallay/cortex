@@ -84,21 +84,21 @@ Huginn is a **local coding agent** built in Rust that works with your codebase. 
 
 ## ✨ Features
 
-| Feature                  | Description                                                  |
-|--------------------------|--------------------------------------------------------------|
-| 🖥️ **Ratatui TUI**       | Beautiful terminal interface with colors and layout         |
-| ↪️ **Live steering**     | Queue a direction message for the next step of an active turn |
-| ↪️ **Queued follow-ups** | Run separate prompts after successful completion, in FIFO order |
-| 🧠 **Context recovery** | One safe summary/retry for structured context-window overflow |
-| 🔧 **Native tools**      | File read/write, glob discovery, terminal execution, git ops  |
-| 🔌 **MCP integration**   | Connect to any MCP stdio server                              |
-| 🧪 **External WASM tools** | Explicitly selected, experimental, import-free components  |
+| Feature                    | Description                                                          |
+|----------------------------|----------------------------------------------------------------------|
+| 🖥️ **Ratatui TUI**         | Beautiful terminal interface with colors and layout                  |
+| ↪️ **Live steering**        | Queue a direction message for the next step of an active turn        |
+| ↪️ **Queued follow-ups**    | Run separate prompts after successful completion, in FIFO order      |
+| 🧠 **Context recovery**    | One safe summary/retry for structured context-window overflow        |
+| 🔧 **Native tools**        | File read/write, glob discovery, terminal execution, git ops         |
+| 🔌 **MCP integration**     | Connect to any MCP stdio server                                      |
+| 🧪 **External WASM tools** | Explicitly selected, experimental, import-free components            |
 | 🛡️ **External WASM hooks** | Explicit pre-tool checks; selected components receive tool arguments |
-| 💾 **SQLite sessions**   | Persistent conversation history                             |
-| 📋 **Scoped context**    | Per-repo `AGENTS.md` for agent instructions                  |
-| 🎯 **Tool calling**      | Automatic tool selection based on task                       |
-| 📤 **JSON mode**         | Machine-readable output for automation                       |
-| 🌐 **Provider agnostic** | OpenAI-compatible API support                                |
+| 💾 **SQLite sessions**     | Persistent conversation history                                      |
+| 📋 **Scoped context**      | Per-repo `AGENTS.md` for agent instructions                          |
+| 🎯 **Tool calling**        | Automatic tool selection based on task                               |
+| 📤 **JSON mode**           | Machine-readable output for automation                               |
+| 🌐 **Provider agnostic**   | OpenAI-compatible API support                                        |
 
 ---
 
@@ -223,14 +223,14 @@ untrusted provenance and does not grant additional permissions.
 
 ### Command Reference
 
-| Command                        | Description                    |
-|--------------------------------|--------------------------------|
-| `huginn chat`                  | Interactive TUI chat (default) |
-| `huginn run "<prompt>"`        | Single command, exit           |
-| `huginn sessions`              | List saved sessions            |
-| `huginn resume <uuid>`         | Continue a session             |
+| Command                           | Description                         |
+|-----------------------------------|-------------------------------------|
+| `huginn chat`                     | Interactive TUI chat (default)      |
+| `huginn run "<prompt>"`           | Single command, exit                |
+| `huginn sessions`                 | List saved sessions                 |
+| `huginn resume <uuid>`            | Continue a session                  |
 | `huginn branch <uuid> [--turn N]` | Branch from a complete session turn |
-| `huginn --json run "<prompt>"` | JSON output (for scripting)    |
+| `huginn --json run "<prompt>"`    | JSON output (for scripting)         |
 
 `huginn branch <uuid>` creates an independent snapshot of the latest complete
 turn. Add `--turn N` to select the N-th complete turn, using a one-based ordinal.
@@ -245,8 +245,7 @@ binaries is not supported after migration.
 
 ### Plain output retries
 
-A truncated stream is a transient inference failure, so the loop repeats the request
-(`max_model_retries`). `huginn chat` owns a screen buffer and rolls the partial answer
+A truncated stream is a transient inference failure, so the loop repeats the request (`max_model_retries`). `huginn chat` owns a screen buffer and rolls the partial answer
 back. Plain output (`run`, `resume`, and `--line-mode`) cannot unprint bytes, so its sink
 holds each attempt's assistant text and writes it only when that attempt survives: a
 recovered turn prints its answer once, and a discarded attempt reports
@@ -339,16 +338,16 @@ The `/help` view supports scrolling with `↑/↓` and `PgUp`/`PgDn`.
 
 ### Keyboard Shortcuts
 
-| Shortcut                                                      | Action                               |
-|---------------------------------------------------------------|--------------------------------------|
-| `Ctrl+C`                                                      | Cancel current request               |
-| `Ctrl+L`                                                      | Clear screen                         |
-| `Ctrl+V`                                                      | Paste image from OS clipboard        |
-| `Alt+Backspace`                                               | Remove last attached image           |
-| `Enter` / `Ctrl+Enter`                                        | Send a message; while busy, steer the active turn |
-| `Alt+Enter` while busy                                        | Queue a follow-up for a new turn     |
-| `Shift+Enter` (compatible terminals) / `Ctrl+J`               | Insert a newline                     |
-| `↑/↓`                                                         | History navigation                   |
+| Shortcut                                        | Action                                            |
+|-------------------------------------------------|---------------------------------------------------|
+| `Ctrl+C`                                        | Cancel current request                            |
+| `Ctrl+L`                                        | Clear screen                                      |
+| `Ctrl+V`                                        | Paste image from OS clipboard                     |
+| `Alt+Backspace`                                 | Remove last attached image                        |
+| `Enter` / `Ctrl+Enter`                          | Send a message; while busy, steer the active turn |
+| `Alt+Enter` while busy                          | Queue a follow-up for a new turn                  |
+| `Shift+Enter` (compatible terminals) / `Ctrl+J` | Insert a newline                                  |
+| `↑/↓`                                           | History navigation                                |
 
 The composer grows with the draft up to a limit based on the terminal's
 height. If the text takes more rows, the composer shifts the earlier rows
@@ -618,8 +617,7 @@ shows a single entry per provider:
 - **Custom — OpenAI-compatible** (`openai`): enter the service's base URL (include `/v1` if the service requires it). Choose authentication within the flow;
   the API key is optional. It does not implement the Anthropic protocol. It keeps the
   `openai` ID to reuse saved connections.
-- **Sign in with ChatGPT** (`chatgpt-siwc`): optional local-only OAuth PKCE
-  (`127.0.0.1` loopback) flow for a single ChatGPT account over OpenAI's
+- **Sign in with ChatGPT** (`chatgpt-siwc`): optional local-only OAuth PKCE (`127.0.0.1` loopback) flow for a single ChatGPT account over OpenAI's
   Responses API (`POST /v1/responses`, `store: false`, `stream: true`,
   text-only). Credentials are stored strictly in `OsSecrets` with zero silent
   fallback to OpenAI Platform API-key billing. See [OAuth support](oauth.md).

@@ -469,9 +469,19 @@ export interface ProviderConnectionResponse {
 	oauthTenantId?: string | null;
 }
 
+export interface CodexAccountResponse {
+	id: string;
+	email?: string;
+	name?: string;
+	planType?: string;
+	accountId?: string;
+	linkedAt?: number;
+	expiresAt?: number;
+}
+
 export interface CodexAccountsResponse {
 	enabled: boolean;
-	accounts: { id: string }[];
+	accounts: CodexAccountResponse[];
 	attempt: {
 		id: string;
 		status: "pending" | "linked" | "cancelled" | "expired" | "failed";
