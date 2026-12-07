@@ -74,3 +74,39 @@ No tier, embedding semantics, graph retrieval, PostgreSQL, NAMS/GenAI, or
 framework integration is claimed. A later functional acceptance run requires
 real components or a fixture policy with explicit limits; the adapted result
 does not satisfy that gate.
+## Current Muninn product runner
+
+The product runner is separate from the historical oracle above. It uses
+the [pinned TCK][normative-tck] with a disposable Neo4j instance, the Muninn
+bridge bound to loopback, and the deterministic hash embedder. It does not
+exercise semantic model quality, NAMS hosting, or the upstream SDK surfaces
+outside the selected tests.
+
+The fixture gives the running bridge distinct random owner and administrator
+tokens. The runner uses the administrator token only for the Cypher console.
+Platinum scenarios that explicitly create a conversation for a synthetic owner
+use a bridge configured for that owner before running the scenario. The
+identity comes from a manifest of pinned test IDs, not request payloads.
+Neither this fixture nor the corpus changes production authentication.
+
+With the pinned TCK checkout and validated Python environment ready:
+
+```sh
+cargo build --locked -p muninn
+python dev/muninn/product_tck.py --binary target/debug/muninn \
+  --sources PATH_TO_PINNED_TCK --output PATH_TO_NEW_REPORT \
+  --profile bronze --profile silver-long-term --profile silver-reasoning \
+  --profile gold-cross-memory --profile platinum
+```
+
+The pinned Platinum conversation test accesses `TCKConversation.user_id`, but
+the [pinned response model][conversation-model] lacks the field and the
+[pinned HTTP decoder][conversation-decoder] discards it. Keep the unmodified
+decoder run for evidence. Run Platinum again in a separate output directory
+with `--preserve-conversation-owner` to validate the same assertion against
+the actual `user_id` returned by Muninn, not the value from the test request.
+The receipt records the decoder used. It never replaces the raw result.
+
+[normative-tck]: https://github.com/neo4j-labs/agent-memory-tck/tree/b6c72c36bb7486881b87053ee1610f2caf972fb6
+[conversation-model]: https://github.com/neo4j-labs/agent-memory-tck/blob/b6c72c36bb7486881b87053ee1610f2caf972fb6/tck/adapters/base_adapter.py#L56-L64
+[conversation-decoder]: https://github.com/neo4j-labs/agent-memory-tck/blob/b6c72c36bb7486881b87053ee1610f2caf972fb6/tck/adapters/http_bridge.py#L95-L104

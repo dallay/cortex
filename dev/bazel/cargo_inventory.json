@@ -2242,6 +2242,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/neo4j:spatial_locations",
+      "manifest": "crates/muninn/neo4j/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/neo4j#muninn-neo4j@0.0.1",
+      "target": "spatial_locations"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/neo4j:summary_isolation",
       "manifest": "crates/muninn/neo4j/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/neo4j#muninn-neo4j@0.0.1",

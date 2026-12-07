@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use muninn_core::ports::{
     AdoptGraphOptions, AdoptionReport, BoundingBox, BufferedWriteError, ConsolidationStore,
-    Embedder, GeoPoint, LongTermStore, ReasoningStore, SchemaAdoptionPort, SessionLocation,
-    ShortTermStore, SpatialLocationHit, SpatialStore,
+    Embedder, GeoPoint, LongTermStore, OwnerScope, ReasoningStore, SchemaAdoptionPort,
+    SessionLocation, ShortTermStore, SpatialLocationHit, SpatialSession, SpatialStore,
 };
 use muninn_core::query::CypherQuery;
 use muninn_core::{MemoryError, MemoryResult};
@@ -218,10 +218,9 @@ impl MemoryClient {
         radius_km: f64,
         limit: i64,
     ) -> MemoryResult<Vec<SpatialLocationHit>> {
-        let store = self.spatial.as_ref().ok_or_else(|| {
-            MemoryError::NotSupported("spatial retrieval store is unavailable".into())
-        })?;
-        store.search_locations_near(center, radius_km, limit).await
+        self.spatial_store()?
+            .search_locations_near(center, radius_km, limit)
+            .await
     }
 
     /// Bounding-box spatial entity search (`client.long_term.search_locations_in_bounding_box`, `BOLT-08-03`).
@@ -230,10 +229,56 @@ impl MemoryClient {
         bbox: BoundingBox,
         limit: i64,
     ) -> MemoryResult<Vec<SpatialLocationHit>> {
-        let store = self.spatial.as_ref().ok_or_else(|| {
+        self.spatial_store()?
+            .search_locations_in_bounding_box(bbox, limit)
+            .await
+    }
+
+    /// Find locations mentioned in a specific owner's session, ordered by distance.
+    pub async fn search_locations_near_in_session(
+        &self,
+        center: GeoPoint,
+        radius_km: f64,
+        limit: i64,
+        session: SpatialSession<'_>,
+    ) -> MemoryResult<Vec<SpatialLocationHit>> {
+        self.spatial_store()?
+            .search_locations_near_in_session(center, radius_km, limit, session)
+            .await
+    }
+
+    /// Find locations within a geographic box that were mentioned in an owner's session.
+    pub async fn search_locations_in_bounding_box_in_session(
+        &self,
+        bbox: BoundingBox,
+        limit: i64,
+        session: SpatialSession<'_>,
+    ) -> MemoryResult<Vec<SpatialLocationHit>> {
+        self.spatial_store()?
+            .search_locations_in_bounding_box_in_session(bbox, limit, session)
+            .await
+    }
+
+    /// Project shared locations and only the selected owner's conversation references.
+    ///
+    /// Pass `has_coordinates = true` to return only geocoded locations, like the
+    /// upstream map projection default. The owner must come from the trusted caller.
+    pub async fn get_locations_for_owner(
+        &self,
+        owner: &OwnerScope,
+        session_id: Option<&str>,
+        has_coordinates: bool,
+        limit: i64,
+    ) -> MemoryResult<Vec<SessionLocation>> {
+        self.spatial_store()?
+            .get_locations_for_owner(owner, session_id, has_coordinates, limit)
+            .await
+    }
+
+    fn spatial_store(&self) -> MemoryResult<&dyn SpatialStore> {
+        self.spatial.as_deref().ok_or_else(|| {
             MemoryError::NotSupported("spatial retrieval store is unavailable".into())
-        })?;
-        store.search_locations_in_bounding_box(bbox, limit).await
+        })
     }
 
     /// Read coordinates for a location entity (`client.long_term.get_location_coordinates`, `BOLT-08-14`).
@@ -241,22 +286,18 @@ impl MemoryClient {
         &self,
         entity_id: uuid::Uuid,
     ) -> MemoryResult<Option<GeoPoint>> {
-        let store = self.spatial.as_ref().ok_or_else(|| {
-            MemoryError::NotSupported("spatial retrieval store is unavailable".into())
-        })?;
-        store.get_location_coordinates(entity_id).await
+        self.spatial_store()?
+            .get_location_coordinates(entity_id)
+            .await
     }
 
-    /// Project location entities and linked conversations via `EXTRACTED_FROM` (`client.get_locations`, `BOLT-08-13`).
+    /// Project location entities and unowned conversation references (`client.get_locations`, `BOLT-08-13`).
     pub async fn get_locations(
         &self,
         session_id: Option<&str>,
         limit: i64,
     ) -> MemoryResult<Vec<SessionLocation>> {
-        let store = self.spatial.as_ref().ok_or_else(|| {
-            MemoryError::NotSupported("spatial retrieval store is unavailable".into())
-        })?;
-        store.get_locations(session_id, limit).await
+        self.spatial_store()?.get_locations(session_id, limit).await
     }
 
     pub const fn short_term(&self) -> &ShortTermMemory {
