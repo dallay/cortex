@@ -1,0 +1,57 @@
+name: muninn-pilot
+
+services:
+  neo4j:
+    image: neo4j:5.26-community@sha256:577eb43120e8688e62e753e962c47d30044ecaa95147ee5386c29f226b878008
+    environment:
+      NEO4J_AUTH_FILE: /run/secrets/neo4j_auth
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    secrets: [ neo4j_auth ]
+    volumes:
+      - neo4j-data:/data
+    networks: [ memory ]
+    restart: unless-stopped
+    security_opt: [ no-new-privileges:true ]
+    healthcheck:
+      test: [ CMD, wget, --quiet, --spider, http://127.0.0.1:7474 ]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  muninn:
+    profiles: [ client ]
+    image: "${MUNINN_IMAGE:?Set MUNINN_IMAGE to a versioned Muninn image}"
+    entrypoint: [ /bin/sh, /opt/muninn/pilot-entrypoint.sh ]
+    command: [ mcp, --transport, stdio, --profile, core ]
+    stdin_open: true
+    tty: false
+    init: true
+    read_only: true
+    cap_drop: [ ALL ]
+    security_opt: [ no-new-privileges:true ]
+    environment:
+      NAM_NEO4J__URI: bolt://neo4j:7687
+      NAM_NEO4J__USERNAME: neo4j
+      NAM_EMBEDDING__PROVIDER: none
+      MUNINN_MCP_OWNER_SCOPE: "${MUNINN_OWNER:?Set MUNINN_OWNER to the pilot owner}"
+    secrets: [ neo4j_auth ]
+    volumes:
+      - ./pilot-entrypoint.sh:/opt/muninn/pilot-entrypoint.sh:ro
+    networks: [ memory ]
+    depends_on:
+      neo4j:
+        condition: service_healthy
+
+secrets:
+  neo4j_auth:
+    file: "${MUNINN_NEO4J_AUTH_FILE:?Set MUNINN_NEO4J_AUTH_FILE to the Neo4j auth file}"
+
+volumes:
+  neo4j-data:
+
+networks:
+  memory:
+    internal: true

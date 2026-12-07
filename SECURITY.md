@@ -16,9 +16,10 @@ distribution.
 |---------|-----------------------------|-----------------------------------------------------------------------------------|
 | Rook    | No published GitHub Release | No supported released version; reports about current development code are welcome |
 | Huginn  | No published GitHub Release | No supported released version; reports about current development code are welcome |
+| Muninn  | Pre-GA pilot distribution | No supported released version; reports about the pilot are welcome |
 
 Cortex is an ecosystem and repository, **not** a separately versioned product.
-Other components, including Muninn and internal crates, are within the scope of
+Internal crates are within the scope of
 security reports but have no independently announced support window. We do not
 currently promise fixes, backports, or a security update schedule for particular
 commits, pre-release builds, or historical versions.

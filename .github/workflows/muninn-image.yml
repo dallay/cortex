@@ -1,0 +1,93 @@
+name: Muninn Image
+
+on:
+  pull_request:
+    branches: [ main, develop ]
+    paths:
+      - 'apps/muninn/**'
+      - 'crates/muninn/**'
+      - 'deploy/muninn/**'
+      - 'third_party/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/config.toml'
+      - '.dockerignore'
+      - '.github/workflows/muninn-image.yml'
+      - '.github/workflows/release.yml'
+      - 'release-please-config.json'
+      - '.release-please-manifest.json'
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        required: true
+      release_sha:
+        type: string
+        required: true
+      release_version:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Build and verify Muninn (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      IMAGE: muninn-release:${{ matrix.arch }}
+      ARCH: ${{ matrix.arch }}
+      EXPECTED_SHA: ${{ inputs.release_sha || github.sha }}
+      EXPECTED_VERSION: ${{ inputs.release_version }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.release_tag || github.sha }}
+          persist-credentials: false
+
+      - name: Build from the verified commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("apps/muninn/Cargo.toml", "rb"))["package"]["version"])')"
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$EXPECTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            test "$version" = "$EXPECTED_VERSION"
+            test "$RELEASE_TAG" = "muninn@v$version"
+          fi
+          docker build --platform "linux/$ARCH" \
+            --label "org.opencontainers.image.revision=$EXPECTED_SHA" \
+            --label "org.opencontainers.image.version=$version" \
+            --file apps/muninn/Dockerfile --tag "$IMAGE" .
+          test "$(docker image inspect "$IMAGE" --format '{{.Os}}/{{.Architecture}} {{.Config.User}}')" = "linux/$ARCH 7474:7474"
+          test "$(docker run --rm --network none "$IMAGE" --version)" = "muninn $version"
+
+      - name: Verify the private Neo4j and stdio MCP deployment
+        shell: bash
+        run: MUNINN_IMAGE="$IMAGE" python3 deploy/muninn/smoke.py
+
+      - name: Export the tested image
+        if: inputs.release_version != ''
+        shell: bash
+        run: docker image save --output "muninn-$ARCH.tar" "$IMAGE"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.release_version != ''
+        with:
+          name: muninn-image-${{ matrix.arch }}
+          path: muninn-${{ matrix.arch }}.tar
+          if-no-files-found: error
+          retention-days: 7

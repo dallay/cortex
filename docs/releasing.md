@@ -3,7 +3,7 @@
 This document defines how Cortex products are released. Keep three concepts
 separate:
 
-1. **Products:** Rook and Huginn.
+1. **Products:** Rook, Huginn, and Muninn.
 2. **Architecture:** internal crates organized by responsibility and boundaries.
 3. **Distribution:** the channels through which each product is installed.
 
@@ -13,10 +13,11 @@ These do not need to share a lifecycle.
 
 Cortex is the repository and ecosystem. Its current products are:
 
-| Product | Binary   | Primary code  | Tag             | Public status                                                                          |
-|---------|----------|---------------|-----------------|----------------------------------------------------------------------------------------|
-| Rook    | `rook`   | `apps/rook`   | `rook@vX.Y.Z`   | Active pipeline; public distribution requires preflight                                |
-| Huginn  | `huginn` | `apps/huginn` | `huginn@vX.Y.Z` | Release Please active; public distribution awaits MVP acceptance and channel preflight |
+| Product | Binary   | Primary code  | Tag             | Distribution status |
+|---------|----------|---------------|-----------------|---------------------|
+| Rook    | `rook`   | `apps/rook`   | `rook@vX.Y.Z`   | Active pipeline; public distribution requires preflight |
+| Huginn  | `huginn` | `apps/huginn` | `huginn@vX.Y.Z` | Release Please active; distribution awaits MVP acceptance and channel preflight |
+| Muninn  | `muninn` | `apps/muninn` | `muninn@vX.Y.Z` | Versioned GHCR images and a private MCP pilot |
 
 There is no `cortex@vX.Y.Z` product release. Historical unprefixed Rook tags
 are retained and never rewritten. New releases use `rook@vX.Y.Z`.
@@ -26,7 +27,7 @@ are retained and never rewritten. New releases use `rook@vX.Y.Z`.
 The repository uses manifest mode:
 
 - `.release-please-manifest.json` and `release-please-config.json` track Rook
-  and Huginn as independently versioned products.
+  and Huginn alongside Muninn as independently versioned products.
 - Activating Huginn in Release Please allows it to generate release PRs and
   product tags. A human controls whether those PRs are reviewed and merged.
 - Build, GitHub asset, and distribution jobs consume only Rook's outputs.
@@ -47,7 +48,7 @@ The production workflow consumes only path-scoped outputs:
 
 The workflow also reads Huginn's path-scoped outputs (`apps/huginn--release_created`, `apps/huginn--version`,
 `apps/huginn--tag_name`, and `apps/huginn--sha`), but no distribution jobs are
-connected to them. Root-level outputs are prohibited.
+connected to them. Muninn consumes its own `apps/muninn--*` outputs. Root-level\noutputs are prohibited.
 
 Every distribution job checks out the exact product tag and verifies that
 `HEAD` matches the SHA provided by Release Please. Builds must use that immutable
@@ -108,6 +109,20 @@ and uses port 8080 for its health check. Multi-architecture publication
 remains disabled until every target has product-specific build and smoke-test
 evidence.
 
+### Muninn — GHCR
+
+The release workflow verifies the exact tag and SHA, checks the binary version,
+and runs the private Neo4j/MCP smoke on native Linux amd64 and arm64. Publication
+uses the tested image archives; it does not rebuild them. It updates no Rook
+or Huginn channel and creates no floating `latest` tag. Enable only
+`MUNINN_RELEASE_PUBLICATION_ENABLED` before the approved Muninn release PR is merged.
+
+Use the version plus the index digest published in the workflow summary. The
+workflow reuses an existing image only if its digest matches the tested
+artifact; conflicts and registry errors fail the run rather than overwrite a
+version. See the [Muninn application](../apps/muninn/README.md#oci-release-and-private-pilot)
+for bootstrap and [private pilot](../deploy/muninn/README.md) for deployment.
+
 ### Huginn — future distribution
 
 Huginn distribution requires DALLAY-634 MVP acceptance, stable public
@@ -149,7 +164,7 @@ Each product must own:
 - product-specific build and distribution jobs;
 - channel ownership, credentials, preflight evidence, and retry rules.
 
-A future product such as Muninn must not create a global Cortex version or
+A new product must not create a global Cortex version or
 change existing component identities. Add it as a separate manifest-mode
 component after defining its ownership, path scope, tag, artifacts, distribution
 channels, and gates.
