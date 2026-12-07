@@ -73,8 +73,8 @@ pub fn run_init(options: &InitOptions) -> anyhow::Result<InitOutcome> {
         // Fixed .env filename inside canonical owner-private Rook dir, validated non-symlink 0600.
         // Evidence: docs/security/semgrep-path-exceptions.md#rook-init
         // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-        fs::read_to_string(&env_path)
-            .with_context(|| format!("failed to read {}", env_path.display()))?
+        let env_contents = fs::read_to_string(&env_path);
+        env_contents.with_context(|| format!("failed to read {}", env_path.display()))?
     } else {
         String::new()
     };
@@ -305,8 +305,6 @@ fn write_private_file_atomic(dir: &Path, target: &Path, contents: &[u8]) -> anyh
     // Canonical owner-private Rook dir opened only to sync its directory entry.
     // Evidence: docs/security/semgrep-path-exceptions.md#rook-init
     // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-    if let Ok(dir_handle) = fs::File::open(dir) {
-        let _ = dir_handle.sync_all();
-    }
+    let _ = fs::File::open(dir).and_then(|f| f.sync_all());
     Ok(())
 }

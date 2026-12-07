@@ -85,10 +85,8 @@ fn create_database_parent_directory(db_path: &str) -> anyhow::Result<()> {
     // Operator-configured SQLite db_path at startup; creates parent directory before migration.
     // Evidence: docs/security/semgrep-path-exceptions.md#rook-db-dir
     // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-    let Some(parent) = std::path::Path::new(db_path)
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    else {
+    let db = std::path::Path::new(db_path);
+    let Some(parent) = db.parent().filter(|parent| !parent.as_os_str().is_empty()) else {
         return Ok(());
     };
 
