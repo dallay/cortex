@@ -14,6 +14,7 @@ pub mod combo_routes;
 pub mod handlers;
 pub mod middleware;
 pub mod models_routes;
+mod oauth_callback;
 pub mod oauth_routes;
 pub mod openai_adapter;
 pub mod provider_dto;

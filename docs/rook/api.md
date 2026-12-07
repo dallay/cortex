@@ -270,7 +270,16 @@ Accepts `{ "connectionId": "uuid" }`. Returns `204 No Content` on success; error
 
 ### `GET /api/oauth/callback`
 
-The provider redirects with `state` and `code`; on cancellation it may send `error` and `state`. Returns a small HTML success/cancellation page. Missing state/code or a failed authorization returns the mapped HTTP error.
+The provider redirects with `state` and `code`; on cancellation it may send `error` and `state`. The
+response is a self-contained branded HTML page whose copy matches the terminal state: success,
+cancellation, or error. The page negotiates English or Spanish from `Accept-Language`, falls back to
+English, and never reflects query parameters. It sends `Cache-Control: no-store`,
+`Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, and a restrictive
+`Content-Security-Policy`.
+
+Missing `state` or `code` returns `400`; an unknown, expired, or already used `state` returns `400`
+when connection management is configured and `404` when it is not; a failed code exchange or
+persistence returns its mapped error status. Every failure renders the same branded error page.
 
 ## Authentication and CSRF
 

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="{{LANG}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>{{DOC_TITLE}}</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #1a1a1a;
+  --text: #f7f5f2;
+  --muted: rgba(247, 245, 242, 0.76);
+  --faint: rgba(247, 245, 242, 0.54);
+  --eyebrow: rgba(247, 245, 242, 0.62);
+  --line: rgba(247, 245, 242, 0.14);
+  --coral: #e84a3c;
+  --coral-soft: rgba(232, 74, 60, 0.16);
+  --radius: 18px;
+  --font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { min-height: 100%; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(110% 80% at 50% -15%, rgba(232, 74, 60, 0.09) 0%, rgba(232, 74, 60, 0) 55%),
+    var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 26px clamp(24px, 4vw, 56px);
+  border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; }
+.brand svg { display: block; height: 30px; width: auto; }
+.product {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.stage {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: clamp(28px, 7vh, 88px) clamp(16px, 4vw, 32px);
+}
+.card {
+  width: min(100%, 740px);
+  padding: clamp(30px, 5.4vw, 64px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, rgba(247, 245, 242, 0.035), rgba(247, 245, 242, 0.012));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.35);
+  animation: rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.status-icon {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  margin-bottom: 30px;
+  border: 1.5px solid var(--coral);
+  border-radius: 50%;
+  color: var(--coral);
+  animation: rise 0.5s 0.06s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.glyph { width: 28px; height: 28px; }
+.eyebrow {
+  margin: 0 0 12px;
+  color: var(--eyebrow);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+h1 {
+  margin: 0 0 24px;
+  font-size: clamp(2.05rem, 4.2vw, 3.05rem);
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+  text-wrap: balance;
+}
+.lede {
+  margin: 0;
+  max-width: 46ch;
+  color: var(--muted);
+  font-size: clamp(1.02rem, 1.5vw, 1.34rem);
+  line-height: 1.55;
+}
+.rule {
+  margin: 36px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 34px;
+  margin: 0 0 34px;
+  padding: 0;
+  list-style: none;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.step { display: inline-flex; align-items: center; gap: 10px; }
+.step svg { width: 18px; height: 18px; flex: none; }
+.step-check { color: var(--text); }
+.step-alert { color: var(--coral); }
+.step-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--coral);
+  box-shadow: 0 0 0 4px var(--coral-soft);
+}
+.step-dot--muted {
+  background: rgba(247, 245, 242, 0.34);
+  box-shadow: none;
+}
+.step-state {
+  font-weight: 500;
+  color: var(--faint);
+  font-size: 0.95em;
+}
+.closing {
+  margin: 0;
+  color: var(--faint);
+  font-size: 0.95rem;
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 560px) {
+  .topbar { padding: 20px 20px; }
+  .brand svg { height: 25px; }
+  .product { font-size: 13px; }
+  .card { padding: 28px 22px 30px; }
+  .status-icon { width: 54px; height: 54px; margin-bottom: 24px; }
+  .glyph { width: 24px; height: 24px; }
+  .rule { margin: 28px 0; }
+  .steps { gap: 12px 20px; margin-bottom: 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">{{WORDMARK}}</div>
+  <span class="product">AI Gateway</span>
+</header>
+<main class="stage">
+  <section class="card" aria-labelledby="callback-title">
+    <div class="status-icon" aria-hidden="true">{{ICON}}</div>
+    <p class="eyebrow">{{EYEBROW}}</p>
+    <h1 id="callback-title">{{TITLE}}</h1>
+    <p class="lede">{{DESCRIPTION}}</p>
+    <hr class="rule">
+    <ul class="steps">
+      <li class="step">{{STEP_ONE_ICON}}<span>{{STEP_ONE}}</span></li>
+      <li class="step">{{STEP_TWO_ICON}}<span>{{STEP_TWO}}</span><span class="step-state">{{STEP_TWO_STATE}}</span></li>
+    </ul>
+    <p class="closing">{{CLOSING}}</p>
+  </section>
+</main>
+</body>
+</html>
