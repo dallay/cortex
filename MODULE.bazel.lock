@@ -530,7 +530,7 @@
           "REPO_MAPPING:rules_rust+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_rust+,rules_cc rules_cc+",
           "REPO_MAPPING:rules_rust+,rules_rust rules_rust+",
-          "FILE:@@//Cargo.Bazel.lock 5d65a3a7cb78a2b9181430c8feebf0830dc4daab3ef204d75faaf2b66e313d95",
+          "FILE:@@//Cargo.Bazel.lock e901c9e4e2c2d8f1f8308d1b76f8c2f1e5abdd3b6f148afd95afdfc08fe4678a",
           "FILE:@@//Cargo.toml f3152a0f7e9a6e31251f002db84c9be81b308152cb40c3ec57520b3bc74e24e9",
           "FILE:@@//crates/domain/shared-kernel/Cargo.toml 1ff7727842c44360a2a14dbc154b34ba2857a1c5e1656ecac045e0766961cb77",
           "FILE:@@//crates/domain/rook-core/Cargo.toml 66412f00f0822126337089d50112524e674771b95d7dfb26661771728e824f8d",
@@ -580,7 +580,7 @@
           "FILE:@@//crates/muninn/c1-exporter/Cargo.toml f0b1e1d90e5dea33a45047f8ae4191538464a71bb317d80516bb8a3a0db1e0f2",
           "FILE:@@//crates/muninn/bridge/Cargo.toml eb81dad5fb18817e9d7f377ce90dbfa5a21cdd712bd54766ef02ec3d48ca7d0b",
           "FILE:@@//crates/muninn/ontology/Cargo.toml 7f06ce0aefd2036aa209eab6d083d408c2f84ce7e5ef7670e8f914a0b71ed6b7",
-          "FILE:@@//apps/muninn/Cargo.toml 9dc84418f224b46c311577a557df853bc09e7c14893bd0b113f48a2ad6e38f0b",
+          "FILE:@@//apps/muninn/Cargo.toml eb6194921912107f1b6215ad9506ef972e085f21c4727125bc0b183da8c09b35",
           "FILE:@@//crates/muninn/observability/Cargo.toml 424177ed01a975ddc34de1989273351536f63a10c2e6f1e09485951778661904",
           "FILE:@@//third_party/dbus-secret-service/Cargo.toml fbcfe5a41d5581c1b6ea105dda7baf269c13b8c87e7f6b831ed1245277519875"
         ],
