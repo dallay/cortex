@@ -33,7 +33,6 @@
       "uuid"
     ],
     "crates/application/rook-usecases::dev-dependencies": [
-      "serde_json",
       "tokio"
     ],
     "crates/domain/rook-core::dependencies": [
