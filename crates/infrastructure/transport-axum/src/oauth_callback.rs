@@ -33,11 +33,16 @@ impl Locale {
     /// The dashboard uses the same two locales and falls back to English, so
     /// the callback mirrors that policy.
     pub fn from_headers(headers: &HeaderMap) -> Self {
-        Self::from_accept_language(
-            headers
-                .get(ACCEPT_LANGUAGE)
-                .and_then(|value| value.to_str().ok()),
-        )
+        // HTTP allows multiple `Accept-Language` field lines, and their values
+        // form one comma-separated list. `HeaderMap::get` returns only the
+        // first line, so read every line here.
+        let joined = headers
+            .get_all(ACCEPT_LANGUAGE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .collect::<Vec<_>>()
+            .join(",");
+        Self::from_accept_language((!joined.is_empty()).then_some(joined.as_str()))
     }
 
     pub fn from_accept_language(value: Option<&str>) -> Self {
@@ -224,6 +229,15 @@ fn error_copy(locale: Locale) -> PageCopy {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::http::HeaderValue;
+
+    #[test]
+    fn accept_language_combines_multiple_header_lines() {
+        let mut headers = HeaderMap::new();
+        headers.append(ACCEPT_LANGUAGE, HeaderValue::from_static("en;q=0.4"));
+        headers.append(ACCEPT_LANGUAGE, HeaderValue::from_static("es;q=0.9"));
+        assert_eq!(Locale::from_headers(&headers), Locale::Es);
+    }
 
     #[test]
     fn accept_language_defaults_to_english() {
