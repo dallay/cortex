@@ -14,8 +14,9 @@ records that the scheduled full-history scan stays in place.
 
 ## Method
 
-- Alerts were enumerated from the GitHub code-scanning API for tool `gitleaks`,
-  category `gitleaks-history`, state `open`.
+- Alerts were enumerated from the GitHub code-scanning API for tool `Gitleaks`,
+  state `open`. The scheduled job publishes them under the SARIF category
+  `gitleaks-history`.
 - Every alert was re-derived from Git history with Gitleaks v8.28.0 — the
   version `security-deep.yml` installs — using the two repository rules
   `generic_api_key` and `generic_secret` applied over `--log-opts="--all"`
@@ -151,8 +152,11 @@ over the full history reports no findings:
 
 ```text
 gitleaks git --config .gitleaks.toml --log-opts="--all" --redact=100 --exit-code 0
-1023 commits scanned — no leaks found
+1025 commits scanned — no leaks found
 ```
+
+The commit count was read on 2026-12-07 and grows with every merge; the
+relevant fact is that no leak is reported at any commit.
 
 GitHub closes a code-scanning alert when a later upload for the same category
 no longer reports it. Alert #973 closed as `fixed` at 2026-12-03T02:33:49Z,
