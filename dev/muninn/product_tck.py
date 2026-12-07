@@ -4,12 +4,14 @@ from contextlib import contextmanager
 import csv
 import hashlib
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
 from product_chain_fixture import ProductFixture
+from product_tck_process import run_profile
 from product_tck_report import build_profile_receipt, validate_profile_result
 from product_tck_selector import select_profiles
 from product_tck_transport import profile_connections
@@ -106,14 +108,14 @@ def main():
             (base / 'product_tck_conftest.py').read_text(encoding='utf-8'),
             encoding='utf-8',
         )
-        inventory = args.output.resolve() / 'collection.json'
+        inventory = Path(directory) / 'collection.json'
         (suite / 'inventory_plugin.py').write_text('''import json
 from pathlib import Path
 import pytest
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items):
-    Path(OUTPUT).write_text(json.dumps([{'nodeid': i.nodeid, 'markers': sorted({m.name for m in i.iter_markers()})} for i in items], indent=2))
-'''.replace('OUTPUT', repr(str(inventory))))
+    Path('collection.json').write_text(json.dumps([{'nodeid': i.nodeid, 'markers': sorted({m.name for m in i.iter_markers()})} for i in items], indent=2))
+''', encoding='utf-8')
         import os
         env = {**os.environ, 'PYTHONPATH': os.pathsep.join(map(str, (args.sources.resolve(), suite, base))),
                'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1', 'PYTHONDONTWRITEBYTECODE': '1',
@@ -129,10 +131,11 @@ def pytest_collection_modifyitems(items):
                    '--rootdir', str(suite), '--import-mode=importlib', '-q', '--tb=short',
                    '-p', 'pytest_asyncio.plugin', '-p', 'pytest_jsonreport.plugin', '-p', 'pytest_metadata.plugin']
         with (args.output / 'collection.log').open('w') as log:
-            code = subprocess.run(command + [str(suite / 'v1'), '--collect-only', '-p', 'inventory_plugin'], env=env, stdout=log, stderr=log).returncode
+            code = subprocess.run(command + [str(suite / 'v1'), '--collect-only', '-p', 'inventory_plugin'], cwd=directory, env=env, stdout=log, stderr=log).returncode
         if code:
             raise RuntimeError('No se pudo coleccionar TCK normativo')
         items = json.loads(inventory.read_text())
+        shutil.copyfile(inventory, args.output / 'collection.json')
         results = {}
         for profile in profiles:
             selected, selector = profile_selector(profile, items, suite)
@@ -140,7 +143,7 @@ def pytest_collection_modifyitems(items):
             with profile_connections(fixture, selected, lambda owner: start_peer(fixture, owner)) as connections:
                 profile_env = {**env, 'MUNINN_TCK_CONNECTIONS': connections}
                 with (args.output / (profile + '.log')).open('w') as log:
-                    code = subprocess.run(command + selector + ['--json-report', '--json-report-file=' + str(report), '--json-report-omit=log,streams'], env=profile_env, stdout=log, stderr=log).returncode
+                    code = run_profile(command, selector, report, profile_env, log)
             data = json.loads(report.read_text())
             tests = data.get('tests', [])
             observed = [t.get('nodeid') for t in tests if isinstance(t, dict)]

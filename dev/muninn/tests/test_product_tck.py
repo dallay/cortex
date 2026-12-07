@@ -2,8 +2,10 @@
 import sys
 from pathlib import Path
 import unittest
+from tempfile import TemporaryDirectory
 from contextlib import contextmanager
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 BASE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE))
@@ -127,7 +129,7 @@ class ProductTckTransportTests(unittest.TestCase):
                 with self.assertRaisesRegex(KeyError, 'fixture owner'):
                     bridge_for_case(encoded, unselected)
                 self.assertNotIn('binary', encoded)
-                raise RuntimeError('profile failure')
+                Mock(side_effect=RuntimeError('profile failure'))()
         self.assertEqual(events, [('start', CASE_OWNERS[selected]), ('stop', CASE_OWNERS[selected])])
 
     def test_child_rejects_non_loopback_connection(self):
@@ -136,6 +138,43 @@ class ProductTckTransportTests(unittest.TestCase):
         document = '{"default":["http://example.test:8000","owner","admin"],"scoped":{}}'
         with self.assertRaisesRegex(ValueError, 'loopback'):
             bridge_for_case(document, 'v1/test_other.py::test_case')
+
+
+class ProductTckProcessTests(unittest.TestCase):
+    def test_pytest_writes_to_a_fresh_private_directory_and_parent_publishes(self):
+        from product_tck_process import run_profile
+
+        commands = []
+        def child(argv, *, cwd, env, stdout, stderr):
+            commands.append((argv, cwd))
+            self.assertEqual(env, {'FIXTURE': 'local'})
+            self.assertIs(stdout, stderr)
+            Path(cwd, 'tck-report.json').write_text('{"tests":[]}', encoding='utf-8')
+            return SimpleNamespace(returncode=2)
+
+        with TemporaryDirectory() as output:
+            report = Path(output, 'host-selected-report.json')
+            with report.with_suffix('.log').open('w') as log:
+                for _ in range(2):
+                    self.assertEqual(run_profile(['python', '-m', 'pytest'], ['case'], report,
+                                                 {'FIXTURE': 'local'}, log, child=child), 2)
+            self.assertEqual(report.read_text(), '{"tests":[]}')
+            self.assertNotEqual(commands[0][1], commands[1][1])
+            for argv, cwd in commands:
+                self.assertIn('--json-report-file=tck-report.json', argv)
+                self.assertNotIn(str(report), ' '.join(argv))
+                self.assertFalse(Path(cwd).exists())
+
+    def test_missing_child_report_fails_without_publishing(self):
+        from product_tck_process import run_profile
+
+        with TemporaryDirectory() as output:
+            report = Path(output, 'missing.json')
+            with report.with_suffix('.log').open('w') as log:
+                with self.assertRaisesRegex(RuntimeError, 'did not emit'):
+                    run_profile(['python', '-m', 'pytest'], ['case'], report, {}, log,
+                                child=Mock(return_value=SimpleNamespace(returncode=1)))
+            self.assertFalse(report.exists())
 
 
 if __name__ == '__main__':
