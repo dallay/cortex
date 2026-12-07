@@ -19,3 +19,8 @@ Keep triage evidence private when it includes credentials, matching content, or
 sensitive paths. Confirm whether a reported value was live with the responsible
 owner. Revoke and rotate live credentials. For a demonstrated false positive,
 use a narrow rule and retain the evidence for why it is safe.
+
+The Gitleaks history triage record for this repository is
+[`security/gitleaks-history-triage.md`](security/gitleaks-history-triage.md). It
+classifies the historical Gitleaks alerts with redacted evidence, records the
+rotation determination, and lists every allowlisted path with its reason.
