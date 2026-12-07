@@ -28,6 +28,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import sys
 import tomllib
 from pathlib import Path
@@ -39,8 +40,7 @@ DEPENDENCY_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
 # A recipe header is `name args: dependencies`. The lookahead keeps `name := value`
 # (a variable assignment) out, since that colon is followed by `=`.
 RECIPE_HEADER = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)(?:\s[^:=]*)?:(?!=)")
-MAKEFILE_TARGET = re.compile(r"^([A-Za-z_][A-Za-z0-9_.-]*):(?!=)")
-MAKE_SHELL_NOISE = ("printf", "echo", "#")
+MAKEFILE_TARGET = re.compile(r"^([^:=]+):(?!=)")
 
 
 def violation(location: str, problem: str, use: str, rule: str) -> str:
@@ -157,31 +157,100 @@ def strip_comment(line: str) -> str:
 
 
 def workflow_commands(text: str):
-    """Yield ``(line number, command)`` for each logical shell line.
-
-    A trailing backslash joins the next physical line, exactly as the shell
-    reads it, so a clippy invocation split over several lines is judged as one
-    command. Comment lines are skipped before joining.
-    """
+    """Yield shell commands from workflow ``run`` fields, excluding metadata."""
     lines = text.splitlines()
     index = 0
     while index < len(lines):
-        start = index
-        command = strip_comment(lines[index]).strip()
-        index += 1
-        while command.endswith("\\") and index < len(lines):
-            command = f"{command[:-1]} {strip_comment(lines[index]).strip()}"
+        line = lines[index]
+        run = re.match(r"^(\s*)(?:-\s*)?run:\s*(.*)$", line)
+        if run is None:
             index += 1
+            continue
+
+        start = index + 1
+        indent = len(run.group(1))
+        value = run.group(2).strip()
+        index += 1
+        if value in ("|", "|-", "|+", ">", ">-", ">+"):
+            block: list[str] = []
+            block_indent = None
+            while index < len(lines):
+                candidate = lines[index]
+                candidate_indent = len(candidate) - len(candidate.lstrip())
+                if candidate.strip() and candidate_indent <= indent:
+                    break
+                if candidate.strip():
+                    block_indent = candidate_indent if block_indent is None else min(block_indent, candidate_indent)
+                block.append(candidate)
+                index += 1
+            if block_indent is not None:
+                block = [line[block_indent:] if line.strip() else "" for line in block]
+            commands = block
+        elif value:
+            commands = [value]
+        else:
+            commands = []
+
+        command = ""
+        command_line = start
+        for offset, raw in enumerate(commands):
+            part = strip_comment(raw).strip()
+            if not part:
+                continue
+            if not command:
+                command_line = start + offset + (1 if len(commands) != 1 else 0)
+            if command.endswith("\\"):
+                command = f"{command[:-1]} {part}"
+            else:
+                if command:
+                    yield command_line, command
+                command = part
         if command:
-            yield start + 1, command
+            yield command_line, command
+
+
+def cargo_clippy_invocations(command: str) -> list[bool]:
+    """Return whether each cargo clippy command passes ``-D warnings`` to Clippy."""
+    try:
+        tokens = shlex.shlex(command, posix=True, punctuation_chars=";&|")
+        tokens.whitespace_split = True
+        tokens.commenters = "#"
+        tokens = list(tokens)
+    except ValueError:
+        return []
+    invocations = []
+    for index in range(len(tokens) - 1):
+        if tokens[index:index + 2] != ["cargo", "clippy"]:
+            continue
+        end = next((position for position in range(index + 2, len(tokens))
+                    if tokens[position] in (";", "&&", "||", "|")), len(tokens))
+        args = tokens[index + 2:end]
+        separator = args.index("--") if "--" in args else len(args)
+        clippy_args = args[separator + 1:]
+        invocations.append(any(
+            clippy_args[position:position + 2] == ["-D", "warnings"]
+            for position in range(len(clippy_args) - 1)))
+    return invocations
+
+
+def recipe_commands(body: list[str]):
+    command = ""
+    for line in body:
+        line = line.strip().lstrip("@-")
+        if command:
+            command = f"{command[:-1]} {line}" if command.endswith("\\") else f"{command} {line}"
+        else:
+            command = line
+        if command.endswith("\\"):
+            continue
+        yield command
+        command = ""
+    if command:
+        yield command
 
 
 def clippy_deny_warnings(root: Path) -> list[str]:
-    """The clippy recipes and the workflow clippy steps treat warnings as errors.
-
-    The workflows are scanned as text, so a clippy step configured through
-    ``RUSTFLAGS`` instead of ``-D warnings`` is not recognized.
-    """
+    """Every cargo clippy invocation in protected recipes and workflow run fields denies warnings."""
     rule = "clippy-deny-warnings"
     recipes = justfile_recipes((root / "justfile").read_text())
     errors: list[str] = []
@@ -192,7 +261,13 @@ def clippy_deny_warnings(root: Path) -> list[str]:
                 "justfile", f"the {recipe} recipe is missing",
                 "keep the recipe that runs `cargo clippy --workspace --all-targets -- -D warnings`",
                 rule))
-        elif not any("-D warnings" in line for line in body):
+            continue
+        invocations = [
+            valid
+            for command in recipe_commands(body)
+            for valid in cargo_clippy_invocations(command)
+        ]
+        if not invocations or not all(invocations):
             errors.append(violation(
                 "justfile", f"the {recipe} recipe does not pass -D warnings",
                 "keep `-- -D warnings` so a warning fails the gate instead of being ignored",
@@ -200,13 +275,12 @@ def clippy_deny_warnings(root: Path) -> list[str]:
     for path in sorted((root / ".github" / "workflows").glob("*.yml")):
         relative = path.relative_to(root).as_posix()
         for line_number, command in workflow_commands(path.read_text()):
-            if "cargo clippy" not in command or "-D warnings" in command:
-                continue
-            errors.append(violation(
-                f"{relative}:{line_number}",
-                f"the clippy step runs without -D warnings: {command}",
-                "append `-- -D warnings` so a warning fails the gate instead of being ignored",
-                rule))
+            if any(not valid for valid in cargo_clippy_invocations(command)):
+                errors.append(violation(
+                    f"{relative}:{line_number}",
+                    f"the clippy step runs without -D warnings: {command}",
+                    "append `-- -D warnings` so a warning fails the gate instead of being ignored",
+                    rule))
     return errors
 
 
@@ -242,28 +316,48 @@ def managed_symlinks(root: Path) -> list[str]:
     return errors
 
 
+def makefile_target_names(line: str) -> list[str]:
+    """Return explicit targets from a rule, including static-pattern rules."""
+    match = MAKEFILE_TARGET.match(line)
+    if match is None or match.group(1).strip() == ".PHONY":
+        return []
+    return match.group(1).split(":", 1)[0].split()
+
+
 def makefile_targets(root: Path) -> list[str]:
     """The Makefile mirrors justfile recipes and never shells out to `just`."""
     rule = "makefile-targets"
     recipes = set(justfile_recipes((root / "justfile").read_text()))
     errors: list[str] = []
     for line in (root / "Makefile").read_text().splitlines():
-        if not line.startswith("\t"):
-            target = MAKEFILE_TARGET.match(line)
-            if target and target.group(1) not in recipes:
-                errors.append(violation(
-                    "Makefile", f"the {target.group(1)} target has no justfile recipe",
-                    "delete the dead target, or add the recipe it mirrors to the justfile",
-                    rule))
+        if not line.startswith(("\t", " ")):
+            for name in makefile_target_names(line):
+                if name not in recipes:
+                    errors.append(violation(
+                        "Makefile", f"the {name} target has no justfile recipe",
+                        "delete the dead target, or add the recipe it mirrors to the justfile",
+                        rule))
             continue
         command = line.strip().lstrip("@-")
-        if not command or command.startswith(MAKE_SHELL_NOISE):
+        if not command or command.startswith("#"):
             continue
-        if re.search(r"(^|[;&|(]\s*)just(\s|$)", command):
-            errors.append(violation(
-                "Makefile", f"the target runs `just`, which only wraps the command: {command}",
-                "run the underlying tool directly; the Makefile is an independent alternative",
-                rule))
+        try:
+            lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|")
+            lexer.whitespace_split = True
+            tokens = list(lexer)
+        except ValueError:
+            continue
+        segment: list[str] = []
+        for token in [*tokens, ";"]:
+            if token in (";", "&&", "||", "|"):
+                if segment and segment[0] == "just":
+                    errors.append(violation(
+                        "Makefile", f"the target runs `just`, which only wraps the command: {' '.join(segment)}",
+                        "run the underlying tool directly; the Makefile is an independent alternative",
+                        rule))
+                segment = []
+            else:
+                segment.append(token)
     return errors
 
 
