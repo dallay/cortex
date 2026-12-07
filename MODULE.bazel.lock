@@ -535,7 +535,7 @@
           "FILE:@@//crates/domain/shared-kernel/Cargo.toml 1ff7727842c44360a2a14dbc154b34ba2857a1c5e1656ecac045e0766961cb77",
           "FILE:@@//crates/domain/rook-core/Cargo.toml 66412f00f0822126337089d50112524e674771b95d7dfb26661771728e824f8d",
           "FILE:@@//crates/test-support/Cargo.toml b4b715e461ba275c67a8b8bd0e2a96a33000ec1e3d9528b233b87d644b8e9b16",
-          "FILE:@@//crates/application/rook-usecases/Cargo.toml 5e0c287614cb11e4f1910e07d559490d76a5a4a06cd13b62a2e0378d03884948",
+          "FILE:@@//crates/application/rook-usecases/Cargo.toml aaabc5b042789de1dc79e9a205d1f02d92d54e7a9109d204b8bb5040b78a023e",
           "FILE:@@//crates/infrastructure/observability/Cargo.toml 432a51086b1aa00db59af663d09df63d318aff32f4b279ec7c3759ecef84983c",
           "FILE:@@//crates/infrastructure/transport-axum/Cargo.toml 35c5267a90e6a061d6a467685c6582833dbead96d7772c7bc6405076c95e6c79",
           "FILE:@@//crates/infrastructure/models-catalog/Cargo.toml 6b50303a1361835d452e41813a31bae27eb477f15d9ffc8e77cf05c4bb62687b",

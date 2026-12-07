@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use axum::body::to_bytes;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{header, Method, Request, StatusCode};
 use chrono::Utc;
 use rook_core::{
     PasswordHash, PasswordHashError, PasswordHasher, User, UserId, UserRepositoryError,
@@ -286,8 +286,49 @@ async fn callback_with_error_renders_cancelled_page() {
         .unwrap();
     let response = router().oneshot(req).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/html; charset=utf-8"
+    );
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     let body = body_text(response).await;
-    assert!(body.contains("cancelled"));
+    assert!(body.contains("Authorization cancelled"));
+    assert!(body.contains("Account linking"));
+    assert!(!body.contains("\"error\""));
+}
+
+#[tokio::test]
+async fn callback_negotiates_spanish_from_accept_language() {
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/oauth/callback?error=access_denied")
+        .header(header::ACCEPT_LANGUAGE, "es-ES,es;q=0.9,en;q=0.8")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = router().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/html; charset=utf-8"
+    );
+    let body = body_text(response).await;
+    assert!(body.contains(r#"<html lang="es">"#));
+    assert!(body.contains("Autorización cancelada"));
+}
+
+#[tokio::test]
+async fn callback_does_not_reflect_query_values() {
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/oauth/callback?error=%3Cscript%3Ealert(1)%3C/script%3E&state=%3Cb%3Ex%3C/b%3E")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = router().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = body_text(response).await;
+    assert!(!body.contains("alert(1)"));
+    assert!(!body.contains("<script>alert"));
+    assert!(!body.contains("<b>x</b>"));
 }
 
 #[tokio::test]
@@ -299,6 +340,12 @@ async fn callback_requires_state() {
         .unwrap();
     let response = router().oneshot(req).await.unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/html; charset=utf-8"
+    );
+    let body = body_text(response).await;
+    assert!(body.contains("Authorization failed"));
 }
 
 #[tokio::test]
@@ -310,6 +357,26 @@ async fn callback_requires_code() {
         .unwrap();
     let response = router().oneshot(req).await.unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let body = body_text(response).await;
+    assert!(body.contains("Authorization failed"));
+}
+
+#[tokio::test]
+async fn callback_repeated_query_parameter_fails_extraction_before_branded_page() {
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/oauth/callback?state=a&state=b&code=c")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = router().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let content_type = response.headers()[header::CONTENT_TYPE].to_str().unwrap();
+    assert!(
+        content_type.starts_with("text/plain"),
+        "query extraction must reject before the handler renders HTML, got {content_type}"
+    );
+    let body = body_text(response).await;
+    assert!(!body.contains("Authorization failed"));
 }
 
 #[tokio::test]
@@ -321,6 +388,8 @@ async fn callback_unknown_state_returns_not_found_without_connections() {
         .unwrap();
     let response = router().oneshot(req).await.unwrap();
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let body = body_text(response).await;
+    assert!(body.contains("Authorization failed"));
 }
 
 // ---------------------------------------------------------------------------
@@ -905,7 +974,19 @@ async fn callback_completes_pending_flow() {
         .unwrap();
     let response = router.oneshot(req).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(body_text(response).await.contains("Provider connected"));
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/html; charset=utf-8"
+    );
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(
+        response.headers()["content-security-policy"],
+        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    );
+    let body = body_text(response).await;
+    assert!(body.contains("Authorization received"));
+    assert!(body.contains("Account linked"));
+    assert!(body.contains("AI Gateway"));
 }
 
 #[tokio::test]
@@ -918,6 +999,12 @@ async fn callback_unknown_state_returns_bad_request_with_manager() {
         .unwrap();
     let response = router.oneshot(req).await.unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/html; charset=utf-8"
+    );
+    let body = body_text(response).await;
+    assert!(body.contains("Authorization failed"));
 }
 
 #[tokio::test]
