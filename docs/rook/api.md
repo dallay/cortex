@@ -280,8 +280,11 @@ English, and never reflects query parameters. It sends `Cache-Control: no-store`
 With `error` present the endpoint returns the `200` cancellation page, even when `state` and `code`
 are absent. Otherwise, missing `state` or `code` returns `400`; an unknown, expired, or already used
 `state` returns `400` when connection management is configured and `404` when it is not; a failed
-code exchange or persistence returns its mapped error status. Every non-cancellation failure renders
-the same branded error page.
+code exchange or persistence returns its mapped error status.
+
+Failures that reach the handler render the same branded error page. A malformed query string does
+not: repeated `state`, `code`, `error`, `flow_id`, or `connection_id` parameters fail `Query`
+extraction and return the framework's plain-text `400` before the handler runs.
 
 ## Authentication and CSRF
 

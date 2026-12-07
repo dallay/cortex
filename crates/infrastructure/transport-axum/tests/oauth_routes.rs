@@ -362,6 +362,24 @@ async fn callback_requires_code() {
 }
 
 #[tokio::test]
+async fn callback_repeated_query_parameter_fails_extraction_before_branded_page() {
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/oauth/callback?state=a&state=b&code=c")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = router().oneshot(req).await.unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let content_type = response.headers()[header::CONTENT_TYPE].to_str().unwrap();
+    assert!(
+        content_type.starts_with("text/plain"),
+        "query extraction must reject before the handler renders HTML, got {content_type}"
+    );
+    let body = body_text(response).await;
+    assert!(!body.contains("Authorization failed"));
+}
+
+#[tokio::test]
 async fn callback_unknown_state_returns_not_found_without_connections() {
     let req = Request::builder()
         .method(Method::GET)
