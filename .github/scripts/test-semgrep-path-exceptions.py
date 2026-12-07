@@ -105,8 +105,12 @@ class InventoryTests(unittest.TestCase):
                    "crates/infrastructure/providers-openai/src/codex/mod.rs"]
         self.assertEqual([(row[1], row[2], row[3]) for row in entries], [
             ("read_account_ciphertext", "let path = root.join(id).join(CREDENTIALS);", "codex-profile-store"),
+            ("read_account_ciphertext", "Ok(fs::read_to_string(path)?)", "codex-profile-store"),
             ("update_account", "let profile = root.join(id);", "codex-profile-store"),
+            ("update_account", "let _ = fs::File::open(&profile).and_then(|f| f.sync_all());", "codex-profile-store"),
             ("load_profiles", "for file in fs::read_dir(root)? {", "codex-profile-store"),
+            ("load_profile_metadata", "let bytes = fs::read(&metadata_path)?;", "codex-profile-store"),
+            ("load_profile_metadata", "let Ok(ciphertext) = fs::read_to_string(credentials_path) else {", "codex-profile-store"),
             ("save_account", "fs::File::open(&profile)?.sync_all()?;", "codex-profile-store"),
             ("save_account", "fs::File::open(root)?.sync_all()", "codex-profile-store"),
             ("save_account", "let profile = root.join(id);", "codex-profile-store"),

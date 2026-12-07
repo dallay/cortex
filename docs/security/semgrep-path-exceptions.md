@@ -63,6 +63,26 @@ replacement. These controls do not sandbox `run_shell` or MCP processes.
 - `Path::new` only converts the representation; it does not validate, sanitize, or perform I/O.
   The constructor opens the SQLite database authorized by that configuration.
 
+## rook-db-dir
+
+- Files: `apps/rook/src/di.rs` (`default_codex_state_dir`) and
+  `crates/infrastructure/db-migration/src/lib.rs` (`create_database_parent_directory`).
+- Both receive the operator-configured `database.db_path` during startup
+  composition/migration, never from HTTP or model input.
+- `default_codex_state_dir` derives a fixed sibling directory name (`codex-state`)
+  and enforces `0700` non-symlink directory invariants before use.
+
+## rook-init
+
+- File: `apps/rook/src/init.rs`; functions `run_init` and `write_private_file_atomic`.
+- `rook init` is a local operator CLI command that canonicalizes its target
+  directory after verifying it is not a symlink and has owner-only (`0700`)
+  permissions on Unix.
+- `run_init` reads only the fixed `.env` filename after validating it is a
+  regular, non-symlink, size-bounded file with `0600` permissions.
+- `write_private_file_atomic` opens the canonical owner-private directory only
+  to call `sync_all()` after an atomic rename.
+
 ## huginn-native-tools
 
 - File: `crates/huginn/runtime/src/tools.rs`.
@@ -80,7 +100,8 @@ replacement. These controls do not sandbox `run_shell` or MCP processes.
 ## codex-profile-store
 
 - File: `crates/infrastructure/providers-openai/src/codex/mod.rs`.
-- `load_profiles`, `save_account`, and `remove_account` receive the store root created during startup
+- `load_profiles`, `load_profile_metadata`, `read_account_ciphertext`, `save_account`,
+  `update_account`, and `remove_account` receive the store root created during startup
   from the operator's local `server.codex_accounts.state_dir` configuration.
   Startup requires an absolute, non-symlink directory with no group/other
   permissions, canonicalizes it, and creates/checks the application subdirectory

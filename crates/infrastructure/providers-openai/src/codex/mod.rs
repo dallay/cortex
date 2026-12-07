@@ -314,6 +314,9 @@ fn read_account_ciphertext(root: &Path, id: &str) -> anyhow::Result<String> {
     // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
     let path = root.join(id).join(CREDENTIALS);
     validate_private_file(&path, MAX_ENCRYPTED_BYTES)?;
+    // Validated private credentials file inside the owner-private Codex profile directory.
+    // Evidence: docs/security/semgrep-path-exceptions.md#codex-profile-store
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
     Ok(fs::read_to_string(path)?)
 }
 
@@ -366,6 +369,9 @@ fn update_account(
     tok_file.sync_all()?;
     fs::rename(&tok_tmp, profile.join(CREDENTIALS))?;
 
+    // Validated profile directory opened only to sync after atomic token/metadata rename.
+    // Evidence: docs/security/semgrep-path-exceptions.md#codex-profile-store
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
     let _ = fs::File::open(&profile).and_then(|f| f.sync_all());
     Ok(())
 }
@@ -433,6 +439,9 @@ fn load_profile_metadata(
     let metadata_path = profile.join(METADATA);
     match validate_private_file(&metadata_path, MAX_METADATA_BYTES) {
         Ok(()) => {
+            // Validated private metadata.json inside the owner-private Codex profile directory.
+            // Evidence: docs/security/semgrep-path-exceptions.md#codex-profile-store
+            // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
             let bytes = fs::read(&metadata_path)?;
             if let Ok(metadata) = serde_json::from_slice::<CodexAccountMetadata>(&bytes) {
                 return Ok(metadata);
@@ -449,6 +458,9 @@ fn load_profile_metadata(
         .and_then(|mtime| mtime.duration_since(std::time::UNIX_EPOCH).ok())
         .and_then(|d| i64::try_from(d.as_secs()).ok());
 
+    // Validated private tokens.encrypted read only for legacy metadata backfill at startup.
+    // Evidence: docs/security/semgrep-path-exceptions.md#codex-profile-store
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
     let Ok(ciphertext) = fs::read_to_string(credentials_path) else {
         return Ok(CodexAccountMetadata {
             linked_at,

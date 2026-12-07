@@ -268,6 +268,9 @@ fn default_codex_state_dir(db_path: &str) -> anyhow::Result<Option<std::path::Pa
     if db_path.is_empty() || db_path == ":memory:" {
         return Ok(None);
     }
+    // Operator-configured SQLite db_path at startup; Path::new derives the sibling codex-state dir.
+    // Evidence: docs/security/semgrep-path-exceptions.md#rook-db-dir
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
     let db = Path::new(db_path);
     let Some(parent) = db.parent().filter(|p| !p.as_os_str().is_empty()) else {
         return Ok(None);
