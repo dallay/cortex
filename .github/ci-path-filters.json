@@ -26,6 +26,7 @@
     ".bazelversion",
     "dev/bazel/**",
     ".github/scripts/check-huginn-architecture.py",
+    ".agents/agentsync.toml",
     ".github/scripts/check-workspace-deps.py",
     ".github/scripts/workspace-deps-baseline.json",
     ".github/scripts/exec-args.py",

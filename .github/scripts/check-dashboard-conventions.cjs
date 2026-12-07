@@ -17,6 +17,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const ts = require('../../apps/rook/dashboard/node_modules/typescript');
 
 let ROOT = path.resolve(__dirname, '../..');
 let BASELINE = path.join(__dirname, 'dashboard-conventions-baseline.json');
@@ -178,6 +179,43 @@ function specColocation() {
   return errors;
 }
 
+function parentRelativeDynamicImports() {
+  const files = walk(SOURCE, (file) => SOURCE_EXTENSIONS.has(path.extname(file)));
+  const errors = [];
+  for (const file of files) {
+    const source = ts.createSourceFile(
+        file,
+        fs.readFileSync(path.join(ROOT, file), 'utf8'),
+        ts.ScriptTarget.Latest,
+        true,
+    );
+    function visit(node) {
+      if (
+        ts.isCallExpression(node) &&
+        node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+        node.arguments.length === 1 &&
+        (ts.isTemplateExpression(node.arguments[0]) ||
+          ts.isNoSubstitutionTemplateLiteral(node.arguments[0])) &&
+        /^(?:\.\/)?\.\.(?:\/|$)/.test(
+            ts.isTemplateExpression(node.arguments[0])
+                ? node.arguments[0].head.text
+                : node.arguments[0].text,
+        )
+      ) {
+        const {line} = source.getLineAndCharacterOfPosition(node.getStart(source));
+        errors.push(
+            `${file}:${line + 1}: parent-relative dynamic import\\n` +
+            '    Use: an @/ alias or a same-directory ./ import\\n' +
+            `    Convention: ${CONVENTION} · rule: parent-relative-dynamic-imports`,
+        );
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(source);
+  }
+  return errors;
+}
+
 function designTokens() {
   const files = walk(SOURCE,
       (file) => SOURCE_EXTENSIONS.has(path.extname(file)))
@@ -217,6 +255,7 @@ function designTokens() {
 const RULES = {
   'locale-parity': localeParity,
   'spec-colocation': specColocation,
+  'parent-relative-dynamic-imports': parentRelativeDynamicImports,
   'design-tokens': designTokens,
 };
 
