@@ -215,8 +215,7 @@ async fn local_provider_crud_auto_enables_codex_and_respects_disable_override() 
     std::env::remove_var("ROOK_CODEX_ENCRYPTION_PASSPHRASE");
     std::env::remove_var("ROOK_CODEX_ENCRYPTION_SALT");
 
-    let config: rook::config::RookConfig =
-        toml::from_str(&fs::read_to_string(&outcome.config_path).unwrap()).unwrap();
+    let config = rook::config::RookConfig::load(&outcome.config_path).unwrap();
     let container = rook::RookContainer::build(&config).await.unwrap();
     let codex = container
         .usecases
@@ -228,20 +227,19 @@ async fn local_provider_crud_auto_enables_codex_and_respects_disable_override() 
     container.shutdown().await.unwrap();
 
     // Explicit [server.codex_accounts] enabled = false disables Codex.
-    let disabled_toml = format!(
-        "{}\n[server.codex_accounts]\nenabled = false\n",
-        fs::read_to_string(&outcome.config_path).unwrap()
-    );
-    let disabled_config: rook::config::RookConfig = toml::from_str(&disabled_toml).unwrap();
+    let mut disabled_config = config.clone();
+    disabled_config.server.codex_accounts = Some(rook::config::CodexAccountsConfig {
+        enabled: false,
+        client_id: String::new(),
+        state_dir: None,
+    });
     let disabled_container = rook::RookContainer::build(&disabled_config).await.unwrap();
     assert!(disabled_container.usecases.codex_accounts.is_none());
     disabled_container.shutdown().await.unwrap();
 
     // Non-loopback host auto-disables Codex without failing startup.
-    let remote_toml = fs::read_to_string(&outcome.config_path)
-        .unwrap()
-        .replace("host = \"127.0.0.1\"", "host = \"0.0.0.0\"");
-    let remote_config: rook::config::RookConfig = toml::from_str(&remote_toml).unwrap();
+    let mut remote_config = config.clone();
+    remote_config.server.host = "0.0.0.0".to_string();
     let remote_container = rook::RookContainer::build(&remote_config).await.unwrap();
     assert!(remote_container.usecases.codex_accounts.is_none());
     remote_container.shutdown().await.unwrap();

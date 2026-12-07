@@ -90,17 +90,29 @@ impl CodexProfileStore {
         key_manager: Arc<dyn KeyManager>,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
-            root.is_absolute(),
-            "Codex state directory path must be absolute"
+            root.is_absolute()
+                && !root
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir)),
+            "Codex state directory path must be absolute and normalized"
         );
         let info = root.symlink_metadata()?;
         anyhow::ensure!(
             info.is_dir() && info.permissions().mode() & 0o077 == 0,
             "Codex state directory must be private and not a symlink"
         );
-        let root = root.canonicalize()?.join("rook-codex-oauth-v1");
+        let canonical_base = root.canonicalize()?;
+        let root = canonical_base.join("rook-codex-oauth-v1");
+        anyhow::ensure!(
+            root.starts_with(&canonical_base),
+            "Codex state directory must stay within its base directory"
+        );
         create_private_directory(&root)?;
         let lock_path = root.join("instance.lock");
+        anyhow::ensure!(
+            lock_path.starts_with(&root),
+            "Codex lock file must stay within the state directory"
+        );
         let root_lock = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -439,12 +451,19 @@ fn load_profile_metadata(
     let metadata_path = profile.join(METADATA);
     match validate_private_file(&metadata_path, MAX_METADATA_BYTES) {
         Ok(()) => {
+            use std::io::Read as _;
             // Validated private metadata.json inside the owner-private Codex profile directory.
             // Evidence: docs/security/semgrep-path-exceptions.md#codex-profile-store
             // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-            let bytes = fs::read(&metadata_path)?;
-            if let Ok(metadata) = serde_json::from_slice::<CodexAccountMetadata>(&bytes) {
-                return Ok(metadata);
+            let file = fs::File::open(&metadata_path)?;
+            let mut bytes = Vec::new();
+            file.take(MAX_METADATA_BYTES + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 <= MAX_METADATA_BYTES {
+                if let Ok(text) = std::str::from_utf8(&bytes) {
+                    if let Ok(metadata) = serde_json::from_str::<CodexAccountMetadata>(text) {
+                        return Ok(metadata);
+                    }
+                }
             }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

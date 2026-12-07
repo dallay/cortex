@@ -50,7 +50,7 @@ NEW = (
      "for file in fs::read_dir(root)? {", "codex-profile-store",
      "Operator-configured state root is canonicalized and owner-private before enumeration."),
     ("crates/infrastructure/providers-openai/src/codex/mod.rs", "load_profile_metadata",
-     "let bytes = fs::read(&metadata_path)?;", "codex-profile-store",
+     "let file = fs::File::open(&metadata_path)?;", "codex-profile-store",
      "Validated private metadata.json inside the owner-private Codex profile directory."),
     ("crates/infrastructure/providers-openai/src/codex/mod.rs", "load_profile_metadata",
      "let Ok(ciphertext) = fs::read_to_string(credentials_path) else {", "codex-profile-store",

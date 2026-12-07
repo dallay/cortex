@@ -508,8 +508,9 @@ it('Gitleaks scans all push history and validates the PR range with redaction',
         const run = (event, before, baseSha = base, headSha = head) => {
           fs.rmSync(argsFile, {force: true});
           const result = spawnSync('bash',
-              ['-e', '-o', 'pipefail', '-c', script], {
+              ['-e', '-o', 'pipefail', '-s'], {
                 cwd: dir,
+                input: script,
                 env: {
                   ...process.env,
                   PATH: `${dir}:${process.env.PATH}`,

@@ -1257,3 +1257,21 @@ fn load_profiles_rejects_non_private_metadata_file() {
 
     assert!(load_profiles(&profiles, &TestKey).is_err());
 }
+
+#[test]
+fn open_rejects_parent_dir_traversal_in_state_root() {
+    let root = root();
+    let traversal = root.path().join("..").join("codex-state");
+    let err = CodexProfileStore::open_with_client(
+        oauth::Client::new(CLIENT).unwrap(),
+        ephemeral(),
+        &traversal,
+        Arc::new(TestKey),
+    )
+    .err()
+    .expect("parent dir traversal must be rejected");
+    assert!(
+        err.to_string().contains("normalized"),
+        "unexpected error: {err}"
+    );
+}

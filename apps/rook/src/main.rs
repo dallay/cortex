@@ -491,8 +491,18 @@ mod tests {
             return;
         };
         let directory = PathBuf::from(directory);
+        assert!(
+            directory.is_absolute()
+                && !directory
+                    .components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir)),
+            "test directory must be absolute and normalized"
+        );
+        let directory = directory.canonicalize().expect("canonical test directory");
         let config_path = directory.join(".cortex/rook/config.toml");
         let database_path = directory.join(".cortex/rook/rook.db");
+        assert!(config_path.starts_with(&directory));
+        assert!(database_path.starts_with(&directory));
         assert!(!config_path.exists(), "config directory must start empty");
 
         let mut config = load_default_config(&config_path).expect("built-in defaults load");
