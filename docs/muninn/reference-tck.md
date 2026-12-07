@@ -87,6 +87,9 @@ tokens. The runner uses the administrator token only for the Cypher console.
 Platinum scenarios that explicitly create a conversation for a synthetic owner
 use a bridge configured for that owner before running the scenario. The
 identity comes from a manifest of pinned test IDs, not request payloads.
+The runner starts and stops those bridges in the parent process. The pytest
+child receives only loopback HTTP origins and ephemeral tokens for the
+selected profile, not a binary path or the Neo4j credentials.
 Neither this fixture nor the corpus changes production authentication.
 
 With the pinned TCK checkout and validated Python environment ready:

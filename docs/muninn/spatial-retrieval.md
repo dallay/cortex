@@ -34,4 +34,7 @@ Run the geographic contract test against an isolated, authenticated fixture:
 just muninn-bolt-parity-target spatial_locations
 ```
 
+The Rust coverage job also runs this otherwise ignored contract on a dedicated
+Neo4j service and includes its LLVM profiles in the LCOV sent to SonarCloud.
+
 [reference]: https://github.com/neo4j-labs/agent-memory/blob/9d45af5529ecb5f2fe352013468a11087f3163d4/src/neo4j_agent_memory/memory/long_term.py#L2730-L2869
