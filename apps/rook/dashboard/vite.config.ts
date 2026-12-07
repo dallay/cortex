@@ -72,9 +72,26 @@ function simpleIconsProviderSubset(): Plugin {
 	};
 }
 
+function devApiTargetPlugin(): Plugin {
+	return {
+		name: "rook-dev-api-target",
+		config(_config, { command }) {
+			return {
+				define: {
+					__ROOK_DEV_API_TARGET__:
+						command === "serve" && !process.env.VITEST
+							? JSON.stringify(API_TARGET)
+							: "undefined",
+				},
+			};
+		},
+	};
+}
+
 export default defineConfig({
 	base: BASE_PATH,
 	plugins: [
+		devApiTargetPlugin(),
 		simpleIconsProviderSubset(),
 		vue(),
 		tailwindcss(),
@@ -109,6 +126,10 @@ export default defineConfig({
 		port: 4747,
 		proxy: {
 			"/api/": {
+				target: API_TARGET,
+				changeOrigin: true,
+			},
+			"/v1/": {
 				target: API_TARGET,
 				changeOrigin: true,
 			},

@@ -25,7 +25,8 @@ function dashboard(files) {
   for (const [name, body] of Object.entries({...defaults, ...files})) {
     const file = path.join(root, SRC, name);
     fs.mkdirSync(path.dirname(file), {recursive: true});
-    fs.writeFileSync(file, typeof body === 'string' ? body : JSON.stringify(body));
+    fs.writeFileSync(file,
+        typeof body === 'string' ? body : JSON.stringify(body));
   }
   fs.mkdirSync(path.join(root, SRC), {recursive: true});
   return root;
@@ -88,7 +89,8 @@ it('fails when a test lives in a dedicated tests directory', () => {
   });
   const result = run(root);
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /App\.spec\.ts: test file lives in a dedicated tests directory/);
+  assert.match(result.stderr,
+      /App\.spec\.ts: test file lives in a dedicated tests directory/);
 });
 
 it('fails when a test is named *.spec.tsx', () => {
@@ -109,18 +111,21 @@ it('fails when a test lives in a tests directory', () => {
   });
   const result = run(root);
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /useThing\.spec\.ts: test file lives in a dedicated tests directory/);
+  assert.match(result.stderr,
+      /useThing\.spec\.ts: test file lives in a dedicated tests directory/);
 });
 
-it('fails when a test file uses an extension the source walk used to skip', () => {
-  const root = dashboard({
-    'composables/useThing.ts': 'export const thing = 1;\n',
-    'composables/useThing.test.jsx': 'export {};\n',
-  });
-  const result = run(root);
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /useThing\.test\.jsx: test file is not named \*\.spec\.ts/);
-});
+it('fails when a test file uses an extension the source walk used to skip',
+    () => {
+      const root = dashboard({
+        'composables/useThing.ts': 'export const thing = 1;\n',
+        'composables/useThing.test.jsx': 'export {};\n',
+      });
+      const result = run(root);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr,
+          /useThing\.test\.jsx: test file is not named \*\.spec\.ts/);
+    });
 
 it('fails when a test is not named *.spec.ts', () => {
   const root = dashboard({
@@ -173,14 +178,15 @@ it('passes on template anchors and ids that start with a hash', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
-it('passes on a hex-looking anchor fragment and a hex-looking id selector', () => {
-  const root = dashboard({
-    'views/HomeView.vue': '<template><a href="#fade">Go</a></template>\n',
-    'views/theme.css': '#fade { margin: 0; }\n#add-button { padding: 0; }\n',
-  });
-  const result = run(root);
-  assert.equal(result.status, 0, result.stderr);
-});
+it('passes on a hex-looking anchor fragment and a hex-looking id selector',
+    () => {
+      const root = dashboard({
+        'views/HomeView.vue': '<template><a href="#fade">Go</a></template>\n',
+        'views/theme.css': '#fade { margin: 0; }\n#add-button { padding: 0; }\n',
+      });
+      const result = run(root);
+      assert.equal(result.status, 0, result.stderr);
+    });
 
 it('fails on a named CSS color in a declaration', () => {
   const root = dashboard({
@@ -244,7 +250,8 @@ it('fails when a baseline entry no longer violates the rule', () => {
   const root = dashboard({
     'composables/useThing.spec.ts': 'export {};\n',
   });
-  const result = run(root, {'spec-colocation': [`${SRC}/composables/useThing.spec.ts`]});
+  const result = run(root,
+      {'spec-colocation': [`${SRC}/composables/useThing.spec.ts`]});
   assert.equal(result.status, 1);
   assert.match(result.stderr, /no longer violates the rule/);
   assert.match(result.stderr, /baseline only shrinks/);

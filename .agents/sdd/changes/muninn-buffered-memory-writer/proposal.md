@@ -9,32 +9,32 @@ Implement the opt-in buffered fire-and-forget write lifecycle (`BOLT-08-04`) mat
 ### In Scope
 
 - **Two Explicit Write Surfaces (Preventing Domain-Invariant Bypass):**
-  - **Surface 1 — Application / Domain Buffered Surface:** Typed, domain-validated buffered write operations (e.g., deferred reasoning/mention/audit writes) that enforce application invariants and authorization policy (`SDD-1D`) before enqueueing.
-  - **Surface 2 — Bolt-Parity Raw Buffered Surface (`client.buffered.submit(query, params)`):** Matches upstream `memory/buffered.py` for Bolt API parity and differential testing (`GM09-B01..B08`), explicitly gated on write-enabled operator/composition-root authorization (rejected fail-closed on read-only clients) so arbitrary Cypher cannot become an unauthorized side door.
+    - **Surface 1 — Application / Domain Buffered Surface:** Typed, domain-validated buffered write operations (e.g., deferred reasoning/mention/audit writes) that enforce application invariants and authorization policy (`SDD-1D`) before enqueueing.
+    - **Surface 2 — Bolt-Parity Raw Buffered Surface (`client.buffered.submit(query, params)`):** Matches upstream `memory/buffered.py` for Bolt API parity and differential testing (`GM09-B01..B08`), explicitly gated on write-enabled operator/composition-root authorization (rejected fail-closed on read-only clients) so arbitrary Cypher cannot become an unauthorized side door.
 - **All 11 Mapped Bolt API Operations (`BOLT-08-04`):**
-  - `client.buffered` (accessor; `None` before initialization / when disabled)
-  - `client.buffered.is_buffered`
-  - `client.buffered.pending` (queued items waiting for drainer)
-  - `client.buffered.submit` (inline await in `WriteMode::Sync`; bounded channel with backpressure in `WriteMode::Buffered`; lazy drainer startup on first submit; rejects submissions after `stop()`)
-  - `client.buffered.flush` (ordered barrier waiting for all accepted writes prior to the barrier; no-op in sync mode; safe to call repeatedly)
-  - `client.buffered.wait_for_pending` (alias delegating to `flush`)
-  - `client.buffered.errors` (snapshot of background write errors recorded since startup, newest last)
-  - `client.buffered.stop` (idempotent graceful shutdown: stops accepting new writes, drains all previously accepted writes, joins drainer task)
-  - Client-level facades: `client.flush()`, `client.wait_for_pending()`, `client.write_errors()` (empty list when writer absent or after close).
+    - `client.buffered` (accessor; `None` before initialization / when disabled)
+    - `client.buffered.is_buffered`
+    - `client.buffered.pending` (queued items waiting for drainer)
+    - `client.buffered.submit` (inline await in `WriteMode::Sync`; bounded channel with backpressure in `WriteMode::Buffered`; lazy drainer startup on first submit; rejects submissions after `stop()`)
+    - `client.buffered.flush` (ordered barrier waiting for all accepted writes prior to the barrier; no-op in sync mode; safe to call repeatedly)
+    - `client.buffered.wait_for_pending` (alias delegating to `flush`)
+    - `client.buffered.errors` (snapshot of background write errors recorded since startup, newest last)
+    - `client.buffered.stop` (idempotent graceful shutdown: stops accepting new writes, drains all previously accepted writes, joins drainer task)
+    - Client-level facades: `client.flush()`, `client.wait_for_pending()`, `client.write_errors()` (empty list when writer absent or after close).
 - **Formalized Concurrency & Lifecycle Guarantees:**
 
-| Behavior | Normative Guarantee |
-|----------|---------------------|
-| `submit()` | Queue acceptance is **not** equivalent to database persistence. |
-| `flush()` | Uses an **explicit ordered barrier message** in the channel (not a racy counter/`Notify` check) to wait until every operation accepted *before* the barrier has completed execution. |
-| `stop()` | Atomically closes the acceptance gate, rejects subsequent `submit()` calls, and drains all previously accepted operations before returning. |
-| Cancellation | Dropping a caller future or initiating ordered shutdown must not silently lose operations already acknowledged at the acceptance point. |
-| Retry | Retries are permitted **only** for explicitly idempotent operations (e.g., `operation_key` / `MERGE`-based writes). |
-| Error callback | Isolated, bounded (timeout / non-blocking policy), and never allowed to stall or poison the background drainer worker. |
-| Process crash | In-memory queue does **not** guarantee durability across process crashes (explicitly documented). |
+| Behavior       | Normative Guarantee                                                                                                                                                                  |
+|----------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `submit()`     | Queue acceptance is **not** equivalent to database persistence.                                                                                                                      |
+| `flush()`      | Uses an **explicit ordered barrier message** in the channel (not a racy counter/`Notify` check) to wait until every operation accepted *before* the barrier has completed execution. |
+| `stop()`       | Atomically closes the acceptance gate, rejects subsequent `submit()` calls, and drains all previously accepted operations before returning.                                          |
+| Cancellation   | Dropping a caller future or initiating ordered shutdown must not silently lose operations already acknowledged at the acceptance point.                                              |
+| Retry          | Retries are permitted **only** for explicitly idempotent operations (e.g., `operation_key` / `MERGE`-based writes).                                                                  |
+| Error callback | Isolated, bounded (timeout / non-blocking policy), and never allowed to stall or poison the background drainer worker.                                                               |
+| Process crash  | In-memory queue does **not** guarantee durability across process crashes (explicitly documented).                                                                                    |
 
 - **Comprehensive Test Suite (`GM09-B01` through `GM09-B08`):**
-  - Unit tests (deterministic fake `WriteExecutor`) and live Neo4j integration tests (`crates/muninn/neo4j/tests/buffered_writer.rs` + `crates/muninn/bridge/tests/buffered.rs`) covering sync passthrough, deferred mode, bounded backpressure, ordered flush barriers, error capture/callback isolation, graceful shutdown, concurrent `submit`/`flush`/`stop` races, and idempotent retry / duplicate prevention.
+    - Unit tests (deterministic fake `WriteExecutor`) and live Neo4j integration tests (`crates/muninn/neo4j/tests/buffered_writer.rs` + `crates/muninn/bridge/tests/buffered.rs`) covering sync passthrough, deferred mode, bounded backpressure, ordered flush barriers, error capture/callback isolation, graceful shutdown, concurrent `submit`/`flush`/`stop` races, and idempotent retry / duplicate prevention.
 
 ### Out of Scope
 
@@ -50,22 +50,22 @@ Implement the opt-in buffered fire-and-forget write lifecycle (`BOLT-08-04`) mat
 
 ## Affected Areas
 
-| Area | Impact | Description |
-|------|--------|-------------|
-| `crates/muninn/core/src/ports.rs` | Modified | `BufferedWriteError`, `WriteExecutor` port, bounded error-hook contract. |
-| `crates/muninn/application/src/buffered.rs` | New | `BufferedWriter` with ordered barrier protocol, two write surfaces, backpressure, and graceful shutdown. |
-| `crates/muninn/application/src/client.rs` | Modified | Expose `buffered()`, `flush()`, `wait_for_pending()`, `write_errors()`, and shutdown draining. |
-| `crates/muninn/neo4j/src/client.rs` | Modified | Implement `WriteExecutor` for `Neo4jClient`. |
-| `crates/muninn/bridge/src/` & `tests/buffered.rs` | Modified / New | Expose buffered API over bridge and add contract tests. |
-| `crates/muninn/neo4j/tests/buffered_writer.rs` | New | Live Neo4j integration tests for `GM09-B01..B08`. |
+| Area                                              | Impact         | Description                                                                                              |
+|---------------------------------------------------|----------------|----------------------------------------------------------------------------------------------------------|
+| `crates/muninn/core/src/ports.rs`                 | Modified       | `BufferedWriteError`, `WriteExecutor` port, bounded error-hook contract.                                 |
+| `crates/muninn/application/src/buffered.rs`       | New            | `BufferedWriter` with ordered barrier protocol, two write surfaces, backpressure, and graceful shutdown. |
+| `crates/muninn/application/src/client.rs`         | Modified       | Expose `buffered()`, `flush()`, `wait_for_pending()`, `write_errors()`, and shutdown draining.           |
+| `crates/muninn/neo4j/src/client.rs`               | Modified       | Implement `WriteExecutor` for `Neo4jClient`.                                                             |
+| `crates/muninn/bridge/src/` & `tests/buffered.rs` | Modified / New | Expose buffered API over bridge and add contract tests.                                                  |
+| `crates/muninn/neo4j/tests/buffered_writer.rs`    | New            | Live Neo4j integration tests for `GM09-B01..B08`.                                                        |
 
 ## Risks
 
-| Risk | Likelihood | Mitigation |
-|------|------------|------------|
-| Raw `submit(query, params)` bypasses domain invariants or tenant boundaries. | Medium | Separate typed domain buffered surface from explicitly authorized operator/Bolt-parity surface; reject on read-only clients. |
-| Slow or panicking `on_error` callback stalls the drainer indefinitely. | Medium | Wrap callback execution in a bounded timeout and catch/isolate errors without stopping the drainer loop. |
-| Race between `submit()` and `stop()` drops an accepted write or deadlocks `flush()`. | Medium | Single acceptance gate + ordered `WriterCommand::Flush` / `Shutdown` barrier messages in the FIFO channel. |
+| Risk                                                                                 | Likelihood | Mitigation                                                                                                                   |
+|--------------------------------------------------------------------------------------|------------|------------------------------------------------------------------------------------------------------------------------------|
+| Raw `submit(query, params)` bypasses domain invariants or tenant boundaries.         | Medium     | Separate typed domain buffered surface from explicitly authorized operator/Bolt-parity surface; reject on read-only clients. |
+| Slow or panicking `on_error` callback stalls the drainer indefinitely.               | Medium     | Wrap callback execution in a bounded timeout and catch/isolate errors without stopping the drainer loop.                     |
+| Race between `submit()` and `stop()` drops an accepted write or deadlocks `flush()`. | Medium     | Single acceptance gate + ordered `WriterCommand::Flush` / `Shutdown` barrier messages in the FIFO channel.                   |
 
 ## Rollback Plan
 

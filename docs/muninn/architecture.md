@@ -120,11 +120,11 @@ Muninn exposes its memory capabilities through the Model Context Protocol (MCP):
 Explicit, dry-runnable consolidation hygiene jobs maintain memory quality over time (`ConsolidationMemory` + `Neo4jConsolidationStore`):
 
 - **Implemented**:
-  - **Entity Deduplication (`dedupe_entities`)**: Finds high-similarity entity pairs via `entity_embedding_idx` and flags them with `:SAME_AS` (`status = 'auto_consolidated'`).
-  - **Long Trace Flagging (`summarize_long_traces`)**: Identifies reasoning traces exceeding a step threshold and marks `summarization_pending = true`.
-  - **Preference Supersession (`detect_superseded_preferences`)**: Detects newer near-duplicate preferences within the same category and owner namespace and links `:SUPERSEDED_BY` with `valid_until`.
-  - **Conversation Archival (`archive_expired_conversations`)**: Marks expired conversations with `archived = true` and `archived_at` without deleting data.
-  - **Persistent Audit Nodes**: Mutating runs persist `:ConsolidationRun` nodes; explicit read audits persist `:MemoryReadAudit` nodes with optional `(:User)-[:PERFORMED_READ]` edges (`BOLT-08-11`).
+    - **Entity Deduplication (`dedupe_entities`)**: Finds high-similarity entity pairs via `entity_embedding_idx` and flags them with `:SAME_AS` (`status = 'auto_consolidated'`).
+    - **Long Trace Flagging (`summarize_long_traces`)**: Identifies reasoning traces exceeding a step threshold and marks `summarization_pending = true`.
+    - **Preference Supersession (`detect_superseded_preferences`)**: Detects newer near-duplicate preferences within the same category and owner namespace and links `:SUPERSEDED_BY` with `valid_until`.
+    - **Conversation Archival (`archive_expired_conversations`)**: Marks expired conversations with `archived = true` and `archived_at` without deleting data.
+    - **Persistent Audit Nodes**: Mutating runs persist `:ConsolidationRun` nodes; explicit read audits persist `:MemoryReadAudit` nodes with optional `(:User)-[:PERFORMED_READ]` edges (`BOLT-08-11`).
 - **Target / In Progress**: Scheduled/automatic background execution (jobs are currently caller-invoked and default to `dry_run = true`), LLM-driven trace summarization, and automated legacy conversation migration tooling.
 
 ## Health and Observability

@@ -179,7 +179,7 @@
 	"providers": {
 		"codex": {
 			"title": "Cuentas de Codex",
-			"description": "Vincula cuentas de ChatGPT en el navegador. Las cuentas vinculadas no atienden solicitudes a modelos en Rook.",
+			"description": "Vincula cuentas de ChatGPT en el navegador para enrutar modelos de OpenAI Codex y usarlos en combos.",
 			"disabled": "La vinculación de cuentas de Codex no está configurada en este servidor de Rook. Un operador debe añadir [server.codex_accounts] y reiniciar Rook.",
 			"remoteBrowser": "Abre el panel en el mismo equipo que el servidor de Rook para vincular una cuenta de ChatGPT.",
 			"accounts": "Cuentas de Codex vinculadas",
@@ -191,6 +191,17 @@
 			"start": "Vincular una cuenta de ChatGPT",
 			"continue": "Continuar con ChatGPT (nueva pestaña)",
 			"error": "Rook no pudo cargar o cambiar las cuentas de Codex. Comprueba el estado y vuelve a intentarlo.",
+			"connected": "Conectada",
+			"expired": "Token caducado",
+			"copyId": "Copiar ID de cuenta",
+			"copied": "Copiado",
+			"workspaceId": "ID de cuenta: {id}",
+			"linkedAt": "Vinculada el {date}",
+			"expiresAt": "Caduca el {date}",
+			"searchPlaceholder": "Buscar cuentas por correo, nombre, plan o ID...",
+			"noSearchResults": "Ninguna cuenta de Codex coincide con tu búsqueda.",
+			"accountsSummary": "1 cuenta vinculada | {count} cuentas vinculadas",
+			"refresh": "Actualizar",
 			"status": {
 				"pending": "A la espera del inicio de sesión en ChatGPT.",
 				"linked": "Cuenta de ChatGPT vinculada.",

@@ -115,13 +115,16 @@ const detailLink = computed(() => `/providers/${props.item.kind}`);
         <Badge :variant="statusVariant" class="shrink-0">{{ statusLabel }}</Badge>
       </CardHeader>
       <CardContent>
-        <span v-if="isCodex && !codexAccountsLoading && codexAccountCount === 0" class="block text-xs text-muted-foreground">
+        <span v-if="isCodex && !codexAccountsLoading && codexAccountCount === 0"
+              class="block text-xs text-muted-foreground">
           {{ t('providers.catalog.codexAccountsEmpty') }}
         </span>
-        <span v-else-if="isCodex && !codexAccountsLoading && codexAccountCount !== null" class="block text-xs text-muted-foreground">
+        <span v-else-if="isCodex && !codexAccountsLoading && codexAccountCount !== null"
+              class="block text-xs text-muted-foreground">
           {{ t('providers.catalog.codexAccountsCount', codexAccountCount) }}
         </span>
-        <span v-else-if="isCodex && !codexAccountsLoading" class="block text-xs text-muted-foreground">
+        <span v-else-if="isCodex && !codexAccountsLoading"
+              class="block text-xs text-muted-foreground">
           {{ t('providers.catalog.codexAccountsUnavailable') }}
         </span>
         <span v-if="!isCodex" class="block text-xs text-muted-foreground">

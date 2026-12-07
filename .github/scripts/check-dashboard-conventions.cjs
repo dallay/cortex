@@ -40,34 +40,43 @@ const COLOR_LITERAL =
 // requires a color-bearing property followed by `:`.
 const NAMED_COLORS = new Set(
     ('aliceblue antiquewhite aqua aquamarine azure beige bisque black ' +
-     'blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse ' +
-     'chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan ' +
-     'darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta ' +
-     'darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen ' +
-     'darkslateblue darkslategray darkslategrey darkturquoise darkviolet ' +
-     'deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite ' +
-     'forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green ' +
-     'greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender ' +
-     'lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan ' +
-     'lightgoldenrodyellow lightgray lightgreen lightgrey lightpink ' +
-     'lightsalmon lightseagreen lightskyblue lightslategray lightslategrey ' +
-     'lightsteelblue lightyellow lime limegreen linen magenta maroon ' +
-     'mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen ' +
-     'mediumslateblue mediumspringgreen mediumturquoise mediumvioletred ' +
-     'midnightblue mintcream mistyrose moccasin navajowhite navy oldlace ' +
-     'olive olivedrab orange orangered orchid palegoldenrod palegreen ' +
-     'paleturquoise palevioletred papayawhip peachpuff peru pink plum ' +
-     'powderblue purple rebeccapurple red rosybrown royalblue saddlebrown ' +
-     'salmon sandybrown seagreen seashell sienna silver skyblue slateblue ' +
-     'slategray slategrey snow springgreen steelblue tan teal thistle tomato ' +
-     'turquoise violet wheat white whitesmoke yellow yellowgreen').split(' '),
+        'blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse ' +
+        'chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan '
+        +
+        'darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta ' +
+        'darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen '
+        +
+        'darkslateblue darkslategray darkslategrey darkturquoise darkviolet ' +
+        'deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite '
+        +
+        'forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green ' +
+        'greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender '
+        +
+        'lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan ' +
+        'lightgoldenrodyellow lightgray lightgreen lightgrey lightpink ' +
+        'lightsalmon lightseagreen lightskyblue lightslategray lightslategrey '
+        +
+        'lightsteelblue lightyellow lime limegreen linen magenta maroon ' +
+        'mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen '
+        +
+        'mediumslateblue mediumspringgreen mediumturquoise mediumvioletred ' +
+        'midnightblue mintcream mistyrose moccasin navajowhite navy oldlace ' +
+        'olive olivedrab orange orangered orchid palegoldenrod palegreen ' +
+        'paleturquoise palevioletred papayawhip peachpuff peru pink plum ' +
+        'powderblue purple rebeccapurple red rosybrown royalblue saddlebrown ' +
+        'salmon sandybrown seagreen seashell sienna silver skyblue slateblue ' +
+        'slategray slategrey snow springgreen steelblue tan teal thistle tomato '
+        +
+        'turquoise violet wheat white whitesmoke yellow yellowgreen').split(
+        ' '),
 );
 const COLOR_PROPERTY =
     /(?:^|[;{\s"'])(?:color|background(?:-color)?|border(?:-(?:top|right|bottom|left))?(?:-color)?|outline(?:-color)?|fill|stroke|box-shadow|text-shadow|caret-color|accent-color|column-rule-color|text-decoration-color)\s*:\s*([^;{}\n]*)/gi;
 const IGNORED_VALUE = /(?:url|var)\([^)]*\)/gi;
 
 function namedColor(value) {
-  for (const word of value.replace(IGNORED_VALUE, ' ').toLowerCase().match(/[a-z]+/g) ?? []) {
+  for (const word of
+  value.replace(IGNORED_VALUE, ' ').toLowerCase().match(/[a-z]+/g) ?? []) {
     if (NAMED_COLORS.has(word)) {
       return word;
     }
@@ -76,7 +85,8 @@ function namedColor(value) {
 }
 
 function walk(directory, accept) {
-  const entries = fs.readdirSync(path.join(ROOT, directory), {withFileTypes: true});
+  const entries = fs.readdirSync(path.join(ROOT, directory),
+      {withFileTypes: true});
   const files = [];
   for (const entry of entries) {
     const relative = path.posix.join(directory, entry.name);
@@ -108,7 +118,8 @@ function flatten(value, prefix = '', keys = []) {
 function localeParity() {
   const directory = path.join(SOURCE, 'locales');
   const reference = 'en.json';
-  const base = new Set(flatten(readJson(path.posix.join(directory, reference))));
+  const base = new Set(
+      flatten(readJson(path.posix.join(directory, reference))));
   const errors = [];
   for (const name of fs.readdirSync(path.join(ROOT, directory)).sort()) {
     if (!name.endsWith('.json') || name === reference) {
@@ -141,10 +152,12 @@ function localeParity() {
 function specColocation() {
   const sources = walk(
       SOURCE,
-      (file) => SOURCE_EXTENSIONS.has(path.extname(file)) || SPEC_PATTERN.test(file),
+      (file) => SOURCE_EXTENSIONS.has(path.extname(file)) || SPEC_PATTERN.test(
+          file),
   );
   const errors = [];
-  for (const file of sources.filter((candidate) => SPEC_PATTERN.test(candidate))) {
+  for (const file of
+      sources.filter((candidate) => SPEC_PATTERN.test(candidate))) {
     const directory = path.posix.dirname(file);
     if (!SPEC_NAME.test(file)) {
       const base = path.posix.basename(file).replace(SPEC_PATTERN, '');
@@ -166,8 +179,10 @@ function specColocation() {
 }
 
 function designTokens() {
-  const files = walk(SOURCE, (file) => SOURCE_EXTENSIONS.has(path.extname(file)))
-      .filter((file) => !file.startsWith(path.posix.join(SOURCE, 'components/ui') + '/'))
+  const files = walk(SOURCE,
+      (file) => SOURCE_EXTENSIONS.has(path.extname(file)))
+      .filter((file) => !file.startsWith(
+          path.posix.join(SOURCE, 'components/ui') + '/'))
       .filter((file) => file !== path.posix.join(SOURCE, 'style.css'));
   const errors = [];
   for (const file of files) {
@@ -176,8 +191,10 @@ function designTokens() {
       const match = line.match(COLOR_LITERAL);
       if (match) {
         errors.push(
-            `${file}:${index + 1}: color literal ${JSON.stringify(match[1] ?? match[0].trim())}\n` +
-            '    Use: a token from src/style.css (bg-background, text-foreground, …)\n' +
+            `${file}:${index + 1}: color literal ${JSON.stringify(
+                match[1] ?? match[0].trim())}\n` +
+            '    Use: a token from src/style.css (bg-background, text-foreground, …)\n'
+            +
             `    Convention: ${CONVENTION} · rule: design-tokens`,
         );
       }
@@ -186,7 +203,8 @@ function designTokens() {
         if (named) {
           errors.push(
               `${file}:${index + 1}: color literal ${JSON.stringify(named)}\n` +
-              '    Use: a token from src/style.css (bg-background, text-foreground, …)\n' +
+              '    Use: a token from src/style.css (bg-background, text-foreground, …)\n'
+              +
               `    Convention: ${CONVENTION} · rule: design-tokens`,
           );
         }
@@ -243,7 +261,8 @@ function check() {
     for (const file of [...allowed].sort()) {
       if (!seen.has(file)) {
         errors.push(
-            `${path.relative(ROOT, BASELINE)}: ${rule} lists ${file}, but it no longer ` +
+            `${path.relative(ROOT,
+                BASELINE)}: ${rule} lists ${file}, but it no longer ` +
             'violates the rule\n' +
             '    Delete the entry: the baseline only shrinks.\n' +
             `    Convention: ${CONVENTION} · rule: ${rule}`,

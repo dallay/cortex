@@ -538,7 +538,8 @@ describe('run() event wiring', () => {
           addLabels: async ({labels}) => {
             added.push(...labels);
           },
-          removeLabel: async () => {},
+          removeLabel: async () => {
+          },
         },
       },
     };

@@ -112,12 +112,12 @@ pages did not show publication or update dates.
 
 The registration guide specifies these SIWC endpoints and scopes:
 
-| Item | Documented value |
-|---|---|
-| Authorization | `https://auth.openai.com/api/accounts/authorize` |
-| Token exchange and refresh | `https://auth.openai.com/api/accounts/oauth/token` |
-| Identity scopes | `openid profile email` |
-| Plan-use scopes | `offline_access resource.invoke chatgpt.tokens.use.direct` |
+| Item                       | Documented value                                           |
+|----------------------------|------------------------------------------------------------|
+| Authorization              | `https://auth.openai.com/api/accounts/authorize`           |
+| Token exchange and refresh | `https://auth.openai.com/api/accounts/oauth/token`         |
+| Identity scopes            | `openid profile email`                                     |
+| Plan-use scopes            | `offline_access resource.invoke chatgpt.tokens.use.direct` |
 
 ## Authentication boundaries
 
@@ -180,6 +180,7 @@ API-key / Chat Completions route:
   plaintext to the production `siwc_host_id` file beside the database.
 
 <!-- /coderabbit-ai-generated:v1 -->
+
 - **Model discovery & inference:** `GET https://api.openai.com/v1/models`
   filtered by `visibility == "list"` using `slug`, and `POST https://api.openai.com/v1/responses`
   with `store: false` and `stream: true`, turn pinning, usage accounting, local

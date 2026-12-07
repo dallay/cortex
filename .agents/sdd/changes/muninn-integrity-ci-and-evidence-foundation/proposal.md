@@ -18,31 +18,31 @@ To avoid an oversized P0 monolith, this SDD serves as the **coordinating foundat
 
 - **F-18:** Partition the 19 `#[ignore]` live Neo4j integration targets in `crates/muninn/neo4j/tests/` into isolated-fixture `just` recipes and CI jobs running under `MUNINN_REQUIRE_NEO4J=1` without cross-test database collisions.
 - **F-19 & F-20:** Replace manual parity closure claims with an automated, commit-bound evidence validator (`dev/muninn/`) that:
-  - Ensures `docs/muninn/specs/api-test-traceability.md` and `api-test-traceability.json` are generated from a single source of truth and stay identical.
-  - Rejects missing test file references (such as the non-existent `crates/muninn/bridge/tests/buffered.rs`), stale commit SHAs, unknown capability IDs, and skipped/ignored tests counted as `PASS`.
-  - Tracks all four release metrics simultaneously: `132/138` API ops, `88/92` independent capabilities, `27/27` critical criteria, and `178/178` selected TCK.
+    - Ensures `docs/muninn/specs/api-test-traceability.md` and `api-test-traceability.json` are generated from a single source of truth and stay identical.
+    - Rejects missing test file references (such as the non-existent `crates/muninn/bridge/tests/buffered.rs`), stale commit SHAs, unknown capability IDs, and skipped/ignored tests counted as `PASS`.
+    - Tracks all four release metrics simultaneously: `132/138` API ops, `88/92` independent capabilities, `27/27` critical criteria, and `178/178` selected TCK.
 
 ### Unit 1C — Transactional Ingestion (`F-01`)
 
 - **Single Neo4j Transaction (No Outbox):** Execute `append_message` and extracted entity/mention/relation writes inside a **single Neo4j transaction** (`neo4rs::Txn`) rather than introducing unnecessary transactional-outbox infrastructure when all mutations target the same store.
 - Run LLM/extractor `prepare()` *outside* the database transaction so DB lock duration stays minimal.
 - Explicitly specify and test edge cases:
-  1. Extraction write failure rolls back the message write completely (zero orphan messages).
-  2. Concurrent retries with the same `operation_key` and identical payload are idempotent.
-  3. Reusing an `operation_key` with a different payload or conversation scope fails closed with `MemoryError::invalid`.
-  4. Connection loss *after* server-side commit is safely resolved by client retry with the same `operation_key`.
+    1. Extraction write failure rolls back the message write completely (zero orphan messages).
+    2. Concurrent retries with the same `operation_key` and identical payload are idempotent.
+    3. Reusing an `operation_key` with a different payload or conversation scope fails closed with `MemoryError::invalid`.
+    4. Connection loss *after* server-side commit is safely resolved by client retry with the same `operation_key`.
 
 ### Unit 1D — Authorization & Owner Isolation Policy (`F-04`)
 
 - **Memory Classification Policy First:** Do **not** blindly impose `OwnerScope` onto every entity (which would break shared graph knowledge). Define and enforce an explicit scope-classification contract in `muninn-core`:
 
-| Memory Kind | Scope Classification | Access Rule |
-|-------------|----------------------|-------------|
-| Conversations & messages | **Private** | Strict `OwnerScope` isolation; zero cross-owner reads/writes/deletes. |
-| Personal preferences | **Private** | Strict `OwnerScope` isolation; cross-owner supersession rejected. |
-| Reasoning traces, steps & tool calls | **Private** | Strict `OwnerScope` isolation across read/write/search/list. |
-| Shared knowledge (entities/facts in workspace) | **Workspace** | Scoped to authorized workspace boundary; explicit opt-in sharing. |
-| Public reference entities | **Global** | Read-shared reference nodes; mutations restricted to authorized policy. |
+| Memory Kind                                           | Scope Classification            | Access Rule                                                                      |
+|-------------------------------------------------------|---------------------------------|----------------------------------------------------------------------------------|
+| Conversations & messages                              | **Private**                     | Strict `OwnerScope` isolation; zero cross-owner reads/writes/deletes.            |
+| Personal preferences                                  | **Private**                     | Strict `OwnerScope` isolation; cross-owner supersession rejected.                |
+| Reasoning traces, steps & tool calls                  | **Private**                     | Strict `OwnerScope` isolation across read/write/search/list.                     |
+| Shared knowledge (entities/facts in workspace)        | **Workspace**                   | Scoped to authorized workspace boundary; explicit opt-in sharing.                |
+| Public reference entities                             | **Global**                      | Read-shared reference nodes; mutations restricted to authorized policy.          |
 | Audit records (`ConsolidationRun`, `MemoryReadAudit`) | **Restricted / administrative** | Never exposed to ordinary user retrieval; restricted to operator/admin boundary. |
 
 - Audit all `ShortTermStore`, `LongTermStore`, `ReasoningStore`, `ConsolidationStore`, and `LocalOperator` entry points against this classification and add adversarial cross-tenant regression tests.
@@ -59,21 +59,21 @@ To avoid an oversized P0 monolith, this SDD serves as the **coordinating foundat
 
 ## Affected Areas
 
-| Area | Unit | Impact | Description |
-|------|------|--------|-------------|
-| `crates/muninn/c1-exporter/src/model_manifest.rs` | 1A | Modified | `#[cfg(all(test, unix))]` on Unix-only test helpers. |
-| `crates/muninn/neo4j/tests/consolidation.rs` & `.github/workflows/` | 1A | Modified | Windows fixture handling and OSV-Scanner fix. |
-| `dev/muninn/`, `docs/muninn/specs/`, `justfile` | 1B | Modified | Automated traceability/parity validator and isolated Neo4j test matrix. |
-| `crates/muninn/core/src/ports.rs`, `application/src/short_term.rs`, `neo4j/src/` | 1C | Modified | Single-transaction message + extraction commit boundary and retry semantics. |
-| `crates/muninn/core/src/ports.rs`, `application/src/`, `neo4j/src/` | 1D | Modified | Explicit memory scope classification and uniform authorization enforcement. |
+| Area                                                                             | Unit | Impact   | Description                                                                  |
+|----------------------------------------------------------------------------------|------|----------|------------------------------------------------------------------------------|
+| `crates/muninn/c1-exporter/src/model_manifest.rs`                                | 1A   | Modified | `#[cfg(all(test, unix))]` on Unix-only test helpers.                         |
+| `crates/muninn/neo4j/tests/consolidation.rs` & `.github/workflows/`              | 1A   | Modified | Windows fixture handling and OSV-Scanner fix.                                |
+| `dev/muninn/`, `docs/muninn/specs/`, `justfile`                                  | 1B   | Modified | Automated traceability/parity validator and isolated Neo4j test matrix.      |
+| `crates/muninn/core/src/ports.rs`, `application/src/short_term.rs`, `neo4j/src/` | 1C   | Modified | Single-transaction message + extraction commit boundary and retry semantics. |
+| `crates/muninn/core/src/ports.rs`, `application/src/`, `neo4j/src/`              | 1D   | Modified | Explicit memory scope classification and uniform authorization enforcement.  |
 
 ## Risks
 
-| Risk | Likelihood | Mitigation |
-|------|------------|------------|
-| Imposing `OwnerScope` blindly breaks shared entity graph traversal or TCK expectations. | High (if unclassified) | Unit 1D explicitly classifies Private vs Workspace vs Global vs Restricted before changing queries. |
-| Enabling 19 ignored Neo4j integration tests slows CI or causes fixture collisions. | Medium | Isolate each test target with dedicated ephemeral fixtures/namespaces and partition CI matrix jobs. |
-| Single-transaction ingestion increases lock contention under high concurrency. | Low | Keep external embedding/extraction calls outside `neo4rs::Txn`; keep only Cypher writes inside the transaction. |
+| Risk                                                                                    | Likelihood             | Mitigation                                                                                                      |
+|-----------------------------------------------------------------------------------------|------------------------|-----------------------------------------------------------------------------------------------------------------|
+| Imposing `OwnerScope` blindly breaks shared entity graph traversal or TCK expectations. | High (if unclassified) | Unit 1D explicitly classifies Private vs Workspace vs Global vs Restricted before changing queries.             |
+| Enabling 19 ignored Neo4j integration tests slows CI or causes fixture collisions.      | Medium                 | Isolate each test target with dedicated ephemeral fixtures/namespaces and partition CI matrix jobs.             |
+| Single-transaction ingestion increases lock contention under high concurrency.          | Low                    | Keep external embedding/extraction calls outside `neo4rs::Txn`; keep only Cypher writes inside the transaction. |
 
 ## Rollback Plan
 

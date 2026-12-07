@@ -9,23 +9,23 @@ Implement `adopt_existing_graph` (`BOLT-08-06`, Critical Acceptance Criterion #2
 ### In Scope
 
 - **Four-Stage Adoption Pipeline (`Validate → Plan → Apply → Verify`):**
-  1. **Validate:** Validate *every* label and `name_property` upfront against `^[A-Za-z_][A-Za-z0-9_]*$` (all-or-nothing, zero DB calls on invalid input) and enforce administrative/write authorization before touching the graph. (Strengthens upstream, which validates iteratively per label.)
-  2. **Plan:** Inspect candidate nodes, already-adopted nodes, skipped null-name nodes, and **pre-flight conflicts** (duplicate `id` collisions with `entity_id` constraint, incompatible property types, multi-label overlap). In `dry_run = true` (default), return `AdoptionReport` with zero mutations.
-  3. **Apply:** Execute transactional, non-destructive adoption adding `:Entity` and populating missing Muninn keys (`id`, `name`, `canonical_name`, `type`, `name_key`, `surface_keys`, adoption provenance marker) via `coalesce(...)` while preserving all existing domain labels, properties, and relationships.
-  4. **Verify:** Confirm postconditions (adopted counts, constraint integrity, zero lost relationships/properties) and emit structured `AdoptionReport` (`by_label: Vec<AdoptionLabelReport>`, `dry_run: bool`, conflict diagnostics).
+    1. **Validate:** Validate *every* label and `name_property` upfront against `^[A-Za-z_][A-Za-z0-9_]*$` (all-or-nothing, zero DB calls on invalid input) and enforce administrative/write authorization before touching the graph. (Strengthens upstream, which validates iteratively per label.)
+    2. **Plan:** Inspect candidate nodes, already-adopted nodes, skipped null-name nodes, and **pre-flight conflicts** (duplicate `id` collisions with `entity_id` constraint, incompatible property types, multi-label overlap). In `dry_run = true` (default), return `AdoptionReport` with zero mutations.
+    3. **Apply:** Execute transactional, non-destructive adoption adding `:Entity` and populating missing Muninn keys (`id`, `name`, `canonical_name`, `type`, `name_key`, `surface_keys`, adoption provenance marker) via `coalesce(...)` while preserving all existing domain labels, properties, and relationships.
+    4. **Verify:** Confirm postconditions (adopted counts, constraint integrity, zero lost relationships/properties) and emit structured `AdoptionReport` (`by_label: Vec<AdoptionLabelReport>`, `dry_run: bool`, conflict diagnostics).
 - **Domain Models, Ports & Surface (`muninn-core`, `muninn-neo4j`, `muninn-application`, `muninn-bridge`):**
-  - Define `AdoptGraphOptions`, `AdoptionLabelReport`, `AdoptionReport`, identifier validator, and `SchemaAdoptionPort` in `muninn-core`.
-  - Implement in `SchemaManager::adopt_existing_graph` (`muninn-neo4j`), expose on `MemoryClient` (`muninn-application`), and wire into `muninn-bridge` for `GM-10`.
+    - Define `AdoptGraphOptions`, `AdoptionLabelReport`, `AdoptionReport`, identifier validator, and `SchemaAdoptionPort` in `muninn-core`.
+    - Implement in `SchemaManager::adopt_existing_graph` (`muninn-neo4j`), expose on `MemoryClient` (`muninn-application`), and wire into `muninn-bridge` for `GM-10`.
 - **Mandatory Acceptance Scenarios (Unit + Live Neo4j `MUNINN_REQUIRE_NEO4J=1`):**
-  - Cypher injection rejection (backticks, spaces, semicolons, empty strings, control chars) with zero DB queries.
-  - Pre-existing `id` conflicts against existing `:Entity` nodes or duplicate `id`s among candidates.
-  - Nodes carrying **multiple eligible labels** in the same adoption request (deterministic handling without double-counting or corrupting `type`).
-  - Incompatible property types (e.g., non-string `name_property` or conflicting `id` type).
-  - Property collisions (preserving pre-existing domain properties without silent overwrite).
-  - Concurrent modifications during adoption.
-  - Relationship preservation (all pre-existing inbound/outbound domain edges intact).
-  - Partial-failure recovery (transactional rollback leaving zero half-adopted nodes on error).
-  - Idempotent re-run (`migrated_count == 0`, all previously adopted nodes in `already_adopted_count`) and post-adoption readability via `LongTermMemory`.
+    - Cypher injection rejection (backticks, spaces, semicolons, empty strings, control chars) with zero DB queries.
+    - Pre-existing `id` conflicts against existing `:Entity` nodes or duplicate `id`s among candidates.
+    - Nodes carrying **multiple eligible labels** in the same adoption request (deterministic handling without double-counting or corrupting `type`).
+    - Incompatible property types (e.g., non-string `name_property` or conflicting `id` type).
+    - Property collisions (preserving pre-existing domain properties without silent overwrite).
+    - Concurrent modifications during adoption.
+    - Relationship preservation (all pre-existing inbound/outbound domain edges intact).
+    - Partial-failure recovery (transactional rollback leaving zero half-adopted nodes on error).
+    - Idempotent re-run (`migrated_count == 0`, all previously adopted nodes in `already_adopted_count`) and post-adoption readability via `LongTermMemory`.
 
 ### Out of Scope
 
@@ -42,21 +42,21 @@ Implement `adopt_existing_graph` (`BOLT-08-06`, Critical Acceptance Criterion #2
 
 ## Affected Areas
 
-| Area | Impact | Description |
-|------|--------|-------------|
-| `crates/muninn/core/src/model.rs` & `ports.rs` | Modified | `AdoptGraphOptions`, `AdoptionReport`, identifier validation, `SchemaAdoptionPort`. |
-| `crates/muninn/neo4j/src/schema.rs` & `queries/` | Modified | 4-stage `adopt_existing_graph` implementation and Cypher builders. |
-| `crates/muninn/application/src/client.rs` | Modified | Expose schema adoption on `MemoryClient` (write-authorized only). |
-| `crates/muninn/bridge/src/` | Modified | Wire `schema.adopt_existing_graph` for `GM-10` differential harness. |
-| `crates/muninn/neo4j/tests/graph_adoption.rs` | New | Live Neo4j acceptance tests covering all conflict, multi-label, concurrency, and recovery scenarios. |
+| Area                                             | Impact   | Description                                                                                          |
+|--------------------------------------------------|----------|------------------------------------------------------------------------------------------------------|
+| `crates/muninn/core/src/model.rs` & `ports.rs`   | Modified | `AdoptGraphOptions`, `AdoptionReport`, identifier validation, `SchemaAdoptionPort`.                  |
+| `crates/muninn/neo4j/src/schema.rs` & `queries/` | Modified | 4-stage `adopt_existing_graph` implementation and Cypher builders.                                   |
+| `crates/muninn/application/src/client.rs`        | Modified | Expose schema adoption on `MemoryClient` (write-authorized only).                                    |
+| `crates/muninn/bridge/src/`                      | Modified | Wire `schema.adopt_existing_graph` for `GM-10` differential harness.                                 |
+| `crates/muninn/neo4j/tests/graph_adoption.rs`    | New      | Live Neo4j acceptance tests covering all conflict, multi-label, concurrency, and recovery scenarios. |
 
 ## Risks
 
-| Risk | Likelihood | Mitigation |
-|------|------------|------------|
-| Cypher injection through label or property names. | High (if unvalidated) | Upfront ASCII identifier regex validation (`^[A-Za-z_][A-Za-z0-9_]*$`) before any query runs. |
-| Nodes with multiple eligible labels get inconsistent `type` or double-counted. | Medium | Specify deterministic label precedence and track already-adopted nodes within the transaction. |
-| Large graph adoption hits Neo4j transaction memory limits. | Medium | Document batching boundaries and fail cleanly with transactional rollback rather than partial corruption. |
+| Risk                                                                           | Likelihood            | Mitigation                                                                                                |
+|--------------------------------------------------------------------------------|-----------------------|-----------------------------------------------------------------------------------------------------------|
+| Cypher injection through label or property names.                              | High (if unvalidated) | Upfront ASCII identifier regex validation (`^[A-Za-z_][A-Za-z0-9_]*$`) before any query runs.             |
+| Nodes with multiple eligible labels get inconsistent `type` or double-counted. | Medium                | Specify deterministic label precedence and track already-adopted nodes within the transaction.            |
+| Large graph adoption hits Neo4j transaction memory limits.                     | Medium                | Document batching boundaries and fail cleanly with transactional rollback rather than partial corruption. |
 
 ## Rollback Plan
 

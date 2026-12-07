@@ -34,8 +34,18 @@ function storeOverride(url: string | null): void {
 	}
 }
 
-function detectOrigin(): string {
-	return globalThis.location?.origin ?? "http://127.0.0.1:3773";
+declare const __ROOK_DEV_API_TARGET__: string | undefined;
+
+export function detectOrigin(
+	locationOrigin: string | undefined = globalThis.location?.origin,
+	devApiTarget: string | undefined = typeof __ROOK_DEV_API_TARGET__ === "string"
+		? __ROOK_DEV_API_TARGET__
+		: undefined,
+): string {
+	if (devApiTarget) {
+		return devApiTarget.replace(/\/+$/, "");
+	}
+	return locationOrigin ?? "http://127.0.0.1:3773";
 }
 
 export function useBaseUrl() {

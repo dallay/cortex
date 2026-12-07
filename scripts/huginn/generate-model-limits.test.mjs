@@ -65,7 +65,8 @@ describe('buildSnapshot', () => {
       'example-model': {limit: {context: 32_000, output: 4_000}}
     }), GENERATED);
 
-    assert.deepEqual(snapshot.providers['chatgpt-siwc'], snapshot.providers.openai);
+    assert.deepEqual(snapshot.providers['chatgpt-siwc'],
+        snapshot.providers.openai);
   });
 
   it('reports the missing models.dev provider key', () => {

@@ -26,7 +26,7 @@ function isRecord(value) {
 
 function sortEntries(entries) {
   return entries.sort(([left], [right]) =>
-    left < right ? -1 : left > right ? 1 : 0);
+      left < right ? -1 : left > right ? 1 : 0);
 }
 
 export function buildSnapshot(api, generated) {
@@ -58,8 +58,8 @@ export function buildSnapshot(api, generated) {
       }
 
       const context = Number.isInteger(limits.input) && limits.input > 0
-        ? Math.min(limits.context, limits.input)
-        : limits.context;
+          ? Math.min(limits.context, limits.input)
+          : limits.context;
       if (context < 1024 || limits.output >= context) {
         continue;
       }
@@ -103,8 +103,8 @@ function main(args) {
     const options = parseArguments(args);
     const inputPath = resolve(options['--input']);
     const outputPath = options['--output']
-      ? resolve(options['--output'])
-      : DEFAULT_OUTPUT;
+        ? resolve(options['--output'])
+        : DEFAULT_OUTPUT;
     const api = JSON.parse(readFileSync(inputPath, 'utf8'));
     const snapshot = buildSnapshot(api, options['--generated']);
     mkdirSync(dirname(outputPath), {recursive: true});
@@ -112,7 +112,8 @@ function main(args) {
     const modelCount = Object.values(snapshot.providers)
         .reduce((count, models) => count + Object.keys(models).length, 0);
     const providerCount = Object.keys(snapshot.providers).length;
-    console.log(`wrote ${modelCount} models for ${providerCount} providers to ${outputPath}`);
+    console.log(
+        `wrote ${modelCount} models for ${providerCount} providers to ${outputPath}`);
     return 0;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

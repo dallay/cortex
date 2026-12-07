@@ -88,8 +88,7 @@ Four concepts stay distinct:
 
 Refines ADR-0007 and ADR-0008 without changing their decisions. #807 (#446 S0-B)
 implements and validates the decision through captured provider requests,
-adversarial fixtures, denied-effect tests and the agent-loop conformance suite
-(`context_authority_boundary`).
+adversarial fixtures, denied-effect tests and the agent-loop conformance suite (`context_authority_boundary`).
 
 Not decided here, and left to later #446 slices: the exact message role per
 provider, instruction precedence and nested or global discovery (S5), provenance

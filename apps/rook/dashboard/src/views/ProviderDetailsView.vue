@@ -19,7 +19,9 @@ import {computed, onMounted, ref, watch} from "vue";
 import {useI18n} from "vue-i18n";
 import {useRoute, useRouter} from "vue-router";
 import AddProviderDialog from "@/components/AddProviderDialog.vue";
-import CodexAccountsDialog from "@/components/CodexAccountsDialog.vue";
+import CodexAccountsSection, {
+  type CodexAccountsSummary,
+} from "@/components/CodexAccountsSection.vue";
 import ConnectionListItem from "@/components/ConnectionListItem.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
@@ -189,15 +191,20 @@ function openEditDialog(id: string) {
   editDialogOpen.value = true;
 }
 
+const isCodex = computed(() => providerKindParam.value === "openai-codex");
+const codexSection = ref<InstanceType<typeof CodexAccountsSection> | null>(null);
+const codexSummary = ref<CodexAccountsSummary>({
+  accountCount: 0,
+  canStart: false,
+  busy: false,
+  pending: false,
+});
+
 function closeProviderDialog() {
   addDialogOpen.value = false;
   editDialogOpen.value = false;
   editingId.value = null;
   void fetch();
-}
-
-function onCodexLinked() {
-  void router.push({name: "Providers"});
 }
 
 </script>
@@ -251,71 +258,86 @@ function onCodexLinked() {
           <span>{{ providerName }}</span>
         </h1>
         <p class="text-muted-foreground mt-1">
-          {{ t('providers.details.subtitle', {providerName}) }}
+          {{
+            isCodex && codexSummary.accountCount > 0
+              ? t('providers.codex.accountsSummary', codexSummary.accountCount)
+              : t('providers.details.subtitle', {providerName})
+          }}
         </p>
       </div>
-      <Button :data-testid="'add-connection'" @click="openAddDialog">
+      <Button
+        v-if="isCodex"
+        :data-testid="'add-connection'"
+        :disabled="!codexSummary.canStart || codexSummary.busy"
+        @click="codexSection?.start()"
+      >
+        <Plus class="h-4 w-4 mr-1"/>
+        {{ t('providers.codex.start') }}
+      </Button>
+      <Button v-else :data-testid="'add-connection'" @click="openAddDialog">
         <Plus class="h-4 w-4 mr-1"/>
         {{ t('providers.details.addConnection') }}
       </Button>
     </div>
 
-    <ErrorBanner v-if="error" :message="error" @retry="fetch"/>
+    <CodexAccountsSection
+      v-if="isCodex"
+      ref="codexSection"
+      @summary-change="codexSummary = $event"
+    />
 
-    <LoadingState v-if="loading && connections.length === 0"/>
+    <template v-else>
+      <ErrorBanner v-if="error" :message="error" @retry="fetch"/>
 
-    <div v-else-if="connections.length > 0" class="space-y-3">
-      <ConnectionListItem
-        v-for="conn in connections"
-        :key="conn.id"
-        :busy="isBusy(conn.id)"
-        :connection="conn"
-        :models="modelsByConnection.get(conn.id)"
-        :testing="isTesting(conn.id)"
-        @delete="handleDelete"
-        @edit="openEditDialog"
-        @refresh="handleOAuthRefresh"
-        @test="handleTest"
-        @toggle="handleToggle"
+      <LoadingState v-if="loading && connections.length === 0"/>
+
+      <div v-else-if="connections.length > 0" class="space-y-3">
+        <ConnectionListItem
+          v-for="conn in connections"
+          :key="conn.id"
+          :busy="isBusy(conn.id)"
+          :connection="conn"
+          :models="modelsByConnection.get(conn.id)"
+          :testing="isTesting(conn.id)"
+          @delete="handleDelete"
+          @edit="openEditDialog"
+          @refresh="handleOAuthRefresh"
+          @test="handleTest"
+          @toggle="handleToggle"
+        />
+      </div>
+
+      <EmptyState
+        v-else
+        :data-testid="'provider-empty-state'"
+        :title="t('providers.details.noConnections', { providerName })"
+      >
+        <template #actions>
+          <Button @click="openAddDialog">
+            <Plus class="h-4 w-4 mr-1"/>
+            {{ t('providers.details.addConnection') }}
+          </Button>
+        </template>
+      </EmptyState>
+
+      <AddProviderDialog
+        v-model:open="addDialogOpen"
+        :provider-kind="providerKindParam ?? undefined"
+        mode="create"
+        @deleted="closeProviderDialog"
+        @saved="closeProviderDialog"
       />
-    </div>
 
-    <EmptyState
-      v-else
-      :data-testid="'provider-empty-state'"
-      :title="t('providers.details.noConnections', { providerName })"
-    >
-      <template #actions>
-        <Button @click="openAddDialog">
-          <Plus class="h-4 w-4 mr-1"/>
-          {{ t('providers.details.addConnection') }}
-        </Button>
-      </template>
-    </EmptyState>
-
-    <CodexAccountsDialog
-      v-if="providerKindParam === 'openai-codex'"
-      v-model:open="addDialogOpen"
-      @linked="onCodexLinked"
-    />
-    <AddProviderDialog
-      v-else
-      v-model:open="addDialogOpen"
-      :provider-kind="providerKindParam ?? undefined"
-      mode="create"
-      @deleted="closeProviderDialog"
-      @saved="closeProviderDialog"
-    />
-
-    <AddProviderDialog
-      :connection-id="editingId ?? undefined"
-      :open="editDialogOpen"
-      :provider-kind="providerKindParam ?? undefined"
-      mode="edit"
-      @deleted="closeProviderDialog"
-      @saved="closeProviderDialog"
-      @update:open="editDialogOpen = $event"
-    />
+      <AddProviderDialog
+        :connection-id="editingId ?? undefined"
+        :open="editDialogOpen"
+        :provider-kind="providerKindParam ?? undefined"
+        mode="edit"
+        @deleted="closeProviderDialog"
+        @saved="closeProviderDialog"
+        @update:open="editDialogOpen = $event"
+      />
+    </template>
   </div>
   <LoadingState v-else-if="descriptorsLoading"/>
   <ErrorBanner

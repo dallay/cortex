@@ -289,7 +289,9 @@ These endpoints require a Management session. `POST` and `DELETE` also require
 CSRF double-submit validation. They do not expose provider credentials.
 
 - `GET /api/codex/accounts` returns `enabled`, `accounts` (each with a local
-  `id`), and `attempt` (`null`, or `id` and `status`). Attempt statuses are
+  `id` and optional non-secret display metadata extracted from OAuth tokens:
+  `email`, `name`, `planType`, `accountId`, `linkedAt`, and `expiresAt`), and
+  `attempt` (`null`, or `id` and `status`). Attempt statuses are
   `pending`, `linked`, `cancelled`, `expired`, and `failed`.
 - `POST /api/codex/login` returns `id` and the OpenAI `authUrl`. It returns
   `409` when an attempt is pending or the account limit has been reached. It

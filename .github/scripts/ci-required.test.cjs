@@ -72,11 +72,12 @@ describe('required coverage checks', () => {
   });
 
   it('accepts coverage jobs as skipped for documentation-only changes', () => {
-    const result = evaluateRequiredChecks(input({docs: 'true', docs_only: 'true'}, {
-      ...successResults,
-      coverage: 'skipped',
-      'test-frontend': 'skipped'
-    }));
+    const result = evaluateRequiredChecks(
+        input({docs: 'true', docs_only: 'true'}, {
+          ...successResults,
+          coverage: 'skipped',
+          'test-frontend': 'skipped'
+        }));
     assert.equal(result.ok, true);
   });
 

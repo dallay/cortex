@@ -8,7 +8,6 @@
       "clap",
       "dirs",
       "futures",
-      "rand",
       "serde",
       "serde_json",
       "tokio",

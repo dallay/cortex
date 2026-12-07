@@ -55,6 +55,8 @@ export type CategoryKind =
 export interface CatalogEntry {
 	/** Stable identifier (matches backend `ProviderKind`). */
 	readonly kind: ProviderKind;
+	/** Whether this provider appears in the dashboard. Defaults to enabled. */
+	readonly enabled?: boolean;
 	/** i18n key for the display name (e.g. `'providers.kind.openai.name'`). */
 	readonly displayNameKey: string;
 	/** Grouping for the catalog view. */

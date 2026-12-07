@@ -3,7 +3,15 @@
 const {describe, it} = require('node:test');
 const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
-const {existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} = require(
+const {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} = require(
     'node:fs');
 const {join} = require('node:path');
 const {tmpdir} = require('node:os');
@@ -108,11 +116,17 @@ function runScript({base, head, git, cargo, outputKind = 'valid'} = {}) {
     const runner = join(dir, 'runner');
     const commands = join(runner, '_runner_file_commands');
     mkdirSync(commands, {recursive: true});
-    const output = join(outputKind === 'outside' ? dir : commands, 'set_output_fixture');
-    const destination = outputKind === 'link' ? join(dir, 'link-target') : output;
+    const output = join(outputKind === 'outside' ? dir : commands,
+        'set_output_fixture');
+    const destination = outputKind === 'link' ? join(dir, 'link-target')
+        : output;
     const summary = join(commands, 'step_summary_fixture');
-    if (outputKind !== 'missing') writeFileSync(destination, '');
-    if (outputKind === 'link') symlinkSync(destination, output);
+    if (outputKind !== 'missing') {
+      writeFileSync(destination, '');
+    }
+    if (outputKind === 'link') {
+      symlinkSync(destination, output);
+    }
     writeFileSync(summary, '');
     if (git !== undefined) {
       writeFileSync(join(bin, 'git'),
@@ -136,9 +150,14 @@ function runScript({base, head, git, cargo, outputKind = 'valid'} = {}) {
             HEAD: head ?? '',
           },
         });
-    if (outputKind === 'valid') assert.equal(result.status, 0, result.stderr);
-    return {output: (outputKind === 'missing' && !existsSync(destination) ? null : readFileSync(destination, 'utf8')), stdout: result.stdout,
-      stderr: result.stderr, status: result.status};
+    if (outputKind === 'valid') {
+      assert.equal(result.status, 0, result.stderr);
+    }
+    return {
+      output: (outputKind === 'missing' && !existsSync(destination) ? null
+          : readFileSync(destination, 'utf8')), stdout: result.stdout,
+      stderr: result.stderr, status: result.status
+    };
   } finally {
     rmSync(dir, {recursive: true, force: true});
   }
@@ -201,10 +220,13 @@ describe('Bazel advisory workflow contract', () => {
         ]) {
           const step = steps.find((candidate) => candidate.startsWith(prefix));
           assert.ok(step, prefix);
-          assert.match(step, /if: steps\.affected\.outputs\.mode != 'docs-only'/);
+          assert.match(step,
+              /if: steps\.affected\.outputs\.mode != 'docs-only'/);
         }
-        for (const step of steps.filter((candidate) => candidate.includes('uses: actions/cache/save'))) {
-          assert.match(step, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+        for (const step of steps.filter(
+            (candidate) => candidate.includes('uses: actions/cache/save'))) {
+          assert.match(step,
+              /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
         }
         assert.match(workflow, /schedule:\n\s+- cron:/);
         assert.match(workflow,
@@ -214,27 +236,33 @@ describe('Bazel advisory workflow contract', () => {
         assert.doesNotMatch(workflow, /continue-on-error:\s*true/);
         assert.match(workflow, /name: Bazel \(non-blocking\)/);
         assert.match(workflow, /name: Bazel test \(Linux, advisory\)/);
-        const lockCheck = workflow.indexOf('bash dev/bazel/sync_lockfiles.sh --check');
+        const lockCheck = workflow.indexOf(
+            'bash dev/bazel/sync_lockfiles.sh --check');
         assert.ok(lockCheck >= 0);
-        assert.ok(lockCheck < workflow.indexOf('python3 dev/bazel/check_inventory.py'));
+        assert.ok(lockCheck < workflow.indexOf(
+            'python3 dev/bazel/check_inventory.py'));
         // A stale lockfile is reported instead of failing the job on a pull
         // request, and only a push to main stays strict.
         assert.match(workflow, /echo "stale=true" >> "\$GITHUB_OUTPUT"/);
         assert.match(workflow, /echo "repairable=true" >> "\$GITHUB_OUTPUT"/);
-        assert.match(workflow, /if \[\[ "\$GITHUB_EVENT_NAME" == "push" \]\]; then/);
+        assert.match(workflow,
+            /if \[\[ "\$GITHUB_EVENT_NAME" == "push" \]\]; then/);
         assert.match(workflow, /Bazel lockfiles are stale on main/);
-        assert.match(workflow, /if: steps\.lockfiles\.outputs\.repairable == 'true'/);
+        assert.match(workflow,
+            /if: steps\.lockfiles\.outputs\.repairable == 'true'/);
         assert.doesNotMatch(workflow,
             /if: failure\(\) && github\.event_name == 'pull_request' && steps\.lockfiles\.outputs\.repairable == 'true'/);
         assert.match(workflow, /permissions:\s+contents: read/);
-        assert.doesNotMatch(workflow, /pull_request_target|git push|contents: write/);
+        assert.doesNotMatch(workflow,
+            /pull_request_target|git push|contents: write/);
         assert.match(workflow,
             /python3 dev\/bazel\/generate_build_files\.py --check/);
         assert.match(workflow, /python3 dev\/bazel\/check_inventory\.py/);
         assert.match(workflow,
             /python3 -m unittest dev\.bazel\.test_check_inventory dev\.bazel\.test_generate_build_files/);
         assert.match(workflow, /bazel test \/\/\.\.\. --lockfile_mode=update/);
-        assert.doesNotMatch(workflow, /bazel test \/\/\.\.\. --lockfile_mode=error/);
+        assert.doesNotMatch(workflow,
+            /bazel test \/\/\.\.\. --lockfile_mode=error/);
         assert.doesNotMatch(workflow, /paths-ignore:/);
       });
 });
@@ -304,18 +332,23 @@ describe('affected crate resolver', () => {
         {pkg: leaf.id, dep_kinds: [{kind: null}]});
     fixture.resolve.nodes.find((node) => node.id === isolated.id).deps.push(
         {pkg: external.id, dep_kinds: [{kind: null}]});
-    assert.ok(resolve(['crates/leaf/src/lib.rs'], fixture).packages.includes('isolated'));
+    assert.ok(resolve(['crates/leaf/src/lib.rs'], fixture).packages.includes(
+        'isolated'));
   });
 
-  it('falls back when a workspace member resolves outside the repository', () => {
-    const fixture = structuredClone(metadata);
-    fixture.packages.find((pkg) => pkg.name === 'isolated').manifest_path = '/external/Cargo.toml';
-    assert.equal(resolve(['crates/leaf/src/lib.rs'], fixture).mode, 'workspace');
-  });
+  it('falls back when a workspace member resolves outside the repository',
+      () => {
+        const fixture = structuredClone(metadata);
+        fixture.packages.find((pkg) => pkg.name
+            === 'isolated').manifest_path = '/external/Cargo.toml';
+        assert.equal(resolve(['crates/leaf/src/lib.rs'], fixture).mode,
+            'workspace');
+      });
 
   it('falls back for global paths, unmapped files, and ambiguous paths', () => {
     for (const file of
-        ['Cargo.lock', 'Cargo.Bazel.lock', 'rust-toolchain.toml', '.github/workflows/ci.yml',
+        ['Cargo.lock', 'Cargo.Bazel.lock', 'rust-toolchain.toml',
+          '.github/workflows/ci.yml',
           '.cargo/config.toml', 'Cargo.toml', '.bazelrc', 'MODULE.bazel',
           'MODULE.bazel.lock', 'BUILD.bazel', 'crates/leaf/BUILD.bazel',
           'dev/bazel/defs.bzl', '.github/scripts/ci-workflow.test.cjs',
@@ -384,14 +417,16 @@ describe('affected crate executable contract', () => {
   it('writes workspace fallback for an initial push with an invalid base',
       () => {
         const result = runScript({head: validHead});
-        assert.equal(result.output, 'mode=workspace\npackages=["workspace"]\nunclassified_paths=true\n');
+        assert.equal(result.output,
+            'mode=workspace\npackages=["workspace"]\nunclassified_paths=true\n');
         assert.match(result.stdout, /\*\*Mode:\*\* workspace/);
       });
 
   it('writes workspace fallback for workflow_dispatch with an invalid head',
       () => {
         const result = runScript({base: validBase});
-        assert.equal(result.output, 'mode=workspace\npackages=["workspace"]\nunclassified_paths=true\n');
+        assert.equal(result.output,
+            'mode=workspace\npackages=["workspace"]\nunclassified_paths=true\n');
       });
 
   it('classifies a synthetic package diff using the real BASE and HEAD environment contract',
@@ -403,7 +438,8 @@ describe('affected crate executable contract', () => {
           cargo: `printf '%s' '${JSON.stringify(
               metadata)}' | sed "s|/repo|$PWD|g"`,
         });
-        assert.equal(result.output, 'mode=packages\npackages=["isolated"]\nunclassified_paths=false\n');
+        assert.equal(result.output,
+            'mode=packages\npackages=["isolated"]\nunclassified_paths=false\n');
         assert.match(result.stdout, /\*\*Mode:\*\* packages/);
         assert.match(result.stdout, /\*\*Plan:\*\* isolated/);
       });
@@ -411,7 +447,8 @@ describe('affected crate executable contract', () => {
   it('never classifies a git diff failure as docs-only', () => {
     const result = runScript(
         {base: validBase, head: validHead, git: 'echo failed >&2; exit 1'});
-    assert.equal(result.output, 'mode=workspace\npackages=["workspace"]\nunclassified_paths=true\n');
+    assert.equal(result.output,
+        'mode=workspace\npackages=["workspace"]\nunclassified_paths=true\n');
     assert.doesNotMatch(result.stdout, /\*\*Mode:\*\* docs-only/);
   });
 
@@ -422,7 +459,8 @@ describe('affected crate executable contract', () => {
       git: 'printf "M\\0crates/leaf/src/lib.rs\\0"',
       cargo: 'echo metadata failed >&2; exit 1',
     });
-    assert.equal(result.output, 'mode=workspace\npackages=["workspace"]\nunclassified_paths=false\n');
+    assert.equal(result.output,
+        'mode=workspace\npackages=["workspace"]\nunclassified_paths=false\n');
     assert.doesNotMatch(result.stdout, /\*\*Mode:\*\* docs-only/);
   });
 
@@ -432,18 +470,20 @@ describe('affected crate executable contract', () => {
       head: validHead,
       git: 'printf "M\\0docs/README.md\\0"',
     });
-    assert.equal(result.output, 'mode=docs-only\npackages=[]\nunclassified_paths=false\n');
+    assert.equal(result.output,
+        'mode=docs-only\npackages=[]\nunclassified_paths=false\n');
     assert.match(result.stdout, /\*\*Mode:\*\* docs-only/);
   });
 
-  it('falls back when a routed change is mixed with an unclassified path', () => {
-    const result = runScript({
-      base: validBase, head: validHead,
-      git: 'printf "M\\0crates/leaf/src/lib.rs\\0M\\0unknown.file\\0"',
-      cargo: 'exit 1',
-    });
-    assert.match(result.output, /unclassified_paths=true/);
-  });
+  it('falls back when a routed change is mixed with an unclassified path',
+      () => {
+        const result = runScript({
+          base: validBase, head: validHead,
+          git: 'printf "M\\0crates/leaf/src/lib.rs\\0M\\0unknown.file\\0"',
+          cargo: 'exit 1',
+        });
+        assert.match(result.output, /unclassified_paths=true/);
+      });
 
   it('does not emit docs-only for non-documentation or malformed diff output',
       () => {
@@ -453,7 +493,8 @@ describe('affected crate executable contract', () => {
         ]) {
           const result = runScript(
               {base: validBase, head: validHead, git, cargo: 'exit 1'});
-          assert.match(result.output, /^mode=workspace\npackages=\["workspace"\]/);
+          assert.match(result.output,
+              /^mode=workspace\npackages=\["workspace"\]/);
           assert.doesNotMatch(result.stdout, /\*\*Mode:\*\* docs-only/);
         }
       });

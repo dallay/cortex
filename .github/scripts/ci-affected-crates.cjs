@@ -138,7 +138,8 @@ function resolveAffected(changedPaths, rawMetadata, repoRoot = '.') {
       relativeRoot: path.posix.relative(root, pkg.root),
     }));
     if (roots.some((pkg) => pkg.relativeRoot === '..' ||
-        pkg.relativeRoot.startsWith('../') || path.posix.isAbsolute(pkg.relativeRoot))) {
+        pkg.relativeRoot.startsWith('../') || path.posix.isAbsolute(
+            pkg.relativeRoot))) {
       throw new Error('workspace package manifest is outside repository root');
     }
     const direct = new Set();
@@ -167,7 +168,9 @@ function resolveAffected(changedPaths, rawMetadata, repoRoot = '.') {
         if (!metadata.resolved.has(dependency)) {
           throw new Error(`missing resolved dependency node for ${dependency}`);
         }
-        if (!consumers.has(dependency)) consumers.set(dependency, []);
+        if (!consumers.has(dependency)) {
+          consumers.set(dependency, []);
+        }
         consumers.get(dependency).push(dependent);
       }
     }
@@ -246,7 +249,9 @@ function changedPathsFromDiff(base, head, cwd) {
 
 function appendRunnerFile(variable, prefix, contents) {
   const raw = process.env[variable];
-  if (raw === undefined && process.env.GITHUB_ACTIONS !== 'true') return;
+  if (raw === undefined && process.env.GITHUB_ACTIONS !== 'true') {
+    return;
+  }
   const temp = process.env.RUNNER_TEMP;
   if (!temp || !path.isAbsolute(temp) || !raw || !path.isAbsolute(raw)
       || !new RegExp(`^${prefix}[-a-zA-Z0-9_]+$`).test(path.basename(raw))) {
@@ -263,13 +268,17 @@ function appendRunnerFile(variable, prefix, contents) {
         | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK;
     const fd = fs.openSync(path.join(commands, path.basename(raw)), flags);
     try {
-      if (!fs.fstatSync(fd).isFile()) throw new Error('expected a regular file');
+      if (!fs.fstatSync(fd).isFile()) {
+        throw new Error(
+            'expected a regular file');
+      }
       fs.writeFileSync(fd, contents);
     } finally {
       fs.closeSync(fd);
     }
   } catch (error) {
-    throw new Error(`${variable}: cannot append runner file (${error.code ?? error.message})`);
+    throw new Error(`${variable}: cannot append runner file (${error.code
+    ?? error.message})`);
   }
 }
 
@@ -281,11 +290,12 @@ function main() {
     const {BASE: base, HEAD: head} = process.env;
     const paths = changedPathsFromDiff(base, head, cwd);
     unclassified = paths.length === 0 || paths.some((file) =>
-      !routedPaths.some((pattern) => path.matchesGlob(file, pattern)));
+        !routedPaths.some((pattern) => path.matchesGlob(file, pattern)));
     plan = resolveAffected(paths, null, cwd);
     if (plan.mode !== 'docs-only') {
       const metadata = run('cargo',
-          ['metadata', '--locked', '--format-version', '1', '--all-features'], cwd);
+          ['metadata', '--locked', '--format-version', '1', '--all-features'],
+          cwd);
       plan = resolveAffected(paths, metadata, cwd);
     }
   } catch (error) {
@@ -298,7 +308,8 @@ function main() {
       /[\r\n]/g,
       ' ')}\n\nOnly the opt-in Nextest filter uses package selection. Other workspace checks keep their full scope.\n`;
   appendRunnerFile('GITHUB_OUTPUT', 'set_output_',
-      `mode=${plan.mode}\npackages=${JSON.stringify(plan.packages)}\nunclassified_paths=${unclassified}\n`);
+      `mode=${plan.mode}\npackages=${JSON.stringify(
+          plan.packages)}\nunclassified_paths=${unclassified}\n`);
   appendRunnerFile('GITHUB_STEP_SUMMARY', 'step_summary_', markdown);
   process.stdout.write(markdown);
 }

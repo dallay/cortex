@@ -402,9 +402,9 @@ Built-in tools registered by the Huginn runtime:
 | Tool           | Description                                                                                 | Module                 |
 |----------------|---------------------------------------------------------------------------------------------|------------------------|
 | `list_files`   | List workspace files                                                                        | `runtime/src/tools.rs` |
-| `find_files`   | Match sorted, workspace-relative paths with a bounded glob                                   | `runtime/src/tools.rs` |
+| `find_files`   | Match sorted, workspace-relative paths with a bounded glob                                  | `runtime/src/tools.rs` |
 | `read_file`    | Read a UTF-8 file                                                                           | `runtime/src/tools.rs` |
-| `search_files` | Search literal text by default; optional `regex` mode enables regular expressions | `runtime/src/tools.rs` |
+| `search_files` | Search literal text by default; optional `regex` mode enables regular expressions           | `runtime/src/tools.rs` |
 | `write_file`   | Create or replace a file; requires approval                                                 | `runtime/src/tools.rs` |
 | `edit_file`    | Apply a reviewed text replacement; requires approval                                        | `runtime/src/tools.rs` |
 | `shell`        | Run a POSIX shell command; requires approval and uses mandatory Seatbelt isolation on macOS | `runtime/src/tools.rs` |

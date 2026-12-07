@@ -527,19 +527,19 @@ pnpm typecheck && pnpm build && pnpm exec vitest run
 
 ## 📚 Documentation
 
-| Guide | Description |
-| --- | --- |
-| [Rook Application](apps/rook/README.md) | Rook binary overview and usage |
-| [Rook Architecture](docs/rook/architecture.md) | How Rook works internally |
-| [API Reference](docs/rook/api.md) | All HTTP endpoints |
-| [Configuration](docs/rook/configuration.md) | Complete config reference |
-| [Providers](docs/rook/providers.md) | Provider setup and quirks |
-| [Deployment](docs/rook/deployment.md) | Production deployment |
-| [Huginn Application](apps/huginn/README.md) | Local coding agent overview and quick start |
-| [Huginn Guide](docs/huginn/README.md) | Coding agent usage and configuration |
-| [Muninn Application](apps/muninn/README.md) | Persistent memory overview, CLI, and status |
-| [Muninn Documentation](docs/muninn/README.md) | Compatibility status and technical references |
-| [Dev Testing](dev/README.md) | Local testing with Docker |
+| Guide                                          | Description                                   |
+|------------------------------------------------|-----------------------------------------------|
+| [Rook Application](apps/rook/README.md)        | Rook binary overview and usage                |
+| [Rook Architecture](docs/rook/architecture.md) | How Rook works internally                     |
+| [API Reference](docs/rook/api.md)              | All HTTP endpoints                            |
+| [Configuration](docs/rook/configuration.md)    | Complete config reference                     |
+| [Providers](docs/rook/providers.md)            | Provider setup and quirks                     |
+| [Deployment](docs/rook/deployment.md)          | Production deployment                         |
+| [Huginn Application](apps/huginn/README.md)    | Local coding agent overview and quick start   |
+| [Huginn Guide](docs/huginn/README.md)          | Coding agent usage and configuration          |
+| [Muninn Application](apps/muninn/README.md)    | Persistent memory overview, CLI, and status   |
+| [Muninn Documentation](docs/muninn/README.md)  | Compatibility status and technical references |
+| [Dev Testing](dev/README.md)                   | Local testing with Docker                     |
 
 ---
 

@@ -44,14 +44,14 @@ trust, upgrade, and teardown problem that is larger than the current MVP.
 
 ## Compatibility and lifecycle analysis
 
-| Option                    | Compatibility surface                     | Lifecycle                                           | Isolation                                    | Current decision |
-|---------------------------|-------------------------------------------|-----------------------------------------------------|----------------------------------------------|------------------|
-| Static native composition | Rust/Cargo types; rebuild required        | Supervisor generation cleanup                       | Trusted process                              | Selected         |
-| Native dynamic loader     | ABI, symbol, platform and allocator rules | Hard unload and foreign tasks are difficult         | Usually trusted process                      | Deferred         |
-| WASM external tools       | Versioned WIT; JSON manifest and arguments | Supervisor-owned tool registration and revocation | No host imports; bounded Wasmtime execution  | Selected, experimental, opt-in |
-| WASM external tool hooks  | Versioned WIT; tool name and JSON arguments | `ToolHooks` registration and supervisor revocation | No host imports; bounded Wasmtime execution  | Selected, experimental, opt-in |
-| Other WASM capabilities   | Host ABI and serialized values            | Requires separate lifecycle and capability contract | Not selected                                 | Deferred         |
-| IPC/process               | Protocol and deployment compatibility     | Process restart and protocol cancellation           | OS/process boundary                          | Deferred         |
+| Option                    | Compatibility surface                       | Lifecycle                                           | Isolation                                   | Current decision               |
+|---------------------------|---------------------------------------------|-----------------------------------------------------|---------------------------------------------|--------------------------------|
+| Static native composition | Rust/Cargo types; rebuild required          | Supervisor generation cleanup                       | Trusted process                             | Selected                       |
+| Native dynamic loader     | ABI, symbol, platform and allocator rules   | Hard unload and foreign tasks are difficult         | Usually trusted process                     | Deferred                       |
+| WASM external tools       | Versioned WIT; JSON manifest and arguments  | Supervisor-owned tool registration and revocation   | No host imports; bounded Wasmtime execution | Selected, experimental, opt-in |
+| WASM external tool hooks  | Versioned WIT; tool name and JSON arguments | `ToolHooks` registration and supervisor revocation  | No host imports; bounded Wasmtime execution | Selected, experimental, opt-in |
+| Other WASM capabilities   | Host ABI and serialized values              | Requires separate lifecycle and capability contract | Not selected                                | Deferred                       |
+| IPC/process               | Protocol and deployment compatibility       | Process restart and protocol cancellation           | OS/process boundary                         | Deferred                       |
 
 Any broader loading decision must define discovery and installation trust,
 semver/major compatibility, capability negotiation, state migration, crash

@@ -6,6 +6,7 @@ node_modules
 apps/rook/dashboard/node_modules
 apps/rook/dashboard/coverage
 tmp
+target
 # Tool-owned scratch trees (review candidate views, staged snapshots) are copies
 # of the repository. A recursive query would load them as broken duplicate
 # packages, so the Git directory never belongs in the Bazel package tree.

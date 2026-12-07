@@ -2,7 +2,7 @@
 //
 // Boots the dependency injection container and starts the HTTP server.
 
-use rook::{config, di, server};
+use rook::{config, di, init, server};
 
 use anyhow::Context;
 use clap::Parser;
@@ -23,6 +23,15 @@ struct Cli {
 
 #[derive(clap::Subcommand)]
 enum Commands {
+    /// Initialize local Rook configuration and encryption secrets safely
+    Init {
+        /// Target directory (defaults to ~/.cortex/rook)
+        #[arg(short, long)]
+        dir: Option<PathBuf>,
+        /// Skip configuring local OpenAI Codex OAuth state directory and encryption secrets
+        #[arg(long)]
+        no_codex: bool,
+    },
     /// Admin setup and user management commands
     Admin {
         #[command(subcommand)]
@@ -72,6 +81,10 @@ async fn main() -> anyhow::Result<()> {
 
     let cli = Cli::parse();
 
+    if let Some(Commands::Init { dir, no_codex }) = cli.command {
+        return run_init_command(dir, !no_codex);
+    }
+
     // Extract the explicit config path (if any) so dotenv loads from the right directory
     let explicit_config_path: Option<PathBuf> = match &cli.command {
         Some(Commands::SeedAdmin { config }) => config.clone(),
@@ -82,6 +95,7 @@ async fn main() -> anyhow::Result<()> {
     load_dotenv(explicit_config_path.as_deref());
 
     match cli.command {
+        Some(Commands::Init { .. }) => unreachable!("handled before dotenv loading"),
         Some(Commands::Admin { command }) => return run_admin_command(command).await,
         Some(Commands::SeedAdmin { config }) => return seed_admin(config).await,
         Some(Commands::Db { command }) => return run_db_command(command).await,
@@ -89,6 +103,36 @@ async fn main() -> anyhow::Result<()> {
     }
 
     start_server().await
+}
+
+fn run_init_command(dir: Option<PathBuf>, with_codex: bool) -> anyhow::Result<()> {
+    let target_dir = dir.unwrap_or_else(init::default_rook_dir);
+    let outcome = init::run_init(&init::InitOptions {
+        dir: target_dir,
+        with_codex,
+    })?;
+
+    if outcome.config_created {
+        println!("Created config: {}", outcome.config_path.display());
+    } else {
+        println!(
+            "Existing config preserved: {}",
+            outcome.config_path.display()
+        );
+    }
+    if outcome.added_env_keys.is_empty() {
+        println!(
+            "Existing secrets preserved (all required keys present): {}",
+            outcome.env_path.display()
+        );
+    } else {
+        println!(
+            "Generated private secrets in {} (mode 0600): {}",
+            outcome.env_path.display(),
+            outcome.added_env_keys.join(", ")
+        );
+    }
+    Ok(())
 }
 
 async fn run_admin_command(command: AdminCommands) -> anyhow::Result<()> {
@@ -269,21 +313,31 @@ async fn run_db_command(cmd: DbCommands) -> anyhow::Result<()> {
 }
 
 fn load_config() -> anyhow::Result<config::RookConfig> {
-    let config_path =
-        std::env::var("ROOK_CONFIG").map_or_else(|_| config::default_config_path(), PathBuf::from);
-
-    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-    config::RookConfig::load(&config_path)
-        .with_context(|| format!("failed to load config from {}", config_path.display()))
+    match std::env::var("ROOK_CONFIG") {
+        Ok(path) => load_config_file(&PathBuf::from(path)),
+        Err(_) => load_default_config(&config::default_config_path()),
+    }
 }
 
 fn load_config_with_path(config_path: Option<PathBuf>) -> anyhow::Result<config::RookConfig> {
-    let config_path = config_path
-        .or_else(|| std::env::var("ROOK_CONFIG").map(PathBuf::from).ok())
-        .unwrap_or_else(config::default_config_path);
+    match config_path {
+        Some(path) => load_config_file(&path),
+        None => match std::env::var("ROOK_CONFIG") {
+            Ok(path) => load_config_file(&PathBuf::from(path)),
+            Err(_) => load_default_config(&config::default_config_path()),
+        },
+    }
+}
 
+fn load_config_file(config_path: &std::path::Path) -> anyhow::Result<config::RookConfig> {
     // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
-    config::RookConfig::load(&config_path)
+    config::RookConfig::load(config_path)
+        .with_context(|| format!("failed to load config from {}", config_path.display()))
+}
+
+fn load_default_config(config_path: &std::path::Path) -> anyhow::Result<config::RookConfig> {
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path
+    config::RookConfig::load_or_default(config_path)
         .with_context(|| format!("failed to load config from {}", config_path.display()))
 }
 
@@ -293,6 +347,44 @@ mod tests {
     use std::sync::Mutex;
 
     static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn missing_implicit_config_uses_builtin_defaults() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let config_path = directory.path().join("rook").join("config.toml");
+
+        let config = load_default_config(&config_path).expect("missing config uses defaults");
+
+        assert_eq!(config.server.host, "127.0.0.1");
+        assert_eq!(config.server.port, 3773);
+        assert!(matches!(
+            config.routing.strategy,
+            config::StrategyConfig::Priority
+        ));
+        assert!(config.cache.enabled);
+        assert_eq!(config.cache.ttl_secs, 300);
+    }
+
+    #[test]
+    fn missing_explicit_config_still_fails() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let config_path = directory.path().join("missing.toml");
+
+        let error = load_config_file(&config_path).expect_err("explicit missing config fails");
+
+        assert!(error.to_string().contains("failed to load config"));
+    }
+
+    #[test]
+    fn malformed_implicit_config_does_not_fall_back_to_defaults() {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let config_path = directory.path().join("config.toml");
+        std::fs::write(&config_path, "[server\nhost = ").expect("write malformed config");
+
+        let error = load_default_config(&config_path).expect_err("malformed config fails");
+
+        assert!(error.to_string().contains("failed to load config"));
+    }
 
     #[test]
     fn load_dotenv_reads_from_the_explicit_config_directory() {
@@ -335,5 +427,250 @@ mod tests {
 
         assert_eq!(std::env::var(&variable).as_deref(), Ok("loaded"));
         std::env::remove_var(&variable);
+    }
+
+    const FIRST_RUN_DIRECTORY_ENV: &str = "ROOK_TEST_FIRST_RUN_DIRECTORY";
+
+    #[test]
+    fn fresh_data_directory_completes_bootstrap_and_login() {
+        use std::process::Command;
+
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let executable = std::env::current_exe().expect("test executable path");
+        let output = Command::new(executable)
+            .arg("--exact")
+            .arg("tests::fresh_data_directory_child")
+            .arg("--ignored")
+            .arg("--nocapture")
+            .env(FIRST_RUN_DIRECTORY_ENV, directory.path())
+            .env_remove("ROOK_CONFIG")
+            .env_remove("ROOK_SETUP_TOKEN")
+            .env_remove("ROOK_ENV")
+            .env("ENCRYPTION_PASSPHRASE", "rook-first-run-test-passphrase")
+            .env("ENCRYPTION_SALT", "Z3G83UBdTUkfGGWr-QDnQg")
+            .current_dir(directory.path())
+            .output()
+            .expect("spawn isolated first-run test");
+
+        assert!(
+            output.status.success(),
+            "first-run child failed with {}\nstdout:\n{}\nstderr:\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("ROOK -- BOOTSTRAP MODE ACTIVE"),
+            "startup banner was not printed:\n{stderr}"
+        );
+        let token_line = stderr
+            .lines()
+            .find(|line| line.contains("Setup token:"))
+            .expect("startup banner includes the setup token");
+        let token = token_line
+            .split("Setup token:")
+            .nth(1)
+            .expect("setup token follows its label")
+            .trim();
+        assert!(
+            token.starts_with("rk-setup-"),
+            "unexpected setup token: {token}"
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "child process entry point; spawned by fresh_data_directory_completes_bootstrap_and_login"]
+    async fn fresh_data_directory_child() {
+        use axum::body::{to_bytes, Body};
+        use axum::http::{header::SET_COOKIE, Request, StatusCode};
+        use tower::ServiceExt;
+
+        let Ok(directory) = std::env::var(FIRST_RUN_DIRECTORY_ENV) else {
+            return;
+        };
+        let directory = PathBuf::from(directory);
+        let config_path = directory.join(".cortex/rook/config.toml");
+        let database_path = directory.join(".cortex/rook/rook.db");
+        assert!(!config_path.exists(), "config directory must start empty");
+
+        let mut config = load_default_config(&config_path).expect("built-in defaults load");
+        assert_eq!(config.server.host, "127.0.0.1");
+        assert_eq!(config.server.port, 3773);
+        config.database.db_path = database_path.to_string_lossy().into_owned();
+
+        di::run_startup_migrations(&config.database.db_path)
+            .expect("first-run migrations create the nested database directory");
+        assert!(database_path.is_file(), "migrations create the database");
+
+        let container = di::RookContainer::build(&config)
+            .await
+            .expect("container builds with the fresh database");
+        let setup_token = container
+            .usecases
+            .setup_token
+            .read()
+            .await
+            .clone()
+            .expect("fresh database creates a setup token");
+        announce_bootstrap_if_needed(&container)
+            .await
+            .expect("bootstrap banner is emitted");
+
+        let app = transport_axum::router(
+            container.usecases.clone(),
+            container.authz_config.clone(),
+            container.login_rate_limiter.clone(),
+            container.ip_rate_limiter.clone(),
+            container.api_key_rate_limiter.clone(),
+            container.csrf_guard.clone(),
+            container.rate_limit_store.clone(),
+        );
+
+        let status_response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/bootstrap/status")
+                    .body(Body::empty())
+                    .expect("valid bootstrap status request"),
+            )
+            .await
+            .expect("bootstrap status response");
+        assert_eq!(status_response.status(), StatusCode::OK);
+        let status_body = to_bytes(status_response.into_body(), usize::MAX)
+            .await
+            .expect("bootstrap status body");
+        let status: serde_json::Value =
+            serde_json::from_slice(&status_body).expect("bootstrap status JSON");
+        assert_eq!(status["is_initialized"], false);
+        assert!(status.get("setup_token").is_none());
+
+        let setup_csrf_response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/login")
+                    .body(Body::empty())
+                    .expect("valid setup CSRF request"),
+            )
+            .await
+            .expect("setup CSRF response");
+        assert_eq!(setup_csrf_response.status(), StatusCode::OK);
+        let setup_csrf_cookie = setup_csrf_response
+            .headers()
+            .get(SET_COOKIE)
+            .and_then(|cookie| cookie.to_str().ok())
+            .and_then(|cookie| cookie.split(';').next())
+            .expect("setup CSRF response sets a cookie")
+            .to_owned();
+        let setup_csrf_body = to_bytes(setup_csrf_response.into_body(), usize::MAX)
+            .await
+            .expect("setup CSRF body");
+        let setup_csrf: serde_json::Value =
+            serde_json::from_slice(&setup_csrf_body).expect("setup CSRF JSON");
+        let setup_csrf_token = setup_csrf["csrf_token"]
+            .as_str()
+            .expect("setup CSRF token is present");
+
+        let password = "AAAAaaaa1!aaaa";
+        let setup_response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/bootstrap/setup")
+                    .header("content-type", "application/json")
+                    .header("cookie", setup_csrf_cookie)
+                    .header("x-csrf-token", setup_csrf_token)
+                    .body(Body::from(
+                        serde_json::json!({
+                            "setup_token": setup_token,
+                            "password": password,
+                        })
+                        .to_string(),
+                    ))
+                    .expect("valid bootstrap setup request"),
+            )
+            .await
+            .expect("bootstrap setup response");
+        assert_eq!(setup_response.status(), StatusCode::OK);
+        let setup_body = to_bytes(setup_response.into_body(), usize::MAX)
+            .await
+            .expect("bootstrap setup body");
+        let setup: serde_json::Value =
+            serde_json::from_slice(&setup_body).expect("bootstrap setup JSON");
+        assert!(setup["api_key"].as_str().is_some_and(|key| !key.is_empty()));
+        assert!(container.usecases.setup_token.read().await.is_none());
+
+        let login_page = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/login")
+                    .body(Body::empty())
+                    .expect("valid login page request"),
+            )
+            .await
+            .expect("login page response");
+        assert_eq!(login_page.status(), StatusCode::OK);
+        let login_page_body = to_bytes(login_page.into_body(), usize::MAX)
+            .await
+            .expect("login page body");
+        let login_page: serde_json::Value =
+            serde_json::from_slice(&login_page_body).expect("login page JSON");
+        let csrf_token = login_page["csrf_token"]
+            .as_str()
+            .expect("login page provides CSRF token");
+
+        let login_response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/login")
+                    .header("content-type", "application/json")
+                    .header("cookie", format!("csrf_token={csrf_token}"))
+                    .header("x-csrf-token", csrf_token)
+                    .body(Body::from(
+                        serde_json::json!({
+                            "username": "admin",
+                            "password": password,
+                        })
+                        .to_string(),
+                    ))
+                    .expect("valid login request"),
+            )
+            .await
+            .expect("login response");
+        assert_eq!(login_response.status(), StatusCode::OK);
+        let auth_token = login_response
+            .headers()
+            .get_all(SET_COOKIE)
+            .iter()
+            .filter_map(|cookie| cookie.to_str().ok())
+            .find_map(|cookie| cookie.strip_prefix("auth_token="))
+            .and_then(|cookie| cookie.split(';').next())
+            .expect("successful login sets an auth_token cookie")
+            .to_owned();
+
+        let me_response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/me")
+                    .header("cookie", format!("auth_token={auth_token}"))
+                    .body(Body::empty())
+                    .expect("valid authenticated user request"),
+            )
+            .await
+            .expect("authenticated user response");
+        assert_eq!(me_response.status(), StatusCode::OK);
+
+        container.shutdown().await.expect("container shuts down");
+        assert!(
+            !config_path.exists(),
+            "first run does not write a config file"
+        );
     }
 }

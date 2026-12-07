@@ -331,7 +331,7 @@ function classify(input, rules) {
   // only during initial classification. Later events preserve existing valid
   // areas and never restore labels that a human removed.
   const inferredAreas = initial && split.validAreas.length === 0
-      && !(formArea.present && formArea.value)
+  && !(formArea.present && formArea.value)
       ? inferAreas(title, body, rules)
       : new Set();
 

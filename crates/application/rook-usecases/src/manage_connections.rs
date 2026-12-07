@@ -52,6 +52,7 @@ pub struct ManageConnections {
     registry_refresh: tokio::sync::Mutex<()>,
     admission_states: DashMap<ConnectionId, Weak<crate::provider_concurrency::AdmissionState>>,
     endpoint_policy: rook_core::EndpointPolicyConfig,
+    extra_providers: Option<Arc<dyn rook_core::ExtraProvidersPort>>,
 }
 
 /// Code-level test hook for OAuth HTTP endpoints.
@@ -140,11 +141,20 @@ impl ManageConnections {
             registry_refresh: tokio::sync::Mutex::new(()),
             admission_states: DashMap::new(),
             endpoint_policy: rook_core::EndpointPolicyConfig::default(),
+            extra_providers: None,
         }
     }
 
     pub fn with_endpoint_policy(mut self, policy: rook_core::EndpointPolicyConfig) -> Self {
         self.endpoint_policy = policy;
+        self
+    }
+
+    pub fn with_extra_providers(
+        mut self,
+        extra_providers: Arc<dyn rook_core::ExtraProvidersPort>,
+    ) -> Self {
+        self.extra_providers = Some(extra_providers);
         self
     }
 
@@ -1404,6 +1414,10 @@ impl ManageConnections {
                 errors = ?errors,
                 "some providers failed during registry refresh"
             );
+        }
+
+        if let Some(extra) = &self.extra_providers {
+            providers.extend(extra.list_providers().await);
         }
 
         self.registry.replace_all(providers).map_err(|e| {

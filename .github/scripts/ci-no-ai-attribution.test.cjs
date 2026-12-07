@@ -80,7 +80,8 @@ it('passes a human co-author whose name matches an AI tool', () => {
     'Co-authored-by: Jules Verne <jules@example.com>',
   ];
   for (const trailer of trailers) {
-    assert.deepEqual(aiAttribution(message(`fix: x\n\n${trailer}`)), [true], trailer);
+    assert.deepEqual(aiAttribution(message(`fix: x\n\n${trailer}`)), [true],
+        trailer);
   }
 });
 
@@ -109,27 +110,35 @@ it('passes prose that names an AI product', () => {
   assert.deepEqual(aiAttribution(parsed), [true]);
 });
 
-it('commitlint rejects an AI trailer through the repository config', {skip: !commitlintCli}, () => {
-  const root = path.resolve(__dirname, '../..');
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'commitlint-')), 'msg.txt');
-  fs.writeFileSync(file, 'feat: x\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n');
-  const result = spawnSync(
-      process.execPath,
-      [commitlintCli, '--config', path.join(root, 'commitlint.config.cjs'), '--edit', file],
-      {cwd: root, encoding: 'utf8'},
-  );
-  assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.match(result.stdout + result.stderr, /no-ai-attribution/);
-});
+it('commitlint rejects an AI trailer through the repository config',
+    {skip: !commitlintCli}, () => {
+      const root = path.resolve(__dirname, '../..');
+      const file = path.join(
+          fs.mkdtempSync(path.join(os.tmpdir(), 'commitlint-')), 'msg.txt');
+      fs.writeFileSync(file,
+          'feat: x\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n');
+      const result = spawnSync(
+          process.execPath,
+          [commitlintCli, '--config', path.join(root, 'commitlint.config.cjs'),
+            '--edit', file],
+          {cwd: root, encoding: 'utf8'},
+      );
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stdout + result.stderr, /no-ai-attribution/);
+    });
 
-it('commitlint accepts a clean commit through the repository config', {skip: !commitlintCli}, () => {
-  const root = path.resolve(__dirname, '../..');
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'commitlint-')), 'msg.txt');
-  fs.writeFileSync(file, 'feat: x\n\nCo-authored-by: Jane Doe <jane@example.com>\n');
-  const result = spawnSync(
-      process.execPath,
-      [commitlintCli, '--config', path.join(root, 'commitlint.config.cjs'), '--edit', file],
-      {cwd: root, encoding: 'utf8'},
-  );
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-});
+it('commitlint accepts a clean commit through the repository config',
+    {skip: !commitlintCli}, () => {
+      const root = path.resolve(__dirname, '../..');
+      const file = path.join(
+          fs.mkdtempSync(path.join(os.tmpdir(), 'commitlint-')), 'msg.txt');
+      fs.writeFileSync(file,
+          'feat: x\n\nCo-authored-by: Jane Doe <jane@example.com>\n');
+      const result = spawnSync(
+          process.execPath,
+          [commitlintCli, '--config', path.join(root, 'commitlint.config.cjs'),
+            '--edit', file],
+          {cwd: root, encoding: 'utf8'},
+      );
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { useBaseUrl } from "./useBaseUrl";
+import { detectOrigin, useBaseUrl } from "@/composables/useBaseUrl";
 
 describe("useBaseUrl", () => {
 	const originalLocalStorage = globalThis.localStorage;
@@ -65,5 +65,14 @@ describe("useBaseUrl", () => {
 		expect(isOverridden.value).toBe(false);
 		expect(baseUrl.value).toBe("http://example.com:4747");
 		expect(globalThis.localStorage.getItem("rook-api-base-url")).toBeNull();
+	});
+
+	it("prefers the Vite dev backend target over the dev server origin", () => {
+		expect(
+			detectOrigin("http://localhost:4747", "http://127.0.0.1:3773/"),
+		).toBe("http://127.0.0.1:3773");
+		expect(detectOrigin("https://rook.example.com", undefined)).toBe(
+			"https://rook.example.com",
+		);
 	});
 });

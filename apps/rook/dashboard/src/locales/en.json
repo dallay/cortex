@@ -134,7 +134,7 @@
 	"providers": {
 		"codex": {
 			"title": "Codex accounts",
-			"description": "Link ChatGPT accounts in your browser. Linked accounts do not serve model requests in Rook.",
+			"description": "Link ChatGPT accounts in your browser to route OpenAI Codex models and use them in combos.",
 			"disabled": "Codex account linking is not configured on this Rook server. An operator must add [server.codex_accounts] and restart Rook.",
 			"remoteBrowser": "Open the dashboard on the same host as the Rook server to link a ChatGPT account.",
 			"accounts": "Linked Codex accounts",
@@ -146,6 +146,17 @@
 			"start": "Link a ChatGPT account",
 			"continue": "Continue with ChatGPT (new tab)",
 			"error": "Rook could not load or change the Codex accounts. Check the current status and try again.",
+			"connected": "Connected",
+			"expired": "Token expired",
+			"copyId": "Copy account ID",
+			"copied": "Copied",
+			"workspaceId": "Account ID: {id}",
+			"linkedAt": "Linked {date}",
+			"expiresAt": "Expires {date}",
+			"searchPlaceholder": "Search accounts by email, name, plan, or ID...",
+			"noSearchResults": "No Codex accounts match your search.",
+			"accountsSummary": "1 linked account | {count} linked accounts",
+			"refresh": "Refresh",
 			"status": {
 				"pending": "Waiting for ChatGPT sign-in.",
 				"linked": "ChatGPT account linked.",

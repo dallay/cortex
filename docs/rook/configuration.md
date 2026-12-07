@@ -11,6 +11,13 @@ Rook looks for config in this order:
 inside it (`rook/`, `huginn/`). The path resolves from the operating system
 home directory, so it is the same on macOS, Linux and Windows.
 
+If `ROOK_CONFIG` is unset and the default config file does not exist, Rook uses
+built-in defaults in memory. It does not write a config file. The default
+database directory is created when Rook runs its first migration. A missing
+file selected through `ROOK_CONFIG`, or an invalid existing config file, remains
+an error; Rook does not silently replace an explicit or malformed config with
+defaults.
+
 ## Full Schema
 
 To declare model capabilities and review the tools and streaming migration,
@@ -675,23 +682,36 @@ login attempt is pending. A custom client ID must have this exact redirect URI
 registered. Rook uses the public Codex CLI client ID by default, so no separate
 OAuth app registration is required for the default.
 
-Run Rook as an unprivileged Unix user. Create a dedicated state directory owned
-by that user with permissions `0700`. Supply a dedicated random passphrase in
-`ROOK_CODEX_ENCRYPTION_PASSPHRASE` and a random 16-byte salt, encoded as
-unpadded base64url, in `ROOK_CODEX_ENCRYPTION_SALT`. Preserve both securely across
-restarts. Do not set either value in the dashboard.
+Run Rook as an unprivileged Unix user. On local Unix hosts with
+`server.host = "127.0.0.1"` and `[provider_crud] enabled = true`, Codex account
+linking is enabled automatically: Rook creates a private `codex-state` directory (`0700`) next to `database.db_path` and reuses the `ENCRYPTION_PASSPHRASE` /
+`ENCRYPTION_SALT` key manager unless dedicated
+`ROOK_CODEX_ENCRYPTION_PASSPHRASE` and `ROOK_CODEX_ENCRYPTION_SALT` variables
+are set. On non-loopback hosts (such as `0.0.0.0`) or when `provider_crud` is
+disabled, Codex account linking stays disabled automatically.
+
+For local installations, `rook init` creates `~/.cortex/rook` (`0700`), a
+default `config.toml` if absent, and a private `.env` (`0600`) with randomly
+generated values for any missing encryption keys without overwriting existing
+configuration or secrets. Pass `--no-codex` to write
+`[server.codex_accounts] enabled = false`.
+
+Use `[server.codex_accounts]` only when you want to override defaults or disable
+linking explicitly:
 
 ```toml
 [server]
 host = "127.0.0.1"
-port = 8080
+port = 3773
 
 [server.codex_accounts]
+enabled = true
 state_dir = "/absolute/path/to/rook-codex-state"
 ```
 
 Set `client_id` only to override the default with an OAuth client that has the
-exact loopback redirect URI above registered.
+exact loopback redirect URI above registered. Set `enabled = false` to disable
+Codex account linking on a local loopback host.
 
 Omit `[server.codex_accounts]` to disable linking. Rook requires a Unix host and
 `server.host = "127.0.0.1"`. During `POST /api/codex/login`, Rook binds

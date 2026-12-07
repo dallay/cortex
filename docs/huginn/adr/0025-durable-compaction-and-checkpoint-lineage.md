@@ -8,10 +8,8 @@
 ## Context
 
 S1 ([ADR-0023](0023-context-projection-and-checkpoint-model.md)) introduced
-`ContextReport`, session format v3 and active checkpoint lineage metadata
-(`checkpoint_id`, `parent_checkpoint_id`, `source_session_id`, `source_from`,
-`source_through`, `source_digest`). S2
-([ADR-0024](0024-model-capability-and-token-accounting.md)) replaced the global
+`ContextReport`, session format v3 and active checkpoint lineage metadata (`checkpoint_id`, `parent_checkpoint_id`, `source_session_id`, `source_from`,
+`source_through`, `source_digest`). S2 ([ADR-0024](0024-model-capability-and-token-accounting.md)) replaced the global
 context limit with per-model budgets, unified `TokenCounter` accounting and
 in-memory provider-usage anchoring.
 
@@ -50,8 +48,7 @@ sessions, model switches and historical branches:
   for persisted checkpoint bodies, lineage and metadata. In v4, `sessions.data`
   persists only `active_checkpoint_id: Option<String>` and does not duplicate the
   checkpoint body.
-- **Atomic persistence.** Creating a checkpoint and updating the session record
-  (`active_checkpoint_id`, events, metadata) execute in a single SQLite
+- **Atomic persistence.** Creating a checkpoint and updating the session record (`active_checkpoint_id`, events, metadata) execute in a single SQLite
   transaction (`BEGIN IMMEDIATE ... COMMIT`) before mutating in-memory session
   state.
 - **Compatibility.** Readers continue to accept v1, v2 and v3 records (hydrating
@@ -93,13 +90,13 @@ sessions, model switches and historical branches:
 
 - Introduce a versioned structured compaction template (`template_version = 1`)
   requiring explicit sections:
-  1. Goal & User Constraints
-  2. Decisions & Rationale
-  3. Workspace State & Files
-  4. Tool & Verification Outcomes
-  5. Open Issues & Next Steps
-  6. Non-Authorization Notice (explicit reminder that no past approval grants
-     future permission)
+    1. Goal & User Constraints
+    2. Decisions & Rationale
+    3. Workspace State & Files
+    4. Tool & Verification Outcomes
+    5. Open Issues & Next Steps
+    6. Non-Authorization Notice (explicit reminder that no past approval grants
+       future permission)
 - **Authority boundary.** The non-authorization notice is defense in depth only;
   enforcement remains strictly governed by ADR-0007 and ADR-0022 (checkpoints
   travel as framed lower-authority contextual data and never create or replay
@@ -154,8 +151,7 @@ sessions, model switches and historical branches:
   history to exceed `summary_budget`, bounded chunking (D4) absorbs the
   transition.
 - **Additive `Event::Compacted`.** Extend `Event::Compacted` only with optional,
-  `#[serde(default, skip_serializing_if = "Option::is_none")]` fields
-  (`checkpoint_id`, `trigger`: `auto` | `overflow` | `manual`) so historical
+  `#[serde(default, skip_serializing_if = "Option::is_none")]` fields (`checkpoint_id`, `trigger`: `auto` | `overflow` | `manual`) so historical
   events remain readable and `--json` consumers are not broken.
 - **No new interactive checkpoint CLI.** Dedicated checkpoint browsing/restoration
   commands remain out of scope for S3; observability is exposed through
@@ -206,9 +202,9 @@ sessions, model switches and historical branches:
   and [#835](https://github.com/dallay/cortex/issues/835) (live-model quality
   corpus for `format_compliance` and compaction quality).
 - Recommended incremental delivery order:
-  1. Deterministic pruning (D2) and `ContextReport` / anchor integration.
-  2. Checkpoint domain types and SQLite v4 append-only migration (D1).
-  3. Structured template v1, validation and bounded chunking (D3, D4).
-  4. Historical branch continuity with digest verification and additive
-     `Event::Compacted` (D5, D6).
-  5. Conformance suite expansion (`crates/huginn/conformance`).
+    1. Deterministic pruning (D2) and `ContextReport` / anchor integration.
+    2. Checkpoint domain types and SQLite v4 append-only migration (D1).
+    3. Structured template v1, validation and bounded chunking (D3, D4).
+    4. Historical branch continuity with digest verification and additive
+       `Event::Compacted` (D5, D6).
+    5. Conformance suite expansion (`crates/huginn/conformance`).

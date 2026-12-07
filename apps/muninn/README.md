@@ -63,15 +63,15 @@ cargo run --release -p muninn -- schema
 
 ## Command-Line Interface
 
-| Command | Purpose |
-| --- | --- |
-| `doctor` | Check the environment and graph connection. |
-| `schema` | Create or verify graph constraints and indexes. |
-| `stats` | Show graph statistics and memory metrics. |
-| `ontology list` / `ontology show` | Inspect built-in ontology definitions. |
-| `ontology validate <path>` | Validate an ontology document. |
-| `mcp --owner-scope <scope>` | Serve MCP tools over stdio by default. |
-| `bridge` | Serve the agent-memory TCK HTTP bridge for compatibility testing. |
+| Command                           | Purpose                                                           |
+|-----------------------------------|-------------------------------------------------------------------|
+| `doctor`                          | Check the environment and graph connection.                       |
+| `schema`                          | Create or verify graph constraints and indexes.                   |
+| `stats`                           | Show graph statistics and memory metrics.                         |
+| `ontology list` / `ontology show` | Inspect built-in ontology definitions.                            |
+| `ontology validate <path>`        | Validate an ontology document.                                    |
+| `mcp --owner-scope <scope>`       | Serve MCP tools over stdio by default.                            |
+| `bridge`                          | Serve the agent-memory TCK HTTP bridge for compatibility testing. |
 
 The MCP `owner-scope` selects a data scope; it is **not authentication**. The MCP HTTP transport binds to loopback by default. Do not expose it on a network without an appropriate access-control boundary.
 
