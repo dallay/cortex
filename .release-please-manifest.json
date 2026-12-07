@@ -1,5 +1,5 @@
 {
   "apps/rook": "0.0.1",
   "apps/huginn": "0.0.1",
-  "apps/muninn": "0.0.1"
+  "apps/muninn": "0.1.0"
 }
