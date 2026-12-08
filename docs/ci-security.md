@@ -83,7 +83,7 @@ Each scanner operates with a distinct cadence, targeted scope, rule enforcement 
   - **Pull Requests:** Triggered on PRs to `main` and `develop`.
   - **Merge Groups:** Triggered during merge queue validation (`scan-merge-group`).
   - **Scheduled & Push:** Weekly on Tuesday at 03:17 UTC (`cron: "17 3 * * 2"`), and on direct pushes to `main` and `develop`.
-- **Scope:** Monorepo-wide recursive lockfile inspection (`Cargo.lock`, `apps/rook/dashboard/pnpm-lock.yaml`).
+- **Scope:** Monorepo-wide recursive lockfile inspection (`Cargo.lock`, `pnpm-lock.yaml`).
 - **Rules & Engine:** `google/osv-scanner-action@v2.7.1` backed by Google's Open Source Vulnerabilities (OSV) database. Policy configured in `osv-scanner.toml`. Suppressions in `[[IgnoredVulns]]` require explicit `reason` and strict expiration date `effectiveUntil` (e.g. temporary unmaintained warnings pending cooldowns).
 - **Enforcement & Blocking:** **Independent PR and merge queue check**.
   - In PRs and merge groups, compares baseline vulnerabilities (`old-results.json` vs `new-results.json`) and fails the comparison when it finds new vulnerabilities. `scan-pr` requires the comparison to succeed. Its failure blocks merges only if repository protection settings require the check. It is separate from `CI / Required`.
@@ -111,7 +111,7 @@ Each scanner operates with a distinct cadence, targeted scope, rule enforcement 
 #### Cargo Publish-Age Cooldown & Renovate Bot
 - **Configuration:** `.cargo/config.toml` (`global-min-publish-age = "14 days"`), `renovate.json` (top-level `minimumReleaseAge: "14 days"`), and `pnpm-workspace.yaml` (`minimumReleaseAge: 4320` minutes).
 - **Cadence:** Continuous on local cargo resolution and weekly Renovate schedule (`* 0-6 * * 1`).
-- **Scope:** Monorepo Rust dependencies (`Cargo.lock`) and Node.js packages (`apps/rook/dashboard/pnpm-lock.yaml`).
+- **Scope:** Monorepo Rust dependencies (`Cargo.lock`) and Node.js packages (`pnpm-lock.yaml`).
 - **Rules & Engine:** Cargo uses a 14-day publish age cooldown. Renovate defaults to 14 days, with a seven-day minimum for eligible `lefthook` updates. pnpm uses a three-day minimum release age.
 - **Enforcement & Blocking:** Cargo and pnpm apply their configured ages during dependency resolution. The `cooldown-alignment` invariant in `check-repo-invariants.py` compares only the global Cargo value with Renovate’s top-level value. It does not check package overrides or enforce a 14-day age for every npm version adopted. Renovate manages automated dependency updates with `osvVulnerabilityAlerts: true`.
 

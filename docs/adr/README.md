@@ -4,12 +4,13 @@ ADRs document significant architecture decisions for the Cortex project.
 
 ## General ADRs
 
-> Huginn-specific ADRs live in [docs/huginn/adr/](huginn/adr/README.md).
+> Huginn-specific ADRs live in [docs/huginn/adr/](../huginn/adr/README.md).
 
 There are currently no pending general ADRs. Product- and architecture-specific
 ADRs for each component live in their respective directories:
 
-- [Huginn ADRs](huginn/adr/) — Decisions about the coding agent
+- [Huginn ADRs](../huginn/adr/README.md) — Decisions about the coding agent
+- [Muninn ADRs](../muninn/adr/README.md) — Decisions about the persistent memory system
 - [ADR-0015: Separation of product releases and Cargo publishing](../huginn/adr/0015-separate-product-releases-from-cargo-publishing.md) — Distribution policy
 
 ## ADR format
@@ -42,4 +43,4 @@ The decision made and its justification.
 - Neutral
 ```
 
-See [template.md](template.md) for the complete template.
+See [template.md](../huginn/adr/template.md) for the complete template.

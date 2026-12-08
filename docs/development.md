@@ -51,12 +51,12 @@ make help
 
 The dashboard requires a running Rook backend for API-backed flows. The Rook and dashboard commands run as separate processes. The product runbooks describe local configuration, manual checks, and focused commands.
 
-## Desarrollo conjunto de Rook
+## Joint Rook development
 
-Ejecuta `just rook` o `make rook` desde la raíz para iniciar el backend y el dashboard juntos.
-Cargo Watch reinicia Rook al cambiar código Rust y Vite aplica HMR al dashboard.
-El comando usa los puertos `3773` y `4747`; deben estar libres. Pulsa Ctrl-C para
-detener ambos procesos.
+Run `just rook` or `make rook` from the repository root to start the backend and dashboard together.
+Cargo Watch restarts Rook on Rust code changes and Vite applies HMR to the dashboard.
+The command uses ports `3773` and `4747`; they must be available. Press Ctrl-C to
+stop both processes.
 
 ## Choose the right test
 

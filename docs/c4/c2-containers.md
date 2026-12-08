@@ -45,10 +45,10 @@ graph TD
     end
 
     subgraph Providers["Provider Implementations"]
-        openai_p[providers-openai]
+        core_p[providers-core]
+        openai_p[providers-openai / groq]
         anthropic_p[providers-anthropic]
         ollama_p[providers-ollama]
-        groq_p[providers-groq]
         gemini_p[providers-gemini]
     end
 
