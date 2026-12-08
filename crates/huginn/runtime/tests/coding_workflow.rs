@@ -1294,7 +1294,15 @@ async fn git_review_handles_new_deleted_clean_and_packed_files() {
         "{missing}"
     );
 
-    git_fixture_command(&root, &["init", "--quiet", "--object-format=sha1"]);
+    git_fixture_command(
+        &root,
+        &[
+            "init",
+            "--quiet",
+            "--object-format=sha1",
+            "--initial-branch=team/review",
+        ],
+    );
     let untracked = review_git_path(tool.as_ref(), &ctx, path).await.unwrap();
     assert!(untracked.contains("Staged (HEAD to index): absent"));
     assert!(untracked.contains("Unstaged (index to working tree): added"));
@@ -1316,6 +1324,8 @@ async fn git_review_handles_new_deleted_clean_and_packed_files() {
             "baseline",
         ],
     );
+    let loose = review_git_path(tool.as_ref(), &ctx, path).await.unwrap();
+    assert!(loose.contains("Staged (HEAD to index): clean"));
     git_fixture_command(&root, &["gc", "--prune=now"]);
     let clean = review_git_path(tool.as_ref(), &ctx, path).await.unwrap();
     assert!(clean.contains("Staged (HEAD to index): clean"));

@@ -852,44 +852,48 @@ impl Tool for NativeTool {
                 call.arguments.clone(),
             ));
         }
+        if matches!(self.kind, Kind::GitReview) {
+            let relative = git_review::validated_path(argument(&call.arguments, "path")?)?;
+            if let Some(guards) = &self.guards {
+                guards
+                    .check_relative_path(&relative)
+                    .map_err(|e| AgentError::Tool(e.into()))?;
+            }
+            let (root, directory) = open_workspace_directory(&ctx.workspace)?;
+            let identity = workspace_identity(&directory);
+            let resolved = root.join(&relative);
+            return Ok(PreparedAction::new(
+                None,
+                json!({"relative": relative, "resolved": resolved}),
+            )
+            .with_resource(WorkspaceCapability {
+                root,
+                directory,
+                identity,
+            }));
+        }
         let path = call.arguments["path"].as_str().unwrap_or(".");
-        if matches!(
-            self.kind,
-            Kind::Read | Kind::Write | Kind::Edit | Kind::GitReview
-        ) {
+        if matches!(self.kind, Kind::Read | Kind::Write | Kind::Edit) {
             argument(&call.arguments, "path")?;
         }
         let (workspace_root, workspace_directory) = open_workspace_directory(&ctx.workspace)?;
         let identity = workspace_identity(&workspace_directory);
-        let requested = Path::new(path);
-        let relative = if matches!(self.kind, Kind::GitReview) {
-            git_review::validate_path(path)?;
-            if let Some(guards) = &self.guards {
-                guards
-                    .check_relative_path(requested)
-                    .map_err(|e| AgentError::Tool(e.into()))?;
-            }
-            requested.to_path_buf()
-        } else {
-            if let Some(guards) = &self.guards {
-                guards
-                    .check_path(&workspace_root, requested)
-                    .map_err(|e| AgentError::Tool(e.into()))?;
-            }
-            resolve_workspace_path(
-                &workspace_root,
-                &workspace_directory,
-                requested,
-                matches!(self.kind, Kind::Write),
-            )?
-        };
+        if let Some(guards) = &self.guards {
+            guards
+                .check_path(&workspace_root, Path::new(path))
+                .map_err(|e| AgentError::Tool(e.into()))?;
+        }
+        let relative = resolve_workspace_path(
+            &workspace_root,
+            &workspace_directory,
+            Path::new(path),
+            matches!(self.kind, Kind::Write),
+        )?;
         let resolved = workspace_root.join(&relative);
-        if !matches!(self.kind, Kind::GitReview) {
-            if let Some(guards) = &self.guards {
-                guards
-                    .check_path(&workspace_root, &resolved)
-                    .map_err(|e| AgentError::Tool(e.into()))?;
-            }
+        if let Some(guards) = &self.guards {
+            guards
+                .check_path(&workspace_root, &resolved)
+                .map_err(|e| AgentError::Tool(e.into()))?;
         }
         let mut payload = call.arguments.clone();
         payload["resolved"] = json!(resolved);

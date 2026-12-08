@@ -2,11 +2,13 @@
 //! the original repository, its configuration, or its working tree.
 use super::{open_file_nofollow, read_workspace_file, MAX_FILE_BYTES, MAX_OUTPUT_BYTES};
 use cap_fs_ext::DirExt;
-use cap_std::fs::Dir;
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, OpenOptions},
+};
 use huginn_core::{AgentError, CancellationToken, Result};
 use std::{
     ffi::OsStr,
-    fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
     process::Stdio,
@@ -19,7 +21,7 @@ const SNAPSHOT_BYTES: u64 = 128 * 1024 * 1024;
 const SNAPSHOT_ENTRIES: usize = 20_000;
 const MAX_PATH_BYTES: usize = 1024;
 
-pub(super) fn validate_path(path: &str) -> Result<()> {
+pub(super) fn validated_path(path: &str) -> Result<PathBuf> {
     if path.len() > MAX_PATH_BYTES
         || path
             .chars()
@@ -32,12 +34,13 @@ pub(super) fn validate_path(path: &str) -> Result<()> {
     {
         return Err(tool_error("expected a repository-relative Git file path"));
     }
-    if huginn_guards::sensitive(Path::new(path)) {
+    let relative: PathBuf = path.split('/').collect();
+    if huginn_guards::sensitive(&relative) {
         return Err(tool_error(
             "Git review path is blocked by workspace guardrails",
         ));
     }
-    Ok(())
+    Ok(relative)
 }
 
 pub(super) async fn execute(
@@ -50,7 +53,7 @@ pub(super) async fn execute(
         .to_str()
         .ok_or_else(|| tool_error("Git review path must be UTF-8"))?
         .to_owned();
-    validate_path(&path)?;
+    let relative = validated_path(&path)?;
 
     let token = cancellation.child_token();
     let _stop_worker = token.clone().drop_guard();
@@ -146,10 +149,11 @@ impl Snapshot {
             }
         }
         let directory = tempfile::tempdir()?;
-        let target = directory.path().join(".git");
-        fs::create_dir(&target)?;
-        fs::create_dir(target.join("objects"))?;
-        fs::create_dir(target.join("refs"))?;
+        let scratch = Dir::open_ambient_dir(directory.path(), ambient_authority())?;
+        scratch.create_dir(".git")?;
+        let target = scratch.open_dir_nofollow(".git")?;
+        target.create_dir("objects")?;
+        target.create_dir_all("refs/heads")?;
 
         let mut budget = CopyBudget {
             bytes: SNAPSHOT_BYTES,
@@ -159,26 +163,31 @@ impl Snapshot {
         budget.copy_if_present(&source, OsStr::new("index"), &target, SNAPSHOT_BYTES)?;
         budget.copy_if_present(&source, OsStr::new("HEAD"), &target, 4096)?;
         budget.copy_if_present(&source, OsStr::new("packed-refs"), &target, MAX_FILE_BYTES)?;
-        let head = fs::read_to_string(target.join("HEAD"))?;
+        let head = target.read_to_string("HEAD")?;
         let value = head.trim_end_matches(['\n', '\r']);
         let has_head = if let Some(reference) = value.strip_prefix("ref: ") {
             let branch = reference
                 .strip_prefix("refs/heads/")
                 .ok_or_else(|| tool_error("unsupported Git HEAD reference"))?;
-            validate_path(branch)?;
-            let loose = match super::open_workspace_parent(&source, Path::new(reference)) {
+            let branch = validated_path(branch)?;
+            let loose = match super::open_directory_relative(&source, Path::new("refs/heads"))
+                .and_then(|heads| super::open_workspace_parent(&heads, &branch))
+            {
                 Ok((parent, name)) => {
-                    let destination = target.join(reference);
-                    let destination_parent = destination
-                        .parent()
-                        .ok_or_else(|| tool_error("invalid Git HEAD reference"))?;
-                    fs::create_dir_all(destination_parent)?;
-                    budget.copy_if_present(&parent, &name, destination_parent, 4096)?
+                    let target_heads =
+                        super::open_directory_relative(&target, Path::new("refs/heads"))?;
+                    if let Some(branch_parent) =
+                        branch.parent().filter(|path| !path.as_os_str().is_empty())
+                    {
+                        target_heads.create_dir_all(branch_parent)?;
+                    }
+                    let (destination, _) = super::open_workspace_parent(&target_heads, &branch)?;
+                    budget.copy_if_present(&parent, &name, &destination, 4096)?
                 }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => false,
                 Err(error) => return Err(error.into()),
             };
-            let packed = match fs::read_to_string(target.join("packed-refs")) {
+            let packed = match target.read_to_string("packed-refs") {
                 Ok(text) => text.lines().any(|line| {
                     line.split_once(' ')
                         .is_some_and(|(_, name)| name == reference)
@@ -192,7 +201,7 @@ impl Snapshot {
         } else {
             return Err(tool_error("Git review requires a SHA-1 repository"));
         };
-        let objects = target.join("objects");
+        let objects = target.open_dir_nofollow("objects")?;
         for entry in source_objects.entries()? {
             budget.entry()?;
             let name = entry?.file_name();
@@ -296,7 +305,7 @@ impl CopyBudget {
         &mut self,
         parent: &Dir,
         name: &OsStr,
-        target: &Path,
+        target: &Dir,
         limit: u64,
     ) -> Result<bool> {
         self.entry()?;
@@ -312,7 +321,9 @@ impl CopyBudget {
                 "Git metadata is not a regular file or exceeds the snapshot byte limit",
             ));
         }
-        let mut output = fs::File::create_new(target.join(name))?;
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        let mut output = target.open_with(name, &options)?;
         let mut buffer = [0; 32_768];
         loop {
             if self.cancellation.is_cancelled() {
@@ -335,12 +346,12 @@ impl CopyBudget {
         &mut self,
         parent: &Dir,
         name: &str,
-        target: &Path,
+        target: &Dir,
         accept: impl Fn(&str) -> bool,
     ) -> Result<()> {
         let directory = parent.open_dir_nofollow(name)?;
-        let target = target.join(name);
-        fs::create_dir(&target)?;
+        target.create_dir(name)?;
+        let target = target.open_dir_nofollow(name)?;
         for entry in directory.entries()? {
             self.entry()?;
             let name = entry?.file_name();
