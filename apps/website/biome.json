@@ -1,0 +1,25 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
+	"files": {
+		"includes": [
+			"**",
+			"!**/.astro",
+			"!**/dist",
+			"!**/playwright-report",
+			"!**/test-results",
+			"!**/playwright-performance-report"
+		]
+	},
+	"formatter": {
+		"indentStyle": "tab"
+	},
+	"html": {
+		"experimentalFullSupportEnabled": true
+	},
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "recommended"
+		}
+	}
+}

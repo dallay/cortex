@@ -22,6 +22,8 @@ The AI Infrastructure Stack for Production
 
 </div>
 
+See [the Astro website](apps/website/README.md) to preview the Cortex field guide locally.
+
 ## Additional Quality Metrics
 
 [![SonarCloud Coverage](https://sonarcloud.io/api/project_badges/measure?project=dallay_cortex&metric=coverage)](https://sonarcloud.io/summary/new_code?id=dallay_cortex) [![SonarCloud Duplicated Lines](https://sonarcloud.io/api/project_badges/measure?project=dallay_cortex&metric=duplicated_lines_density)](https://sonarcloud.io/summary/new_code?id=dallay_cortex) [![SonarCloud Lines of Code](https://sonarcloud.io/api/project_badges/measure?project=dallay_cortex&metric=ncloc)](https://sonarcloud.io/summary/new_code?id=dallay_cortex) [![SonarCloud Reliability Rating](https://sonarcloud.io/api/project_badges/measure?project=dallay_cortex&metric=reliability_rating)](https://sonarcloud.io/summary/new_code?id=dallay_cortex) [![SonarCloud Security Rating](https://sonarcloud.io/api/project_badges/measure?project=dallay_cortex&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=dallay_cortex)

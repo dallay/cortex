@@ -1,0 +1,25 @@
+{
+	"name": "@dallay/cortex-website",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"dev": "astro dev",
+		"build": "astro build",
+		"preview": "astro preview",
+		"lint": "biome ci --error-on-warnings .",
+		"check": "astro check",
+		"test": "node --test tests/*.test.mjs",
+		"test:a11y": "playwright test --project=Desktop --project=\"Mobile viewport\"",
+		"test:performance": "playwright test --project=\"Mobile performance\" --workers=1"
+	},
+	"dependencies": {
+		"astro": "7.4.14"
+	},
+	"devDependencies": {
+		"@astrojs/check": "0.9.12",
+		"@axe-core/playwright": "4.14.1",
+		"@biomejs/biome": "2.6.8",
+		"@playwright/test": "1.65.1",
+		"typescript": "6.0.3"
+	}
+}

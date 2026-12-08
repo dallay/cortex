@@ -6,16 +6,15 @@ receiving a report is not a promise to maintain every build or version.
 
 ## Supported Versions
 
-**Current pre-GA position (verified 23 November 2026):** No public GitHub
-Releases and no release tags are published for Rook or Huginn. The
-[Release Please manifest](.release-please-manifest.json) tracks `0.0.1` for
-each product; a manifest version is not evidence of a released, supported
-distribution.
+**Current pre-GA position:** Rook and Huginn do not have a supported release.
+The [Release Please manifest](.release-please-manifest.json) tracks a version
+for each product; a manifest version is not evidence of a released,
+supported distribution.
 
-| Product | Public release status       | Security maintenance commitment                                                   |
-|---------|-----------------------------|-----------------------------------------------------------------------------------|
-| Rook    | No published GitHub Release | No supported released version; reports about current development code are welcome |
-| Huginn  | No published GitHub Release | No supported released version; reports about current development code are welcome |
+| Product | Release phase              | Security maintenance commitment                                                   |
+|---------|----------------------------|-----------------------------------------------------------------------------------|
+| Rook    | Pre-GA                     | No supported released version; reports about current development code are welcome |
+| Huginn  | Pre-GA                     | No supported released version; reports about current development code are welcome |
 | Muninn  | Pre-GA pilot distribution | No supported released version; reports about the pilot are welcome |
 
 Cortex is an ecosystem and repository, **not** a separately versioned product.

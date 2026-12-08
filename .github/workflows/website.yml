@@ -1,0 +1,110 @@
+name: Cortex website
+
+on:
+  pull_request:
+    paths:
+      - 'apps/website/**'
+      - 'docs/assets/brand/**'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/website.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/website/**'
+      - 'docs/assets/brand/**'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/website.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cortex-website-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Frontend quality checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: read
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Read GitHub Pages configuration
+        id: pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Set Astro build URLs
+        env:
+          PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          PAGES_ORIGIN: ${{ steps.pages.outputs.origin }}
+          PAGES_CONFIGURED: ${{ steps.pages.outcome == 'success' }}
+        run: |
+          if [ "$PAGES_CONFIGURED" = true ]; then
+            printf 'CORTEX_SITE_BASE=%s\nCORTEX_SITE_URL=%s\n' "$PAGES_BASE_PATH" "$PAGES_ORIGIN" >> "$GITHUB_ENV"
+          else
+            echo 'CORTEX_SITE_BASE=/cortex' >> "$GITHUB_ENV"
+          fi
+      - run: pnpm --filter @dallay/cortex-website... install --frozen-lockfile
+      - name: Biome
+        run: pnpm --filter @dallay/cortex-website lint
+      - name: Markdown
+        run: pnpm exec markdownlint-cli2 README.md apps/website/README.md
+      - name: Astro type check
+        run: pnpm --filter @dallay/cortex-website check
+      - name: Static build and smoke tests
+        run: |
+          pnpm --filter @dallay/cortex-website build
+          pnpm --filter @dallay/cortex-website test
+      - name: Install Chromium
+        run: pnpm --filter @dallay/cortex-website exec playwright install --with-deps chromium
+      - name: Playwright and axe accessibility
+        run: pnpm --filter @dallay/cortex-website test:a11y
+      - name: Playwright mobile performance budgets
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-performance-report
+        run: pnpm --filter @dallay/cortex-website test:performance
+      - name: Save audit reports
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cortex-website-audits
+          path: |
+            apps/website/playwright-report/
+            apps/website/playwright-performance-report/
+          if-no-files-found: ignore
+      - name: Upload the verified Pages artifact
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: apps/website/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

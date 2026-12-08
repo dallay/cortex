@@ -405,6 +405,7 @@ Built-in tools registered by the Huginn runtime:
 | `find_files`   | Match sorted, workspace-relative paths with a bounded glob                                  | `runtime/src/tools.rs` |
 | `read_file`    | Read a UTF-8 file                                                                           | `runtime/src/tools.rs` |
 | `search_files` | Search literal text by default; optional `regex` mode enables regular expressions           | `runtime/src/tools.rs` |
+| `git_review`   | Review staged and unstaged changes to one repository-relative UTF-8 file                    | `runtime/src/git_review.rs` |
 | `write_file`   | Create or replace a file; requires approval                                                 | `runtime/src/tools.rs` |
 | `edit_file`    | Apply a reviewed text replacement; requires approval                                        | `runtime/src/tools.rs` |
 | `shell`        | Run a POSIX shell command; requires approval and uses mandatory Seatbelt isolation on macOS | `runtime/src/tools.rs` |
@@ -413,6 +414,14 @@ Built-in tools registered by the Huginn runtime:
 workspace-contained starting path. It returns at most 100 results and inherits
 the workspace walker's directory exclusions, symlink rejection, cancellation,
 and 20,000-entry cap. It does not interpret `.gitignore` files.
+
+Use `git_review` after an approved edit to see separate HEAD-to-index and
+index-to-working-tree comparisons. The tool compares file contents directly and
+does not run Git filters, diff drivers, or hooks. It uses system Git
+(`/usr/bin/git`) with a private metadata snapshot and leaves the repository
+untouched. It supports SHA-1 checkouts with a local `.git` directory at the
+workspace root. Oversized diffs are labeled as omitted, and the snapshot is
+limited to 128 MiB and 20,000 metadata entry operations.
 
 ## MCP Integration
 
