@@ -31,7 +31,7 @@ To _build_ a project that uses this crate, your development machine will need to
 
 ## Change History
 
-See [CHANGELOG.md](CHANGELOG.md).
+See [CHANGELOG.md](https://github.com/brotskydotcom/dbus-secret-service/blob/main/CHANGELOG.md).
 
 ## License
 
