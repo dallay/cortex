@@ -31,7 +31,7 @@ To _build_ a project that uses this crate, your development machine will need to
 
 ## Change History
 
-See [CHANGELOG.md](https://github.com/brotskydotcom/dbus-secret-service/blob/main/CHANGELOG.md).
+See [CHANGELOG.md](https://github.com/open-source-cooperative/dbus-secret-service/blob/d739c219802a213746dfcd6358c46723c3fc42e3/CHANGELOG.md).
 
 ## License
 
@@ -39,8 +39,8 @@ The copyright to all material in this repository belongs to the collective of co
 
 All material is this repository is licensed under either of
 
-* Apache License, Version 2.0, ([LICENSE-APACHE](LICENSE-APACHE) or http://www.apache.org/licenses/LICENSE-2.0)
-* MIT license ([LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT)
+* Apache License, Version 2.0, ([LICENSE-APACHE](LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
+* MIT license ([LICENSE-MIT](LICENSE-MIT) or <http://opensource.org/licenses/MIT>)
 
 at your option.
 

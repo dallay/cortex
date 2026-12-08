@@ -44,8 +44,11 @@ graph TD
         time[time_.rs]
     end
 
-    subgraph Providers["Provider Implementations"]
+    subgraph SharedAdapters["Shared Adapter Utilities"]
         core_p[providers-core]
+    end
+
+    subgraph Providers["Provider Implementations"]
         openai_p[providers-openai / groq]
         anthropic_p[providers-anthropic]
         ollama_p[providers-ollama]
@@ -70,6 +73,9 @@ graph TD
     encrypt --> |KeyManager| provider_repo
     provider_repo --> |ProviderRepositoryPort| Usecases
     Usecases --> Providers
+    openai_p --> core_p
+    anthropic_p --> core_p
+    ollama_p --> core_p
     main --> config
     config --> di
     di --> |assembled container| server
@@ -87,6 +93,7 @@ graph TD
 | `rook-core`           | Domain model + port traits (interfaces)          | `CompletionRequest`, `ProviderPort`, traits |
 | `shared-kernel`       | Zero-deps ID types, error types                  | `ProviderId`, `ModelId`, `CortexError`      |
 | `providers-*`         | Per-provider LLM API implementation              | `ProviderPort` impl                         |
+| `providers-core`      | Shared adapter utilities and types               | internal adapter helpers                    |
 | `cache-memory`        | In-memory TTL cache                              | `CachePort` impl                            |
 | `audit-sqlite`        | SQLite audit log                                 | `AuditPort` impl                            |
 | `encryption-inmemory` | AES-256-GCM encryption                           | `KeyManager` impl                           |

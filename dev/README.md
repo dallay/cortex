@@ -139,19 +139,27 @@ port = 3773
 │   │  Docker Container (rook:e2e-api-keys)                        │      │
 │   │                                                              │      │
 │   │   ┌─────────────────────────────────────────────────────┐   │      │
-│   │   │  Rook Server + Embedded Dashboard                   │   │      │
+│   │   │  Rook Server (API only; embedded UI unused in E2E)   │   │      │
 │   │   │  SQLite in tmpfs (/tmp/rook-e2e.db)                 │   │      │
 │   │   │  Ephemeral audit logging in memory                  │   │      │
 │   │   └────────────────────────┬────────────────────────────┘   │      │
 │   │                            │                                │      │
-│   │                   Port: 3773                                │      │
-│   └────────────────────────────┼────────────────────────────────┘      │
+│   │              Port: 3773 (mapped to host $API_PORT)          │      │
+│   └────────────────────────────┬────────────────────────────────┘      │
 │                                │                                       │
-│   ┌────────────────────────────┼────────────────────────────────┐      │
-│   │  Playwright (host)         │                                │      │
-│   │                            ▼                                │      │
+│                                │ API proxy (http://127.0.0.1:$API_PORT)│
+│                                ▼                                       │
+│   ┌─────────────────────────────────────────────────────────────┐      │
+│   │  Host Environment                                           │      │
+│   │                                                             │      │
 │   │   ┌─────────────────────────────────────────────────────┐   │      │
-│   │   │  Browser (Chromium/Firefox/Webkit)                  │   │      │
+│   │   │  Vite Dev Server (port 4747)                        │   │      │
+│   │   │  Serves apps/rook/dashboard source directly         │   │      │
+│   │   └────────────────────────┬────────────────────────────┘   │      │
+│   │                            │                                │      │
+│   │                            ▼ http://localhost:4747          │      │
+│   │   ┌─────────────────────────────────────────────────────┐   │      │
+│   │   │  Playwright Browser (Chromium/Firefox/WebKit)       │   │      │
 │   │   │                                                     │   │      │
 │   │   │  Tests: login, providers, api-keys, dashboard       │   │      │
 │   │   └─────────────────────────────────────────────────────┘   │      │
