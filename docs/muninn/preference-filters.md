@@ -106,7 +106,7 @@ reasoning adapter test's ordinary-suite `ok` is not additional live proof.
 Containers, anonymous fixture volumes, internal network and scratch were cleaned
 up, with resource absence confirmed.
 
-See [source-bound live proof and command evidence](../../.agents/rpi/plan/tasks/muninn-h2-delivery/evidence/h2-preference-live-bolt/peer-exec-3efb3d9d8e4e49ac834787c82ba33319/summary.md)
+See source-bound live proof and command evidence (`.agents/rpi/plan/tasks/muninn-h2-delivery/evidence/h2-preference-live-bolt/peer-exec-3efb3d9d8e4e49ac834787c82ba33319/summary.md`)
 for source/executable hashes, exact commands, complete stdout/stderr, ignored
 counts and cleanup records.
 
@@ -115,14 +115,14 @@ counts and cleanup records.
 Previous host-loopback attempts stopped before tests because `dory` either did
 not publish Bolt or returned wildcard bindings instead of loopback. Those runs
 were cleaned up and are preserved in the
-[bounded Bolt fixture incident evidence](../../.agents/rpi/plan/tasks/muninn-h2-delivery/evidence/h2-preference-live-bolt/incident-1169b3fb788241b6b4ab5fff120d36db.md).
+bounded Bolt fixture incident evidence (`.agents/rpi/plan/tasks/muninn-h2-delivery/evidence/h2-preference-live-bolt/incident-1169b3fb788241b6b4ab5fff120d36db.md`).
 The component discarding the host address remains unestablished; the successful
 peer topology does not depend on correcting it.
 
 The initial offline Linux preparation also stopped at bind-target archive
 mapping and default-tmpfs execution errors; isolated ordinary checks lacked
 `atomic-waker v1.1.2`. That history remains in the
-[offline peer preparation evidence](../../.agents/rpi/plan/tasks/muninn-h2-delivery/evidence/h2-preference-live-bolt/peer-2b7e2854f4614fe8a5fac4ead2713cf3/summary.md).
+offline peer preparation evidence (`.agents/rpi/plan/tasks/muninn-h2-delivery/evidence/h2-preference-live-bolt/peer-2b7e2854f4614fe8a5fac4ead2713cf3/summary.md`).
 The later explicit storage/fetch authorization resolved these prerequisites
 without modifying denied storage, global permissions, shared caches or product
 source.

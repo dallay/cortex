@@ -579,7 +579,7 @@ cache, shared volume or permission changed. See
 [H3 T5 status](../../docs/muninn/h3-execution-memory.md#t5-live-status).
 
 The three GM05 preservation failures were attributed to base `8554ccbe` with
-[gm05-attribution.py](../../.agents/rpi/plan/tasks/muninn-h3-execution-memory/evidence/t4-gm08/gm05-attribution.py):
+`gm05-attribution.py` (`.agents/rpi/plan/tasks/muninn-h3-execution-memory/evidence/t4-gm08/gm05-attribution.py`):
 same tests, same messages and byte-identical GM05 modules, so they are pre-existing baseline
 failures, not a regression of this candidate.
 No provider-private reasoning is ingested. H2/A4 and all reference pins remain unchanged.
