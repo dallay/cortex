@@ -9,7 +9,7 @@ Vue 3 Management Interface for Rook AI Proxy
 [![Vite](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/dev/vite/main?filename=apps%2Frook%2Fdashboard%2Fpackage.json&logo=vite&color=646CFF)](https://vitejs.dev)
 [![Vitest](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/dev/vitest/main?filename=apps%2Frook%2Fdashboard%2Fpackage.json&logo=vitest&color=6E9F18)](https://vitest.dev)
 [![Playwright](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/dev/@playwright%2Ftest/main?filename=apps%2Frook%2Fdashboard%2Fpackage.json&logo=playwright&color=2EAD33)](https://playwright.dev)
-[![pnpm](https://img.shields.io/static/v1?label=pnpm&message=12.14.0&color=C867F2&logo=pnpm)](https://pnpm.io)
+[![pnpm](https://img.shields.io/static/v1?label=pnpm&message=12.23.0&color=C867F2&logo=pnpm)](https://pnpm.io)
 <!-- pnpm version from root package.json -->
 [![License](https://img.shields.io/github/license/dallay/cortex)](https://github.com/dallay/cortex/blob/main/LICENSE)
 

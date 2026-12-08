@@ -39,16 +39,16 @@ If the active configuration uses another host or port, use that address instead.
 RUST_LOG=debug cargo run -p rook
 ```
 
-## Desarrollo conjunto con el dashboard
+## Joint development with the dashboard
 
-Desde la raíz del repositorio, ejecuta `just rook` o `make rook` para iniciar
-Rook y el dashboard a la vez. Cargo Watch reinicia el backend cuando cambia código Rust;
-Vite aplica HMR al dashboard. El comando requiere `cargo-watch` y pnpm con las
-dependencias del dashboard instaladas. Los puertos `3773` y `4747` deben estar
-libres; pulsa Ctrl-C para detener ambos procesos.
+Run `just rook` or `make rook` from the repository root to start Rook and the
+dashboard together. Cargo Watch restarts the backend when Rust code changes; Vite
+applies HMR to the dashboard. The command requires `cargo-watch` and pnpm with
+dashboard dependencies installed. Ports `3773` and `4747` must be available; press
+Ctrl-C to stop both processes.
 
-`cargo-watch` está marcado como obsoleto upstream. Este flujo lo reutiliza porque
-el repositorio ya lo usa en `just dev`; no instala herramientas adicionales.
+`cargo-watch` is marked as deprecated upstream. This workflow reuses it because
+the repository already uses it in `just dev`; it does not install additional tools.
 
 ## Manual smoke check
 

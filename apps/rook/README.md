@@ -165,7 +165,7 @@ enabled = true
 | `auth`   | `enabled`  | boolean | `true`        | Require API key auth    |
 
 > **Note:** Provider configuration is done via the REST API at `/api/providers` after startup.
-> See [Configuration Docs](docs/rook/configuration.md) for detailed options.
+> See [Configuration Docs](../../docs/rook/configuration.md) for detailed options.
 
 ---
 
@@ -300,12 +300,12 @@ just test-e2e
 
 | Resource                                    | Description             |
 |---------------------------------------------|-------------------------|
-| [Rook Docs](docs/rook/README.md)            | Full Rook documentation |
-| [API Reference](docs/rook/api.md)           | HTTP endpoints          |
-| [Configuration](docs/rook/configuration.md) | Config options          |
-| [Providers](docs/rook/providers.md)         | Provider setup          |
-| [Dashboard](apps/rook/dashboard/README.md)  | Dashboard development   |
-| [Architecture](docs/rook/architecture.md)   | Internal design         |
+| [Rook Docs](../../docs/rook/README.md)            | Full Rook documentation |
+| [API Reference](../../docs/rook/api.md)           | HTTP endpoints          |
+| [Configuration](../../docs/rook/configuration.md) | Config options          |
+| [Providers](../../docs/rook/providers.md)         | Provider setup          |
+| [Dashboard](dashboard/README.md)                  | Dashboard development   |
+| [Architecture](../../docs/rook/architecture.md)   | Internal design         |
 
 ---
 

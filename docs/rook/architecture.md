@@ -25,10 +25,10 @@ zooms into the components, ports, and data flows covered below.
          ┌───────────────┼───────────────┬───────────────┐
          │               │               │               │
 ┌────────▼──────┐ ┌──────▼──────┐ ┌──────▼──────┐ ┌──────▼───────┐
-│providers-openai││providers-  │ │providers-   │ │providers-   │
-│providers-     │ │anthropic   │ │ollama       │ │gemini, groq  │
-│anthropic      │ │            │ │             │ │              │
-└────────────────┘ └────────────┘ └─────────────┘ └──────────────┘
+│providers-     │ │providers-   │ │providers-   │ │providers-     │
+│openai (groq)  │ │anthropic    │ │ollama       │ │gemini         │
+│               │ │             │ │             │ │               │
+└────────────────┘ └────────────┘ └─────────────┘ └───────────────┘
         ↓                ↓               ↓              ↓
 ┌───────────────────────────────────────────────────────────────┐
 │                        rook-core (domain)                    │  ← CompletionRequest/Response,
@@ -316,7 +316,7 @@ HTTP transport layer. All wire-format logic lives here.
 - **`oauth_routes.rs`, `combo_routes.rs`, `alias_routes.rs`, `models_routes.rs`** — dedicated routers for OAuth connections, combos, combo/model aliases and the model catalog
 - **`provider_dto.rs`** — provider connection JSON DTOs; responses always include `credentials: {}`
 
-### Provider crates (`providers-openai`, `providers-anthropic`, `providers-ollama`, `providers-gemini`, `providers-groq`)
+### Provider crates (`providers-openai`, `providers-anthropic`, `providers-ollama`, `providers-gemini`)
 
 Each implements `ProviderPort` for a specific API. All share the same structure:
 
@@ -325,7 +325,7 @@ Each implements `ProviderPort` for a specific API. All share the same structure:
 - `is_available()` — synchronous check (e.g., non-empty API key)
 - `health_check()` — async, returns `HealthStatus` with latency
 - `complete()` — makes the actual API call via `reqwest::Client`
-- `stream()` — implemented in OpenAI, Anthropic (text + tool use), Ollama; stub in Gemini, Groq
+- `stream()` — implemented in OpenAI (and Groq via OpenAI compatibility), Anthropic (text + tool use), Ollama; stub in Gemini
 
 ### `cache-memory`
 

@@ -35,7 +35,7 @@ permissions, server compatibility, persistent storage, or exception parity.
 ## Schemas and stability
 
 The files under
-[the evidence directory](../../.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/) include:
+the evidence directory (`.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/`) include:
 
 - observed names, descriptions, and `inputSchema` from `list_tools()`;
 - SHA-256 of the ordered input schema;

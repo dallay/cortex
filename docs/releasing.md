@@ -48,7 +48,8 @@ The production workflow consumes only path-scoped outputs:
 
 The workflow also reads Huginn's path-scoped outputs (`apps/huginn--release_created`, `apps/huginn--version`,
 `apps/huginn--tag_name`, and `apps/huginn--sha`), but no distribution jobs are
-connected to them. Muninn consumes its own `apps/muninn--*` outputs. Root-level\noutputs are prohibited.
+connected to them. Muninn consumes its own `apps/muninn--*` outputs. Root-level
+outputs are prohibited.
 
 Every distribution job checks out the exact product tag and verifies that
 `HEAD` matches the SHA provided by Release Please. Builds must use that immutable

@@ -71,7 +71,7 @@ docs/
 │   ├── providers.md
 │   └── adr/               ← Huginn-specific ADRs
 │       ├── README.md
-│       ├── 0001-*.md ... 0015-*.md
+│       ├── 0001-*.md ... 0027-*.md
 │       └── template.md
 │
 └── assets/                ← Static resources

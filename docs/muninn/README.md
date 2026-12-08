@@ -18,8 +18,8 @@ Evidence, logs, and historical reports belong to the corresponding RPI task,
 not to the official documentation tree. RPI tasks remain in Spanish.
 
 Historical receipts are immutable. Resolve their former paths through the
-[relocation manifest](../../.agents/rpi/plan/tasks/muninn-documentation-organization/migration-manifest.json)
-and [relocation guide](../../.agents/rpi/plan/tasks/muninn-documentation-organization/relocation-map.md).
+relocation manifest (`.agents/rpi/plan/tasks/muninn-documentation-organization/migration-manifest.json`)
+and relocation guide (`.agents/rpi/plan/tasks/muninn-documentation-organization/relocation-map.md`).
 The artifact lock is a normative build input; it lives with the tooling fixtures
 at `dev/muninn/fixtures/artifact-lock.json`. Moving it did not change its bytes,
 policy, or acceptance gates.
@@ -28,13 +28,13 @@ policy, or acceptance gates.
 - [Proposed architecture decision](adr/0001-neo4j-parity-boundary.md).
 - [Reproducible oracle environment](../../dev/muninn/README.md).
 - [Generated static inventory](specs/parity-matrix.csv).
-- [Initial oracle evidence](../../.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/g0-oracle.json).
+- Initial oracle evidence (`.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/g0-oracle.json`).
 - [TCK baseline and adapter mediation](reference-tck.md).
 - [MCP discovery by profile and transport](reference-mcp.md).
 - [API by backend and artifact references](reference-api-artifacts.md).
 - [Opt-in local Rust operator access](local-operator.md).
 - [Geographic retrieval and session projection](spatial-retrieval.md).
-- [First Rust Bronze and verified persistence](../../.agents/rpi/plan/tasks/muninn-h1-delivery/rust-spike.md).
+- First Rust Bronze and verified persistence (`.agents/rpi/plan/tasks/muninn-h1-delivery/rust-spike.md`).
 - [Source attribution and licenses](NOTICE.md).
 
 ## Compatibility status

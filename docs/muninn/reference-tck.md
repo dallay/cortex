@@ -22,8 +22,8 @@ Muninn tier.
 
 ## Reproducible evidence
 
-- [Adapted report](../../.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/tck-adapted.json).
-- [Native deletion report](../../.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/tck-native-delete.json).
+- Adapted report (`.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/tck-adapted.json`).
+- Native deletion report (`.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/tck-native-delete.json`).
 - [Cases, clauses, tiers, results, and sources](specs/tck-baseline.csv).
 - [Preparation and commands](../../dev/muninn/README.md).
 

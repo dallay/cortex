@@ -41,7 +41,7 @@ program is imported from source mounted read-only; it is not a Rust port.
 
 ## Collected evidence
 
-The [G0 JSON report](../../.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/g0-oracle.json) records input
+The G0 JSON report (`.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/g0-oracle.json`) records input
 identities, versions, case results, a post-operation graph, and namespace
 cleanup. The committed file replaces the random owner with a constant prefix
 to avoid versioning transient identifiers.

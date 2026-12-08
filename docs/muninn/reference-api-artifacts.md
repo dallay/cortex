@@ -10,7 +10,7 @@ nor demonstrates inference, functional support, or parity.
 
 - [322 operation/backend rows](specs/api-profile.csv): **161 operation or property
   names**, each represented for Bolt and NAMS.
-- [Metadata, hashes, and 80 exports](../../.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/api-profile.json).
+- Metadata, hashes, and 80 exports (`.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/api-profile.json`).
 - Curated bindings and notes in `dev/muninn/api-bindings.json` and `api-notes.json`.
 
 The inventory includes the `MemoryClient` constructor, asynchronous context,
@@ -76,7 +76,7 @@ and SHA-256, and rejects symlinks outside the cache.
 The Neo4j image pins **5.26.32** and bundles APOC. A local receipt verifies that
 `apoc.version()` returns `5.26.32` in that image; it does not test any other APOC
 function. See
-[apoc-smoke.json](../../.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/apoc-smoke.json).
+`apoc-smoke.json` (`.agents/rpi/plan/tasks/muninn-h1-delivery/evidence/apoc-smoke.json`).
 APOC is neither copied into `plugins/` nor activated as a plugin.
 
 The local profile declares zero additional plugins. This is a controlled
