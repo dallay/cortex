@@ -59,6 +59,7 @@ rust_test(
     srcs = [
         'tests/approval_resource.rs',
         'src/seatbelt.rs',
+        'src/git_review.rs',
         'src/tools.rs',
         'src/workspace_traversal_tests.rs',
     ],

@@ -1133,6 +1133,290 @@ async fn approved_edit_and_command_complete_then_session_resumes_without_replay(
 }
 
 #[cfg(unix)]
+fn git_fixture_command(workspace: &std::path::Path, args: &[&str]) {
+    let output = std::process::Command::new("/usr/bin/git")
+        .current_dir(workspace)
+        .env_clear()
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .arg("--literal-pathspecs")
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn git_review_separates_staged_and_worktree_changes_after_edit() {
+    for approve in [true, false] {
+        let workspace = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        git_fixture_command(root, &["init", "--quiet", "--object-format=sha1"]);
+        let edited = root.join("lib.txt");
+        std::fs::write(&edited, "baseline\n").unwrap();
+        git_fixture_command(root, &["add", "--", "lib.txt"]);
+        git_fixture_command(
+            root,
+            &[
+                "-c",
+                "user.name=Huginn",
+                "-c",
+                "user.email=huginn@example.invalid",
+                "commit",
+                "--quiet",
+                "-m",
+                "baseline",
+            ],
+        );
+        std::fs::write(&edited, "staged\n").unwrap();
+        git_fixture_command(root, &["add", "--", "lib.txt"]);
+        std::fs::write(&edited, "staged\nworktree\n").unwrap();
+        std::fs::write(root.join("other.txt"), "unrelated\n").unwrap();
+        let index = std::fs::read(root.join(".git/index")).unwrap();
+        let head = std::fs::read_to_string(root.join(".git/HEAD")).unwrap();
+        let branch = root
+            .join(".git")
+            .join(head.trim().strip_prefix("ref: ").unwrap());
+        let branch_oid = std::fs::read(&branch).unwrap();
+        let model = Arc::new(Script {
+            replies: Mutex::new(VecDeque::from([
+                vec![
+                    call(
+                        "edit_file",
+                        json!({
+                            "path": "lib.txt", "old_text": "worktree", "new_text": "approved",
+                        }),
+                    ),
+                    ModelDelta::Finished,
+                ],
+                vec![
+                    call("git_review", json!({"path": "lib.txt"})),
+                    ModelDelta::Finished,
+                ],
+                vec![ModelDelta::Text("Reviewed.".into()), ModelDelta::Finished],
+            ])),
+            requests: Mutex::new(vec![]),
+        });
+        let (engine, _) = fixture(model, &data.path().join("sessions.db"));
+        let mut session = Session::new(root.canonicalize().unwrap());
+        engine
+            .run(
+                &mut session,
+                "Edit and review lib.txt".into(),
+                &Policy(approve),
+                &Events::default(),
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap();
+        let output = &session
+            .messages
+            .iter()
+            .rfind(|m| m.role == Role::Tool)
+            .unwrap()
+            .content;
+        assert!(
+            output.contains("Staged (HEAD to index): modified"),
+            "{output}"
+        );
+        assert!(output.contains("-baseline\n+staged"), "{output}");
+        assert!(
+            output.contains("Unstaged (index to working tree): modified"),
+            "{output}"
+        );
+        let expected = if approve { "approved" } else { "worktree" };
+        assert!(output.contains(&format!("+{expected}")), "{output}");
+        assert!(!output.contains("unrelated"), "{output}");
+        assert_eq!(
+            std::fs::read_to_string(&edited).unwrap(),
+            format!("staged\n{expected}\n")
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("other.txt")).unwrap(),
+            "unrelated\n"
+        );
+        assert_eq!(std::fs::read(root.join(".git/index")).unwrap(), index);
+        assert_eq!(
+            std::fs::read_to_string(root.join(".git/HEAD")).unwrap(),
+            head
+        );
+        assert_eq!(std::fs::read(&branch).unwrap(), branch_oid);
+        assert!(!root.join(".git/index.lock").exists());
+    }
+}
+
+#[cfg(unix)]
+async fn review_git_path(
+    tool: &dyn huginn_core::Tool,
+    ctx: &ToolContext,
+    path: &str,
+) -> Result<String> {
+    let action = tool
+        .prepare(
+            &ToolCall {
+                id: "git-review".into(),
+                name: "git_review".into(),
+                arguments: json!({"path": path}),
+            },
+            ctx,
+        )
+        .await?;
+    assert!(action.approval.is_none());
+    tool.execute(action, ctx).await
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn git_review_handles_new_deleted_clean_and_packed_files() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    let registry = Registry::native(10).unwrap();
+    let tool = registry.get("git_review").unwrap();
+    let ctx = ToolContext {
+        workspace: root.clone(),
+        selected_skills: vec![],
+        cancellation: CancellationToken::new(),
+    };
+    let path = "draft [1].txt";
+    let file = root.join(path);
+    std::fs::write(&file, "draft\n").unwrap();
+    let missing = review_git_path(tool.as_ref(), &ctx, path)
+        .await
+        .unwrap_err();
+    assert!(
+        missing.to_string().contains("local .git directory"),
+        "{missing}"
+    );
+
+    git_fixture_command(
+        &root,
+        &[
+            "init",
+            "--quiet",
+            "--object-format=sha1",
+            "--initial-branch=team/review",
+        ],
+    );
+    let untracked = review_git_path(tool.as_ref(), &ctx, path).await.unwrap();
+    assert!(untracked.contains("Staged (HEAD to index): absent"));
+    assert!(untracked.contains("Unstaged (index to working tree): added"));
+    git_fixture_command(&root, &["add", "--", path]);
+    let staged = review_git_path(tool.as_ref(), &ctx, path).await.unwrap();
+    assert!(staged.contains("Staged (HEAD to index): added"));
+    assert!(staged.contains("Unstaged (index to working tree): clean"));
+    assert!(staged.contains("+draft"));
+    git_fixture_command(
+        &root,
+        &[
+            "-c",
+            "user.name=Huginn",
+            "-c",
+            "user.email=huginn@example.invalid",
+            "commit",
+            "--quiet",
+            "-m",
+            "baseline",
+        ],
+    );
+    let loose = review_git_path(tool.as_ref(), &ctx, path).await.unwrap();
+    assert!(loose.contains("Staged (HEAD to index): clean"));
+    git_fixture_command(&root, &["gc", "--prune=now"]);
+    let clean = review_git_path(tool.as_ref(), &ctx, path).await.unwrap();
+    assert!(clean.contains("Staged (HEAD to index): clean"));
+    assert!(clean.contains("Unstaged (index to working tree): clean"));
+
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mode_change = review_git_path(tool.as_ref(), &ctx, path).await.unwrap();
+    assert!(mode_change.contains("Unstaged (index to working tree): modified (now executable)"));
+
+    std::fs::remove_file(file).unwrap();
+    let deleted = review_git_path(tool.as_ref(), &ctx, path).await.unwrap();
+    assert!(deleted.contains("Staged (HEAD to index): clean"));
+    assert!(deleted.contains("Unstaged (index to working tree): deleted"));
+    assert!(deleted.contains("-draft"));
+    git_fixture_command(&root, &["add", "-u", "--", path]);
+    let staged_deletion = review_git_path(tool.as_ref(), &ctx, path).await.unwrap();
+    assert!(staged_deletion.contains("Staged (HEAD to index): deleted"));
+    assert!(staged_deletion.contains("Unstaged (index to working tree): absent"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn git_review_enforces_guards_confinement_cancellation_and_limits() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let secret = outside.path().join("outside.txt");
+    std::fs::write(&secret, "outside marker").unwrap();
+    git_fixture_command(&root, &["init", "--quiet", "--object-format=sha1"]);
+    let guards = huginn_guards::Guardrails::from_toml(r#"block_paths = ["blocked.txt"]"#).unwrap();
+    let tool = huginn_runtime::tools::native_tools_with_guards(10, Arc::new(guards))
+        .into_iter()
+        .find(|tool| tool.definition().name == "git_review")
+        .unwrap();
+    let ctx = ToolContext {
+        workspace: root.clone(),
+        selected_skills: vec![],
+        cancellation: CancellationToken::new(),
+    };
+    for path in ["blocked.txt", "../outside.txt", ".git/config", ".env"] {
+        assert!(
+            review_git_path(tool.as_ref(), &ctx, path).await.is_err(),
+            "{path}"
+        );
+    }
+    std::os::unix::fs::symlink(&secret, root.join("alias")).unwrap();
+    assert!(review_git_path(tool.as_ref(), &ctx, "alias").await.is_err());
+
+    std::fs::write(root.join("binary"), b"text\0binary").unwrap();
+    let binary = review_git_path(tool.as_ref(), &ctx, "binary")
+        .await
+        .unwrap_err();
+    assert!(binary.to_string().contains("UTF-8 text"));
+
+    std::fs::write(root.join("large"), "é".repeat(34_000)).unwrap();
+    let bounded = review_git_path(tool.as_ref(), &ctx, "large").await.unwrap();
+    assert!(bounded.contains("Unstaged (index to working tree): added"));
+    assert!(bounded.contains("[diff omitted: output limit exceeded]"));
+    assert!(bounded.len() <= huginn_runtime::tools::MAX_OUTPUT_BYTES);
+    std::fs::write(
+        root.join("large"),
+        vec![b'x'; huginn_runtime::tools::MAX_FILE_BYTES as usize + 1],
+    )
+    .unwrap();
+    let oversized = review_git_path(tool.as_ref(), &ctx, "large")
+        .await
+        .unwrap_err();
+    assert!(oversized.to_string().contains("1 MiB"));
+
+    let objects = root.join(".git/objects");
+    std::fs::write(
+        objects.join("info/alternates"),
+        outside.path().as_os_str().as_encoded_bytes(),
+    )
+    .unwrap();
+    let outside_metadata = review_git_path(tool.as_ref(), &ctx, "file.txt")
+        .await
+        .unwrap_err();
+    assert!(outside_metadata
+        .to_string()
+        .contains("external Git metadata"));
+
+    ctx.cancellation.cancel();
+    assert!(matches!(
+        review_git_path(tool.as_ref(), &ctx, "file.txt").await,
+        Err(AgentError::Cancelled)
+    ));
+}
+
+#[cfg(unix)]
 #[tokio::test]
 async fn denied_edit_does_not_modify_the_file() {
     let workspace = tempfile::tempdir().unwrap();

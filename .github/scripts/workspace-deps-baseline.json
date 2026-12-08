@@ -55,9 +55,6 @@
     "crates/huginn/runtime::dependencies": [
       "sha2"
     ],
-    "crates/huginn/runtime::dev-dependencies": [
-      "tempfile"
-    ],
     "crates/infrastructure/alias-sqlite::dev-dependencies": [
       "tempfile"
     ],
