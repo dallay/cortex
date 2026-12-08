@@ -310,8 +310,8 @@ Building with AI is fragile:
 git clone https://github.com/dallay/cortex.git
 cd cortex
 
-# Install dashboard dependencies
-pnpm install --dir apps/rook/dashboard
+# Install dependencies
+pnpm install
 
 # Build Rook (with embedded dashboard)
 cargo build --release -p rook
@@ -417,11 +417,11 @@ cortex/
 │   │   └── rook-usecases/      # Business rules
 │   │
 │   ├── infrastructure/         # 🔌 External adapters
-│   │   ├── providers-openai/   # OpenAI client
+│   │   ├── providers-core/     # Common provider types & sanitization
+│   │   ├── providers-openai/   # OpenAI & Groq-compatible client
 │   │   ├── providers-anthropic/# Anthropic client
 │   │   ├── providers-gemini/   # Google Gemini client
 │   │   ├── providers-ollama/   # Ollama client
-│   │   ├── providers-groq/     # Groq client
 │   │   ├── auth-sqlite/        # API key management
 │   │   ├── audit-sqlite/       # Request logging
 │   │   ├── cache-memory/       # TTL cache
@@ -460,8 +460,9 @@ cortex/
 │       └── ...
 │
 └── dev/                        # 🐳 Testing
-    ├── compose.yml             # Smoke test
-    └── compose.e2e.yml         # Full E2E
+    ├── docker-compose.yml      # Multi-distro E2E
+    ├── docker-compose.dev.yml  # Smoke test container
+    └── docker-compose.test.yml # Test environment
 ```
 
 ### Tech Stack
@@ -550,7 +551,7 @@ pnpm typecheck && pnpm build && pnpm exec vitest run
 | Metric              | Value                                                 |
 |---------------------|-------------------------------------------------------|
 | 🦀 **Rust Version** | 1.81+ (MSRV)                                          |
-| 📦 **Crates**       | 15+ packages                                          |
+| 📦 **Crates**       | 40+ packages                                          |
 | 🌐 **Providers**    | 5 (OpenAI, Anthropic, Gemini, Ollama, Groq)           |
 | 📄 **License**      | MIT                                                   |
 | ⭐ **Stars**        | [GitHub](https://github.com/dallay/cortex/stargazers) |

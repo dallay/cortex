@@ -23,7 +23,7 @@ Contributors are expected to maintain or improve accessibility with every change
 
 • Test keyboard navigation — tab through every new or modified interactive element and verify focus order, visible focus indicators, and operability.
 • Check with a screen reader — use VoiceOver (macOS), NVDA (Windows), or TalkBack (Android) to verify that labels, roles, and announcements are correct.
-• Run automated checks — the project uses Biome, which includes accessibility linting rules (lint/a11y). Ensure biome ci . passes without accessibility errors before submitting.
+• Run automated checks — the dashboard project uses Biome, which includes accessibility linting rules (lint/a11y). Ensure pnpm --filter @dallay/rook-dashboard lint passes without accessibility errors before submitting.
 • Provide evidence — for significant interface changes, include a brief note in the PR description describing what was tested and any accessibility considerations.
 • Do not reduce accessibility — do not remove labels, hide focus indicators, lower contrast, or break semantic structure to achieve a visual design.
 
