@@ -1,0 +1,42 @@
+---
+import Arrow from "../components/Arrow.astro";
+import ProductDemo from "../components/ProductDemo.astro";
+import Base from "../layouts/Base.astro";
+import { type Product, products, repository, sitePath } from "../products";
+
+export function getStaticPaths() {
+  return products.map((product) => ({ params: { product: product.slug }, props: { product } }));
+}
+
+interface Props { product: Product }
+const { product: p } = Astro.props;
+---
+<Base title={`${p.name} · ${p.role}`} description={p.description}>
+  <section class="hero product-hero" aria-labelledby="product-title" data-enter>
+    <div class="hero-copy">
+      <a class="back quiet" href={sitePath("#products")}><Arrow direction="back" /> Product index</a>
+      <p class="eyebrow"><span aria-hidden="true"></span> {p.id} / {p.role}</p>
+      <h1 id="product-title">{p.name}<em>.</em></h1>
+      <p class="lead">{p.description}</p>
+      <div class="actions">
+        <a class="btn" href="#example">See an example <Arrow direction="down" /></a>
+        <a class="quiet" href={p.docs}>Documentation <Arrow /></a>
+      </div>
+    </div>
+    <div class={`plate product-plate ${p.slug}`}>
+      <div class="plate-top"><span>CORTEX / {p.verb.toUpperCase()}</span><span>FIG. {p.id}</span></div>
+      <div class="stamp"><img src={p.mark} alt="" width="220" height="180" /></div>
+      <div class="plate-bottom" aria-hidden="true"><span>+</span><span>+</span></div>
+    </div>
+  </section>
+  <section id="example" class="product-section" aria-labelledby="example-title">
+    <div class="section-head">
+      <p class="eyebrow"><span aria-hidden="true"></span> {p.slug === "huginn" ? "Quick start" : "Illustrative example"}</p>
+      <h2 id="example-title">{p.sample}</h2>
+    </div>
+    <ProductDemo product={p} />
+    <ul class="facets" aria-label="Capabilities">{p.notes.map((note) => <li>{note}</li>)}</ul>
+    {p.slug === "muninn" && <p class="support-note">Muninn is under active development. Check the <a href={`${repository}/blob/main/docs/muninn/README.md#compatibility-status`}>tested scope and limitations</a> before adopting it.</p>}
+    <a class="quiet" href={p.docs}>Read the {p.name} docs <Arrow /></a>
+  </section>
+</Base>

@@ -37,3 +37,4 @@ overrides:
 
 packages:
   - 'apps/rook/dashboard'
+  - 'apps/website'
