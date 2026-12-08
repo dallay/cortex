@@ -9,8 +9,8 @@
 		"lint": "biome ci --error-on-warnings .",
 		"check": "astro check",
 		"test": "node --test tests/*.test.mjs",
-		"test:a11y": "playwright test",
-		"test:performance": "node scripts/lighthouse.mjs"
+		"test:a11y": "playwright test --project=Desktop --project=\"Mobile viewport\"",
+		"test:performance": "playwright test --project=\"Mobile performance\" --workers=1"
 	},
 	"dependencies": {
 		"astro": "7.4.14"
@@ -20,7 +20,6 @@
 		"@axe-core/playwright": "4.14.1",
 		"@biomejs/biome": "2.6.8",
 		"@playwright/test": "1.65.1",
-		"lighthouse": "12.8.2",
 		"typescript": "6.0.3"
 	}
 }

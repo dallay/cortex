@@ -74,9 +74,9 @@ jobs:
         run: pnpm --filter @dallay/cortex-website exec playwright install --with-deps chromium
       - name: Playwright and axe accessibility
         run: pnpm --filter @dallay/cortex-website test:a11y
-      - name: Lighthouse mobile performance
+      - name: Playwright mobile performance budgets
         env:
-          CORTEX_CHROME_FLAGS: --no-sandbox --disable-dev-shm-usage
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-performance-report
         run: pnpm --filter @dallay/cortex-website test:performance
       - name: Save audit reports
         if: always() && !cancelled()
@@ -85,7 +85,7 @@ jobs:
           name: cortex-website-audits
           path: |
             apps/website/playwright-report/
-            apps/website/lighthouse-reports/
+            apps/website/playwright-performance-report/
           if-no-files-found: ignore
       - name: Upload the verified Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

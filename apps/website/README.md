@@ -23,9 +23,11 @@ pnpm --filter @dallay/cortex-website test:performance
 ```
 
 Biome checks CSS, scripts, TypeScript, and Astro templates. Playwright and axe
-check the four built pages on desktop and a mobile viewport. Lighthouse runs
-with the simulated mobile profile and requires a performance score of 90 or
-higher on each page. CI attaches the Playwright and Lighthouse reports.
+check the four built pages on desktop and a mobile viewport. A separate
+Chromium test throttles the network and CPU, and measures 2.5 seconds maximum
+Largest Contentful Paint, 0.1 maximum layout shift, and 96 KiB maximum
+transfer on every page. CI attaches reports for both suites. These are lab
+budgets, not field Core Web Vitals.
 
 ## GitHub Pages
 

@@ -263,4 +263,4 @@ apps/website/.astro/
 apps/website/dist/
 apps/website/playwright-report/
 apps/website/test-results/
-apps/website/lighthouse-reports/
+apps/website/playwright-performance-report/

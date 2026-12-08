@@ -7,7 +7,7 @@
 			"!**/dist",
 			"!**/playwright-report",
 			"!**/test-results",
-			"!**/lighthouse-reports"
+			"!**/playwright-performance-report"
 		]
 	},
 	"formatter": {
