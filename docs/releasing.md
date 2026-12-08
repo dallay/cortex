@@ -145,6 +145,19 @@ gate. A green syntax check is not proof of Release Please path-scoping behavior;
 verify release calculations with the actual Release Please tool before claiming
 that internal crate changes trigger the intended product.
 
+### Synchronize each generated candidate
+
+Use a separate worktree for each Release Please PR. Independent release
+candidates carry different Cargo manifests. Do not copy a lockfile from a
+sibling release PR.
+
+Run `python3 dev/bazel/sync_release_candidate.py` from the candidate worktree.
+It refreshes the workspace lock without changing external packages, updates
+the package versions in the existing inventory mappings without changing
+labels or reviewed exclusions, refreshes the Bazel build files and lockfiles,
+and validates the result. Review and commit the diff before re-running the
+candidate's checks. This command does not push, merge, or publish anything.
+
 ## Retries and partial releases
 
 A failed platform build blocks aggregate GitHub assets and the npm wrapper that

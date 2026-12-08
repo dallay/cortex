@@ -127,7 +127,7 @@ jobs:
 
       - name: Run Bazel tooling tests
         if: steps.affected.outputs.mode != 'docs-only'
-        run: python3 -m unittest dev.bazel.test_check_inventory dev.bazel.test_generate_build_files dev.bazel.test_sync_lockfiles
+        run: python3 -m unittest dev.bazel.test_check_inventory dev.bazel.test_generate_build_files dev.bazel.test_sync_lockfiles dev.bazel.test_sync_release_candidate
       - name: Check generated Bazel files
         if: steps.affected.outputs.mode != 'docs-only'
         run: python3 dev/bazel/generate_build_files.py --check
