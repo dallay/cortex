@@ -19,6 +19,7 @@ it('describes all product versions as pre-GA without inventing support',
       assert.deepEqual(Object.keys(manifest).sort(),
           ['apps/huginn', 'apps/muninn', 'apps/rook']);
       assert.match(security, /Current pre-GA position/);
+      assert.match(security, /manifest version is not evidence of a released,\s+supported distribution/);
       assert.match(security, /No supported released version/);
       assert.match(security,
           /no guaranteed acknowledgment, fix, or disclosure\s+SLA/i);
@@ -29,11 +30,8 @@ it('describes all product versions as pre-GA without inventing support',
         assert.match(
             security,
             new RegExp(
-                `\\|\\s*${product}\\s*\\|\\s*No published GitHub Release\\s*\\|`),
+                `\\|\\s*${product}\\s*\\|\\s*Pre-GA\\s*\\|`),
             `${product} must have its own honest support row`);
-        const version = manifest[`apps/${product.toLowerCase()}`];
-        assert.ok(security.includes(`tracks \`${version}\` for`),
-            'the support policy must describe the current manifest version');
       }
     });
 
