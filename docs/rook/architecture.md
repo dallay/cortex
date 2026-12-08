@@ -25,10 +25,10 @@ zooms into the components, ports, and data flows covered below.
          ┌───────────────┼───────────────┬───────────────┐
          │               │               │               │
 ┌────────▼──────┐ ┌──────▼──────┐ ┌──────▼──────┐ ┌──────▼───────┐
-│providers-openai││providers-  │ │providers-   │ │providers-   │
-│providers-     │ │anthropic   │ │ollama       │ │gemini, groq  │
-│anthropic      │ │            │ │             │ │              │
-└────────────────┘ └────────────┘ └─────────────┘ └──────────────┘
+│providers-     │ │providers-   │ │providers-   │ │providers-     │
+│openai (groq)  │ │anthropic    │ │ollama       │ │gemini         │
+│               │ │             │ │             │ │               │
+└────────────────┘ └────────────┘ └─────────────┘ └───────────────┘
         ↓                ↓               ↓              ↓
 ┌───────────────────────────────────────────────────────────────┐
 │                        rook-core (domain)                    │  ← CompletionRequest/Response,

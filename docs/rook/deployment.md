@@ -32,7 +32,7 @@ Rook also derives its CSRF signing key from this secret using a separate HMAC do
 
 The configured or persisted source secret must contain at least 32 bytes. This length check does not prove entropy: generate the value with a cryptographically secure random generator (for example, `openssl rand -hex 32`) and do not use a human-chosen phrase.
 
-> **⚠️ CRITICAL**: Keep the secret stable. If `API_KEY_HASH_SECRET` changes, existing API keys become invalid and previously issued CSRF tokens fail validation. See [API Key Troubleshooting](api-key-troubleshooting.md) for API key recovery steps.
+> **⚠️ CRITICAL**: Keep the secret stable. If `API_KEY_HASH_SECRET` changes, existing API keys become invalid and previously issued CSRF tokens fail validation. See [API Key Troubleshooting](../api-key-troubleshooting.md) for API key recovery steps.
 
 **⚠️ Upgrade note:** An installation whose configured or persisted secret contains fewer than 32 bytes fails to start after this update. Replace the secret with one of at least 32 bytes **before** starting the new version. Replacing the secret invalidates the existing API keys and the CSRF tokens already issued, so the affected API keys must be reissued.
 
