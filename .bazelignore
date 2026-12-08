@@ -5,6 +5,7 @@
 node_modules
 apps/rook/dashboard/node_modules
 apps/rook/dashboard/coverage
+apps/website/node_modules
 tmp
 target
 # Tool-owned scratch trees (review candidate views, staged snapshots) are copies
