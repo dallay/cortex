@@ -153,11 +153,12 @@ port = 3773
 │   │  Host Environment                                           │      │
 │   │                                                             │      │
 │   │   ┌─────────────────────────────────────────────────────┐   │      │
-│   │   │  Vite Dev Server (port 4747)                        │   │      │
-│   │   │  Serves apps/rook/dashboard source directly         │   │      │
+│   │   │  Frontend Server                                    │   │      │
+│   │   │  • Local: Vite dev server (:4747)                   │   │      │
+│   │   │  • CI: Vite preview server (:4173)                  │   │      │
 │   │   └────────────────────────┬────────────────────────────┘   │      │
 │   │                            │                                │      │
-│   │                            ▼ http://localhost:4747          │      │
+│   │                            ▼ http://localhost:{4747|4173}   │      │
 │   │   ┌─────────────────────────────────────────────────────┐   │      │
 │   │   │  Playwright Browser (Chromium/Firefox/WebKit)       │   │      │
 │   │   │                                                     │   │      │
