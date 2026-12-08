@@ -26,6 +26,9 @@ use std::{
 #[path = "workspace_traversal_tests.rs"]
 mod workspace_traversal_tests;
 
+#[path = "git_review.rs"]
+mod git_review;
+
 pub const MAX_FILE_BYTES: u64 = 1_048_576;
 pub use huginn_application::output::{bounded_text, MAX_OUTPUT_BYTES};
 const MAX_WORKSPACE_ENTRIES: usize = 20_000;
@@ -360,6 +363,7 @@ fn native_tools_configured(
         Kind::Find,
         Kind::Read,
         Kind::Search,
+        Kind::GitReview,
         Kind::Write,
         Kind::Edit,
         Kind::Shell,
@@ -783,6 +787,7 @@ enum Kind {
     Find,
     Read,
     Search,
+    GitReview,
     Write,
     Edit,
     Shell,
@@ -805,6 +810,7 @@ impl Tool for NativeTool {
             Kind::Find => ("find_files", "Find regular files whose paths match a relative glob pattern within a workspace path; results are sorted and capped at 100.", json!({"path":{"type":"string"},"pattern":{"type":"string","minLength":1}}), vec!["pattern"]),
             Kind::Read => ("read_file", "Read a UTF-8 file; use start_line/end_line for a bounded range.", json!({"path":{"type":"string"},"start_line":{"type":"integer","minimum":1},"end_line":{"type":"integer","minimum":1}}), vec!["path"]),
             Kind::Search => ("search_files", "Search literal text by default; optional mode 'regex' enables regular-expression matching in UTF-8 files under a workspace path.", json!({"path":{"type":"string"},"query":{"type":"string","minLength":1},"mode":{"type":"string","enum":["literal","regex"],"default":"literal"}}), vec!["query"]),
+            Kind::GitReview => ("git_review", "Review one repository-relative UTF-8 file. Reports staged and working-tree status and diffs without modifying the repository.", json!({"path":{"type":"string","minLength":1}}), vec!["path"]),
             Kind::Write => ("write_file", "Create or replace a UTF-8 file. Shows a diff and requires approval. Parent directory must exist.", json!({"path":{"type":"string"},"content":{"type":"string"}}), vec!["path", "content"]),
             Kind::Edit => ("edit_file", "Replace exactly one occurrence of old_text with new_text. Shows a diff and requires approval.", json!({"path":{"type":"string"},"old_text":{"type":"string","minLength":1},"new_text":{"type":"string"}}), vec!["path", "old_text", "new_text"]),
             Kind::Shell => ("shell", "Run a POSIX shell command in the workspace, with explicit approval and bounded time/output. On macOS, Seatbelt limits workspace data access, while allowing runtime-required reads and metadata access to the immediate parent; network and socket access remain denied. Other platforms do not add an OS sandbox.", json!({"command":{"type":"string","minLength":1}}), vec!["command"]),
@@ -847,27 +853,43 @@ impl Tool for NativeTool {
             ));
         }
         let path = call.arguments["path"].as_str().unwrap_or(".");
-        if matches!(self.kind, Kind::Read | Kind::Write | Kind::Edit) {
+        if matches!(
+            self.kind,
+            Kind::Read | Kind::Write | Kind::Edit | Kind::GitReview
+        ) {
             argument(&call.arguments, "path")?;
         }
         let (workspace_root, workspace_directory) = open_workspace_directory(&ctx.workspace)?;
         let identity = workspace_identity(&workspace_directory);
-        if let Some(guards) = &self.guards {
-            guards
-                .check_path(&workspace_root, Path::new(path))
-                .map_err(|e| AgentError::Tool(e.into()))?;
-        }
-        let relative = resolve_workspace_path(
-            &workspace_root,
-            &workspace_directory,
-            Path::new(path),
-            matches!(self.kind, Kind::Write),
-        )?;
+        let requested = Path::new(path);
+        let relative = if matches!(self.kind, Kind::GitReview) {
+            git_review::validate_path(path)?;
+            if let Some(guards) = &self.guards {
+                guards
+                    .check_relative_path(requested)
+                    .map_err(|e| AgentError::Tool(e.into()))?;
+            }
+            requested.to_path_buf()
+        } else {
+            if let Some(guards) = &self.guards {
+                guards
+                    .check_path(&workspace_root, requested)
+                    .map_err(|e| AgentError::Tool(e.into()))?;
+            }
+            resolve_workspace_path(
+                &workspace_root,
+                &workspace_directory,
+                requested,
+                matches!(self.kind, Kind::Write),
+            )?
+        };
         let resolved = workspace_root.join(&relative);
-        if let Some(guards) = &self.guards {
-            guards
-                .check_path(&workspace_root, &resolved)
-                .map_err(|e| AgentError::Tool(e.into()))?;
+        if !matches!(self.kind, Kind::GitReview) {
+            if let Some(guards) = &self.guards {
+                guards
+                    .check_path(&workspace_root, &resolved)
+                    .map_err(|e| AgentError::Tool(e.into()))?;
+            }
         }
         let mut payload = call.arguments.clone();
         payload["resolved"] = json!(resolved);
@@ -1019,6 +1041,15 @@ impl Tool for NativeTool {
                     &workspace,
                     self.guards.clone(),
                     &ctx.cancellation,
+                )
+                .await
+            }
+            Kind::GitReview => {
+                git_review::execute(
+                    workspace.directory,
+                    relative,
+                    &ctx.cancellation,
+                    self.timeout_secs,
                 )
                 .await
             }

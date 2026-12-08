@@ -39,6 +39,8 @@ impl Plugin for Fails {
 #[tokio::test]
 async fn failed_activation_discards_all_staged_tools_and_allows_replacement() {
     let registry = Registry::default();
+    let tools = native_tools(1);
+    let expected_count = tools.len();
     let mut supervisor = Supervisor::default();
     supervisor
         .register(Box::new(RegistryPlugin(registry.clone())))
@@ -46,23 +48,24 @@ async fn failed_activation_discards_all_staged_tools_and_allows_replacement() {
     supervisor.start().await.unwrap();
     supervisor
         .register(Box::new(Fails {
-            tools: native_tools(1),
+            tools: tools.clone(),
         }))
         .unwrap();
     assert!(supervisor.start().await.is_err());
     assert!(registry.definitions().is_empty());
     supervisor.remove("failure").await.unwrap();
-    for tool in native_tools(1) {
+    for tool in tools {
         supervisor
             .register(Box::new(NativeToolPlugin(tool)))
             .unwrap();
     }
     supervisor.start().await.unwrap();
     let definitions = registry.definitions();
-    assert_eq!(definitions.len(), 7);
+    assert_eq!(definitions.len(), expected_count);
     assert!(definitions
         .iter()
         .any(|definition| definition.name == "find_files"));
+    assert!(registry.get("git_review").is_some());
     supervisor.shutdown().await;
     assert!(registry.definitions().is_empty());
 }
