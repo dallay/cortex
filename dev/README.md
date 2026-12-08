@@ -153,9 +153,9 @@ port = 3773
 │   │  Host Environment                                           │      │
 │   │                                                             │      │
 │   │   ┌─────────────────────────────────────────────────────┐   │      │
-│   │   │  Frontend Server                                    │   │      │
-│   │   │  • Local: Vite dev server (:4747)                   │   │      │
-│   │   │  • CI: Vite preview server (:4173)                  │   │      │
+│   │   │  Frontend Servers                                   │   │      │
+│   │   │  • Vite dev (:4747): local tests & global setup     │   │      │
+│   │   │  • Vite preview (:4173): CI Playwright base URL     │   │      │
 │   │   └────────────────────────┬────────────────────────────┘   │      │
 │   │                            │                                │      │
 │   │                            ▼ http://localhost:{4747|4173}   │      │
