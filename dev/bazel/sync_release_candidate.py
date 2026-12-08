@@ -69,7 +69,8 @@ def main():
         return 1
     if mapping != json.loads(original_inventory):
         inventory.write_text(json.dumps(mapping, indent=2, ensure_ascii=False) + "\n")
-    run(sys.executable, "dev/bazel/generate_build_files.py", "--inventory", str(inventory))
+    # Refresh BUILD files without regenerating the reviewed inventory mappings.
+    run(sys.executable, "dev/bazel/generate_build_files.py")
     run("bash", "dev/bazel/sync_lockfiles.sh", "--write")
     run(sys.executable, "dev/bazel/check_inventory.py")
     return 0
