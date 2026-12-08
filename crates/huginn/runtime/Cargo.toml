@@ -43,6 +43,7 @@ rusqlite.workspace = true
 uuid.workspace = true
 rmcp = { version = "=3.9.0", default-features = false, features = ["client", "transport-child-process"] }
 similar = "3"
+tempfile.workspace = true
 fs2 = "0.4"
 process-wrap = { version = "10", features = ["tokio1", "process-group", "kill-on-drop"] }
 wasmtime = { version = "=50.0.4", optional = true, default-features = false, features = ["anyhow", "async", "component-model", "cranelift", "runtime", "std"] }
@@ -80,7 +81,6 @@ wit-component = "=0.263.0"
 wit-parser = "=0.263.0"
 wat = "=1.263.0"
 huginn-plugin-api = { path = "../plugin-api" }
-tempfile = "=3.27.0"
 axum.workspace = true
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
 rcgen = "=0.14.10"
