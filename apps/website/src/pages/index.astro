@@ -1,0 +1,52 @@
+---
+import Arrow from "../components/Arrow.astro";
+import Base from "../layouts/Base.astro";
+import { products, repository, sitePath } from "../products";
+---
+<Base title="Open-source AI infrastructure" description="Explore Rook, Huginn, and Muninn: three open-source Rust tools for routing AI requests, coding, and persistent memory.">
+  <section class="hero" aria-labelledby="home-title" data-enter>
+    <div class="hero-copy">
+      <p class="eyebrow"><span aria-hidden="true"></span> Open-source AI infrastructure</p>
+      <h1 id="home-title">Route.<br />Build.<br /><em>Recall.</em></h1>
+      <p class="lead">Three Rust tools for routing model requests, working in your codebase, and carrying context across sessions.</p>
+      <div class="actions">
+        <a class="btn" href="#products">Explore products <Arrow direction="down" /></a>
+        <a class="quiet" href={`${repository}/tree/main/docs`}>Read the docs <Arrow /></a>
+      </div>
+    </div>
+    <div class="plate">
+      <div class="plate-top"><span>CORTEX / FIELD GUIDE</span><span>FIG. 01</span></div>
+      <div class="specimens">
+        {products.map((p) => (
+          <a class={`specimen ${p.slug}`} href={sitePath(`${p.slug}/`)} >
+            <span class="specimen-index" aria-hidden="true">{p.id} / {p.verb}</span>
+            <img src={p.mark} alt="" width="100" height="70" />
+            <strong>{p.name}</strong>
+            <span class="specimen-arrow"><Arrow /></span>
+          </a>
+        ))}
+      </div>
+      <div class="plate-bottom" aria-hidden="true"><span>+</span><span>+</span></div>
+    </div>
+  </section>
+  <section id="products" class="directory" aria-labelledby="index-title">
+    <div class="section-head">
+      <p class="eyebrow"><span aria-hidden="true"></span> The field guide</p>
+      <h2 id="index-title">Product index</h2>
+      <p>Use them together or on their own.</p>
+    </div>
+    <ol class="entries">
+      {products.map((p) => (
+        <li>
+          <a class="entry" href={sitePath(`${p.slug}/`)}>
+            <span class="num">{p.id}</span>
+            <strong>{p.name}</strong>
+            <span class="entry-role">{p.role}</span>
+            <span class="entry-copy">{p.description}</span>
+            <span class="entry-arrow"><Arrow /></span>
+          </a>
+        </li>
+      ))}
+    </ol>
+  </section>
+</Base>
