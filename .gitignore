@@ -257,3 +257,10 @@ crates/infrastructure/transport-axum/CLAUDE.md.bak
 crates/infrastructure/transport-axum/GEMINI.md
 crates/infrastructure/transport-axum/GEMINI.md.bak
 # END AI Agent Symlinks
+
+# Cortex website
+apps/website/.astro/
+apps/website/dist/
+apps/website/playwright-report/
+apps/website/test-results/
+apps/website/lighthouse-reports/
