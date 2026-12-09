@@ -78,9 +78,9 @@ def duration_days(value, where: str) -> int:
 def cooldown_alignment(root: Path) -> list[str]:
     """`.cargo/config.toml` and `renovate.json` share one publish-age window."""
     rule = "cooldown-alignment"
-    cargo = tomllib.loads((root / ".cargo" / "config.toml").read_text())
+    cargo = tomllib.loads((root / ".cargo" / "config.toml").read_text(encoding="utf-8"))
     cooldown = cargo.get("registry", {}).get("global-min-publish-age")
-    renovate = json.loads((root / "renovate.json").read_text())
+    renovate = json.loads((root / "renovate.json").read_text(encoding="utf-8"))
     window = renovate.get("minimumReleaseAge")
     if cooldown is None:
         return [violation(
@@ -112,7 +112,7 @@ def unsafe_code_deny(root: Path) -> list[str]:
     """The workspace denies unsafe code, and every member inherits that deny."""
     rule = "unsafe-code-deny"
     errors: list[str] = []
-    cargo = tomllib.loads((root / "Cargo.toml").read_text())
+    cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     rust = cargo.get("workspace", {}).get("lints", {}).get("rust", {})
     if rust.get("unsafe_code") != "deny":
         errors.append(violation(
@@ -124,7 +124,7 @@ def unsafe_code_deny(root: Path) -> list[str]:
         manifest_path = root / member / "Cargo.toml"
         if not manifest_path.exists():
             continue
-        lints = tomllib.loads(manifest_path.read_text()).get("lints")
+        lints = tomllib.loads(manifest_path.read_text(encoding="utf-8")).get("lints")
         if not (isinstance(lints, dict) and lints.get("workspace") is True):
             errors.append(violation(
                 f"{member}/Cargo.toml", "the package does not inherit the workspace lints table",
@@ -257,7 +257,7 @@ def recipe_commands(body: list[str]):
 def clippy_deny_warnings(root: Path) -> list[str]:
     """Every cargo clippy invocation in protected recipes and workflow run fields denies warnings."""
     rule = "clippy-deny-warnings"
-    recipes = justfile_recipes((root / "justfile").read_text())
+    recipes = justfile_recipes((root / "justfile").read_text(encoding="utf-8"))
     errors: list[str] = []
     for recipe in ("clippy", "ci-clippy"):
         body = recipes.get(recipe)
@@ -287,7 +287,7 @@ def clippy_deny_warnings(root: Path) -> list[str]:
                 "dev/ci/pipeline.py", f"a shared CI step runs clippy without -D warnings: {command}",
                 "append `-- -D warnings` so a warning fails the gate instead of being ignored",
                 rule))
-    for name, body in makefile_blocks((root / "Makefile").read_text()).items():
+    for name, body in makefile_blocks((root / "Makefile").read_text(encoding="utf-8")).items():
         for command in recipe_commands(body):
             if any(not valid for valid in cargo_clippy_invocations(command)):
                 errors.append(violation(
@@ -296,7 +296,7 @@ def clippy_deny_warnings(root: Path) -> list[str]:
                     rule))
     for path in sorted((root / ".github" / "workflows").glob("*.yml")):
         relative = path.relative_to(root).as_posix()
-        for line_number, command in workflow_commands(path.read_text()):
+        for line_number, command in workflow_commands(path.read_text(encoding="utf-8")):
             if any(not valid for valid in cargo_clippy_invocations(command)):
                 errors.append(violation(
                     f"{relative}:{line_number}",
@@ -310,7 +310,7 @@ def managed_symlinks(root: Path) -> list[str]:
     """AgentSync file links stay links to their canonical source."""
     rule = "managed-symlinks"
     config_path = root / ".agents" / "agentsync.toml"
-    config = tomllib.loads(config_path.read_text())
+    config = tomllib.loads(config_path.read_text(encoding="utf-8"))
     errors: list[str] = []
     for agent, body in config.get("agents", {}).items():
         for name, target in (body.get("targets") or {}).items():
@@ -349,9 +349,9 @@ def makefile_target_names(line: str) -> list[str]:
 def makefile_targets(root: Path) -> list[str]:
     """The Makefile mirrors justfile recipes and never shells out to `just`."""
     rule = "makefile-targets"
-    recipes = set(justfile_recipes((root / "justfile").read_text()))
+    recipes = set(justfile_recipes((root / "justfile").read_text(encoding="utf-8")))
     errors: list[str] = []
-    for line in (root / "Makefile").read_text().splitlines():
+    for line in (root / "Makefile").read_text(encoding="utf-8").splitlines():
         if line.startswith(("\t", " ")):
             command = line.strip().lstrip("@-")
             if not command or command.startswith("#"):
@@ -442,9 +442,9 @@ def manifest_step_ids(root: Path) -> list[str]:
 def task_parity(root: Path) -> list[str]:
     """Both interfaces expose exactly the same public task names."""
     rule = "task-parity"
-    recipes = justfile_recipes((root / "justfile").read_text())
+    recipes = justfile_recipes((root / "justfile").read_text(encoding="utf-8"))
     public = {name for name in recipes if not name.startswith("_")}
-    targets = set(makefile_blocks((root / "Makefile").read_text()))
+    targets = set(makefile_blocks((root / "Makefile").read_text(encoding="utf-8")))
     errors: list[str] = []
     for name in sorted(public - targets):
         errors.append(violation(
@@ -463,8 +463,8 @@ def ci_delegation_parity(root: Path) -> list[str]:
     """Every shared CI step is reached from both interfaces, never reimplemented."""
     rule = "ci-delegation-parity"
     steps = manifest_step_ids(root)
-    recipes = justfile_recipes((root / "justfile").read_text())
-    targets = makefile_blocks((root / "Makefile").read_text())
+    recipes = justfile_recipes((root / "justfile").read_text(encoding="utf-8"))
+    targets = makefile_blocks((root / "Makefile").read_text(encoding="utf-8"))
     errors: list[str] = []
     for step in steps:
         recipe_body = " ".join(recipes.get(step, []))
