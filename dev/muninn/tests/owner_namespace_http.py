@@ -5,32 +5,44 @@ Creates UUID-isolated data. Never point this script at an active database.
 Uses no admin reset and requires no third-party packages.
 """
 import argparse
+import http.client
 import json
-import urllib.error
-import urllib.request
+import re
 import uuid
+
+
+def loopback_port(value):
+    """Accept an explicit fixture origin and retain only its numeric port."""
+    match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/?", value)
+    if match is None or int(match[1]) > 65535:
+        raise argparse.ArgumentTypeError(
+            "only an explicit loopback synthetic bridge is permitted"
+        )
+    return int(match[1])
+
+
+def call_fixture(port, method, payload, expected=200):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    try:
+        connection.request(
+            "POST", f"/{method}", json.dumps(payload).encode(),
+            {"Content-Type": "application/json"},
+        )
+        with connection.getresponse() as response:
+            status, body = response.status, response.read()
+    finally:
+        connection.close()
+    assert status == expected, (method, status, expected, body.decode())
+    return json.loads(body) if body else None
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", required=True)
-    args = parser.parse_args()
-    base = args.url.rstrip("/")
-    if not base.startswith("http://127.0.0.1:"):
-        parser.error("only an explicit loopback synthetic bridge is permitted")
+    parser.add_argument("--url", required=True, type=loopback_port)
+    port = parser.parse_args().url
 
     def call(method, payload, expected=200):
-        request = urllib.request.Request(
-            f"{base}/{method}", json.dumps(payload).encode(),
-            {"Content-Type": "application/json"}, method="POST",
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=20) as response:
-                status, body = response.status, response.read()
-        except urllib.error.HTTPError as error:
-            status, body = error.code, error.read()
-        assert status == expected, (method, status, expected, body.decode())
-        return json.loads(body) if body else None
+        return call_fixture(port, method, payload, expected)
 
     session = f"http-namespace-{uuid.uuid4()}"
     owner_a, owner_b = f"a-{uuid.uuid4()}", f"b-{uuid.uuid4()}"
