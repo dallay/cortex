@@ -174,10 +174,15 @@ class Lifecycle:
         if not re.fullmatch('[0-9a-f]{64}', cid):
             raise RuntimeError('invalid owned container identity')
         self.owned.append(cid)
-        self.run('inspect-' + role, ['docker', 'inspect', '--format',
-                 '{{json .Image}} {{json .Config.User}} {{json .HostConfig.ReadonlyRootfs}} '
-                 '{{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}} '
-                 '{{json .HostConfig.PortBindings}}', cid])
+        inspect_format = ' '.join((
+            '{{json .Image}}',
+            '{{json .Config.User}}',
+            '{{json .HostConfig.ReadonlyRootfs}}',
+            '{{json .HostConfig.CapDrop}}',
+            '{{json .HostConfig.SecurityOpt}}',
+            '{{json .HostConfig.PortBindings}}',
+        ))
+        self.run('inspect-' + role, ['docker', 'inspect', '--format', inspect_format, cid])
         ports = self.run('ports-' + role, ['docker', 'inspect', '--format',
                                            '{{json .HostConfig.PortBindings}}', cid])
         if json.loads(ports.stdout) not in (None, {}):
