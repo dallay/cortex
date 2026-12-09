@@ -2,6 +2,7 @@
 """Safely run argument-bearing Make targets without shell-evaluating ARGS."""
 
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -82,6 +83,10 @@ def run_muninn(arguments: list[str], mode: str) -> int:
         if len(arguments) != 1:
             print("usage: exec-args.py gm01-target <target>", file=sys.stderr)
             return 2
+        target = arguments[0]
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", target):
+            print(f"invalid test target identifier: {target!r}", file=sys.stderr)
+            return 2
         environment.pop("MUNINN_FIXTURE_URI", None)
         environment["MUNINN_REQUIRE_NEO4J"] = "1"
         command = [
@@ -90,7 +95,7 @@ def run_muninn(arguments: list[str], mode: str) -> int:
             "-p",
             "muninn-neo4j",
             "--test",
-            arguments[0],
+            target,
             "--",
             "--ignored",
             "--test-threads=1",

@@ -23,6 +23,7 @@ def load_pipeline():
     spec = importlib.util.spec_from_file_location("cortex_ci_pipeline", PIPELINE_PATH)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
+    sys.modules["cortex_ci_pipeline"] = module
     spec.loader.exec_module(module)
     return module
 

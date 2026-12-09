@@ -37,15 +37,15 @@ bazel-test:
 # === Colors ===
 # Generated via printf because just 1.51.0 doesn't accept \033 (octal) or \x1b (hex)
 # escape sequences in string variables. Newer just versions handle both.
-GREEN := `printf '\033[0;32m'`
-YELLOW := `printf '\033[0;33m'`
-RED := `printf '\033[0;31m'`
-BLUE := `printf '\033[0;34m'`
-CYAN := `printf '\033[0;36m'`
-MAGENTA := `printf '\033[0;35m'`
-BOLD := `printf '\033[1m'`
-DIM := `printf '\033[2m'`
-RESET := `printf '\033[0m'`
+GREEN := "\x1b[0;32m"
+YELLOW := "\x1b[0;33m"
+RED := "\x1b[0;31m"
+BLUE := "\x1b[0;34m"
+CYAN := "\x1b[0;36m"
+MAGENTA := "\x1b[0;35m"
+BOLD := "\x1b[1m"
+DIM := "\x1b[2m"
+RESET := "\x1b[0m"
 
 # === Dev ===
 
