@@ -6,18 +6,32 @@ Uses no admin reset and requires no third-party packages.
 """
 import argparse
 import json
+import re
 import urllib.error
 import urllib.request
 import uuid
 
 
+def loopback_origin(value):
+    """Use a fixed HTTP host and accept only an explicit fixture port."""
+    match = re.fullmatch(r"http://127\.0\.0\.1:([1-9][0-9]{0,4})/?", value)
+    if match is None or int(match[1]) > 65535:
+        raise argparse.ArgumentTypeError(
+            "only an explicit loopback synthetic bridge is permitted"
+        )
+    return f"http://127.0.0.1:{int(match[1])}"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--url", required=True)
-    args = parser.parse_args()
-    base = args.url.rstrip("/")
-    if not base.startswith("http://127.0.0.1:"):
-        parser.error("only an explicit loopback synthetic bridge is permitted")
+    parser.add_argument("--url", required=True, type=loopback_origin)
+    base = parser.parse_args().url
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
     def call(method, payload, expected=200):
         request = urllib.request.Request(
@@ -25,7 +39,7 @@ def main():
             {"Content-Type": "application/json"}, method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=20) as response:
+            with opener.open(request, timeout=20) as response:
                 status, body = response.status, response.read()
         except urllib.error.HTTPError as error:
             status, body = error.code, error.read()
