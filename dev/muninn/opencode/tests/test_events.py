@@ -2,18 +2,30 @@
 
 from __future__ import annotations
 
+import json
 import unittest
 
 from membench.events import parse_events
+
+TOOL_USE_EVENT = {
+    "type": "tool_use",
+    "part": {
+        "id": "t1",
+        "tool": "muninn_search_preferences",
+        "state": {
+            "status": "completed",
+            "input": {"query": "report"},
+            "output": json.dumps([{"content": "Juniper Harbor"}], separators=(",", ":")),
+        },
+    },
+}
 
 STREAM = "\n".join(
     [
         '{"type":"step-start","part":{"id":"s1"}}',
         '{"type":"text","part":{"id":"p1","text":"The title is "}}',
         '{"type":"text","part":{"id":"p1","text":"Juniper Harbor."}}',
-        '{"type":"tool_use","part":{"id":"t1","tool":"muninn_search_preferences",'
-        '"state":{"status":"completed","input":{"query":"report"},"output":"[{\\"content\\":'
-        '\\"Juniper Harbor\\"}]"}}}',
+        json.dumps(TOOL_USE_EVENT, separators=(",", ":")),
         '{"type":"step-finish","part":{"tokens":{"input":120,"output":45},"cost":0.002}}',
         "not json at all",
     ]
