@@ -113,9 +113,10 @@ coverage-text:
 # === Rook ===
 
 run:
-	cargo run -p rook
+	@python3 .github/scripts/exec-args.py run
 
-rook-run: run
+rook-run:
+	cargo run -p rook
 
 rook:
 	python3 dev/rook-dev.py
@@ -140,7 +141,7 @@ db-reset:
 	@printf '\033[0;32m%s\033[0m\n' 'Database reset — rook.db, rook.db-wal, rook.db-shm removed'
 
 kill-backend:
-	@lsof -ti :3773 | xargs kill -9 2>/dev/null && printf '\033[0;32m%s\033[0m\n' 'Killed process on :3773' || printf '\033[0;33m%s\033[0m\n' 'Nothing running on :3773'
+	@python3 dev/cli/ports.py kill 3773
 
 test-e2e-build:
 	@printf '\033[0;33mBuilding Docker image for e2e tests...\033[0m\n'

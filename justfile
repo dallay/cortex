@@ -275,12 +275,13 @@ huginn-architecture:
 huginn-test: huginn-architecture
     cargo test -p huginn-core -p huginn-application -p huginn-runtime -p huginn-presentation -p huginn-plugin-api -p huginn-reference-extension -p huginn-guards -p huginn --all-features
 
-# Run the backend (rook) in dev mode
-run:
-    cargo run -p rook
+# Run the interactive module selector, or dispatch directly (e.g. just run rook)
+run *args:
+    @python3 dev/cli/run.py "$@"
 
-# Run the rook backend in dev mode (explicit alias for run)
-rook-run: run
+# Run only the Rook backend daemon (explicit alias, does not open selector)
+rook-run:
+    cargo run -p rook
 
 # Iniciar el backend Rook con reinicio Rust y el dashboard con HMR de Vite
 rook:
@@ -315,7 +316,7 @@ db-reset:
 
 # Kill any process occupying port 3773 (stale rook instance)
 kill-backend:
-    @lsof -ti :3773 | xargs kill -9 2>/dev/null && echo "{{ GREEN }}Killed process on :3773{{ RESET }}" || echo "{{ YELLOW }}Nothing running on :3773{{ RESET }}"
+    @python3 dev/cli/ports.py kill 3773
 
 # One-shot first-time setup: install workspace & dashboard deps + verify Rust toolchain
 setup:

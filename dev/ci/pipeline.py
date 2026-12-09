@@ -94,7 +94,7 @@ STEPS: tuple[Step, ...] = (
     Step(
         "ci-tooling-test",
         "Tooling and pipeline tests",
-        (command("python3", "dev/test_ci_pipeline.py"),),
+        (command("python3", "-m", "unittest", "discover", "-s", "dev", "-p", "test_*.py"),),
         requires=("python3",),
     ),
     Step(
