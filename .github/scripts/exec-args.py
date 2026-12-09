@@ -8,12 +8,21 @@ import sys
 
 
 MODE_HUGINN = "huginn"
+MODE_RUN = "run"
 MODE_PUSH = "push"
 MODE_GM01_RUN = "gm01-run"
 MODE_GM01_DIFF = "gm01-diff"
 MODE_GM01_TARGET = "gm01-target"
 MODE_BOLT_PARITY = "bolt-parity"
-MODES = {MODE_HUGINN, MODE_PUSH, MODE_GM01_RUN, MODE_GM01_DIFF, MODE_GM01_TARGET, MODE_BOLT_PARITY}
+MODES = {
+    MODE_HUGINN,
+    MODE_RUN,
+    MODE_PUSH,
+    MODE_GM01_RUN,
+    MODE_GM01_DIFF,
+    MODE_GM01_TARGET,
+    MODE_BOLT_PARITY,
+}
 
 # The five Neo4j-backed parity suites, run against a live fixture.
 BOLT_PARITY_TESTS = (
@@ -109,6 +118,9 @@ def main() -> int:
         return 2
     if mode == MODE_HUGINN:
         command = ["cargo", "run", "-p", "huginn", "--", *arguments]
+        return subprocess.run(command, check=False).returncode
+    if mode == MODE_RUN:
+        command = [sys.executable, "dev/cli/run.py", *arguments]
         return subprocess.run(command, check=False).returncode
     if mode in {MODE_BOLT_PARITY, MODE_GM01_RUN, MODE_GM01_DIFF, MODE_GM01_TARGET}:
         return run_muninn(arguments, mode)

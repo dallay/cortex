@@ -45,7 +45,8 @@ make help
 
 | Product        | Start command                                                    | Guide                                             |
 |----------------|------------------------------------------------------------------|---------------------------------------------------|
-| Rook backend   | `just run`                                                       | [Rook backend development](development/rook.md)   |
+| Module Selector| `just run` or `make run` (interactive terminal)                  | Opens interactive menu (Rook, Huginn, website)     |
+| Rook backend   | `just rook-run` or `just run backend`                            | [Rook backend development](development/rook.md)   |
 | Rook dashboard | `just run-dashboard`                                             | [Dashboard development](development/dashboard.md) |
 | Huginn         | `just huginn-run --provider mock --workspace . run "list files"` | [Huginn development](development/huginn.md)       |
 

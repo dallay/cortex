@@ -275,12 +275,13 @@ huginn-architecture:
 huginn-test: huginn-architecture
     cargo test -p huginn-core -p huginn-application -p huginn-runtime -p huginn-presentation -p huginn-plugin-api -p huginn-reference-extension -p huginn-guards -p huginn --all-features
 
-# Run the backend (rook) in dev mode
-run:
-    cargo run -p rook
+# Run the interactive module selector, or dispatch directly (e.g. just run rook)
+run *args:
+    @python3 dev/cli/run.py "$@"
 
-# Run the rook backend in dev mode (explicit alias for run)
-rook-run: run
+# Run only the Rook backend daemon (explicit alias, does not open selector)
+rook-run:
+    cargo run -p rook
 
 # Iniciar el backend Rook con reinicio Rust y el dashboard con HMR de Vite
 rook:

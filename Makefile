@@ -113,9 +113,10 @@ coverage-text:
 # === Rook ===
 
 run:
-	cargo run -p rook
+	@python3 .github/scripts/exec-args.py run
 
-rook-run: run
+rook-run:
+	cargo run -p rook
 
 rook:
 	python3 dev/rook-dev.py

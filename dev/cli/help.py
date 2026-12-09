@@ -42,7 +42,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     (
         "Rook (AI Provider Proxy & Router)",
         [
-            ("run", "Run rook backend daemon (localhost:3773)"),
+            ("run", "Interactive module selector or direct app launch"),
             ("rook-run", "Start only the backend"),
             ("rook", "Start backend + dashboard together (HMR)"),
             ("rook-dev", "Watch mode for Rook (check + test + clippy)"),
