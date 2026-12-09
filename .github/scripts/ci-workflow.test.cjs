@@ -370,7 +370,7 @@ it('validates SONAR_TOKEN before running PR actions and has no exceptions',
       assert.doesNotMatch(sonar, /sonar_exempt|continue-on-error:/);
     });
 
-it('imports both LCOV reports without compiling or running tests',
+it('imports Rust, dashboard and website LCOV without running tests in the scanner',
     () => {
       const sonar = jobBlock('sonar');
       assert.match(sonar, /^    timeout-minutes: 15\s*$/m);
@@ -381,6 +381,11 @@ it('imports both LCOV reports without compiling or running tests',
       assert.match(sonar, /needs: \[ changes, coverage, test-frontend \]/);
       assert.match(sonar, /name: coverage-sonar-rust/);
       assert.match(sonar, /name: coverage-frontend/);
+      assert.match(sonar, /name: coverage-website/);
+      assert.match(jobBlock('test-frontend'), /pnpm run test:coverage/);
+      assert.match(jobBlock('test-frontend'), /name: coverage-website/);
+      assert.match(sonar,
+          /LCOV_SOURCE_ROOT=apps\/website node \.github\/scripts\/ci-lcov\.cjs apps\/website\/coverage\/lcov\.info/);
       assert.match(sonar,
           /ci-lcov\.cjs coverage\/rust-lcov\.info apps\/rook\/dashboard\/coverage\/lcov\.info/);
       const scan = sonar.slice(sonar.indexOf('      - name: SonarQube Scan'));

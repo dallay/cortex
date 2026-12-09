@@ -442,6 +442,18 @@ jobs:
           path: apps/rook/dashboard/junit.xml
           retention-days: 7
         continue-on-error: true
+      - name: Generate Cortex website coverage
+        working-directory: apps/website
+        run: |
+          mkdir -p coverage
+          pnpm run test:coverage
+      - name: Retain website coverage for SonarCloud
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-website
+          path: apps/website/coverage/lcov.info
+          retention-days: 7
+          if-no-files-found: error
       - name: Retain frontend coverage for SonarCloud
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -908,10 +920,15 @@ jobs:
         with:
           name: coverage-frontend
           path: apps/rook/dashboard/coverage
+      - name: Download website coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-website
+          path: apps/website/coverage
       - name: Validate LCOV source paths
-        env:
-          LCOV_SOURCE_ROOT: apps/rook/dashboard
-        run: node .github/scripts/ci-lcov.cjs coverage/rust-lcov.info apps/rook/dashboard/coverage/lcov.info
+        run: |
+          LCOV_SOURCE_ROOT=apps/rook/dashboard node .github/scripts/ci-lcov.cjs coverage/rust-lcov.info apps/rook/dashboard/coverage/lcov.info
+          LCOV_SOURCE_ROOT=apps/website node .github/scripts/ci-lcov.cjs apps/website/coverage/lcov.info
       - name: SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         # Note: sonar.qualitygate.wait removed because the SonarCloud project-level

@@ -9,6 +9,7 @@
 		"lint": "biome ci --error-on-warnings .",
 		"check": "astro check",
 		"test": "node --test tests/*.test.mjs",
+		"test:coverage": "node --test --experimental-test-coverage --test-coverage-include='src/**/*.ts' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/*.unit.test.mjs",
 		"test:a11y": "playwright test --project=Desktop --project=\"Mobile viewport\"",
 		"test:performance": "playwright test --project=\"Mobile performance\" --workers=1"
 	},

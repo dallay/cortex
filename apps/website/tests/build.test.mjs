@@ -5,7 +5,7 @@ import test from "node:test";
 const output = new URL("../dist/", import.meta.url);
 const base = (process.env.CORTEX_SITE_BASE ?? "/").replace(/\/$/, "");
 const products = [
-	["rook", "Rook", "REQUEST TRACE"],
+	["rook", "Rook", "fallback reply"],
 	["huginn", "Huginn", "Explain this codebase"],
 	["muninn", "Muninn", "Retrieve the rationale"],
 ];
