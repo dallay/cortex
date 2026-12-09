@@ -48,44 +48,44 @@ function mountRow(
 }
 
 describe("ConnectionListItem status", () => {
-	it("renders the connection name and its test status", () => {
-		const wrapper = mountRow(makeConnection());
+	it("renders the connection name, priority, ID chip, and localized status", () => {
+		const wrapper = mountRow(makeConnection({ priority: 2 }));
 
 		expect(wrapper.text()).toContain("Production");
-		expect(wrapper.text()).toContain("active");
+		expect(wrapper.text()).toContain("Connected");
+		expect(
+			wrapper.get('[data-testid="connection-priority-conn-1"]').text(),
+		).toBe("#2");
+		expect(
+			wrapper.get('[data-testid="connection-copy-id-conn-1"]').text(),
+		).toContain("conn-1");
 	});
 
-	it("colours an active connection green", () => {
+	it("marks an active connection with the chart-2 status icon", () => {
 		const wrapper = mountRow(makeConnection());
 
-		expect(wrapper.find(".text-green-500").exists()).toBe(true);
+		expect(wrapper.find(".text-chart-2").exists()).toBe(true);
 	});
 
-	it("colours an unhealthy connection as destructive", () => {
+	it("renders an unhealthy connection with a destructive status badge", () => {
 		const wrapper = mountRow(
 			makeConnection({
 				testStatus: { status: "unhealthy", latencyMs: 10 },
 			} as Partial<ProviderConnectionResponse>),
 		);
 
-		const statusLabel = wrapper
-			.findAll("span")
-			.find((span) => span.text() === "unhealthy");
-		expect(
-			statusLabel?.element.previousElementSibling?.classList.contains(
-				"text-destructive",
-			),
-		).toBe(true);
+		expect(wrapper.text()).toContain("Error");
+		expect(wrapper.html()).toContain("destructive");
 	});
 
-	it("colours an untested connection yellow", () => {
+	it("renders an untested or unknown connection with its status label", () => {
 		const wrapper = mountRow(
 			makeConnection({
-				testStatus: { status: "unknown" },
+				testStatus: { status: "neverTested" },
 			} as Partial<ProviderConnectionResponse>),
 		);
 
-		expect(wrapper.find(".text-yellow-500").exists()).toBe(true);
+		expect(wrapper.text()).toContain("Not tested");
 	});
 
 	it("marks a disabled connection with the disabled badge", () => {
@@ -144,14 +144,14 @@ describe("ConnectionListItem oauth state", () => {
 });
 
 describe("ConnectionListItem models", () => {
-	it("lists at most three models and reports the overflow", () => {
+	it("lists at most four models and reports the overflow", () => {
 		const wrapper = mountRow(makeConnection(), {
-			models: ["gpt-5", "gpt-4", "o3", "o4-mini"],
+			models: ["gpt-5", "gpt-4", "o3", "o4-mini", "gpt-4.1"],
 		});
 
 		expect(wrapper.text()).toContain("gpt-5");
-		expect(wrapper.text()).toContain("o3");
-		expect(wrapper.text()).not.toContain("o4-mini");
+		expect(wrapper.text()).toContain("o4-mini");
+		expect(wrapper.text()).not.toContain("gpt-4.1");
 		expect(wrapper.text()).toContain("+1");
 	});
 

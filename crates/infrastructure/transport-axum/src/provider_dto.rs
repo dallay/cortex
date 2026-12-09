@@ -38,6 +38,12 @@ pub struct UpdateProviderRequest {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetProviderKindActiveRequest {
+    pub is_active: bool,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TestCredentialsRequest {
     pub provider_kind: String,

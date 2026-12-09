@@ -1022,6 +1022,52 @@ impl ManageConnections {
         Ok(updated)
     }
 
+    pub async fn set_provider_kind_active(
+        &self,
+        provider_kind: &str,
+        is_active: bool,
+    ) -> ManageConnectionsResult<Vec<ProviderConnection>> {
+        let provider =
+            rook_core::descriptor_for(provider_kind).ok_or(ValidationError::InvalidProviderId)?;
+        let matching: Vec<ProviderConnection> = self
+            .repo
+            .list()
+            .await?
+            .into_iter()
+            .filter(|conn| std::ptr::eq(conn.provider, provider))
+            .collect();
+
+        // Validate every connection that will transition before mutating any state.
+        for conn in &matching {
+            if conn.is_active != is_active {
+                let policy = self.policy_for(conn.id);
+                validate_provider_config(conn.provider, &conn.config, &policy, is_active)?;
+            }
+        }
+
+        let mut results = Vec::with_capacity(matching.len());
+        let mut changed = false;
+        for conn in matching {
+            if conn.is_active == is_active {
+                results.push(conn);
+                continue;
+            }
+            let expected_updated_at = conn.updated_at;
+            let mut updated = conn;
+            updated.is_active = is_active;
+            updated.updated_at = Utc::now();
+            self.repo.update(&updated, expected_updated_at).await?;
+            changed = true;
+            results.push(updated);
+        }
+
+        if changed {
+            self.refresh_registry().await?;
+        }
+
+        Ok(results)
+    }
+
     pub async fn delete(&self, id: &ConnectionId) -> ManageConnectionsResult<()> {
         self.repo
             .delete(id)

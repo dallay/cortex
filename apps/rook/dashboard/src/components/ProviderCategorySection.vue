@@ -20,10 +20,11 @@ defineProps<{
   codexAccounts?: CodexAccountsResponse | null;
   codexAccountsLoading?: boolean;
   items: readonly ProviderCatalogItem[];
+  togglingKinds?: ReadonlySet<ProviderCatalogItem["kind"]>;
 }>();
 
 const emit = defineEmits<{
-  add: [kind: ProviderCatalogItem["kind"]];
+  toggle: [payload: { kind: ProviderCatalogItem["kind"]; enabled: boolean }];
 }>();
 
 const {t} = useI18n();
@@ -40,14 +41,15 @@ const {t} = useI18n();
         {{ t(category.descriptionKey) }}
       </p>
     </div>
-    <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
       <ProviderCatalogCard
         v-for="item in items"
         :key="item.kind"
         :codex-accounts="codexAccounts"
         :codex-accounts-loading="codexAccountsLoading"
         :item="item"
-        @add="kind => emit('add', kind)"
+        :toggling="togglingKinds?.has(item.kind) ?? false"
+        @toggle="payload => emit('toggle', payload)"
       />
     </div>
   </section>

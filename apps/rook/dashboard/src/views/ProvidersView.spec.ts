@@ -13,6 +13,7 @@ import ProvidersView from "./ProvidersView.vue";
 const state = vi.hoisted(() => ({
 	fetch: vi.fn(),
 	providersFetch: vi.fn(),
+	setKindActive: vi.fn(),
 	modelsFetch: vi.fn(),
 	routerPush: vi.fn(),
 }));
@@ -71,6 +72,7 @@ vi.mock("@/composables/useProviders", () => ({
 	useProviders: () => ({
 		providers: mockProviders,
 		update: vi.fn(),
+		setKindActive: state.setKindActive,
 		test: vi.fn(),
 		fetch: state.providersFetch,
 		loading: mockProvidersLoading,
@@ -152,6 +154,7 @@ describe("ProvidersView descriptor requests", () => {
 		];
 		state.fetch.mockReset();
 		state.providersFetch.mockReset();
+		state.setKindActive.mockReset().mockResolvedValue(true);
 		state.modelsFetch.mockReset();
 		api.getCodexAccounts.mockReset().mockResolvedValue({
 			enabled: true,
@@ -369,30 +372,30 @@ describe("ProvidersView descriptor requests", () => {
 		expect(state.providersFetch).toHaveBeenCalledTimes(2);
 	});
 
-	it("navigates to the OpenAI Codex provider page instead of opening a modal", async () => {
+	it("toggles all connections for a provider kind when a category section emits toggle", async () => {
 		const wrapper = mountView();
 		wrapper
 			.findComponent({ name: "ProviderCategorySection" })
-			.vm.$emit("add", "openai-codex");
+			.vm.$emit("toggle", { kind: "openai", enabled: false });
 		await flushPromises();
-		expect(
-			wrapper.findComponent({ name: "AddProviderDialog" }).props("open"),
-		).toBe(false);
-		expect(state.routerPush).toHaveBeenCalledWith("/providers/openai-codex");
+		expect(state.setKindActive).toHaveBeenCalledWith("openai", false);
+		expect(state.modelsFetch).toHaveBeenCalledTimes(2);
 	});
 
-	it("opens and closes AddProviderDialog on section add, saved, and deleted events", async () => {
+	it("opens and closes AddProviderDialog on compatible section add, saved, and deleted events", async () => {
 		const wrapper = mountView();
-		const section = wrapper.findComponent({ name: "ProviderCategorySection" });
+		const section = wrapper.findComponent({
+			name: "CompatibleConnectionsSection",
+		});
 		const dialog = wrapper.findComponent({ name: "AddProviderDialog" });
 
 		expect(dialog.props("open")).toBe(false);
 
 		// Open dialog
-		section.vm.$emit("add", "openai");
+		section.vm.$emit("add", "openai-compatible");
 		await flushPromises();
 		expect(dialog.props("open")).toBe(true);
-		expect(dialog.props("providerKind")).toBe("openai");
+		expect(dialog.props("providerKind")).toBe("openai-compatible");
 
 		// Close via saved
 		dialog.vm.$emit("saved");
@@ -400,7 +403,7 @@ describe("ProvidersView descriptor requests", () => {
 		expect(dialog.props("open")).toBe(false);
 
 		// Open and close via deleted
-		section.vm.$emit("add", "google");
+		section.vm.$emit("add", "anthropic-compatible");
 		await flushPromises();
 		expect(dialog.props("open")).toBe(true);
 		dialog.vm.$emit("deleted");

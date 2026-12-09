@@ -1,16 +1,10 @@
 /**
  * ProviderCatalogCard contract tests.
  *
- * The card is presentational: it renders one catalog entry, links to the
- * provider detail page, and emits `add` when the user asks for the
- * "add provider" flow. These tests pin the observable contract:
- *
- *   - the display name and description come from the i18n keys, and fall
- *     back to the raw label when a key is missing;
- *   - the status badge reflects `hasActiveConnections`;
- *   - the card links to `/providers/<kind>`;
- *   - the connection count is localized (singular vs plural);
- *   - the "add" button emits the kind and does not navigate.
+ * The card is compact and presentational: it renders one catalog entry,
+ * links to `/providers/<kind>`, displays connection & failed-connection
+ * count badges, and exposes an enable/disable provider toggle whenever
+ * the provider has at least one connection.
  */
 import { flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
@@ -26,6 +20,9 @@ import ProviderCatalogCard from "./ProviderCatalogCard.vue";
 function makeItem(
 	overrides: Partial<ProviderCatalogItem> = {},
 ): ProviderCatalogItem {
+	const connectionCount = overrides.connectionCount ?? 2;
+	const hasActiveConnections =
+		overrides.hasActiveConnections ?? connectionCount > 0;
 	return {
 		kind: "openai",
 		category: "api-key",
@@ -36,8 +33,11 @@ function makeItem(
 		defaultModels: [],
 		label: "OpenAI",
 		iconKey: "openai",
-		connectionCount: 2,
-		hasActiveConnections: true,
+		connectionCount,
+		activeConnectionCount: hasActiveConnections ? connectionCount : 0,
+		failedConnectionCount: 0,
+		hasActiveConnections,
+		allDisabled: connectionCount > 0 && !hasActiveConnections,
 		configuredModels: [],
 		...overrides,
 	};
@@ -48,6 +48,7 @@ async function mountCard(
 	codexAccounts?: CodexAccountsResponse | null,
 	locale: "en" | "es" = "en",
 	codexAccountsLoading = false,
+	toggling = false,
 ) {
 	const router = createRouter({
 		history: createMemoryHistory(),
@@ -64,7 +65,7 @@ async function mountCard(
 	await router.isReady();
 
 	const wrapper = mount(ProviderCatalogCard, {
-		props: { item, codexAccounts, codexAccountsLoading },
+		props: { item, codexAccounts, codexAccountsLoading, toggling },
 		global: {
 			plugins: [
 				createI18n({ legacy: false, locale, messages: { en, es } }),
@@ -77,7 +78,7 @@ async function mountCard(
 }
 
 describe("ProviderCatalogCard", () => {
-	it("renders the translated display name and description", async () => {
+	it("renders the translated display name and description without an Add button", async () => {
 		const { wrapper } = await mountCard(makeItem());
 
 		const title = wrapper.get('[data-testid="provider-card-openai"] h3');
@@ -85,6 +86,9 @@ describe("ProviderCatalogCard", () => {
 		expect(wrapper.text()).toContain(
 			"OpenAI's GPT models for chat and reasoning.",
 		);
+		expect(
+			wrapper.find('[data-testid="provider-card-add-openai"]').exists(),
+		).toBe(false);
 	});
 
 	it("falls back to the raw label when the i18n keys are missing", async () => {
@@ -104,43 +108,111 @@ describe("ProviderCatalogCard", () => {
 		expect(wrapper.text().match(/Custom Gateway/g)).toHaveLength(2);
 	});
 
-	it("marks the provider as active when it has active connections", async () => {
+	it("shows connection count badge and hides failed badge when there are no failures", async () => {
+		const single = await mountCard(
+			makeItem({ connectionCount: 1, failedConnectionCount: 0 }),
+		);
+		expect(
+			single.wrapper
+				.get('[data-testid="provider-card-connections-openai"]')
+				.text(),
+		).toContain("1 connection");
+		expect(
+			single.wrapper
+				.find('[data-testid="provider-card-failed-openai"]')
+				.exists(),
+		).toBe(false);
+
+		const plural = await mountCard(
+			makeItem({ connectionCount: 3, failedConnectionCount: 0 }),
+		);
+		expect(
+			plural.wrapper
+				.get('[data-testid="provider-card-connections-openai"]')
+				.text(),
+		).toContain("3 connections");
+	});
+
+	it("shows a destructive failed-connections badge when failedConnectionCount > 0", async () => {
 		const { wrapper } = await mountCard(
-			makeItem({ hasActiveConnections: true }),
+			makeItem({ connectionCount: 4, failedConnectionCount: 2 }),
 		);
 
-		const badge = wrapper.getComponent(Badge);
-		expect(badge.text()).toBe("Active");
-		expect(badge.props("variant")).toBe("default");
+		const failedBadge = wrapper.get(
+			'[data-testid="provider-card-failed-openai"]',
+		);
+		expect(failedBadge.text()).toContain("2 failed");
+		expect(
+			wrapper.get('[data-testid="provider-card-connections-openai"]').text(),
+		).toContain("4 connections");
 	});
 
-	it("marks the provider as not configured when it has no active connections", async () => {
+	it("shows Not configured and hides the toggle when connectionCount is 0", async () => {
 		const { wrapper } = await mountCard(
-			makeItem({ hasActiveConnections: false }),
+			makeItem({
+				connectionCount: 0,
+				hasActiveConnections: false,
+				allDisabled: false,
+			}),
 		);
 
-		const badge = wrapper.getComponent(Badge);
-		expect(badge.text()).toBe("Not configured");
-		expect(badge.props("variant")).toBe("secondary");
+		expect(wrapper.text()).toContain("Not configured");
+		expect(
+			wrapper.find('[data-testid="provider-card-toggle-openai"]').exists(),
+		).toBe(false);
 	});
 
-	it("links the card body to the provider detail route", async () => {
-		const { wrapper } = await mountCard(makeItem({ kind: "groq" }));
+	it("shows Disabled badge and unchecked toggle when all connections are disabled", async () => {
+		const { wrapper } = await mountCard(
+			makeItem({
+				connectionCount: 2,
+				activeConnectionCount: 0,
+				hasActiveConnections: false,
+				allDisabled: true,
+			}),
+		);
 
-		const link = wrapper.get('[data-testid="provider-card-link-groq"]');
-		expect(link.attributes("href")).toBe("/providers/groq");
+		expect(
+			wrapper.get('[data-testid="provider-card-disabled-openai"]').text(),
+		).toContain("Disabled");
+		expect(
+			wrapper.find('[data-testid="provider-card-toggle-openai"]').exists(),
+		).toBe(true);
 	});
 
-	it("localizes the connection count in singular and plural form", async () => {
-		const single = await mountCard(makeItem({ connectionCount: 1 }));
-		expect(single.wrapper.text()).toContain("1 connection");
-		expect(single.wrapper.text()).not.toContain("1 connections");
+	it("emits toggle and does not navigate when the provider switch is clicked", async () => {
+		const { wrapper, router } = await mountCard(
+			makeItem({
+				kind: "anthropic",
+				connectionCount: 2,
+				hasActiveConnections: true,
+			}),
+		);
 
-		const plural = await mountCard(makeItem({ connectionCount: 3 }));
-		expect(plural.wrapper.text()).toContain("3 connections");
+		await wrapper
+			.get('[data-testid="provider-card-toggle-anthropic"]')
+			.trigger("click");
+		await flushPromises();
+
+		expect(wrapper.emitted("toggle")).toEqual([
+			[{ kind: "anthropic", enabled: false }],
+		]);
+		expect(router.currentRoute.value.path).toBe("/");
 	});
 
-	it("shows Codex account totals separately and selects the localized account action", async () => {
+	it("links the card to the provider detail route and navigates on click", async () => {
+		const { wrapper, router } = await mountCard(makeItem({ kind: "ollama" }));
+
+		const link = wrapper.get('[data-testid="provider-card-link-ollama"]');
+		expect(link.attributes("href")).toBe("/providers/ollama");
+
+		await link.trigger("click");
+		await flushPromises();
+
+		expect(router.currentRoute.value.path).toBe("/providers/ollama");
+	});
+
+	it("shows Codex account connection badges and failed count for expired accounts", async () => {
 		const zero = await mountCard(
 			makeItem({
 				kind: "openai-codex",
@@ -149,145 +221,71 @@ describe("ProviderCatalogCard", () => {
 			}),
 			{ enabled: true, accounts: [], attempt: null },
 		);
-		expect(zero.wrapper.getComponent(Badge).text()).toBe("Not linked");
-		expect(zero.wrapper.text()).toContain("No linked accounts");
-		expect(zero.wrapper.text()).not.toContain("0 connections");
+		expect(zero.wrapper.text()).toContain("Not configured");
 		expect(
-			zero.wrapper.get('[data-testid="provider-card-add-openai-codex"]').text(),
-		).toContain("Link account");
+			zero.wrapper
+				.find('[data-testid="provider-card-toggle-openai-codex"]')
+				.exists(),
+		).toBe(false);
 
-		const one = await mountCard(
+		const pastEpochSeconds = Math.floor(Date.now() / 1000) - 3600;
+		const futureEpochSeconds = Math.floor(Date.now() / 1000) + 3600;
+		const withExpired = await mountCard(
 			makeItem({
 				kind: "openai-codex",
 				connectionCount: 0,
 				hasActiveConnections: false,
 			}),
-			{ enabled: true, accounts: [{ id: "one" }], attempt: null },
+			{
+				enabled: true,
+				accounts: [
+					{ id: "one", expiresAt: futureEpochSeconds },
+					{ id: "two", expiresAt: pastEpochSeconds },
+				],
+				attempt: null,
+			},
 		);
-		expect(one.wrapper.getComponent(Badge).text()).toBe("Linked");
-		expect(one.wrapper.text()).toContain("1 linked account");
-		expect(one.wrapper.text()).not.toContain("1 account");
-		expect(one.wrapper.text()).not.toContain("Not configured");
 		expect(
-			one.wrapper.get('[data-testid="provider-card-add-openai-codex"]').text(),
-		).toContain("Manage accounts");
-
-		const several = await mountCard(makeItem({ kind: "openai-codex" }), {
-			enabled: true,
-			accounts: [{ id: "one" }, { id: "two" }, { id: "three" }],
-			attempt: null,
-		});
-		expect(several.wrapper.getComponent(Badge).text()).toBe("Linked");
-		expect(several.wrapper.text()).toContain("3 linked accounts");
-		expect(
-			several.wrapper
-				.get('[data-testid="provider-card-add-openai-codex"]')
+			withExpired.wrapper
+				.get('[data-testid="provider-card-connections-openai-codex"]')
 				.text(),
-		).toContain("Manage accounts");
+		).toContain("2 connections");
+		expect(
+			withExpired.wrapper
+				.get('[data-testid="provider-card-failed-openai-codex"]')
+				.text(),
+		).toContain("1 failed");
 	});
 
-	it("shows a checking state instead of unavailable while Codex accounts are loading", async () => {
-		const { wrapper } = await mountCard(
-			makeItem({ kind: "openai-codex", connectionCount: 7 }),
+	it("shows checking and unavailable badges for Codex loading/disabled states", async () => {
+		const checking = await mountCard(
+			makeItem({ kind: "openai-codex", connectionCount: 0 }),
 			null,
 			"en",
 			true,
 		);
-
-		expect(wrapper.getComponent(Badge).text()).toBe("Checking linked accounts");
-		expect(wrapper.text()).toContain("Checking linked accounts");
-		expect(wrapper.text()).not.toContain("Unavailable");
-		expect(wrapper.text()).not.toContain("7 connections");
-
-		const checkingSpanish = await mountCard(
-			makeItem({ kind: "openai-codex" }),
-			null,
-			"es",
-			true,
+		expect(checking.wrapper.getComponent(Badge).text()).toBe(
+			"Checking linked accounts",
 		);
-		expect(checkingSpanish.wrapper.getComponent(Badge).text()).toBe(
-			"Comprobando cuentas vinculadas",
-		);
-	});
-
-	it("does not present disabled or unavailable Codex accounts as zero", async () => {
-		const disabled = await mountCard(makeItem({ kind: "openai-codex" }), {
-			enabled: false,
-			accounts: [],
-			attempt: null,
-		});
-		expect(disabled.wrapper.getComponent(Badge).text()).toBe("Unavailable");
-		expect(disabled.wrapper.text()).toContain(
-			"Codex account linking is unavailable",
-		);
-		expect(disabled.wrapper.text()).not.toContain("0 accounts");
-		expect(disabled.wrapper.text()).not.toContain("2 connections");
-		expect(
-			disabled.wrapper
-				.get('[data-testid="provider-card-add-openai-codex"]')
-				.text(),
-		).toContain("Link account");
 
 		const unavailable = await mountCard(
-			makeItem({ kind: "openai-codex" }),
-			null,
+			makeItem({ kind: "openai-codex", connectionCount: 0 }),
+			{ enabled: false, accounts: [], attempt: null },
 		);
 		expect(unavailable.wrapper.getComponent(Badge).text()).toBe("Unavailable");
-		expect(unavailable.wrapper.text()).not.toContain("0 linked accounts");
 	});
 
-	it("localizes Codex account badges and actions in Spanish", async () => {
-		const zero = await mountCard(
-			makeItem({ kind: "openai-codex" }),
-			{ enabled: true, accounts: [], attempt: null },
+	it("localizes connection and failed badges in Spanish", async () => {
+		const { wrapper } = await mountCard(
+			makeItem({ connectionCount: 3, failedConnectionCount: 1 }),
+			null,
 			"es",
 		);
-		expect(zero.wrapper.getComponent(Badge).text()).toBe("Sin vincular");
-		expect(zero.wrapper.text()).toContain("Sin cuentas vinculadas");
 		expect(
-			zero.wrapper.get('[data-testid="provider-card-add-openai-codex"]').text(),
-		).toContain("Vincular cuenta");
-
-		const one = await mountCard(
-			makeItem({ kind: "openai-codex" }),
-			{ enabled: true, accounts: [{ id: "one" }], attempt: null },
-			"es",
-		);
-		expect(one.wrapper.getComponent(Badge).text()).toBe("Vinculada");
+			wrapper.get('[data-testid="provider-card-connections-openai"]').text(),
+		).toContain("3 conexiones");
 		expect(
-			one.wrapper.get('[data-testid="provider-card-add-openai-codex"]').text(),
-		).toContain("Administrar cuentas");
-	});
-
-	it("emits the provider kind when the add button is clicked", async () => {
-		const { wrapper } = await mountCard(makeItem({ kind: "anthropic" }));
-
-		await wrapper
-			.get('[data-testid="provider-card-add-anthropic"]')
-			.trigger("click");
-
-		expect(wrapper.emitted("add")).toEqual([["anthropic"]]);
-	});
-
-	it("does not navigate when the add button is clicked", async () => {
-		const { wrapper, router } = await mountCard(makeItem());
-
-		await wrapper
-			.get('[data-testid="provider-card-add-openai"]')
-			.trigger("click");
-
-		expect(router.currentRoute.value.path).toBe("/");
-		expect(router.currentRoute.value.name).toBe("home");
-	});
-
-	it("navigates to the provider detail route when the card link is followed", async () => {
-		const { wrapper, router } = await mountCard(makeItem({ kind: "ollama" }));
-
-		await wrapper
-			.get('[data-testid="provider-card-link-ollama"]')
-			.trigger("click");
-		await flushPromises();
-
-		expect(router.currentRoute.value.path).toBe("/providers/ollama");
+			wrapper.get('[data-testid="provider-card-failed-openai"]').text(),
+		).toContain("1 fallida");
 	});
 });

@@ -1,31 +1,28 @@
 <script lang="ts" setup>
 /**
- * ProviderCatalogCard — single-card representation of a `ProviderKind` in
+ * ProviderCatalogCard — compact, scannable card for a `ProviderKind` in
  * the catalog view.
  *
- * Two click targets:
- *   - Main card body → navigates to `/providers/:kind` (ProviderDetailsView)
- *   - "Add" button → emits `add` so the parent can open AddProviderDialog
- *     scoped to this kind. Click handler stops propagation so the card
- *     click does not also fire.
+ * Clicking anywhere on the card navigates to `/providers/:kind`
+ * (`ProviderDetailsView`) via a stretched `RouterLink`. When the provider
+ * has at least one configured connection, an independent enable/disable
+ * `Switch` is rendered in the footer above the stretched link (`z-10`) so
+ * toggling never nests interactive controls inside `<a>` or triggers
+ * navigation.
  *
- * Status badges reflect `hasActiveConnections` for model providers and the
- * linked-account state for Codex. Codex accounts are not model connections.
- * The card is purely presentational — all state-changing actions live in the
- * details view.
- *
- * The provider icon is rendered by `ProviderIcon.vue` — a branded
- * `<img src="/providers/<iconFile>">` with a Lucide `Server` fallback.
- * Catalog cards are below the fold by default so we use `loading="lazy"`.
+ * Footer badges surface:
+ *   - Total connection count (or linked Codex account count)
+ *   - Failed connection count when > 0 (unhealthy / expired / OAuth error)
+ *   - Disabled indicator when all connections for the provider are inactive
  */
 
-import {Plus} from "@lucide/vue";
+import {AlertCircle, ChevronRight, PauseCircle} from "@lucide/vue";
 import {computed} from "vue";
 import {useI18n} from "vue-i18n";
 import ProviderIcon from "@/components/ProviderIcon.vue";
 import {Badge} from "@/components/ui/badge";
-import {Button} from "@/components/ui/button";
-import {Card, CardContent, CardHeader, CardTitle} from "@/components/ui/card";
+import {Card} from "@/components/ui/card";
+import {Switch} from "@/components/ui/switch";
 import type {ProviderCatalogItem} from "@/composables/useProviderCatalog";
 import type {CodexAccountsResponse} from "@/lib/api";
 
@@ -33,116 +30,181 @@ const props = defineProps<{
   codexAccounts?: CodexAccountsResponse | null;
   codexAccountsLoading?: boolean;
   item: ProviderCatalogItem;
+  toggling?: boolean;
 }>();
 
 const emit = defineEmits<{
-  add: [kind: ProviderCatalogItem["kind"]];
+  toggle: [payload: { kind: ProviderCatalogItem["kind"]; enabled: boolean }];
 }>();
 
 const {t} = useI18n();
 
-const name = computed(() => props.item.displayNameKey ? t(props.item.displayNameKey) : props.item.label);
-const description = computed(() => props.item.descriptionKey ? t(props.item.descriptionKey) : props.item.label);
+const name = computed(() =>
+  props.item.displayNameKey ? t(props.item.displayNameKey) : props.item.label,
+);
+const description = computed(() =>
+  props.item.descriptionKey ? t(props.item.descriptionKey) : props.item.label,
+);
 const isCodex = computed(() => props.item.kind === "openai-codex");
+
 const codexAccountCount = computed(() =>
   isCodex.value && props.codexAccounts?.enabled
     ? props.codexAccounts.accounts.length
     : null,
 );
 
-const statusLabel = computed(() => {
-  if (isCodex.value) {
-    if (props.codexAccountsLoading) {
-      return t("providers.catalog.codexChecking");
-    }
-    if (codexAccountCount.value === null) {
-      return t("providers.catalog.codexUnavailable");
-    }
-    return codexAccountCount.value > 0
-      ? t("providers.catalog.codexLinked")
-      : t("providers.catalog.codexNotLinked");
-  }
-  return props.item.hasActiveConnections
-    ? t("providers.catalog.active")
-    : t("providers.catalog.notConfigured");
+const codexFailedCount = computed(() => {
+  if (!isCodex.value || !props.codexAccounts?.enabled) return 0;
+  const now = Date.now();
+  return props.codexAccounts.accounts.filter(
+    (account) => account.expiresAt !== undefined && account.expiresAt * 1000 <= now,
+  ).length;
 });
 
-const statusVariant = computed(() => {
-  if (isCodex.value) return "secondary";
-  return props.item.hasActiveConnections ? "default" : "secondary";
-});
+const showProviderToggle = computed(
+  () => !isCodex.value && props.item.connectionCount > 0,
+);
 
-const actionLabel = computed(() => {
-  if (!isCodex.value) return t("providers.catalog.addProvider");
-  return codexAccountCount.value !== null && codexAccountCount.value > 0
-    ? t("providers.catalog.manageAccounts")
-    : t("providers.catalog.linkAccount");
-});
+const toggleAriaLabel = computed(() =>
+  props.item.hasActiveConnections
+    ? t("providers.catalog.disableProvider", {name: name.value})
+    : t("providers.catalog.enableProvider", {name: name.value}),
+);
 
 const detailLink = computed(() => `/providers/${props.item.kind}`);
 </script>
 
 <template>
   <Card
+    :class="[
+      'group relative flex flex-col justify-between transition-colors hover:border-primary/40 hover:bg-muted/30',
+      !isCodex && item.allDisabled ? 'opacity-65 hover:opacity-90' : '',
+    ]"
     :data-testid="`provider-card-${item.kind}`"
-    class="transition-colors hover:bg-muted/30"
   >
     <RouterLink
       :data-testid="`provider-card-link-${item.kind}`"
       :to="detailLink"
-      class="block"
+      class="block flex-1 p-4 pb-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-t-xl after:absolute after:inset-0 after:content-['']"
     >
-      <CardHeader class="flex flex-row items-start justify-between gap-3 space-y-0 pb-2">
-        <div class="flex items-start gap-3 min-w-0">
-          <div class="rounded-lg bg-primary/10 p-2 shrink-0">
-            <ProviderIcon
-              :decorative="true"
-              :height="20"
-              :icon-key="item.iconKey"
-              :kind="item.kind"
-              :width="20"
-              class="text-primary"
-              loading="lazy"
-            />
-          </div>
-          <div class="min-w-0">
-            <CardTitle class="text-base">{{ name }}</CardTitle>
-            <p class="text-xs text-muted-foreground mt-1 line-clamp-2">
-              {{ description }}
-            </p>
-          </div>
+      <div class="flex items-start gap-3 min-w-0">
+        <div class="size-9 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
+          <ProviderIcon
+            :decorative="true"
+            :height="20"
+            :icon-key="item.iconKey"
+            :kind="item.kind"
+            :width="20"
+            class="text-primary"
+            loading="lazy"
+          />
         </div>
-        <Badge :variant="statusVariant" class="shrink-0">{{ statusLabel }}</Badge>
-      </CardHeader>
-      <CardContent>
-        <span v-if="isCodex && !codexAccountsLoading && codexAccountCount === 0"
-              class="block text-xs text-muted-foreground">
-          {{ t('providers.catalog.codexAccountsEmpty') }}
-        </span>
-        <span v-else-if="isCodex && !codexAccountsLoading && codexAccountCount !== null"
-              class="block text-xs text-muted-foreground">
-          {{ t('providers.catalog.codexAccountsCount', codexAccountCount) }}
-        </span>
-        <span v-else-if="isCodex && !codexAccountsLoading"
-              class="block text-xs text-muted-foreground">
-          {{ t('providers.catalog.codexAccountsUnavailable') }}
-        </span>
-        <span v-if="!isCodex" class="block text-xs text-muted-foreground">
-          {{ t('providers.catalog.connectionsCount', item.connectionCount) }}
-        </span>
-      </CardContent>
+        <div class="min-w-0 flex-1">
+          <h3 class="text-sm font-semibold leading-snug tracking-tight truncate">
+            {{ name }}
+          </h3>
+          <p class="text-xs text-muted-foreground mt-0.5 line-clamp-2">
+            {{ description }}
+          </p>
+        </div>
+      </div>
     </RouterLink>
-    <div class="px-6 pb-6 pt-0 flex items-center gap-2">
-      <Button
-        :data-testid="`provider-card-add-${item.kind}`"
-        class="flex-1"
-        size="sm"
-        variant="outline"
-        @click.stop.prevent="emit('add', item.kind)"
+
+    <div class="flex items-center justify-between gap-2 px-4 py-2.5 border-t border-border/50">
+      <div class="flex items-center gap-1.5 flex-wrap min-w-0 pointer-events-none">
+        <template v-if="isCodex">
+          <Badge v-if="codexAccountsLoading" class="text-xs" variant="secondary">
+            {{ t('providers.catalog.codexChecking') }}
+          </Badge>
+          <Badge v-else-if="codexAccountCount === null" class="text-xs" variant="secondary">
+            {{ t('providers.catalog.codexUnavailable') }}
+          </Badge>
+          <span
+            v-else-if="codexAccountCount === 0"
+            class="text-xs text-muted-foreground"
+          >
+            {{ t('providers.catalog.notConfigured') }}
+          </span>
+          <template v-else>
+            <Badge
+              :data-testid="`provider-card-connections-${item.kind}`"
+              class="text-xs tabular-nums gap-1.5"
+              variant="secondary"
+            >
+              <span aria-hidden="true" class="size-1.5 rounded-full bg-chart-2"/>
+              {{ t('providers.catalog.connectionsCount', codexAccountCount) }}
+            </Badge>
+            <Badge
+              v-if="codexFailedCount > 0"
+              :data-testid="`provider-card-failed-${item.kind}`"
+              class="text-xs tabular-nums gap-1"
+              variant="destructive"
+            >
+              <AlertCircle aria-hidden="true" class="size-3"/>
+              {{ t('providers.catalog.failedCount', codexFailedCount) }}
+            </Badge>
+          </template>
+        </template>
+
+        <template v-else>
+          <span
+            v-if="item.connectionCount === 0"
+            class="text-xs text-muted-foreground"
+          >
+            {{ t('providers.catalog.notConfigured') }}
+          </span>
+          <template v-else>
+            <Badge
+              v-if="item.allDisabled"
+              :data-testid="`provider-card-disabled-${item.kind}`"
+              class="text-xs gap-1"
+              variant="secondary"
+            >
+              <PauseCircle aria-hidden="true" class="size-3"/>
+              {{ t('providers.catalog.disabled') }}
+            </Badge>
+            <Badge
+              :data-testid="`provider-card-connections-${item.kind}`"
+              :variant="item.allDisabled ? 'outline' : 'secondary'"
+              class="text-xs tabular-nums gap-1.5"
+            >
+              <span
+                v-if="!item.allDisabled"
+                aria-hidden="true"
+                class="size-1.5 rounded-full bg-chart-2"
+              />
+              {{ t('providers.catalog.connectionsCount', item.connectionCount) }}
+            </Badge>
+            <Badge
+              v-if="item.failedConnectionCount > 0"
+              :data-testid="`provider-card-failed-${item.kind}`"
+              class="text-xs tabular-nums gap-1"
+              variant="destructive"
+            >
+              <AlertCircle aria-hidden="true" class="size-3"/>
+              {{ t('providers.catalog.failedCount', item.failedConnectionCount) }}
+            </Badge>
+          </template>
+        </template>
+      </div>
+
+      <div
+        v-if="showProviderToggle"
+        class="relative z-10 flex items-center shrink-0"
       >
-        <Plus class="h-4 w-4 mr-1"/>
-        {{ actionLabel }}
-      </Button>
+        <Switch
+          :aria-label="toggleAriaLabel"
+          :data-testid="`provider-card-toggle-${item.kind}`"
+          :disabled="toggling"
+          :model-value="item.hasActiveConnections"
+          @update:model-value="(enabled: boolean) => emit('toggle', { kind: item.kind, enabled })"
+        />
+      </div>
+      <ChevronRight
+        v-else
+        aria-hidden="true"
+        class="size-4 text-muted-foreground/50 shrink-0 transition-transform group-hover:translate-x-0.5 pointer-events-none"
+      />
     </div>
   </Card>
 </template>

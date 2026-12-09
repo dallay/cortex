@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use axum::{
@@ -99,6 +99,78 @@ async fn test_manage_connections_missing_through_routes() {
 }
 
 #[tokio::test]
+async fn set_provider_kind_active_toggles_only_matching_kind() {
+    let openai_a = sample_connection("openai", "openai-a", true);
+    let openai_b = sample_connection("openai", "openai-b", false);
+    let anthropic = sample_connection("anthropic", "anthropic-a", true);
+    let repo = Arc::new(InMemoryProviderRepo::new(vec![
+        openai_a.clone(),
+        openai_b.clone(),
+        anthropic.clone(),
+    ]));
+    let server = server_with_repo(repo.clone());
+
+    let (status, body) = send_request(
+        &server,
+        Method::PUT,
+        "/api/providers/kind/openai/active",
+        Some(json!({"isActive": false})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let items = body.as_array().expect("response array");
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().all(|item| item["isActive"] == json!(false)));
+
+    let stored = repo.snapshot();
+    assert!(
+        stored
+            .iter()
+            .find(|c| c.id == anthropic.id)
+            .expect("anthropic connection")
+            .is_active
+    );
+    assert!(stored
+        .iter()
+        .filter(|c| c.provider.id == "openai")
+        .all(|c| !c.is_active));
+
+    let (status, body) = send_request(
+        &server,
+        Method::PUT,
+        "/api/providers/kind/openai/active",
+        Some(json!({"isActive": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let items = body.as_array().expect("response array");
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().all(|item| item["isActive"] == json!(true)));
+}
+
+#[tokio::test]
+async fn set_provider_kind_active_rejects_unknown_kind() {
+    let server = server(true, None);
+    let (status, body) = send_request(
+        &server,
+        Method::PUT,
+        "/api/providers/kind/not-a-provider/active",
+        Some(json!({"isActive": false})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "VALIDATION_ERROR");
+}
+
+#[test]
+fn set_provider_kind_active_route_requires_management_auth() {
+    assert_eq!(
+        transport_axum::authz::classify_route(&Method::PUT, "/api/providers/kind/openai/active"),
+        transport_axum::authz::AuthTier::Management
+    );
+}
+
+#[tokio::test]
 async fn provider_descriptors_expose_catalog_fields() {
     let server = server(true, None);
     let (status, descriptors) =
@@ -188,6 +260,162 @@ fn server(enabled: bool, list_error: Option<RepositoryError>) -> Router {
         ));
     }
     transport_axum::provider_routes::router(usecases)
+}
+
+fn server_with_repo(repo: Arc<dyn ProviderRepositoryPort>) -> Router {
+    let user_repo: Arc<dyn rook_core::UserRepositoryPort> = Arc::new(DummyUserRepo);
+    let hasher: Arc<dyn rook_core::PasswordHasher> = Arc::new(Argon2idHasher::new());
+    let mut usecases = transport_axum::bootstrap_helpers::make_test_bootstrap_usecases(
+        user_repo.clone(),
+        hasher.clone(),
+        Arc::new(FakeApiKeyRepository::default()),
+        rook_usecases::BootstrapStatus::new(user_repo.clone()),
+        rook_usecases::SetAdminPassword::new(user_repo, hasher),
+        None,
+    );
+    let registry = usecases.fallback_router.clone();
+    Arc::get_mut(&mut usecases).unwrap().manage_connections = Some(ManageConnections::new(
+        repo,
+        registry,
+        Arc::new(StubKeyManager),
+        Arc::new(OkProviderBuilder),
+    ));
+    transport_axum::provider_routes::router(usecases)
+}
+
+fn sample_connection(kind: &str, runtime_id: &str, is_active: bool) -> ProviderConnection {
+    ProviderConnection {
+        id: ConnectionId::new(),
+        provider: rook_core::descriptor_for(kind).expect("known provider kind"),
+        provider_runtime_id: shared_kernel::ProviderId::new(runtime_id),
+        name: format!("{kind}-{runtime_id}"),
+        priority: 1,
+        is_active,
+        auth_type: rook_core::AuthType::ApiKey,
+        credentials: rook_core::Credentials::ApiKey {
+            api_key: rook_core::EncryptedBlob("sk-test".to_string()),
+        },
+        config: rook_core::ConnectionConfig {
+            max_concurrent: 5,
+            quota_window_thresholds: rook_core::QuotaWindowThresholds {
+                warning: 0.7,
+                error: 0.9,
+            },
+            default_model: None,
+            base_url: None,
+            supported_models: Vec::new(),
+            api_format: None,
+        },
+        adapter_revision: 1,
+        test_status: rook_core::TestStatus::NeverTested,
+        created_at: Utc::now(),
+        updated_at: Utc::now(),
+    }
+}
+
+struct InMemoryProviderRepo {
+    connections: Mutex<Vec<ProviderConnection>>,
+}
+
+impl InMemoryProviderRepo {
+    fn new(connections: Vec<ProviderConnection>) -> Self {
+        Self {
+            connections: Mutex::new(connections),
+        }
+    }
+
+    fn snapshot(&self) -> Vec<ProviderConnection> {
+        self.connections.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl ProviderRepositoryPort for InMemoryProviderRepo {
+    async fn list(&self) -> Result<Vec<ProviderConnection>, RepositoryError> {
+        Ok(self.connections.lock().unwrap().clone())
+    }
+    async fn find(&self, id: &ConnectionId) -> Result<Option<ProviderConnection>, RepositoryError> {
+        Ok(self
+            .connections
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|c| c.id == *id)
+            .cloned())
+    }
+    async fn create(&self, conn: &ProviderConnection) -> Result<(), RepositoryError> {
+        self.connections.lock().unwrap().push(conn.clone());
+        Ok(())
+    }
+    async fn update(
+        &self,
+        conn: &ProviderConnection,
+        expected_updated_at: DateTime<Utc>,
+    ) -> Result<(), RepositoryError> {
+        let mut guard = self.connections.lock().unwrap();
+        let Some(existing) = guard.iter_mut().find(|c| c.id == conn.id) else {
+            return Err(RepositoryError::NotFound(conn.id));
+        };
+        if existing.updated_at != expected_updated_at {
+            return Err(RepositoryError::StaleUpdate);
+        }
+        *existing = conn.clone();
+        Ok(())
+    }
+    async fn delete(&self, id: &ConnectionId) -> Result<(), RepositoryError> {
+        self.connections.lock().unwrap().retain(|c| c.id != *id);
+        Ok(())
+    }
+}
+
+struct OkProviderBuilder;
+
+#[async_trait]
+impl ProviderBuilderPort for OkProviderBuilder {
+    async fn build(
+        &self,
+        input: ProviderBuildInput,
+    ) -> Result<Arc<dyn ProviderPort>, ManageConnectionsError> {
+        Ok(Arc::new(StubProvider(input.provider_runtime_id)))
+    }
+}
+
+struct StubProvider(shared_kernel::ProviderId);
+
+#[async_trait]
+impl ProviderPort for StubProvider {
+    fn id(&self) -> &shared_kernel::ProviderId {
+        &self.0
+    }
+    fn supported_models(&self) -> &[rook_core::ModelId] {
+        &[]
+    }
+    fn api_format(&self) -> rook_core::ApiFormat {
+        rook_core::ApiFormat::OpenAI
+    }
+    fn is_available(&self) -> bool {
+        true
+    }
+    async fn health_check(&self) -> rook_core::HealthStatus {
+        rook_core::HealthStatus::Healthy {
+            provider: self.0.clone(),
+            latency_ms: 1,
+        }
+    }
+    async fn complete(
+        &self,
+        _: &rook_core::CompletionRequest,
+    ) -> shared_kernel::CortexResult<rook_core::CompletionResponse> {
+        unreachable!("complete not used in provider_routes_test")
+    }
+    async fn stream(
+        &self,
+        _: &rook_core::CompletionRequest,
+    ) -> shared_kernel::CortexResult<
+        rook_core::BoxStream<'static, shared_kernel::CortexResult<rook_core::StreamChunk>>,
+    > {
+        unreachable!("stream not used in provider_routes_test")
+    }
 }
 
 struct StubProviderRepo {

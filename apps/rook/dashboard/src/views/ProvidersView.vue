@@ -37,7 +37,7 @@ const {t} = useI18n();
 const router = useRouter();
 const api = useApi();
 
-const {providers, update, test, fetch, loading, error} = useProviders();
+const {providers, update, setKindActive, test, fetch, loading, error} = useProviders();
 const {fetch: fetchModels} = useAvailableModels();
 const {
   items,
@@ -45,7 +45,7 @@ const {
   fetch: fetchDescriptors,
   loading: descriptorsLoading,
   error: descriptorsError
-} = useProviderCatalog();
+} = useProviderCatalog(providers);
 
 const searchQuery = ref("");
 const activeCategory = ref<CategoryFilter>("all");
@@ -133,9 +133,23 @@ const visibleSections = computed(() => {
   );
 });
 
-// AddProviderDialog state
+// AddProviderDialog state (used by CompatibleConnectionsSection)
 const addDialogOpen = ref(false);
 const addDialogKind = ref<ProviderKind | undefined>(undefined);
+const togglingKinds = ref(new Set<ProviderKind>());
+
+async function handleToggleProvider({kind, enabled}: { kind: ProviderKind; enabled: boolean }) {
+  if (togglingKinds.value.has(kind)) return;
+  togglingKinds.value = new Set([...togglingKinds.value, kind]);
+  try {
+    await setKindActive(kind, enabled);
+    void fetchModels();
+  } finally {
+    const next = new Set(togglingKinds.value);
+    next.delete(kind);
+    togglingKinds.value = next;
+  }
+}
 
 function openAddDialog(kind: ProviderKind) {
   if (kind === "openai-codex") {
@@ -196,7 +210,8 @@ function onDeleted() {
         :codex-accounts="codexAccounts"
         :codex-accounts-loading="codexAccountsLoading"
         :items="entry.items"
-        @add="openAddDialog"
+        :toggling-kinds="togglingKinds"
+        @toggle="handleToggleProvider"
       />
 
       <EmptyState
