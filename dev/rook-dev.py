@@ -209,14 +209,35 @@ async def stream_output(
     if stream is None:
         return
     prefix = paint(f"[{name}]", "bold", color)
+    buffer = bytearray()
     while True:
-        line_bytes = await stream.readline()
-        if not line_bytes:
+        try:
+            chunk = await stream.read(65536)
+        except Exception as read_err:
+            sys.stderr.write(f"Error reading stream from {name}: {read_err}\n")
             break
-        line = line_bytes.decode("utf-8", errors="replace")
-        logger.write_line(name, line)
-        sys.stdout.write(f"{prefix} {line}")
-        sys.stdout.flush()
+        if not chunk:
+            if buffer:
+                line = buffer.decode("utf-8", errors="replace")
+                try:
+                    logger.write_line(name, line if line.endswith("\n") else line + "\n")
+                except Exception as log_err:
+                    sys.stderr.write(f"Warning: failed to write log for {name}: {log_err}\n")
+                sys.stdout.write(f"{prefix} {line}\n" if not line.endswith("\n") else f"{prefix} {line}")
+                sys.stdout.flush()
+            break
+        buffer.extend(chunk)
+        while b"\n" in buffer:
+            newline_idx = buffer.index(b"\n")
+            line_bytes = buffer[: newline_idx + 1]
+            del buffer[: newline_idx + 1]
+            line = line_bytes.decode("utf-8", errors="replace")
+            try:
+                logger.write_line(name, line)
+            except Exception as log_err:
+                sys.stderr.write(f"Warning: failed to write log for {name}: {log_err}\n")
+            sys.stdout.write(f"{prefix} {line}")
+            sys.stdout.flush()
 
 
 async def wait_for_ports(

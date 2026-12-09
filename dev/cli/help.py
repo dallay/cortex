@@ -159,9 +159,10 @@ def render(interface: str) -> str:
             label = f"{prefix} {command}" if command != "push" else f"{prefix} push [args...]"
             lines.append(f"  {paint(label, 'green')} {paint('- ' + description, 'dim')}")
         lines.append("")
-    lines.append(
-        paint(f"Run `{prefix} {'--list' if interface == 'just' else 'help'}` for the full list.", "dim")
-    )
+    if interface == "just":
+        lines.append(paint("Run `just --list` for the full list of recipes.", "dim"))
+    else:
+        lines.append(paint("Inspect Makefile for the full list of targets.", "dim"))
     if interface == "make":
         lines.append(
             paint(

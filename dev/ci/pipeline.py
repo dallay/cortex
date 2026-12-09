@@ -24,7 +24,7 @@ from typing import Iterable
 ROOT = Path(__file__).resolve().parents[2]
 
 sys.path.insert(0, str(ROOT / "dev" / "cli"))
-from console import paint  # noqa: E402
+from console import paint, safe_char  # noqa: E402
 
 RUST_LINE_COVERAGE = 82
 FRONTEND_COVERAGE = {
@@ -370,8 +370,8 @@ STEPS: tuple[Step, ...] = (
     Step(
         "ci-e2e",
         "End-to-end tests",
-        (command("./dev/e2e/run-api-keys-e2e.sh", "--test"),),
-        requires=("docker",),
+        (command("bash", "dev/e2e/run-api-keys-e2e.sh", "--test"),),
+        requires=("bash", "docker"),
     ),
     Step(
         "ci-muninn-evidence",
@@ -535,30 +535,35 @@ def run_command(command: Command, log) -> int:
 
 
 def run_step(step: Step, log) -> int:
+    icon_fail = safe_char("✗", "X", sys.stderr)
+    icon_search = safe_char("🔍", ">", sys.stdout)
+    icon_pass = safe_char("✓", "v", sys.stdout)
+    banner_char = safe_char("━", "=", sys.stdout)
+
     missing = missing_tools(step)
     if missing:
         tools = ", ".join(missing)
         sys.stderr.write(
-            f"{paint('✗', 'red')} {step.label}: missing required tools: {tools}\n"
+            f"{paint(icon_fail, 'red')} {step.label}: missing required tools: {tools}\n"
         )
         log.write(f"{step.label}: missing required tools: {tools}\n")
         return 127
 
-    print(paint(f"🔍  {step.label}", "yellow"))
+    print(paint(f"{icon_search}  {step.label}", "yellow"))
     log.write(f"🔍  {step.label}\n")
     started = time.monotonic()
     for command in step.commands:
         status = run_command(command, log)
         if status:
             elapsed = time.monotonic() - started
-            banner = "━" * 46
+            banner = banner_char * 46
             print(paint(banner, "red"))
-            print(paint(f"  ✗ FAILED at: {step.label} ({elapsed:.0f}s)", "red"))
+            print(paint(f"  {icon_fail} FAILED at: {step.label} ({elapsed:.0f}s)", "red"))
             print(paint(banner, "red"))
             log.write(f"✗ FAILED at: {step.label} ({elapsed:.0f}s)\n")
             return status or 1
     elapsed = time.monotonic() - started
-    print(paint(f"   ✓ {step.label} ({elapsed:.0f}s)", "green"))
+    print(paint(f"   {icon_pass} {step.label} ({elapsed:.0f}s)", "green"))
     log.write(f"✓ {step.label} ({elapsed:.0f}s)\n")
     return 0
 

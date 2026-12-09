@@ -120,27 +120,43 @@ def kill_pids(pids: set[int], force: bool = True) -> int:
     return killed
 
 
-def kill_port(port: int) -> bool:
-    """Kill any process occupying `port`. Returns True if killed, False if nothing was running."""
+def kill_port(port: int) -> bool | None:
+    """Kill any process occupying `port`.
+
+    Returns True if killed, None if nothing was running, False if kill failed.
+    """
     pids = find_pids(port)
     if not pids:
         print(paint(f"Nothing running on :{port}", "yellow"))
-        return False
+        return None
 
     killed = kill_pids(pids, force=True)
     pid_str = ", ".join(str(p) for p in sorted(pids))
-    print(paint(f"Killed process on :{port} (PID {pid_str})", "green"))
-    return killed > 0
+    if killed > 0:
+        print(paint(f"Killed process on :{port} (PID {pid_str})", "green"))
+        return True
+    print(paint(f"Failed to kill process on :{port} (PID {pid_str})", "red"), file=sys.stderr)
+    return False
 
 
 def main(argv: list[str] | None = None) -> int:
     args = argv if argv is not None else sys.argv[1:]
     action = args[0] if args else "kill"
-    port = int(args[1]) if len(args) > 1 and args[1].isdigit() else 3773
+
+    if len(args) > 1:
+        try:
+            port = int(args[1])
+            if not (1 <= port <= 65535):
+                raise ValueError
+        except ValueError:
+            print(f"Invalid port: {args[1]}. Must be 1-65535", file=sys.stderr)
+            return 2
+    else:
+        port = 3773
 
     if action == "kill":
-        kill_port(port)
-        return 0
+        result = kill_port(port)
+        return 0 if result is not False else 1
     elif action == "find":
         pids = find_pids(port)
         if pids:

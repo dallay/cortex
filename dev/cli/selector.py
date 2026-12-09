@@ -37,6 +37,10 @@ def _read_char() -> str:
         char = msvcrt.getch()
         if char in (b"\x00", b"\xe0"):
             next_char = msvcrt.getch()
+            if next_char == b"H":
+                return "\x1b[A"
+            if next_char == b"P":
+                return "\x1b[B"
             return f"\x1b[{next_char.decode('latin1', errors='ignore')}"
         return char.decode("latin1", errors="ignore")
 
@@ -47,18 +51,14 @@ def _read_char() -> str:
     old_settings = termios.tcgetattr(fd)
     try:
         tty.setraw(fd)
-        ch1 = sys.stdin.read(1)
+        ch1 = os.read(fd, 1).decode("utf-8", errors="ignore")
         if ch1 == "\x1b":
-            # Check for escape sequence
             import select
 
-            r, _, _ = select.select([sys.stdin], [], [], 0.05)
+            r, _, _ = select.select([fd], [], [], 0.05)
             if r:
-                ch2 = sys.stdin.read(1)
-                if ch2 == "[":
-                    ch3 = sys.stdin.read(1)
-                    return f"\x1b[{ch3}"
-                return f"\x1b{ch2}"
+                rest = os.read(fd, 8).decode("utf-8", errors="ignore")
+                return f"\x1b{rest}"
             return "\x1b"
         return ch1
     finally:

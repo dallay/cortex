@@ -109,6 +109,18 @@ class PortsCliTests(unittest.TestCase):
             code = ports.main(["check", "3773"])
             self.assertEqual(code, 1)
 
+    def test_cli_dispatch_kill_failed(self) -> None:
+        with patch("ports.kill_port", return_value=False):
+            code = ports.main(["kill", "3773"])
+            self.assertEqual(code, 1)
+
+    def test_cli_invalid_port(self) -> None:
+        err = io.StringIO()
+        with patch("sys.stderr", err):
+            code = ports.main(["kill", "not-a-port"])
+            self.assertEqual(code, 2)
+            self.assertIn("Invalid port", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

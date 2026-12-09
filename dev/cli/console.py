@@ -43,3 +43,14 @@ def paint(text: str, *styles: str, stream: IO[str] | None = None) -> str:
     if not prefix:
         return text
     return f"{prefix}{text}{RESET}"
+
+
+def safe_char(char: str, fallback: str, stream: IO[str] | None = None) -> str:
+    """Return ``char`` if ``stream`` can encode it, otherwise ``fallback``."""
+    target = stream or sys.stdout
+    encoding = getattr(target, "encoding", None) or "utf-8"
+    try:
+        char.encode(encoding)
+        return char
+    except (UnicodeEncodeError, LookupError):
+        return fallback
