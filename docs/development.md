@@ -5,10 +5,12 @@ This is the repository-wide entry point for local development. Use the product r
 ## Requirements
 
 - **Rust**: toolchain, components, and targets declared in `rust-toolchain.toml`.
+- **Python**: 3.11+ for task runners, CLI utilities, and pipeline validation.
 - **Node.js and pnpm**: requirements declared in the root `package.json` and CI workflow.
 - **just**: recommended interface for repository tasks; see `justfile`.
 - **GNU Make**: optional alternative; see the tracked `Makefile`.
 - **Docker**: required for Docker smoke and E2E workflows only.
+- **Operating systems**: Linux, macOS, and Windows. On Windows, execute via Git Bash with GNU Make (e.g. from Chocolatey or MinGW). Port management (`dev/cli/ports.py`) and CLI runners are tested across all three platforms in `.github/workflows/tooling.yml`.
 
 Use `just --list` to see current recipes. `just` and `make` are independent front ends over the same public tasks: neither invokes the other, and choosing either one produces the same result. Shared behavior lives in `dev/cli/`, `dev/ci/pipeline.py`, and the `dev/*.sh` helpers that both files call. Pass arguments to Make targets through `ARGS`, for example `make huginn-run ARGS='--provider mock run "list files"'`. `make help` and `just help` render the same catalog from `dev/cli/help.py`. The `task-parity` and `ci-delegation-parity` invariants in `.github/scripts/check-repo-invariants.py` reject a recipe or target that exists on only one side, and a CI step that one interface reimplements instead of delegating.
 

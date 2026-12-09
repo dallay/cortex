@@ -316,7 +316,7 @@ db-reset:
 
 # Kill any process occupying port 3773 (stale rook instance)
 kill-backend:
-    @lsof -ti :3773 | xargs kill -9 2>/dev/null && echo "{{ GREEN }}Killed process on :3773{{ RESET }}" || echo "{{ YELLOW }}Nothing running on :3773{{ RESET }}"
+    @python3 dev/cli/ports.py kill 3773
 
 # One-shot first-time setup: install workspace & dashboard deps + verify Rust toolchain
 setup:
