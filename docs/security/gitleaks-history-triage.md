@@ -213,16 +213,14 @@ because it is the only open OSV alert and it fails the scheduled OSV scan on
   attacker-controlled locale reaches the affected code path.
 
 The alert is therefore a false positive of the advisory data model, not a
-vulnerability in this repository. Closing it needs one of two decisions that
-this record does not take on its own, because both change a control policy
-rather than a finding:
+vulnerability in this repository.
 
-1. An audited entry in `osv-scanner.toml` with an `effectiveUntil` date. The
-   current invariant in `.github/scripts/ci-security-scanners.test.cjs` limits
-   the exception list to the seven temporary unmaintained Rust warnings, so
-   that invariant would need an explicit, separately enumerated allowance.
-2. A correction upstream in the advisory database, which removes the
-   unbounded legacy range.
+Remediation history:
+- Under #863, an audited entry was added to `osv-scanner.toml` with
+  `effectiveUntil = 2027-02-28`, and the invariant in
+  `.github/scripts/ci-security-scanners.test.cjs` was updated to explicitly
+  validate this verified advisory false positive alongside the temporary
+  unmaintained Rust warnings.
 
 ## Appendix A — Gitleaks rule-level allowlist registry
 

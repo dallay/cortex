@@ -84,7 +84,7 @@ Each scanner operates with a distinct cadence, targeted scope, rule enforcement 
   - **Merge Groups:** Triggered during merge queue validation (`scan-merge-group`).
   - **Scheduled & Push:** Weekly on Tuesday at 03:17 UTC (`cron: "17 3 * * 2"`), and on direct pushes to `main` and `develop`.
 - **Scope:** Monorepo-wide recursive lockfile inspection (`Cargo.lock`, `pnpm-lock.yaml`).
-- **Rules & Engine:** `google/osv-scanner-action@v2.7.1` backed by Google's Open Source Vulnerabilities (OSV) database. Policy configured in `osv-scanner.toml`. Suppressions in `[[IgnoredVulns]]` require explicit `reason` and strict expiration date `effectiveUntil` (e.g. temporary unmaintained warnings pending cooldowns).
+- **Rules & Engine:** `google/osv-scanner-action@v2.7.1` backed by Google's Open Source Vulnerabilities (OSV) database. Policy configured in `osv-scanner.toml`. Suppressions in `[[IgnoredVulns]]` require explicit `reason` and strict expiration date `effectiveUntil` (e.g. temporary unmaintained warnings pending cooldowns or verified advisory data model false positives).
 - **Enforcement & Blocking:** **Independent PR and merge queue check**.
   - In PRs and merge groups, compares baseline vulnerabilities (`old-results.json` vs `new-results.json`) and fails the comparison when it finds new vulnerabilities. `scan-pr` requires the comparison to succeed. Its failure blocks merges only if repository protection settings require the check. It is separate from `CI / Required`.
   - In scheduled and push runs, performs full audit reporting and SARIF export to GitHub Code Scanning.
@@ -203,4 +203,4 @@ The coexistence of multiple scanners within the same domain is an intentional **
 - Confirm whether a reported credential was live with the responsible owner. Revoke and rotate live credentials immediately.
 - For a demonstrated false positive, use a narrow rule or allowlist and retain the evidence for why it is safe.
 - The Gitleaks history triage record for this repository is [`security/gitleaks-history-triage.md`](security/gitleaks-history-triage.md). It classifies historical Gitleaks alerts with redacted evidence, records rotation determinations, and lists every allowlisted path with its rationale.
-- Temporary exceptions in `osv-scanner.toml` must declare an explicit `reason` (e.g. unmaintained warning pending cooldown) and an `effectiveUntil` date. Permanent or blanket suppressions are strictly prohibited.
+- Temporary exceptions in `osv-scanner.toml` must declare an explicit `reason` (e.g. unmaintained warning pending cooldown or verified advisory data model false positive) and an `effectiveUntil` date. Permanent or blanket suppressions are strictly prohibited.

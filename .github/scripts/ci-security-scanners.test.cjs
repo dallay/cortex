@@ -42,7 +42,7 @@ it('uses each OSV checkout root config for all recursive scans', () => {
   ]);
 });
 
-it('limits the audited OSV exceptions to temporary unmaintained warnings',
+it('limits the audited OSV exceptions to temporary unmaintained warnings and verified advisory false positives',
     () => {
       const config = read('osv-scanner.toml');
       const exceptions = config.split(/^\[\[IgnoredVulns\]\]$/m).slice(1);
@@ -51,10 +51,17 @@ it('limits the audited OSV exceptions to temporary unmaintained warnings',
       assert.deepEqual(ids, [
         'RUSTSEC-2024-0384', 'RUSTSEC-2024-0436', 'RUSTSEC-2025-0012',
         'RUSTSEC-2025-0134', 'RUSTSEC-2026-0543', 'RUSTSEC-2026-0555',
-        'RUSTSEC-2026-0559',
+        'RUSTSEC-2026-0559', 'GHSA-mp7h-j8pr-w35w',
       ]);
       for (const entry of exceptions) {
-        assert.match(entry, /^reason = "[^"]+ unmaintained warning[^\n]*"$/m);
+        const id = entry.match(/^id = "([^"]+)"$/m)?.[1];
+        if (id.startsWith('RUSTSEC-')) {
+          assert.match(entry, /^reason = "[^"]+ unmaintained warning[^\n]*"$/m);
+        } else if (id === 'GHSA-mp7h-j8pr-w35w') {
+          assert.match(entry, /^reason = "vue-i18n [^"]+ upstream advisory missing fixed event[^\n]*"$/m);
+        } else {
+          assert.fail(`unexpected audited OSV exception ID: ${id}`);
+        }
         assert.match(entry, /^effectiveUntil = 2027-02-28$/m);
       }
     });
