@@ -84,4 +84,4 @@ jobs:
 
       - name: Run CI contract test suite
         run: |
-          node --test .github/scripts/ci-*.test.cjs
+          node --test .github/scripts/ci-workflow.test.cjs .github/scripts/ci-repo-invariants.test.cjs

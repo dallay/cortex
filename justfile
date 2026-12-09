@@ -1,4 +1,5 @@
 set shell := ["/bin/bash", "-c"]
+set windows-shell := ["bash", "-c"]
 set dotenv-load
 set positional-arguments
 
