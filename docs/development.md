@@ -10,7 +10,7 @@ This is the repository-wide entry point for local development. Use the product r
 - **GNU Make**: optional alternative; see the tracked `Makefile`.
 - **Docker**: required for Docker smoke and E2E workflows only.
 
-Use `just --list` to see current recipes. The `justfile` is the source of truth for recipe behavior. GNU Make runs tools and scripts directly and does not invoke `just`. Pass arguments to Make recipes through `ARGS`, for example `make huginn-run ARGS='--provider mock run "list files"'`.
+Use `just --list` to see current recipes. `just` and `make` are independent front ends over the same public tasks: neither invokes the other, and choosing either one produces the same result. Shared behavior lives in `dev/cli/`, `dev/ci/pipeline.py`, and the `dev/*.sh` helpers that both files call. Pass arguments to Make targets through `ARGS`, for example `make huginn-run ARGS='--provider mock run "list files"'`. `make help` and `just help` render the same catalog from `dev/cli/help.py`. The `task-parity` and `ci-delegation-parity` invariants in `.github/scripts/check-repo-invariants.py` reject a recipe or target that exists on only one side, and a CI step that one interface reimplements instead of delegating.
 
 ## Initial setup
 
@@ -85,7 +85,14 @@ package plan runs the full Nextest suite. Cargo still builds the workspace with
 its existing features, and doctests and the specialized suites keep their
 existing validation.
 
-`just ci` is the complete local pull-request validation sequence. It runs the configured gates in order and stops at the first failure. The sequence includes dependency installation checks, CI contract tests, doctor and issue-labeler tests, dashboard build and lint, Markdown and skills validation, Rust formatting and Clippy, the Huginn architecture guard, workspace checks and tests, documentation, dependency audits, security scans, coverage, and E2E.
+`just ci` is the complete local pull-request validation sequence. It runs the configured gates in order and stops at the first failure. The sequence includes dependency installation checks, CI contract tests, doctor and issue-labeler tests, dashboard build and lint, Markdown and skills validation, Rust formatting and Clippy, the Huginn architecture guard, workspace checks and tests, Muninn evidence checks, documentation, dependency audits, security scans, coverage, and E2E.
+
+The sequence itself is the manifest in `dev/ci/pipeline.py`. `just ci-*` and `make ci-*` are thin delegations to `python3 dev/ci/pipeline.py step <id>` or `run <group>`, so the two interfaces cannot implement a gate differently. Inspect the plan without running it:
+
+```bash
+python3 dev/ci/pipeline.py run local --dry-run
+python3 dev/ci/pipeline.py manifest
+```
 
 ```bash
 # Full local PR validation
@@ -97,7 +104,7 @@ just ci-check-only
 just ci-test-only
 ```
 
-`just ci-local` is a compatibility alias for `just ci`. `just ci-ci` is an earlier shortcut that omits E2E and other gates; it does not replace `just ci`.
+`just ci-local` is a compatibility alias for `just ci`. `just ci-ci` runs the same manifest without E2E, Docker, or the security scanners; it is cheaper feedback, not a replacement for `just ci`.
 
 The full sequence requires repository dependencies and these tools: `cargo-audit`, `cargo-llvm-cov`, Docker, Gitleaks, `jq`, `uv`, and Trivy. The recipe does not install system tools. `uv` temporarily prepares the Semgrep version used by CI. Docker must be running for E2E. Temporary coverage and Semgrep artifacts are stored under `~/.cache/cortex-ci` by default; set `CORTEX_CI_TMPDIR` to use another directory.
 
@@ -105,13 +112,13 @@ The full sequence requires repository dependencies and these tools: `cargo-audit
 |----------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | CI contracts, doctor, issue labeler, dashboard, Rust, docs, and dependency audit | Run from the local checkout with the same workflow configuration.                                                                                                                                                      |
 | Rust coverage and frontend checks                                                | Generate local reports and enforce configured thresholds; local validation does not upload reports to Codecov.                                                                                                         |
-| Trivy and Semgrep                                                                | Use the configured scanners and severities. GitHub Actions publishes SARIF; local scan reports are removed when the scan ends.                                                                                         |
+| Trivy and Semgrep                                                                | Use the configured scanners and severities. GitHub Actions publishes SARIF and triages alerts; the local Trivy gate fails the run so a HIGH or CRITICAL finding cannot reach the remote. Local scan reports are written under `tmp/ci-reports/` and removed when the scan ends. |
 | Gitleaks                                                                         | Scans from the merge base of `CI_BASE_REF` to `HEAD`. Set `CI_BASE_REF` if the default local ref `origin/main` differs from the PR target. A shallow local clone may not have the same commit range as GitHub Actions. |
 | E2E                                                                              | Requires Docker and the `dev/e2e` image and workflow. Local container behavior may differ from `ubuntu-latest`.                                                                                                        |
 | SonarCloud                                                                       | Not run locally; requires `SONAR_TOKEN` and remote service access.                                                                                                                                                     |
 | Windows cross-compile and push builds                                            | Not included in the PR suite; these are push-only GitHub Actions checks.                                                                                                                                               |
 
-Consult `.github/workflows/ci.yml` and `justfile` for the source-of-truth sequence. For maintainer-only GitHub quality-ruleset preparation and activation, see [GitHub Quality Ruleset: Preparation and Activation](development/ci-quality-ruleset.md).
+Consult `.github/workflows/ci.yml`, `dev/ci/pipeline.py`, and the `dev/ci/steps/*.sh` scripts for the source-of-truth sequence. `.github/scripts/ci-local.test.cjs` fails when the manifest and the workflow disagree about a gate or a threshold. For maintainer-only GitHub quality-ruleset preparation and activation, see [GitHub Quality Ruleset: Preparation and Activation](development/ci-quality-ruleset.md).
 
 ## Dependency cooldown
 

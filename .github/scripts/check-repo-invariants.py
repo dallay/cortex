@@ -19,6 +19,10 @@ Rules, all from ``.agents/AGENTS.md``:
                         is a link to its canonical file, not a standalone copy
   makefile-targets      every Makefile target exists as a justfile recipe, and the
                         Makefile never invokes ``just``
+  task-parity           the Makefile and the justfile expose the same public tasks
+                        in both directions
+  ci-delegation-parity  every CI step in ``dev/ci/pipeline.py`` is reached from
+                        both interfaces through the shared pipeline, never inlined
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -262,6 +267,9 @@ def clippy_deny_warnings(root: Path) -> list[str]:
                 "keep the recipe that runs `cargo clippy --workspace --all-targets -- -D warnings`",
                 rule))
             continue
+        if delegates_to_pipeline(body):
+            # The shared step owns the command; the manifest scan below proves it.
+            continue
         invocations = [
             valid
             for command in recipe_commands(body)
@@ -272,6 +280,20 @@ def clippy_deny_warnings(root: Path) -> list[str]:
                 "justfile", f"the {recipe} recipe does not pass -D warnings",
                 "keep `-- -D warnings` so a warning fails the gate instead of being ignored",
                 rule))
+    for argv in manifest_commands(root):
+        command = " ".join(argv)
+        if any(not valid for valid in cargo_clippy_invocations(command)):
+            errors.append(violation(
+                "dev/ci/pipeline.py", f"a shared CI step runs clippy without -D warnings: {command}",
+                "append `-- -D warnings` so a warning fails the gate instead of being ignored",
+                rule))
+    for name, body in makefile_blocks((root / "Makefile").read_text()).items():
+        for command in recipe_commands(body):
+            if any(not valid for valid in cargo_clippy_invocations(command)):
+                errors.append(violation(
+                    "Makefile", f"the {name} target runs clippy without -D warnings: {command}",
+                    "append `-- -D warnings` so a warning fails the gate instead of being ignored",
+                    rule))
     for path in sorted((root / ".github" / "workflows").glob("*.yml")):
         relative = path.relative_to(root).as_posix()
         for line_number, command in workflow_commands(path.read_text()):
@@ -330,34 +352,133 @@ def makefile_targets(root: Path) -> list[str]:
     recipes = set(justfile_recipes((root / "justfile").read_text()))
     errors: list[str] = []
     for line in (root / "Makefile").read_text().splitlines():
-        if not line.startswith(("\t", " ")):
-            for name in makefile_target_names(line):
-                if name not in recipes:
-                    errors.append(violation(
-                        "Makefile", f"the {name} target has no justfile recipe",
-                        "delete the dead target, or add the recipe it mirrors to the justfile",
-                        rule))
+        if line.startswith(("\t", " ")):
+            command = line.strip().lstrip("@-")
+            if not command or command.startswith("#"):
+                continue
+            try:
+                lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|")
+                lexer.whitespace_split = True
+                tokens = list(lexer)
+            except ValueError:
+                continue
+            segment: list[str] = []
+            for token in [*tokens, ";"]:
+                if token in (";", "&&", "||", "|"):
+                    if segment and segment[0] == "just":
+                        errors.append(violation(
+                            "Makefile", f"the target runs `just`, which only wraps the command: {' '.join(segment)}",
+                            "run the underlying tool directly; the Makefile is an independent alternative",
+                            rule))
+                    segment = []
+                else:
+                    segment.append(token)
             continue
-        command = line.strip().lstrip("@-")
-        if not command or command.startswith("#"):
+        if line.lstrip().startswith("#"):
             continue
-        try:
-            lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|")
-            lexer.whitespace_split = True
-            tokens = list(lexer)
-        except ValueError:
+        for name in makefile_target_names(line):
+            if name not in recipes:
+                errors.append(violation(
+                    "Makefile", f"the {name} target has no justfile recipe",
+                    "delete the dead target, or add the recipe it mirrors to the justfile",
+                    rule))
+    return errors
+
+
+def makefile_blocks(text: str) -> dict[str, list[str]]:
+    """Return the recipe lines of every explicit single-target Make rule."""
+    blocks: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for line in text.splitlines():
+        if line.startswith(("\t", " ")):
+            if current is not None and line.strip():
+                current.append(line.strip())
             continue
-        segment: list[str] = []
-        for token in [*tokens, ";"]:
-            if token in (";", "&&", "||", "|"):
-                if segment and segment[0] == "just":
-                    errors.append(violation(
-                        "Makefile", f"the target runs `just`, which only wraps the command: {' '.join(segment)}",
-                        "run the underlying tool directly; the Makefile is an independent alternative",
-                        rule))
-                segment = []
-            else:
-                segment.append(token)
+        if not line.strip() or line.lstrip().startswith("#"):
+            current = None
+            continue
+        match = MAKEFILE_TARGET.match(line)
+        if match is None or match.group(1).strip() == ".PHONY":
+            current = None
+            continue
+        names = match.group(1).split()
+        if len(names) != 1:
+            current = None
+            continue
+        current = []
+        blocks[names[0]] = current
+    return blocks
+
+
+def delegates_to_pipeline(body: list[str]) -> bool:
+    """Return whether a recipe or target hands its command to the shared pipeline."""
+    return any("dev/ci/pipeline.py" in command for command in recipe_commands(body))
+
+
+def manifest_commands(root: Path) -> list[list[str]]:
+    """Read every command argv from the executable CI manifest."""
+    result = subprocess.run(
+        [sys.executable, "dev/ci/pipeline.py", "manifest"],
+        cwd=root, capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise ValueError(f"dev/ci/pipeline.py manifest failed: {result.stderr.strip()}")
+    payload = json.loads(result.stdout)
+    return [
+        command["argv"]
+        for step in payload["steps"]
+        for command in step["commands"]
+    ]
+
+
+def manifest_step_ids(root: Path) -> list[str]:
+    result = subprocess.run(
+        [sys.executable, "dev/ci/pipeline.py", "manifest"],
+        cwd=root, capture_output=True, text=True, check=False)
+    if result.returncode:
+        raise ValueError(f"dev/ci/pipeline.py manifest failed: {result.stderr.strip()}")
+    return [step["id"] for step in json.loads(result.stdout)["steps"]]
+
+
+def task_parity(root: Path) -> list[str]:
+    """Both interfaces expose exactly the same public task names."""
+    rule = "task-parity"
+    recipes = justfile_recipes((root / "justfile").read_text())
+    public = {name for name in recipes if not name.startswith("_")}
+    targets = set(makefile_blocks((root / "Makefile").read_text()))
+    errors: list[str] = []
+    for name in sorted(public - targets):
+        errors.append(violation(
+            "Makefile", f"the public justfile recipe {name} has no Make target",
+            f"add a `{name}` target that runs the same command, without invoking `just`",
+            rule))
+    for name in sorted(targets - public):
+        errors.append(violation(
+            "Makefile", f"the Make target {name} has no public justfile recipe",
+            f"add a `{name}` recipe, or delete the target if it is dead",
+            rule))
+    return errors
+
+
+def ci_delegation_parity(root: Path) -> list[str]:
+    """Every shared CI step is reached from both interfaces, never reimplemented."""
+    rule = "ci-delegation-parity"
+    steps = manifest_step_ids(root)
+    recipes = justfile_recipes((root / "justfile").read_text())
+    targets = makefile_blocks((root / "Makefile").read_text())
+    errors: list[str] = []
+    for step in steps:
+        recipe_body = " ".join(recipes.get(step, []))
+        if f"dev/ci/pipeline.py step {step}" not in recipe_body:
+            errors.append(violation(
+                "justfile", f"the {step} recipe does not delegate to dev/ci/pipeline.py step {step}",
+                f"replace the inline commands with `@python3 dev/ci/pipeline.py step {step}`",
+                rule))
+        target_body = " ".join(targets.get(step, []))
+        if f"step {step}" not in target_body:
+            errors.append(violation(
+                "Makefile", f"the {step} target does not delegate to dev/ci/pipeline.py step {step}",
+                f"replace the inline commands with `@$(CI) step {step}`",
+                rule))
     return errors
 
 
@@ -367,6 +488,8 @@ RULES = {
     "clippy-deny-warnings": clippy_deny_warnings,
     "managed-symlinks": managed_symlinks,
     "makefile-targets": makefile_targets,
+    "task-parity": task_parity,
+    "ci-delegation-parity": ci_delegation_parity,
 }
 
 

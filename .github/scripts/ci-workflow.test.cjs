@@ -592,15 +592,12 @@ it('pins the Semgrep toolchain instead of inheriting the runner Python', () => {
   assert.doesNotMatch(full, /^        run: pip install semgrep/m);
 });
 
-it('keeps the Semgrep interpreter aligned across the workflow, the local ' +
-    'recipe and Renovate', () => {
-  const justfile = fs.readFileSync(
-      path.join(__dirname, '../../justfile'), 'utf8');
-  const recipe = justfile.match(
-      /^ci-semgrep:[^\n]*\n([\s\S]*?)(?=^[\w-]+(?:\s[^\n]*)?:)/m)?.[1];
-  assert.ok(recipe, 'just recipe ci-semgrep');
-  const local = recipe.match(/--python (\d+\.\d+)/)?.[1];
-  assert.ok(local, 'the ci-semgrep recipe pins the interpreter');
+it('keeps the Semgrep interpreter aligned across the workflow, the shared ' +
+    'step and Renovate', () => {
+  const script = fs.readFileSync(
+      path.join(__dirname, '../../dev/ci/steps/semgrep.sh'), 'utf8');
+  const local = script.match(/--python (\d+\.\d+)/)?.[1];
+  assert.ok(local, 'dev/ci/steps/semgrep.sh pins the interpreter');
 
   const deep = fs.readFileSync(
       path.join(__dirname, '../workflows/security-deep.yml'), 'utf8');
@@ -647,11 +644,8 @@ it('always runs the CI tests and requires their real result', () => {
   assert.doesNotMatch(jobBlock('required'), /continue-on-error:/);
 });
 
-it('combines default providers and app coverage in the same 87% Rust gate',
+it('combines default providers and app coverage in the same 82% Rust gate',
     () => {
-      const root = path.resolve(__dirname, '../..');
-      const local = fs.readFileSync(path.join(root, 'justfile'), 'utf8');
-      const recipe = local.split('ci-coverage-rust:\n')[1].split('\n# ')[0];
       const coverage = jobBlock('coverage');
       assert.match(coverage, /cargo llvm-cov clean --workspace/);
       assert.match(coverage,
@@ -660,19 +654,7 @@ it('combines default providers and app coverage in the same 87% Rust gate',
           /cargo llvm-cov -p muninn-providers -p muninn --no-report/);
       assert.match(coverage, /cargo llvm-cov report[^\n]*--lcov/);
       assert.doesNotMatch(coverage, /cargo llvm-cov report[^\n]*--exclude/);
-      {
-        const block = recipe;
-        assert.match(block, /cargo llvm-cov clean --workspace/);
-        assert.match(block,
-            /cargo llvm-cov --workspace --all-features --exclude muninn-c1-exporter --exclude muninn-providers --exclude muninn --no-report/);
-        assert.match(block,
-            /cargo llvm-cov -p muninn-providers -p muninn --no-report/);
-        assert.match(block, /cargo llvm-cov report[^\n]*--lcov/);
-        assert.doesNotMatch(block, /cargo llvm-cov report[^\n]*--exclude/);
-      }
       assert.match(coverage,
-          /cargo llvm-cov report --fail-under-lines 82 --lcov/);
-      assert.match(recipe,
           /cargo llvm-cov report --fail-under-lines 82 --lcov/);
     });
 
@@ -681,12 +663,6 @@ it('runs Muninn with default features in addition to the opt-in C1 gate',
       const command = /cargo test --locked -p muninn-providers -p muninn/;
       assert.match(jobBlock('test'), command);
       assert.match(jobBlock('test-multi'), command);
-      const justfile = fs.readFileSync(
-          path.resolve(__dirname, '../../justfile'), 'utf8');
-      assert.match(justfile,
-          /cargo test --locked -p muninn-providers -p muninn/);
-      assert.match(justfile,
-          /run_step "Muninn C1 opt-in tests" just ci-muninn-c1/);
     });
 
 it('filters the C1 job by its own materials, uses cache and cancels stale runs',
