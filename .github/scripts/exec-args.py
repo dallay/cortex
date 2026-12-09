@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Safely run argument-bearing Make targets without shell-evaluating ARGS."""
 
+import importlib
 import os
-from pathlib import Path
 import shlex
 import subprocess
 import sys
@@ -91,30 +91,23 @@ def run_muninn(arguments: list[str], mode: str) -> int:
         if len(arguments) != 2:
             print("usage: exec-args.py gm01-run <reference> <evidence>", file=sys.stderr)
             return 2
-        ref_path = str(Path(arguments[0]).resolve())
-        ev_path = str(Path(arguments[1]).resolve())
-        command = [
-            sys.executable,
-            "dev/muninn/gm01_runner.py",
-            "--reference",
-            ref_path,
-            "--evidence",
-            ev_path,
-        ]
-        return subprocess.run(command, env=environment, check=False).returncode
+        sys.path.insert(0, "dev/muninn")
+        runner = importlib.import_module("gm01_runner")
+        try:
+            return runner.main(["--reference", arguments[0], "--evidence", arguments[1]]) or 0
+        except SystemExit as error:
+            return error.code if isinstance(error.code, int) else (0 if error.code is None else 1)
     if mode == MODE_GM01_DIFF:
         if len(arguments) != 2:
             print("usage: exec-args.py gm01-diff <reference> <candidate>", file=sys.stderr)
             return 2
-        ref_path = str(Path(arguments[0]).resolve())
-        cand_path = str(Path(arguments[1]).resolve())
-        command = [
-            sys.executable,
-            "dev/muninn/gm01_differential.py",
-            ref_path,
-            cand_path,
-        ]
-        return subprocess.run(command, env=environment, check=False).returncode
+        sys.path.insert(0, "dev/muninn")
+        differential = importlib.import_module("gm01_differential")
+        sys.argv = ["gm01_differential.py", arguments[0], arguments[1]]
+        try:
+            return differential.main() or 0
+        except SystemExit as error:
+            return error.code if isinstance(error.code, int) else (0 if error.code is None else 1)
     if mode == MODE_GM01_TARGET:
         if len(arguments) != 1 or arguments[0] not in ALLOWED_BOLT_TARGETS:
             print("usage: exec-args.py gm01-target <target>", file=sys.stderr)
