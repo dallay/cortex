@@ -35,17 +35,16 @@ bazel-test:
     bazel test //... --nocache_test_results --lockfile_mode=error --test_output=summary
 
 # === Colors ===
-# Generated via printf because just 1.51.0 doesn't accept \033 (octal) or \x1b (hex)
-# escape sequences in string variables. Newer just versions handle both.
-GREEN := "\x1b[0;32m"
-YELLOW := "\x1b[0;33m"
-RED := "\x1b[0;31m"
-BLUE := "\x1b[0;34m"
-CYAN := "\x1b[0;36m"
-MAGENTA := "\x1b[0;35m"
-BOLD := "\x1b[1m"
-DIM := "\x1b[2m"
-RESET := "\x1b[0m"
+# Use Rust-style unicode escapes (\u{1b}) supported natively across just versions.
+GREEN := "\u{1b}[0;32m"
+YELLOW := "\u{1b}[0;33m"
+RED := "\u{1b}[0;31m"
+BLUE := "\u{1b}[0;34m"
+CYAN := "\u{1b}[0;36m"
+MAGENTA := "\u{1b}[0;35m"
+BOLD := "\u{1b}[1m"
+DIM := "\u{1b}[2m"
+RESET := "\u{1b}[0m"
 
 # === Dev ===
 
