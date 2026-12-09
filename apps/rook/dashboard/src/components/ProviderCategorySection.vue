@@ -44,7 +44,7 @@ const {t} = useI18n();
     <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
       <ProviderCatalogCard
         v-for="item in items"
-        :key="item.kind"
+        :key="item.catalogKey ?? item.kind"
         :codex-accounts="codexAccounts"
         :codex-accounts-loading="codexAccountsLoading"
         :item="item"

@@ -893,12 +893,12 @@ OAuth handling is duplicated per provider: scopes at `manage_connections.rs:1579
 #### Scope
 
 - One OAuth driver parameterized by descriptor-supplied scopes, endpoints and PKCE requirements.
-- Preserve Azure's stricter requirements: OAuth mandatory, HTTPS endpoint, deployment name (`provider_connection.rs:213-219`).
+- Preserve Azure's supported authentication methods (API Key and OAuth), HTTPS endpoint, and deployment-name validation (`provider_connection.rs:213-219`).
 
 #### Acceptance criteria
 
 - [ ] One OAuth code path serves every OAuth-capable provider.
-- [ ] Azure OpenAI keeps its mandatory-OAuth and HTTPS-endpoint validation.
+- [ ] Azure OpenAI supports API Key and OAuth while retaining HTTPS-endpoint and deployment-name validation.
 - [ ] Refresh behavior and token caching are unchanged for existing connections.
 - [ ] Existing OAuth tests pass without rewrite.
 

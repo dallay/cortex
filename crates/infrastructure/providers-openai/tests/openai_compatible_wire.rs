@@ -3,13 +3,15 @@
 //! These tests drive the OpenAI adapter against a mock HTTP upstream, using
 //! the endpoint policy that a compatible connection receives at runtime.
 
+use async_trait::async_trait;
 use futures::StreamExt;
 use providers_openai::provider::{OpenAIProvider, OpenAIProviderConfig};
 use rook_core::{
-    CompletionRequest, EndpointPolicy, Message, MessageContent, ModelId, ProviderPort, Role,
+    CompletionRequest, EndpointPolicy, HealthStatus, Message, MessageContent, ModelId,
+    OAuthTokenPort, ProviderPort, Role,
 };
 use serde_json::json;
-use shared_kernel::{ProviderId, RequestId};
+use shared_kernel::{ConnectionId, CortexResult, ProviderId, RequestId};
 
 fn loopback_policy(base_url: &str) -> EndpointPolicy {
     let url = reqwest::Url::parse(base_url).expect("mock server URL");
@@ -64,6 +66,50 @@ fn provider(id: &str, api_key: &str, base_url: String, models: &[&str]) -> OpenA
     .expect("compatible provider is built for an explicitly trusted loopback endpoint")
 }
 
+struct AzureOAuthTokenSource;
+
+#[async_trait]
+impl OAuthTokenPort for AzureOAuthTokenSource {
+    async fn access_token(
+        &self,
+        _connection_id: &ConnectionId,
+        _force_refresh: bool,
+    ) -> CortexResult<String> {
+        Ok("test-token".to_string())
+    }
+}
+
+fn azure_provider(api_key: &str, base_url: String) -> OpenAIProvider {
+    OpenAIProvider::new_with_endpoint_policy(
+        OpenAIProviderConfig {
+            provider_id: "azure-openai",
+            id: ProviderId::new("azure-openai-test"),
+            api_key: api_key.to_string(),
+            base_url: base_url.clone(),
+            models: vec![ModelId::new("deployment-chat")],
+            timeout_secs: 5,
+        },
+        loopback_policy(&base_url),
+    )
+    .expect("Azure adapter is built for an explicitly trusted loopback endpoint")
+}
+
+fn azure_oauth_provider(base_url: String) -> OpenAIProvider {
+    OpenAIProvider::new_with_oauth(
+        OpenAIProviderConfig {
+            provider_id: "azure-openai",
+            id: ProviderId::new("azure-openai-oauth-test"),
+            api_key: String::new(),
+            base_url,
+            models: vec![ModelId::new("deployment-chat")],
+            timeout_secs: 5,
+        },
+        ConnectionId::new(),
+        std::sync::Arc::new(AzureOAuthTokenSource),
+    )
+    .expect("Azure OAuth adapter is built")
+}
+
 #[tokio::test]
 async fn chat_request_reaches_the_declared_physical_model_with_its_own_credential() {
     let server = wiremock::MockServer::start().await;
@@ -106,6 +152,121 @@ async fn chat_request_reaches_the_declared_physical_model_with_its_own_credentia
     let body: serde_json::Value = serde_json::from_slice(&requests[0].body).expect("json body");
     assert_eq!(body["model"], "physical-model-a");
     assert_eq!(body["stream"], json!(false));
+}
+
+#[tokio::test]
+async fn azure_api_key_uses_api_key_header_for_chat_and_models_requests() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/chat/completions"))
+        .and(wiremock::matchers::header("api-key", "azure-api-key"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!({
+            "id": "chatcmpl-azure",
+            "model": "deployment-chat",
+            "choices": [{
+                "message": { "role": "assistant", "content": "response" },
+                "finish_reason": "stop"
+            }],
+            "usage": { "prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2 }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/models"))
+        .and(wiremock::matchers::header("api-key", "azure-api-key"))
+        .respond_with(wiremock::ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let provider = azure_provider("azure-api-key", server.uri());
+    provider
+        .complete(&request("deployment-chat"))
+        .await
+        .expect("Azure API Key chat request succeeds");
+
+    assert!(matches!(
+        provider.health_check().await,
+        HealthStatus::Healthy { .. }
+    ));
+
+    let requests = server.received_requests().await.expect("recorded requests");
+    assert!(requests
+        .iter()
+        .all(|request| !request.headers.contains_key("authorization")));
+}
+
+#[tokio::test]
+async fn azure_oauth_uses_bearer_header_for_chat_and_models_requests() {
+    assert_azure_oauth_headers(azure_oauth_provider).await;
+}
+
+#[tokio::test]
+async fn azure_oauth_without_refresh_uses_bearer_header_for_chat_and_models_requests() {
+    assert_azure_oauth_headers(|base_url| {
+        OpenAIProvider::new_with_oauth_access_token(
+            OpenAIProviderConfig {
+                provider_id: "azure-openai",
+                id: ProviderId::new("azure-openai-static-oauth-test"),
+                api_key: "test-token".to_string(),
+                base_url,
+                models: vec![ModelId::new("deployment-chat")],
+                timeout_secs: 5,
+            },
+            None,
+        )
+        .expect("Azure adapter is built with an OAuth access token")
+    })
+    .await;
+}
+
+async fn assert_azure_oauth_headers(build_provider: impl FnOnce(String) -> OpenAIProvider) {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/chat/completions"))
+        .and(wiremock::matchers::header(
+            "authorization",
+            "Bearer test-token",
+        ))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!({
+            "id": "chatcmpl-azure",
+            "model": "deployment-chat",
+            "choices": [{
+                "message": { "role": "assistant", "content": "response" },
+                "finish_reason": "stop"
+            }],
+            "usage": { "prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2 }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/models"))
+        .and(wiremock::matchers::header(
+            "authorization",
+            "Bearer test-token",
+        ))
+        .respond_with(wiremock::ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let provider = build_provider(server.uri());
+    provider
+        .complete(&request("deployment-chat"))
+        .await
+        .expect("Azure OAuth chat request succeeds");
+
+    assert!(matches!(
+        provider.health_check().await,
+        HealthStatus::Healthy { .. }
+    ));
+
+    let requests = server.received_requests().await.expect("recorded requests");
+    assert!(requests
+        .iter()
+        .all(|request| !request.headers.contains_key("api-key")));
 }
 
 #[tokio::test]

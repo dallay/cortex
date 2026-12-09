@@ -208,7 +208,15 @@
 			},
 			"azureOpenai": {
 				"name": "Azure OpenAI",
-				"description": "Azure-hosted OpenAI models authenticated with Microsoft Entra ID."
+				"description": "Azure-hosted OpenAI models with API Key or Microsoft Entra ID OAuth authentication."
+			},
+			"azureOpenaiApiKey": {
+				"name": "Azure OpenAI API Key",
+				"description": "Connect to Azure OpenAI using an API key."
+			},
+			"azureOpenaiOauth": {
+				"name": "Azure OpenAI OAuth",
+				"description": "Connect to Azure OpenAI using Microsoft Entra ID OAuth."
 			},
 			"groq": {
 				"name": "Groq",
@@ -342,6 +350,8 @@
 			"title": "{providerName} connections",
 			"subtitle": "Manage all connections for {providerName}.",
 			"addConnection": "Add connection",
+			"addConnectionApiKey": "Add API Key connection",
+			"addConnectionOAuth": "Add OAuth connection",
 			"noConnections": "You haven't added any connections for {providerName} yet.",
 			"backToCatalog": "Back to providers",
 			"deleteConfirm": "Delete this connection?",
@@ -364,6 +374,8 @@
 			"sortStatus": "Status",
 			"noFilterResults": "No connections match your current search or filter.",
 			"statusConnected": "Connected",
+			"authApiKey": "API Key",
+			"authOAuth": "OAuth",
 			"statusError": "Error",
 			"statusExpired": "Expired",
 			"statusUntested": "Not tested",

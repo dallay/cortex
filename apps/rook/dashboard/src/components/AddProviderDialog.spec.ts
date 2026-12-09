@@ -706,7 +706,10 @@ describe("AddProviderDialog — create mode", () => {
 	});
 
 	it("requires Azure deployment settings before enabling OAuth authorization", async () => {
-		const wrapper = mountDialog({ providerKind: "azure-openai" });
+		const wrapper = mountDialog({
+			providerKind: "azure-openai",
+			authType: "oauth",
+		});
 		await flushPromises();
 
 		const connect = wrapper.find<HTMLButtonElement>(
@@ -729,7 +732,10 @@ describe("AddProviderDialog — create mode", () => {
 
 	it("associates the OAuth flow label and announces authorization status", async () => {
 		const open = vi.spyOn(globalThis, "open").mockReturnValue(null);
-		const wrapper = mountDialog({ providerKind: "azure-openai" });
+		const wrapper = mountDialog({
+			providerKind: "azure-openai",
+			authType: "oauth",
+		});
 		await flushPromises();
 		await setInputValue(wrapper, "input-displayName", "Azure prod");
 		await setInputValue(wrapper, "oauth-client-id", "client-id");
@@ -770,7 +776,10 @@ describe("AddProviderDialog — create mode", () => {
 					connectionId: "conn-1",
 				});
 
-			const wrapper = mountDialog({ providerKind: "azure-openai" });
+			const wrapper = mountDialog({
+				providerKind: "azure-openai",
+				authType: "oauth",
+			});
 			await flushPromises();
 			await setInputValue(wrapper, "input-displayName", "Azure prod");
 			await setInputValue(wrapper, "oauth-client-id", "client-id");
@@ -812,7 +821,10 @@ describe("AddProviderDialog — create mode", () => {
 				connectionId: "ghost-conn",
 			});
 
-			const wrapper = mountDialog({ providerKind: "azure-openai" });
+			const wrapper = mountDialog({
+				providerKind: "azure-openai",
+				authType: "oauth",
+			});
 			await flushPromises();
 			await setInputValue(wrapper, "input-displayName", "Azure prod");
 			await setInputValue(wrapper, "oauth-client-id", "client-id");
@@ -852,7 +864,10 @@ describe("AddProviderDialog — create mode", () => {
 				message: "Denied",
 			});
 
-			const wrapper = mountDialog({ providerKind: "azure-openai" });
+			const wrapper = mountDialog({
+				providerKind: "azure-openai",
+				authType: "oauth",
+			});
 			await flushPromises();
 			await setInputValue(wrapper, "input-displayName", "Azure prod");
 			await setInputValue(wrapper, "oauth-client-id", "client-id");
@@ -1213,7 +1228,7 @@ describe("AddProviderDialog — auth type gating", () => {
 		descriptorSpy.mockRestore();
 	});
 
-	it("enables the OAuth toggle and selects OAuth when the provider only supports OAuth", async () => {
+	it("uses OAuth without a selector when Azure only supports OAuth", async () => {
 		const descriptorSpy = vi.spyOn(useApi(), "getProviderDescriptors");
 		descriptorSpy.mockResolvedValueOnce([
 			{
@@ -1233,19 +1248,18 @@ describe("AddProviderDialog — auth type gating", () => {
 				},
 			},
 		]);
-		const wrapper = mountDialog({ providerKind: "azure-openai" });
+		const wrapper = mountDialog({
+			providerKind: "azure-openai",
+			authType: "oauth",
+		});
 		await flushPromises();
-		const oauthToggle = wrapper.find<HTMLButtonElement>(
-			'[data-testid="auth-type-oauth"]',
+		expect(wrapper.find('[data-testid="auth-type-toggle"]').exists()).toBe(
+			false,
 		);
-		expect(oauthToggle.element.disabled).toBe(false);
+		expect(wrapper.find('[data-testid="oauth-client-id"]').exists()).toBe(true);
 		expect(wrapper.find('[data-testid="oauth-coming-soon"]').exists()).toBe(
 			false,
 		);
-		const apiKeyToggle = wrapper.find<HTMLButtonElement>(
-			'[data-testid="auth-type-apikey"]',
-		);
-		expect(apiKeyToggle.element.disabled).toBe(true);
 		wrapper.unmount();
 		descriptorSpy.mockRestore();
 	});
@@ -1501,5 +1515,185 @@ describe("AddProviderDialog — Ollama Cloud (e2e)", () => {
 
 		const payload = captured as { config: { baseUrl: string } };
 		expect(payload.config.baseUrl).toBe("http://localhost:9999/ollama");
+	});
+});
+
+describe("AddProviderDialog — Azure auth selection", () => {
+	it.each([
+		{ authType: "apikey", input: "input-apiKey" },
+		{ authType: "oauth", input: "oauth-client-id" },
+	] as const)(
+		"locks Azure creation to the selected $authType method",
+		async ({ authType, input }) => {
+			const descriptorSpy = vi.spyOn(useApi(), "getProviderDescriptors");
+			descriptorSpy.mockResolvedValueOnce([
+				{
+					id: "azure-openai",
+					label: "Azure OpenAI",
+					category: "oauth",
+					protocol: "openAiChat",
+					authKinds: ["apiKey", "oauth"],
+					supportsOAuth: true,
+					iconKey: "azure-openai",
+					capabilityCeiling: {
+						tools: "unknown",
+						vision: "unknown",
+						reasoning: "unknown",
+						streaming: "unknown",
+						contextTokens: null,
+					},
+				},
+			]);
+
+			const wrapper = mountDialog({ providerKind: "azure-openai", authType });
+			try {
+				await flushPromises();
+
+				expect(wrapper.find('[data-testid="auth-type-toggle"]').exists()).toBe(
+					false,
+				);
+				expect(wrapper.find(`[data-testid="${input}"]`).exists()).toBe(true);
+			} finally {
+				wrapper.unmount();
+				descriptorSpy.mockRestore();
+			}
+		},
+	);
+
+	it("preserves Azure API Key authentication when editing a connection", async () => {
+		const conn = makeConnection({
+			id: "azure-api-key-1",
+			providerKind: "azure-openai",
+			providerRuntimeId: "azure-prod",
+			authType: "apiKey",
+			name: "Azure production",
+			config: {
+				maxConcurrent: 1,
+				quotaWindowThresholds: { warning: 0.8, error: 0.95 },
+				defaultModel: "gpt-prod-deployment",
+				baseUrl: "https://resource.openai.azure.com",
+			},
+		});
+		mockState.providerById.value = new Map([[conn.id, conn]]);
+		const descriptorSpy = vi
+			.spyOn(useApi(), "getProviderDescriptors")
+			.mockResolvedValueOnce([
+				{
+					id: "azure-openai",
+					label: "Azure OpenAI",
+					category: "oauth",
+					protocol: "openAiChat",
+					authKinds: ["apiKey", "oauth"],
+					supportsOAuth: true,
+					iconKey: "azure-openai",
+					capabilityCeiling: {
+						tools: "unknown",
+						vision: "unknown",
+						reasoning: "unknown",
+						streaming: "unknown",
+						contextTokens: null,
+					},
+				},
+			]);
+
+		const wrapper = mountDialog({
+			providerKind: "azure-openai",
+			mode: "edit",
+			connectionId: conn.id,
+		});
+		try {
+			await flushPromises();
+
+			expect(wrapper.find('[data-testid="auth-type-toggle"]').exists()).toBe(
+				false,
+			);
+			expect(wrapper.find('[data-testid="input-apiKey"]').exists()).toBe(true);
+			expect(wrapper.find('[data-testid="oauth-client-id"]').exists()).toBe(
+				false,
+			);
+			await setInputValue(
+				wrapper,
+				"input-displayName",
+				"Azure production updated",
+			);
+			await setInputValue(wrapper, "input-apiKey", "new-api-key");
+			await wrapper.find('[data-testid="test-button"]').trigger("click");
+			await flushPromises();
+			await wrapper.find('[data-testid="save-button"]').trigger("click");
+			await flushPromises();
+
+			expect(mockState.update).toHaveBeenCalledWith(
+				conn.id,
+				expect.objectContaining({
+					providerKind: "azure-openai",
+					authType: "apiKey",
+				}),
+			);
+		} finally {
+			wrapper.unmount();
+			descriptorSpy.mockRestore();
+		}
+	});
+
+	it("preserves Azure OAuth authentication when editing a connection", async () => {
+		const conn = makeConnection({
+			id: "azure-oauth-1",
+			providerKind: "azure-openai",
+			providerRuntimeId: "azure-prod",
+			authType: "oauth",
+			oauthClientId: "azure-client-id",
+			name: "Azure OAuth production",
+			config: {
+				maxConcurrent: 1,
+				quotaWindowThresholds: { warning: 0.8, error: 0.95 },
+				defaultModel: "gpt-prod-deployment",
+				baseUrl: "https://resource.openai.azure.com",
+			},
+		});
+		mockState.providerById.value = new Map([[conn.id, conn]]);
+		const descriptorSpy = vi
+			.spyOn(useApi(), "getProviderDescriptors")
+			.mockResolvedValueOnce([
+				{
+					id: "azure-openai",
+					label: "Azure OpenAI",
+					category: "oauth",
+					protocol: "openAiChat",
+					authKinds: ["apiKey", "oauth"],
+					supportsOAuth: true,
+					iconKey: "azure-openai",
+					capabilityCeiling: {
+						tools: "unknown",
+						vision: "unknown",
+						reasoning: "unknown",
+						streaming: "unknown",
+						contextTokens: null,
+					},
+				},
+			]);
+
+		const wrapper = mountDialog({
+			providerKind: "azure-openai",
+			mode: "edit",
+			connectionId: conn.id,
+		});
+		try {
+			await flushPromises();
+
+			expect(wrapper.find('[data-testid="auth-type-toggle"]').exists()).toBe(
+				false,
+			);
+			expect(wrapper.find('[data-testid="oauth-client-id"]').exists()).toBe(
+				true,
+			);
+			expect(wrapper.find('[data-testid="input-apiKey"]').exists()).toBe(false);
+			expect(
+				wrapper.find<HTMLInputElement>('[data-testid="oauth-client-id"]')
+					.element.value,
+			).toBe("azure-client-id");
+		} finally {
+			wrapper.unmount();
+			descriptorSpy.mockRestore();
+		}
 	});
 });

@@ -41,7 +41,7 @@ import {Switch} from "@/components/ui/switch";
 import {useAvailableModels} from "@/composables/useAvailableModels";
 import {useProviderDescriptors} from "@/composables/useProviderDescriptors";
 import {useProviders} from "@/composables/useProviders";
-import type {ProviderKind} from "@/config/providerCatalog";
+import type {AuthType, ProviderKind} from "@/config/providerCatalog";
 import {isConnectionFailed} from "@/lib/connectionStatus";
 
 type ConnectionStatusFilter = "all" | "active" | "error" | "disabled";
@@ -86,6 +86,9 @@ const providerName = computed(() =>
     ? t(entry.value.displayNameKey)
     : (entry.value?.label ?? ""),
 );
+const isAzureOpenAi = computed(() => providerKindParam.value === "azure-openai");
+const supportsAzureApiKey = computed(() => entry.value?.authTypes.includes("apikey") ?? false);
+const supportsAzureOAuth = computed(() => entry.value?.authTypes.includes("oauth") ?? false);
 
 const {providers, loading, error, fetch, test, update, setKindActive, remove, refreshOAuth} =
   useProviders();
@@ -296,12 +299,15 @@ async function handleDelete(id: string) {
 const addDialogOpen = ref(false);
 const editDialogOpen = ref(false);
 const editingId = ref<string | null>(null);
+const addDialogAuthType = ref<AuthType | undefined>();
 
-function openAddDialog() {
+function openAddDialog(authType?: AuthType) {
+  addDialogAuthType.value = authType;
   addDialogOpen.value = true;
 }
 
 function openEditDialog(id: string) {
+  addDialogAuthType.value = undefined;
   editingId.value = id;
   editDialogOpen.value = true;
 }
@@ -319,6 +325,7 @@ function closeProviderDialog() {
   addDialogOpen.value = false;
   editDialogOpen.value = false;
   editingId.value = null;
+  addDialogAuthType.value = undefined;
   void fetch();
 }
 
@@ -425,7 +432,28 @@ const statusFilterOptions: readonly { value: ConnectionStatusFilter; labelKey: s
           <Plus class="size-4 mr-1"/>
           {{ t('providers.codex.start') }}
         </Button>
-        <Button v-else :data-testid="'add-connection'" @click="openAddDialog">
+        <template v-else-if="isAzureOpenAi">
+          <Button
+            v-if="supportsAzureApiKey"
+            :data-testid="'add-connection-apikey'"
+            type="button"
+            @click="openAddDialog('apikey')"
+          >
+            <Plus class="size-4 mr-1"/>
+            {{ t('providers.details.addConnectionApiKey') }}
+          </Button>
+          <Button
+            v-if="supportsAzureOAuth"
+            :data-testid="'add-connection-oauth'"
+            type="button"
+            variant="outline"
+            @click="openAddDialog('oauth')"
+          >
+            <Plus class="size-4 mr-1"/>
+            {{ t('providers.details.addConnectionOAuth') }}
+          </Button>
+        </template>
+        <Button v-else :data-testid="'add-connection'" type="button" @click="openAddDialog()">
           <Plus class="size-4 mr-1"/>
           {{ t('providers.details.addConnection') }}
         </Button>
@@ -567,7 +595,7 @@ const statusFilterOptions: readonly { value: ConnectionStatusFilter; labelKey: s
         :title="t('providers.details.noConnections', { providerName })"
       >
         <template #actions>
-          <Button @click="openAddDialog">
+          <Button v-if="!isAzureOpenAi" type="button" @click="openAddDialog()">
             <Plus class="size-4 mr-1"/>
             {{ t('providers.details.addConnection') }}
           </Button>
@@ -576,6 +604,7 @@ const statusFilterOptions: readonly { value: ConnectionStatusFilter; labelKey: s
 
       <AddProviderDialog
         v-model:open="addDialogOpen"
+        :auth-type="addDialogAuthType"
         :provider-kind="providerKindParam ?? undefined"
         mode="create"
         @deleted="closeProviderDialog"

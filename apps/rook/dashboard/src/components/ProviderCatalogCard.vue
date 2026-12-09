@@ -42,6 +42,7 @@ const {t} = useI18n();
 const name = computed(() =>
   props.item.displayNameKey ? t(props.item.displayNameKey) : props.item.label,
 );
+const catalogKey = computed(() => props.item.catalogKey ?? props.item.kind);
 const description = computed(() =>
   props.item.descriptionKey ? t(props.item.descriptionKey) : props.item.label,
 );
@@ -62,7 +63,10 @@ const codexFailedCount = computed(() => {
 });
 
 const showProviderToggle = computed(
-  () => !isCodex.value && props.item.connectionCount > 0,
+  () =>
+    !isCodex.value &&
+    props.item.kind !== "azure-openai" &&
+    props.item.connectionCount > 0,
 );
 
 const toggleAriaLabel = computed(() =>
@@ -80,10 +84,10 @@ const detailLink = computed(() => `/providers/${props.item.kind}`);
       'group relative flex flex-col justify-between transition-colors hover:border-primary/40 hover:bg-muted/30',
       !isCodex && item.allDisabled ? 'opacity-65 hover:opacity-90' : '',
     ]"
-    :data-testid="`provider-card-${item.kind}`"
+    :data-testid="`provider-card-${catalogKey}`"
   >
     <RouterLink
-      :data-testid="`provider-card-link-${item.kind}`"
+      :data-testid="`provider-card-link-${catalogKey}`"
       :to="detailLink"
       class="block flex-1 p-4 pb-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-t-xl after:absolute after:inset-0 after:content-['']"
     >
@@ -156,7 +160,7 @@ const detailLink = computed(() => `/providers/${props.item.kind}`);
           <template v-else>
             <Badge
               v-if="item.allDisabled"
-              :data-testid="`provider-card-disabled-${item.kind}`"
+              :data-testid="`provider-card-disabled-${catalogKey}`"
               class="text-xs gap-1"
               variant="secondary"
             >
@@ -164,7 +168,7 @@ const detailLink = computed(() => `/providers/${props.item.kind}`);
               {{ t('providers.catalog.disabled') }}
             </Badge>
             <Badge
-              :data-testid="`provider-card-connections-${item.kind}`"
+              :data-testid="`provider-card-connections-${catalogKey}`"
               :variant="item.allDisabled ? 'outline' : 'secondary'"
               class="text-xs tabular-nums gap-1.5"
             >
@@ -177,7 +181,7 @@ const detailLink = computed(() => `/providers/${props.item.kind}`);
             </Badge>
             <Badge
               v-if="item.failedConnectionCount > 0"
-              :data-testid="`provider-card-failed-${item.kind}`"
+              :data-testid="`provider-card-failed-${catalogKey}`"
               class="text-xs tabular-nums gap-1"
               variant="destructive"
             >
@@ -188,13 +192,10 @@ const detailLink = computed(() => `/providers/${props.item.kind}`);
         </template>
       </div>
 
-      <div
-        v-if="showProviderToggle"
-        class="relative z-10 flex items-center shrink-0"
-      >
+      <div v-if="showProviderToggle" class="relative z-10 flex items-center shrink-0">
         <Switch
           :aria-label="toggleAriaLabel"
-          :data-testid="`provider-card-toggle-${item.kind}`"
+          :data-testid="`provider-card-toggle-${catalogKey}`"
           :disabled="toggling"
           :model-value="item.hasActiveConnections"
           @update:model-value="(enabled: boolean) => emit('toggle', { kind: item.kind, enabled })"

@@ -224,10 +224,6 @@ pub(super) fn validate_provider_auth_type(
     provider: &'static ProviderDescriptor,
     auth_type: AuthType,
 ) -> Result<(), ValidationError> {
-    if provider.endpoint_validation == EndpointValidation::AzureHost && auth_type != AuthType::OAuth
-    {
-        return Err(ValidationError::AzureOpenAIRequiresOAuth);
-    }
     if (!provider.accepts_oauth_credentials
         || provider.endpoint_validation == EndpointValidation::OpenAiEndpointPolicy)
         && auth_type == AuthType::OAuth
@@ -235,4 +231,18 @@ pub(super) fn validate_provider_auth_type(
         return Err(ValidationError::AuthTypeCredentialMismatch);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_provider_auth_type;
+    use rook_core::{descriptor_by_id, AuthType};
+
+    #[test]
+    fn azure_openai_accepts_api_key_and_oauth_authentication() {
+        let azure = descriptor_by_id("azure-openai").expect("Azure OpenAI descriptor");
+
+        assert!(validate_provider_auth_type(azure, AuthType::ApiKey).is_ok());
+        assert!(validate_provider_auth_type(azure, AuthType::OAuth).is_ok());
+    }
 }

@@ -99,6 +99,39 @@ async fn test_manage_connections_missing_through_routes() {
 }
 
 #[tokio::test]
+async fn create_azure_api_key_connection_passes_through_http_validation() {
+    let repo = Arc::new(InMemoryProviderRepo::new(vec![]));
+    let server = server_with_repo(repo.clone());
+    let mut request = create_request();
+    request["providerKind"] = json!("azure-openai");
+    request["providerRuntimeId"] = json!("azure-openai-primary");
+    request["authType"] = json!("apikey");
+    request["credentials"] = json!({"apiKey": "azure-test-key"});
+    request["config"]["baseUrl"] = json!("https://example.openai.azure.com");
+    request["config"]["defaultModel"] = json!("deployment-chat");
+
+    let (status, response) =
+        send_request(&server, Method::POST, "/api/providers", Some(request)).await;
+
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(response["providerKind"], "azure-openai");
+    assert_eq!(response["authType"], "apiKey");
+    assert_eq!(
+        response["config"]["baseUrl"],
+        "https://example.openai.azure.com"
+    );
+    assert_eq!(response["config"]["defaultModel"], "deployment-chat");
+    let stored = repo.snapshot();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].provider.id, "azure-openai");
+    assert_eq!(stored[0].auth_type, rook_core::AuthType::ApiKey);
+    assert!(matches!(
+        &stored[0].credentials,
+        rook_core::Credentials::ApiKey { .. }
+    ));
+}
+
+#[tokio::test]
 async fn set_provider_kind_active_toggles_only_matching_kind() {
     let openai_a = sample_connection("openai", "openai-a", true);
     let openai_b = sample_connection("openai", "openai-b", false);

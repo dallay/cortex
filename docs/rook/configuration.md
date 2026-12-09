@@ -530,6 +530,7 @@ The provider will appear in the list immediately and be available for routing.
 
 - Ollama Cloud (API Key) — ✅ Implemented
 - OpenAI (API Key / OAuth) — ✅ Implemented (streaming)
+- Azure OpenAI (API Key / OAuth) — ✅ Implemented
 - Anthropic (API Key / OAuth) — planned
 - Gemini (API Key / OAuth) — planned
 - Ollama Local (no auth) — ✅ Implemented
@@ -543,6 +544,7 @@ You can add multiple connections for the same provider kind (e.g., "OpenAI Produ
 | Kind                | Auth required          | base_url default              |
 |---------------------|------------------------|-------------------------------|
 | `openai`            | API key or OAuth token | `https://api.openai.com`      |
+| `azure-openai`      | API key or OAuth token | Azure resource endpoint (required) |
 | `anthropic`         | API key or OAuth token | `https://api.anthropic.com`   |
 | `ollama`            | None (local)           | `http://localhost:11434`      |
 | `ollama-cloud`      | API key (Bearer)       | `https://ollama.com`          |

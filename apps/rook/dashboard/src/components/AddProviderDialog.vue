@@ -53,6 +53,8 @@ const props = withDefaults(
     open?: boolean;
     /** When provided, dialog is scoped to this provider (no kind selector) */
     providerKind?: ProviderKind;
+    /** When provided, the connection uses this authentication method. */
+    authType?: AuthType;
     /** 'create' = new connection, 'edit' = load existing connection */
     mode?: DialogMode;
     /** Required when mode='edit' */
@@ -88,7 +90,7 @@ const {catalog: descriptorCatalog, fetch: fetchDescriptors} = useProviderDescrip
 /** Currently selected kind. Defaults to prop or first catalog entry. */
 const kind = ref<ProviderKind>(props.providerKind ?? PROVIDER_KINDS[0].kind);
 /** Currently selected auth type. OAuth is gated — see supportsOAuth below. */
-const authType = ref<AuthType>("apikey");
+const selectedAuthType = ref<AuthType>("apikey");
 
 interface FormState {
   displayName: string;
@@ -142,6 +144,18 @@ const isEditMode = computed(() => props.mode === "edit");
 const showKindSelector = computed(() => props.providerKind === undefined);
 const catalogEntry = computed(() => findCatalogEntry(kind.value));
 const authTypes = computed(() => descriptorCatalog.value.find((entry) => entry.kind === kind.value)?.authTypes ?? catalogEntry.value.authTypes);
+const showAuthTypeSelector = computed(
+  () => props.authType === undefined && kind.value !== "azure-openai",
+);
+
+function defaultAuthType(): AuthType {
+  if (props.authType && authTypes.value.includes(props.authType)) {
+    return props.authType;
+  }
+  return authTypes.value.includes("apikey")
+    ? "apikey"
+    : (authTypes.value[0] ?? "oauth");
+}
 
 function getProviderLabel(entry: (typeof descriptorCatalog.value)[number]) {
   return entry.displayNameKey ? t(entry.displayNameKey) : entry.label;
@@ -155,11 +169,11 @@ const providerLabel = computed(() => {
       ? t(catalogEntry.value.displayNameKey)
       : kind.value;
 });
-const isApikey = computed(() => authType.value === "apikey");
+const isApikey = computed(() => selectedAuthType.value === "apikey");
 const supportsOAuth = computed(() =>
   authTypes.value.includes("oauth"),
 );
-const isOAuth = computed(() => authType.value === "oauth");
+const isOAuth = computed(() => selectedAuthType.value === "oauth");
 const canStartOAuth = computed(
   () =>
     !oauthBusy.value &&
@@ -225,7 +239,7 @@ function buildTestPayload() {
   return {
     providerKind: kind.value,
     providerRuntimeId: runtimeId,
-    authType: wireAuthType(authType.value),
+    authType: wireAuthType(selectedAuthType.value),
     credentials: isApikey.value ? {apiKey: form.value.apiKey} : {},
     config: {
       maxConcurrent: 10,
@@ -246,7 +260,7 @@ function buildCreateRequest(): CreateProviderRequest {
   return {
     providerKind: kind.value,
     providerRuntimeId: runtimeId,
-    authType: wireAuthType(authType.value),
+    authType: wireAuthType(selectedAuthType.value),
     name: form.value.displayName.trim(),
     priority: form.value.priority,
     isActive: form.value.enabled,
@@ -274,7 +288,7 @@ function buildUpdateRequest(
   return {
     expectedUpdatedAt: existing.updatedAt,
     providerKind: kind.value,
-    authType: wireAuthType(authType.value),
+    authType: wireAuthType(selectedAuthType.value),
     name: form.value.displayName.trim(),
     priority: form.value.priority,
     isActive: form.value.enabled,
@@ -294,7 +308,7 @@ function buildUpdateRequest(
 
 function loadFromConnection(conn: ProviderConnectionResponse) {
   kind.value = conn.providerKind;
-  authType.value = conn.authType === "oauth" ? "oauth" : "apikey";
+  selectedAuthType.value = conn.authType === "oauth" ? "oauth" : "apikey";
   form.value.displayName = conn.name;
   form.value.baseUrl =
     conn.config.baseUrl ?? findCatalogEntry(kind.value).defaultBaseUrl;
@@ -317,9 +331,7 @@ function resetForm() {
   oauthMessage.value = null;
   oauthBusy.value = false;
   kind.value = props.providerKind ?? PROVIDER_KINDS[0].kind;
-  authType.value = authTypes.value.includes("apikey")
-    ? "apikey"
-    : (authTypes.value[0] ?? "oauth");
+  selectedAuthType.value = defaultAuthType();
   form.value = blankForm();
   testResult.value = null;
   showDeleteConfirm.value = false;
@@ -353,9 +365,7 @@ watch(
     } else {
       // Create mode — seed from current kind.
       if (props.providerKind) kind.value = props.providerKind;
-      authType.value = authTypes.value.includes("apikey")
-        ? "apikey"
-        : (authTypes.value[0] ?? "oauth");
+      selectedAuthType.value = defaultAuthType();
       form.value = blankForm();
       testResult.value = null;
     }
@@ -368,13 +378,28 @@ watch(
 watch(kind, (newKind) => {
   if (!isEditMode.value) {
     form.value.baseUrl = findCatalogEntry(newKind).defaultBaseUrl;
-    if (!authTypes.value.includes(authType.value)) {
-      authType.value = authTypes.value.includes("apikey")
-        ? "apikey"
-        : (authTypes.value[0] ?? "oauth");
+    if (
+      newKind === "azure-openai" ||
+      !authTypes.value.includes(selectedAuthType.value)
+    ) {
+      selectedAuthType.value = defaultAuthType();
     }
   }
 });
+
+watch(
+  () => props.authType,
+  (newAuthType) => {
+    if (
+      newAuthType &&
+      !isEditMode.value &&
+      authTypes.value.includes(newAuthType)
+    ) {
+      selectedAuthType.value = newAuthType;
+      testResult.value = null;
+    }
+  },
+);
 
 // ---------------------------------------------------------------------------
 // Event handlers
@@ -581,7 +606,7 @@ onUnmounted(stopOAuthPolling);
               })
           }}
         </DialogTitle>
-        <DialogDescription>
+        <DialogDescription v-if="showAuthTypeSelector">
           {{ t('providers.form.authType') }}
         </DialogDescription>
       </DialogHeader>
@@ -609,12 +634,12 @@ onUnmounted(stopOAuthPolling);
         </div>
 
         <!-- Auth type toggle (OAuth disabled when kind doesn't support it) -->
-        <div class="space-y-2">
+        <div v-if="showAuthTypeSelector" class="space-y-2">
           <span id="provider-auth-type-label" class="text-sm font-medium">
             {{ t('providers.form.authType') }}
           </span>
           <ToggleGroup
-            v-model="authType"
+            v-model="selectedAuthType"
             aria-labelledby="provider-auth-type-label"
             class="justify-start"
             data-testid="auth-type-toggle"

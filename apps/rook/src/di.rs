@@ -1249,6 +1249,7 @@ pub enum ProviderBuildError {
     /// Ollama requires a base_url but none was provided.
     OllamaRequiresBaseUrl,
     AzureOpenAIRequiresValidEndpoint,
+    /// Legacy error kept for compatibility; the runtime builder no longer emits it.
     AzureOpenAIRequiresOAuth,
     /// Provider construction failed (e.g., invalid credentials, network error).
     ConstructionFailed(String),
@@ -1448,9 +1449,6 @@ pub fn build_provider_from_connection_with_policy(
                     "OpenAI-compatible provider requires base_url".to_string(),
                 ));
             }
-            if is_azure && !matches!(credentials, DecryptedCredentials::OAuth { .. }) {
-                return Err(ProviderBuildError::AzureOpenAIRequiresOAuth);
-            }
             let mut base_url =
                 base_url_override.unwrap_or_else(|| descriptor.default_base_url.to_string());
             if is_azure {
@@ -1484,6 +1482,12 @@ pub fn build_provider_from_connection_with_policy(
                             quota_recorder.clone(),
                         )
                     }
+                }
+                (None, DecryptedCredentials::OAuth { .. }) => {
+                    providers_openai::OpenAIProvider::new_with_oauth_access_token(
+                        config,
+                        quota_recorder.clone(),
+                    )
                 }
                 _ if is_compatible => providers_openai::OpenAIProvider::new_with_endpoint_policy(
                     config,

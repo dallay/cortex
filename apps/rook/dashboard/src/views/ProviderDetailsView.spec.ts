@@ -27,6 +27,7 @@ const mockProvidersState: {
 		providerKind: string;
 		providerRuntimeId?: string;
 		name?: string;
+		authType?: string;
 		priority?: number;
 		isActive?: boolean;
 		testStatus?: { status: string };
@@ -68,7 +69,11 @@ vi.mock("@/composables/useProviderCatalog", () => ({
 const codexSectionStart = vi.hoisted(() => vi.fn());
 
 vi.mock("@/components/AddProviderDialog.vue", () => ({
-	default: defineComponent({ template: '<div data-testid="add-dialog" />' }),
+	default: defineComponent({
+		name: "AddProviderDialog",
+		props: ["open", "providerKind", "mode", "connectionId", "authType"],
+		template: '<div data-testid="add-dialog" />',
+	}),
 }));
 vi.mock("@/components/CodexAccountsSection.vue", () => ({
 	default: defineComponent({
@@ -210,6 +215,98 @@ describe("ProviderDetailsView", () => {
 	it("renders the provider display name in the header", async () => {
 		const { wrapper } = await mountView("/providers/openai");
 		expect(wrapper.text()).toContain("OpenAI");
+	});
+
+	it("keeps Azure API Key and OAuth connections together with explicit add actions", async () => {
+		mockProvidersState.value = [
+			{
+				id: "azure-key",
+				providerKind: "azure-openai",
+				providerRuntimeId: "azure-key",
+				authType: "apiKey",
+				name: "Azure API Key",
+				priority: 1,
+				isActive: true,
+				testStatus: { status: "neverTested" },
+			},
+			{
+				id: "azure-oauth",
+				providerKind: "azure-openai",
+				providerRuntimeId: "azure-oauth",
+				authType: "oauth",
+				name: "Azure OAuth",
+				priority: 2,
+				isActive: true,
+				testStatus: { status: "neverTested" },
+			},
+		];
+		const azureDescriptor: ProviderDescriptorResponse = {
+			id: "azure-openai" as ProviderDescriptorResponse["id"],
+			label: "Azure OpenAI",
+			category: "oauth",
+			protocol: "openAiChat",
+			authKinds: ["apiKey", "oauth"],
+			supportsOAuth: true,
+			iconKey: "azure-openai",
+			capabilityCeiling: {
+				tools: "unknown",
+				vision: "unknown",
+				reasoning: "unknown",
+				streaming: "unknown",
+				contextTokens: null,
+			},
+		};
+		const { wrapper } = await mountView("/providers/azure-openai", [
+			azureDescriptor,
+		]);
+
+		expect(wrapper.findAll('[data-testid="connection-item"]')).toHaveLength(2);
+		expect(wrapper.find('[data-testid="add-connection-apikey"]').exists()).toBe(
+			true,
+		);
+		expect(wrapper.find('[data-testid="add-connection-oauth"]').exists()).toBe(
+			true,
+		);
+
+		await wrapper.get('[data-testid="add-connection-apikey"]').trigger("click");
+		const dialogs = wrapper.findAllComponents({ name: "AddProviderDialog" });
+		expect(dialogs[0]?.props("open")).toBe(true);
+		expect(dialogs[0]?.props("authType")).toBe("apikey");
+
+		await wrapper.get('[data-testid="add-connection-oauth"]').trigger("click");
+		expect(dialogs[0]?.props("authType")).toBe("oauth");
+	});
+
+	it("keeps Azure add options explicit when the detail view has no connections", async () => {
+		const azureDescriptor: ProviderDescriptorResponse = {
+			id: "azure-openai" as ProviderDescriptorResponse["id"],
+			label: "Azure OpenAI",
+			category: "oauth",
+			protocol: "openAiChat",
+			authKinds: ["apiKey", "oauth"],
+			supportsOAuth: true,
+			iconKey: "azure-openai",
+			capabilityCeiling: {
+				tools: "unknown",
+				vision: "unknown",
+				reasoning: "unknown",
+				streaming: "unknown",
+				contextTokens: null,
+			},
+		};
+		const { wrapper } = await mountView("/providers/azure-openai", [
+			azureDescriptor,
+		]);
+
+		expect(wrapper.find('[data-testid="provider-empty-state"]').exists()).toBe(
+			true,
+		);
+		expect(
+			wrapper.findAll('[data-testid="add-connection-apikey"]'),
+		).toHaveLength(1);
+		expect(
+			wrapper.findAll('[data-testid="add-connection-oauth"]'),
+		).toHaveLength(1);
 	});
 
 	it("renders CodexAccountsSection for openai-codex and starts linking from the header button", async () => {

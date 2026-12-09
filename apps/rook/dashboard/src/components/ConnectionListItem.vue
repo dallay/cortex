@@ -144,6 +144,18 @@ onScopeDispose(() => clearTimeout(copyTimer));
             <span>{{ statusLabel }}</span>
           </Badge>
 
+          <Badge
+            v-if="connection.providerKind === 'azure-openai'"
+            :data-testid="`connection-auth-type-${connection.id}`"
+            variant="outline"
+          >
+            {{
+              connection.authType === 'oauth'
+                ? t('providers.details.authOAuth')
+                : t('providers.details.authApiKey')
+            }}
+          </Badge>
+
           <Badge v-if="!enabled" class="inline-flex items-center gap-1" variant="outline">
             <PauseCircle aria-hidden="true" class="size-3"/>
             {{ t('providers.compatible.disabled') }}
