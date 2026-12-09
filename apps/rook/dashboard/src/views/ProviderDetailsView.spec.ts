@@ -1,7 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defineComponent } from "vue";
+import { defineComponent, ref } from "vue";
 import { createI18n } from "vue-i18n";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { useProviderDescriptors } from "@/composables/useProviderDescriptors";
@@ -20,18 +20,29 @@ const mockTestConnection = vi
 	.mockResolvedValue({ valid: true, status: "ok" });
 const mockRemoveConnection = vi.fn().mockResolvedValue(true);
 const mockUpdateConnection = vi.fn().mockResolvedValue(undefined);
+const mockSetKindActive = vi.fn().mockResolvedValue(true);
 const mockProvidersState: {
-	value: Array<{ id: string; providerKind: string; updatedAt?: string }>;
+	value: Array<{
+		id: string;
+		providerKind: string;
+		providerRuntimeId?: string;
+		name?: string;
+		priority?: number;
+		isActive?: boolean;
+		testStatus?: { status: string };
+		updatedAt?: string;
+	}>;
 } = { value: [] };
 
 vi.mock("@/composables/useProviders", () => ({
 	useProviders: () => ({
 		providers: mockProvidersState,
-		loading: { value: false },
-		error: { value: null },
+		loading: ref(false),
+		error: ref(null),
 		fetch: mockFetchProviders,
 		test: mockTestConnection,
 		update: mockUpdateConnection,
+		setKindActive: mockSetKindActive,
 		remove: mockRemoveConnection,
 		refreshOAuth: mockRefreshOAuth,
 	}),
@@ -411,5 +422,79 @@ describe("ProviderDetailsView", () => {
 		await flushPromises();
 
 		expect(apiSpy).toHaveBeenCalledTimes(2);
+	});
+
+	it("filters connections by status and search query, tests all, and toggles the provider", async () => {
+		mockTestConnection.mockClear();
+		mockSetKindActive.mockClear();
+		mockProvidersState.value = [
+			{
+				id: "conn-ok",
+				providerKind: "openai",
+				providerRuntimeId: "openai-primary",
+				name: "Primary Key",
+				priority: 1,
+				isActive: true,
+				testStatus: { status: "active" },
+				updatedAt: "2026-01-01T00:00:00Z",
+			},
+			{
+				id: "conn-err",
+				providerKind: "openai",
+				providerRuntimeId: "openai-backup",
+				name: "Backup Key",
+				priority: 2,
+				isActive: true,
+				testStatus: { status: "unhealthy" },
+				updatedAt: "2026-01-01T00:00:00Z",
+			},
+			{
+				id: "conn-off",
+				providerKind: "openai",
+				providerRuntimeId: "openai-staging",
+				name: "Staging Key",
+				priority: 3,
+				isActive: false,
+				testStatus: { status: "neverTested" },
+				updatedAt: "2026-01-01T00:00:00Z",
+			},
+		];
+
+		const { wrapper } = await mountView("/providers/openai");
+		expect(wrapper.findAll('[data-testid="connection-item"]')).toHaveLength(3);
+		expect(
+			wrapper.get('[data-testid="provider-details-failed-badge"]').text(),
+		).toContain("1 failed");
+
+		// Filter to Error status
+		await wrapper
+			.get('[data-testid="connections-filter-error"]')
+			.trigger("click");
+		expect(wrapper.findAll('[data-testid="connection-item"]')).toHaveLength(1);
+
+		// Filter to Disabled status
+		await wrapper
+			.get('[data-testid="connections-filter-disabled"]')
+			.trigger("click");
+		expect(wrapper.findAll('[data-testid="connection-item"]')).toHaveLength(1);
+
+		// Reset to All and search by name
+		await wrapper
+			.get('[data-testid="connections-filter-all"]')
+			.trigger("click");
+		await wrapper.get('[data-testid="connections-search"]').setValue("primary");
+		expect(wrapper.findAll('[data-testid="connection-item"]')).toHaveLength(1);
+
+		// Test All tests every connection of this kind
+		await wrapper.get('[data-testid="test-all-connections"]').trigger("click");
+		await flushPromises();
+		expect(mockTestConnection).toHaveBeenCalledTimes(3);
+
+		// Provider-level toggle calls setKindActive
+		await wrapper
+			.get('[data-testid="provider-details-toggle"]')
+			.trigger("click");
+		await flushPromises();
+		expect(mockSetKindActive).toHaveBeenCalledWith("openai", false);
 	});
 });

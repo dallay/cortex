@@ -25,6 +25,10 @@ import type {
 	CategoryKind,
 	ProviderKind,
 } from "@/config/providerCatalog";
+import type { ProviderConnectionResponse } from "@/lib/api";
+import { isConnectionFailed } from "@/lib/connectionStatus";
+
+export { isConnectionFailed };
 
 /** A catalog entry enriched with live, per-kind derived data. */
 export interface ProviderCatalogItem extends CatalogEntry {
@@ -32,8 +36,14 @@ export interface ProviderCatalogItem extends CatalogEntry {
 	readonly iconKey: string;
 	/** Number of connections of this kind (all states). */
 	readonly connectionCount: number;
+	/** Number of enabled (`isActive`) connections of this kind. */
+	readonly activeConnectionCount: number;
+	/** Number of connections of this kind currently in a failed/error state. */
+	readonly failedConnectionCount: number;
 	/** Whether at least one connection of this kind is currently active. */
 	readonly hasActiveConnections: boolean;
+	/** Whether this kind has connections and every one of them is disabled. */
+	readonly allDisabled: boolean;
 	/**
 	 * Models configured across active connections of this kind.
 	 * Deduped. Empty until `useAvailableModels().fetch()` resolves.
@@ -60,8 +70,10 @@ export interface UseProviderCatalog {
 	byKind: (kind: ProviderKind) => ComputedRef<ProviderCatalogItem | null>;
 }
 
-export function useProviderCatalog(): UseProviderCatalog {
-	const { providers } = useProviders();
+export function useProviderCatalog(
+	providersSource?: Ref<readonly ProviderConnectionResponse[]>,
+): UseProviderCatalog {
+	const providers = providersSource ?? useProviders().providers;
 	const { modelsByProvider } = useAvailableModels();
 	const {
 		catalog: descriptorCatalog,
@@ -101,21 +113,34 @@ export function useProviderCatalog(): UseProviderCatalog {
 
 	const items = computed<readonly ProviderCatalogItem[]>(() => {
 		const providersByKind = new Map<ProviderKind, number>();
-		const activeByKind = new Map<ProviderKind, boolean>();
+		const activeCountByKind = new Map<ProviderKind, number>();
+		const failedCountByKind = new Map<ProviderKind, number>();
 		for (const p of providers.value) {
 			const kind = p.providerKind;
 			providersByKind.set(kind, (providersByKind.get(kind) ?? 0) + 1);
 			if (p.isActive) {
-				activeByKind.set(kind, true);
+				activeCountByKind.set(kind, (activeCountByKind.get(kind) ?? 0) + 1);
+			}
+			if (isConnectionFailed(p)) {
+				failedCountByKind.set(kind, (failedCountByKind.get(kind) ?? 0) + 1);
 			}
 		}
-		return descriptorCatalog.value.map((entry) => ({
-			...entry,
-			connectionCount: providersByKind.get(entry.kind) ?? 0,
-			hasActiveConnections: activeByKind.get(entry.kind) ?? false,
-			configuredModels: modelsByKind.value.get(entry.kind) ?? [],
-			label: entry.label,
-		}));
+		return descriptorCatalog.value.map((entry) => {
+			const connectionCount = providersByKind.get(entry.kind) ?? 0;
+			const activeConnectionCount = activeCountByKind.get(entry.kind) ?? 0;
+			const failedConnectionCount = failedCountByKind.get(entry.kind) ?? 0;
+			const hasActiveConnections = activeConnectionCount > 0;
+			return {
+				...entry,
+				connectionCount,
+				activeConnectionCount,
+				failedConnectionCount,
+				hasActiveConnections,
+				allDisabled: connectionCount > 0 && !hasActiveConnections,
+				configuredModels: modelsByKind.value.get(entry.kind) ?? [],
+				label: entry.label,
+			};
+		});
 	});
 
 	return {
