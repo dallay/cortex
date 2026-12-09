@@ -4,18 +4,7 @@ import type { Product } from "../products";
 interface Props { product: Product }
 const { product } = Astro.props;
 ---
-{product.slug === "rook" ? (
-  <div class="terminal" data-demo="rook">
-    <div class="terminal-bar"><span>ROOK / REQUEST TRACE</span><span>SIMULATION</span></div>
-    <div class="diagram" aria-hidden="true">
-      <span class="node">Client</span><span class="wire"></span>
-      <span class="node gateway">Rook</span><span class="wire"></span>
-      <div class="lanes"><span class="node lane active" data-primary>Primary</span><span class="node lane" data-backup>Fallback</span></div>
-    </div>
-    <p class="trace" role="status" data-route-status>Primary online. Request served by primary.</p>
-    <button class="btn btn-light" type="button" aria-pressed="false" data-route-toggle hidden>Primary offline</button>
-  </div>
-) : product.slug === "huginn" ? (
+{product.slug === "huginn" ? (
   <div class="terminal">
     <div class="terminal-bar"><span>HUGINN / WORKSPACE</span><span>QUICK START</span></div>
     <pre><code>{'cargo run --release -p huginn -- \\\n  --workspace /path/to/project run "Explain this codebase"'}</code></pre>
@@ -30,22 +19,3 @@ const { product } = Astro.props;
     </ol>
   </div>
 )}
-<script>
-  const toggle = document.querySelector<HTMLButtonElement>("[data-route-toggle]");
-  const panel = toggle?.closest("[data-demo]");
-  const status = panel?.querySelector("[data-route-status]");
-  const primary = panel?.querySelector("[data-primary]");
-  const backup = panel?.querySelector("[data-backup]");
-  if (toggle && status && primary && backup) {
-    toggle.hidden = false;
-    toggle.addEventListener("click", () => {
-      const offline = toggle.getAttribute("aria-pressed") !== "true";
-      toggle.setAttribute("aria-pressed", String(offline));
-      primary.classList.toggle("active", !offline);
-      backup.classList.toggle("active", offline);
-      status.textContent = offline
-        ? "Primary unavailable. Request served by fallback."
-        : "Primary online. Request served by primary.";
-    });
-  }
-</script>

@@ -41,15 +41,38 @@ test("keyboard and navigation reach the Rook fallback demo", async ({
 	await expect(page.locator("main")).toBeFocused();
 
 	await page.getByRole("link", { name: "Rook", exact: true }).click();
-	const toggle = page.getByRole("button", { name: "Primary offline" });
-	await toggle.focus();
+	const hero = page.getByRole("region", { name: /Rook keeps your app/ });
+	const replay = hero.getByRole("button", { name: "Replay fallback" });
+	await expect(hero.getByRole("status")).toContainText("HTTP 200");
+	await expect(hero.getByRole("figure")).toContainText("fallback reply");
+	await replay.focus();
 	await page.keyboard.press("Space");
-	await expect(toggle).toHaveAttribute("aria-pressed", "true");
-	await expect(page.getByRole("status")).toContainText(
-		"Request served by fallback",
-	);
-	await page.keyboard.press("Space");
-	await expect(page.getByRole("status")).toContainText(
-		"Request served by primary",
-	);
+	await expect(hero.getByRole("status")).toContainText("HTTP 500");
+	await page.keyboard.press("Enter");
+	await expect(hero.getByRole("status")).toContainText("Anthropic");
+	await page.keyboard.press("Enter");
+	await expect(hero.getByRole("status")).toContainText("HTTP 200");
+	await expect(replay).toBeFocused();
+	await hero.getByRole("link", { name: "See integration example" }).click();
+	await expect(page).toHaveURL(/#example$/);
+});
+
+test("Rook shows the complete recorded trace without JavaScript", async ({
+	browser,
+	baseURL,
+}) => {
+	const context = await browser.newContext({
+		javaScriptEnabled: false,
+		baseURL,
+	});
+	try {
+		const page = await context.newPage();
+		await page.goto("rook/");
+		const hero = page.getByRole("region", { name: /Rook keeps your app/ });
+		await expect(hero.getByRole("list")).toContainText("HTTP 500");
+		await expect(hero.getByRole("figure")).toContainText("fallback reply");
+		await expect(hero.getByRole("button")).toHaveCount(0);
+	} finally {
+		await context.close();
+	}
 });
