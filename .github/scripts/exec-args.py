@@ -73,89 +73,113 @@ BOLT_PARITY_UNSET = (
 )
 
 
-def run_muninn(arguments: list[str], mode: str) -> int:
+def run_muninn_bolt_parity() -> int:
     environment = os.environ.copy()
     environment["PYTHONPATH"] = "dev/muninn"
-    if mode == MODE_BOLT_PARITY:
-        if arguments:
-            print("usage: exec-args.py bolt-parity", file=sys.stderr)
-            return 2
-        for name in BOLT_PARITY_UNSET:
-            environment.pop(name, None)
-        environment["MUNINN_REQUIRE_NEO4J"] = "1"
-        command = ["cargo", "test", "-p", "muninn-neo4j"]
-        for test in BOLT_PARITY_TESTS:
-            command.extend(["--test", test])
-        return subprocess.run(command, env=environment, check=False).returncode
-    if mode == MODE_GM01_RUN:
-        if len(arguments) != 2:
-            print("usage: exec-args.py gm01-run <reference> <evidence>", file=sys.stderr)
-            return 2
-        sys.path.insert(0, "dev/muninn")
-        runner = importlib.import_module("gm01_runner")
-        try:
-            return runner.main(["--reference", arguments[0], "--evidence", arguments[1]]) or 0
-        except SystemExit as error:
-            return error.code if isinstance(error.code, int) else (0 if error.code is None else 1)
-    if mode == MODE_GM01_DIFF:
-        if len(arguments) != 2:
-            print("usage: exec-args.py gm01-diff <reference> <candidate>", file=sys.stderr)
-            return 2
-        sys.path.insert(0, "dev/muninn")
-        differential = importlib.import_module("gm01_differential")
-        sys.argv = ["gm01_differential.py", arguments[0], arguments[1]]
-        try:
-            return differential.main() or 0
-        except SystemExit as error:
-            return error.code if isinstance(error.code, int) else (0 if error.code is None else 1)
-    if mode == MODE_GM01_TARGET:
-        if len(arguments) != 1 or arguments[0] not in ALLOWED_BOLT_TARGETS:
-            print("usage: exec-args.py gm01-target <target>", file=sys.stderr)
-            return 2
-        selected_target = ALLOWED_BOLT_TARGETS[arguments[0]]
-        environment.pop("MUNINN_FIXTURE_URI", None)
-        environment["MUNINN_REQUIRE_NEO4J"] = "1"
-        command = [
-            "cargo",
-            "test",
-            "-p",
-            "muninn-neo4j",
-            "--test",
-            selected_target,
-            "--",
-            "--ignored",
-            "--test-threads=1",
-        ]
-        return subprocess.run(command, env=environment, check=False).returncode
-    return 2
+    for name in BOLT_PARITY_UNSET:
+        environment.pop(name, None)
+    environment["MUNINN_REQUIRE_NEO4J"] = "1"
+    command = ["cargo", "test", "-p", "muninn-neo4j"]
+    for test in BOLT_PARITY_TESTS:
+        command.extend(["--test", test])
+    return subprocess.run(command, env=environment, check=False).returncode
+
+
+def run_muninn_target(target: str) -> int:
+    if target not in ALLOWED_BOLT_TARGETS:
+        print("usage: exec-args.py gm01-target <target>", file=sys.stderr)
+        return 2
+    selected_target = ALLOWED_BOLT_TARGETS[target]
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = "dev/muninn"
+    environment.pop("MUNINN_FIXTURE_URI", None)
+    environment["MUNINN_REQUIRE_NEO4J"] = "1"
+    command = [
+        "cargo",
+        "test",
+        "-p",
+        "muninn-neo4j",
+        "--test",
+        selected_target,
+        "--",
+        "--ignored",
+        "--test-threads=1",
+    ]
+    return subprocess.run(command, env=environment, check=False).returncode
+
+
+def run_muninn_runner(reference: str, evidence: str) -> int:
+    sys.path.insert(0, "dev/muninn")
+    runner = importlib.import_module("gm01_runner")
+    try:
+        return runner.main(["--reference", reference, "--evidence", evidence]) or 0
+    except SystemExit as error:
+        return error.code if isinstance(error.code, int) else (0 if error.code is None else 1)
+
+
+def run_muninn_diff(reference: str, candidate: str) -> int:
+    sys.path.insert(0, "dev/muninn")
+    differential = importlib.import_module("gm01_differential")
+    sys.argv = ["gm01_differential.py", reference, candidate]
+    try:
+        return differential.main() or 0
+    except SystemExit as error:
+        return error.code if isinstance(error.code, int) else (0 if error.code is None else 1)
 
 
 def main() -> int:
-    if len(sys.argv) < 2 or sys.argv[1] not in MODES:
+    raw_args = sys.argv[1:]
+    positional_only = False
+    if raw_args and raw_args[0] == "--positional":
+        positional_only = True
+        raw_args = raw_args[1:]
+
+    if not raw_args or raw_args[0] not in MODES:
         print(
-            "usage: exec-args.py "
+            "usage: exec-args.py [--positional] "
             "{huginn|push|bolt-parity|gm01-run|gm01-diff|gm01-target} [command...]",
             file=sys.stderr,
         )
         return 2
 
-    mode = sys.argv[1]
-    try:
-        if len(sys.argv) > 2:
-            arguments = sys.argv[2:]
-        else:
+    mode = raw_args[0]
+    if len(raw_args) > 1:
+        arguments = raw_args[1:]
+    elif positional_only:
+        arguments = []
+    else:
+        try:
             arguments = shlex.split(os.environ.get("ARGS", ""))
-    except ValueError as error:
-        print(f"invalid ARGS: {error}", file=sys.stderr)
-        return 2
+        except ValueError as error:
+            print(f"invalid ARGS: {error}", file=sys.stderr)
+            return 2
+
     if mode == MODE_HUGINN:
         command = ["cargo", "run", "-p", "huginn", "--", *arguments]
         return subprocess.run(command, check=False).returncode
     if mode == MODE_RUN:
         command = [sys.executable, "dev/cli/run.py", *arguments]
         return subprocess.run(command, check=False).returncode
-    if mode in {MODE_BOLT_PARITY, MODE_GM01_RUN, MODE_GM01_DIFF, MODE_GM01_TARGET}:
-        return run_muninn(arguments, mode)
+    if mode == MODE_BOLT_PARITY:
+        if arguments:
+            print("usage: exec-args.py bolt-parity", file=sys.stderr)
+            return 2
+        return run_muninn_bolt_parity()
+    if mode == MODE_GM01_TARGET:
+        if len(arguments) != 1:
+            print("usage: exec-args.py gm01-target <target>", file=sys.stderr)
+            return 2
+        return run_muninn_target(arguments[0])
+    if mode == MODE_GM01_RUN:
+        if len(arguments) != 2:
+            print("usage: exec-args.py gm01-run <reference> <evidence>", file=sys.stderr)
+            return 2
+        return run_muninn_runner(arguments[0], arguments[1])
+    if mode == MODE_GM01_DIFF:
+        if len(arguments) != 2:
+            print("usage: exec-args.py gm01-diff <reference> <candidate>", file=sys.stderr)
+            return 2
+        return run_muninn_diff(arguments[0], arguments[1])
 
     push_status = subprocess.run(["git", "push", *arguments], check=False).returncode
     if push_status:

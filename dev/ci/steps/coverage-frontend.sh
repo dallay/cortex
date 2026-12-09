@@ -5,6 +5,7 @@ set -euo pipefail
 
 coverage_parent="${CORTEX_CI_TMPDIR:-${HOME}/.cache/cortex-ci}"
 mkdir -p "$coverage_parent"
+coverage_parent="$(cd "$coverage_parent" && pwd)"
 coverage_dir="$(mktemp -d "$coverage_parent/cortex-frontend-coverage.XXXXXX")"
 trap 'rm -rf "$coverage_dir"' EXIT
 

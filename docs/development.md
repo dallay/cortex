@@ -107,7 +107,7 @@ just ci-check-only
 just ci-test-only
 ```
 
-`just ci-local` is a compatibility alias for `just ci`. `just ci-ci` runs the same manifest without E2E, Docker, or the security scanners; it is cheaper feedback, not a replacement for `just ci`.
+`just ci-local` is a compatibility alias for `just ci`. `just ci-ci` runs a fast subset of the manifest (omitting dependency installation, CI contract tests, dashboard build, both coverage steps, E2E, Docker, and the security scanners); it is cheaper feedback, not a replacement for `just ci`.
 
 The full sequence requires repository dependencies and these tools: `cargo-audit`, `cargo-llvm-cov`, Docker, Gitleaks, `jq`, `uv`, and Trivy. The recipe does not install system tools. `uv` temporarily prepares the Semgrep version used by CI. Docker must be running for E2E. Temporary coverage and Semgrep artifacts are stored under `~/.cache/cortex-ci` by default; set `CORTEX_CI_TMPDIR` to use another directory.
 
@@ -115,13 +115,13 @@ The full sequence requires repository dependencies and these tools: `cargo-audit
 |----------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | CI contracts, doctor, issue labeler, dashboard, Rust, docs, and dependency audit | Run from the local checkout with the same workflow configuration.                                                                                                                                                      |
 | Rust coverage and frontend checks                                                | Generate local reports and enforce configured thresholds; local validation does not upload reports to Codecov.                                                                                                         |
-| Trivy and Semgrep                                                                | Use the configured scanners and severities. GitHub Actions publishes SARIF and triages alerts; the local Trivy gate fails the run so a HIGH or CRITICAL finding cannot reach the remote. Local scan reports are written under `tmp/ci-reports/` and removed when the scan ends. |
+| Trivy and Semgrep                                                                | Use the configured scanners and severities. GitHub Actions publishes SARIF and triages alerts; the local Trivy gate fails on HIGH or CRITICAL findings within the local scan scope (respecting configured directory exclusions and `--ignore-unfixed`). Local scan reports are written under `tmp/ci-reports/` and removed when the scan ends. |
 | Gitleaks                                                                         | Scans from the merge base of `CI_BASE_REF` to `HEAD`. Set `CI_BASE_REF` if the default local ref `origin/main` differs from the PR target. A shallow local clone may not have the same commit range as GitHub Actions. |
 | E2E                                                                              | Requires Docker and the `dev/e2e` image and workflow. Local container behavior may differ from `ubuntu-latest`.                                                                                                        |
 | SonarCloud                                                                       | Not run locally; requires `SONAR_TOKEN` and remote service access.                                                                                                                                                     |
 | Windows cross-compile and push builds                                            | Not included in the PR suite; these are push-only GitHub Actions checks.                                                                                                                                               |
 
-Consult `.github/workflows/ci.yml`, `dev/ci/pipeline.py`, and the `dev/ci/steps/*.sh` scripts for the source-of-truth sequence. `.github/scripts/ci-local.test.cjs` fails when the manifest and the workflow disagree about a gate or a threshold. For maintainer-only GitHub quality-ruleset preparation and activation, see [GitHub Quality Ruleset: Preparation and Activation](development/ci-quality-ruleset.md).
+Consult `.github/workflows/ci.yml`, `dev/ci/pipeline.py`, and the `dev/ci/steps/*.sh` scripts for the source-of-truth sequence. `.github/scripts/ci-local.test.cjs` verifies that manifest gates, shared script commands, and coverage thresholds match the documented workflow gates. For maintainer-only GitHub quality-ruleset preparation and activation, see [GitHub Quality Ruleset: Preparation and Activation](development/ci-quality-ruleset.md).
 
 ## Dependency cooldown
 

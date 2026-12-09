@@ -39,10 +39,6 @@ function stepScript(step) {
   return fs.readFileSync(path.join(root, relative), 'utf8');
 }
 
-function joinArgv(argv) {
-  return argv.join(' ');
-}
-
 function configThreshold(key) {
   const block = vitestConfig.match(/thresholds:\s*{([\s\S]*?)}/);
   assert.ok(block, 'vitest.config.ts declares coverage thresholds');
@@ -139,7 +135,8 @@ describe('threshold parity', () => {
     const script = stepScript(step);
     assert.match(script, /--exclude huginn/,
         'the shared script excludes the flaky Huginn TUI suite like CI does');
-    assert.match(script, /cargo llvm-cov report --fail-under-lines/);
+    assert.match(script, /threshold="\$\{CORTEX_RUST_COVERAGE_MIN:-82\}"/);
+    assert.match(script, /cargo llvm-cov report --fail-under-lines "\$threshold"/);
   });
 
   it('matches the frontend thresholds to the dashboard decision', () => {
@@ -153,6 +150,11 @@ describe('threshold parity', () => {
       assert.equal(environment[`CORTEX_FRONTEND_${key.toUpperCase()}`],
           String(declared[key]), `${key} reaches the step`);
     }
+    const script = stepScript(steps.get('ci-coverage-frontend'));
+    assert.match(script, /--coverage\.thresholds\.statements="\$\{CORTEX_FRONTEND_STATEMENTS:-83\}"/);
+    assert.match(script, /--coverage\.thresholds\.branches="\$\{CORTEX_FRONTEND_BRANCHES:-72\}"/);
+    assert.match(script, /--coverage\.thresholds\.functions="\$\{CORTEX_FRONTEND_FUNCTIONS:-79\}"/);
+    assert.match(script, /--coverage\.thresholds\.lines="\$\{CORTEX_FRONTEND_LINES:-84\}"/);
   });
 
   it('runs the frontend coverage provider that the dashboard pins', () => {

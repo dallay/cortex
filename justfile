@@ -265,7 +265,7 @@ build-targets:
 
 # Run the personal coding agent (e.g. just huginn-run --provider mock run "list files")
 huginn-run *args:
-    @python3 .github/scripts/exec-args.py huginn "$@"
+    @python3 .github/scripts/exec-args.py --positional huginn "$@"
 
 # Validate Huginn layered architecture boundaries and import rules
 huginn-architecture:
@@ -421,7 +421,7 @@ disk-usage:
 
 # Git push with arguments and clean target artifacts on success
 push *args:
-    @python3 .github/scripts/exec-args.py push "$@"
+    @python3 .github/scripts/exec-args.py --positional push "$@"
 
 # === Build artifact diagnostics ===
 

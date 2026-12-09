@@ -137,13 +137,17 @@ def justfile_recipes(text: str) -> dict[str, list[str]]:
     recipes: dict[str, list[str]] = {}
     current: str | None = None
     for line in text.splitlines():
-        if line and not line[0].isspace() and not line.startswith(("#", "[")):
-            match = RECIPE_HEADER.match(line)
-            current = match.group(1) if match else None
-            if current:
-                recipes[current] = []
-        elif current and line.strip():
-            recipes[current].append(line.strip())
+        if line and line[0].isspace():
+            if current and line.strip():
+                recipes[current].append(line.strip())
+        else:
+            if line and not line.startswith(("#", "[")):
+                match = RECIPE_HEADER.match(line)
+                current = match.group(1) if match else None
+                if current:
+                    recipes[current] = []
+            else:
+                current = None
     return recipes
 
 
@@ -242,6 +246,8 @@ def recipe_commands(body: list[str]):
     command = ""
     for line in body:
         line = line.strip().lstrip("@-")
+        if not line or line.startswith("#"):
+            continue
         if command:
             command = f"{command[:-1]} {line}" if command.endswith("\\") else f"{command} {line}"
         else:
@@ -267,15 +273,12 @@ def clippy_deny_warnings(root: Path) -> list[str]:
                 "keep the recipe that runs `cargo clippy --workspace --all-targets -- -D warnings`",
                 rule))
             continue
-        if delegates_to_pipeline(body):
-            # The shared step owns the command; the manifest scan below proves it.
-            continue
         invocations = [
             valid
             for command in recipe_commands(body)
             for valid in cargo_clippy_invocations(command)
         ]
-        if not invocations or not all(invocations):
+        if (not invocations and not delegates_to_pipeline(body)) or (invocations and not all(invocations)):
             errors.append(violation(
                 "justfile", f"the {recipe} recipe does not pass -D warnings",
                 "keep `-- -D warnings` so a warning fails the gate instead of being ignored",
@@ -386,7 +389,7 @@ def makefile_targets(root: Path) -> list[str]:
 
 
 def makefile_blocks(text: str) -> dict[str, list[str]]:
-    """Return the recipe lines of every explicit single-target Make rule."""
+    """Return the recipe lines of every explicit Make rule."""
     blocks: dict[str, list[str]] = {}
     current: list[str] | None = None
     for line in text.splitlines():
@@ -395,18 +398,19 @@ def makefile_blocks(text: str) -> dict[str, list[str]]:
                 current.append(line.strip())
             continue
         if not line.strip() or line.lstrip().startswith("#"):
-            current = None
+            # Blank lines and comments do not end a rule in GNU Make.
             continue
         match = MAKEFILE_TARGET.match(line)
         if match is None or match.group(1).strip() == ".PHONY":
             current = None
             continue
         names = match.group(1).split()
-        if len(names) != 1:
+        if not names:
             current = None
             continue
         current = []
-        blocks[names[0]] = current
+        for name in names:
+            blocks[name] = current
     return blocks
 
 
@@ -467,17 +471,31 @@ def ci_delegation_parity(root: Path) -> list[str]:
     targets = makefile_blocks((root / "Makefile").read_text(encoding="utf-8"))
     errors: list[str] = []
     for step in steps:
-        recipe_body = " ".join(recipes.get(step, []))
-        if f"dev/ci/pipeline.py step {step}" not in recipe_body:
+        step_pattern = re.compile(rf"\bdev/ci/pipeline\.py\s+step\s+{re.escape(step)}(?:\s|$)")
+        step_recipes = recipes.get(step, [])
+        recipe_cmds = recipe_commands(step_recipes)
+        if not any(step_pattern.search(cmd) for cmd in recipe_cmds):
             errors.append(violation(
                 "justfile", f"the {step} recipe does not delegate to dev/ci/pipeline.py step {step}",
                 f"replace the inline commands with `@python3 dev/ci/pipeline.py step {step}`",
                 rule))
-        target_body = " ".join(targets.get(step, []))
-        if f"step {step}" not in target_body:
+        elif any("dev/ci/pipeline.py" not in cmd for cmd in recipe_cmds):
+            errors.append(violation(
+                "justfile", f"the {step} recipe reimplements commands beside the pipeline delegation",
+                "shared CI steps must delegate exclusively to dev/ci/pipeline.py",
+                rule))
+
+        make_pattern = re.compile(rf"(?:\$\(CI\)|dev/ci/pipeline\.py)\s+step\s+{re.escape(step)}(?:\s|$)")
+        target_cmds = recipe_commands(targets.get(step, []))
+        if not any(make_pattern.search(cmd) for cmd in target_cmds):
             errors.append(violation(
                 "Makefile", f"the {step} target does not delegate to dev/ci/pipeline.py step {step}",
                 f"replace the inline commands with `@$(CI) step {step}`",
+                rule))
+        elif any("$(CI)" not in cmd and "dev/ci/pipeline.py" not in cmd for cmd in target_cmds):
+            errors.append(violation(
+                "Makefile", f"the {step} target reimplements commands beside the pipeline delegation",
+                "shared CI steps must delegate exclusively to dev/ci/pipeline.py",
                 rule))
     return errors
 

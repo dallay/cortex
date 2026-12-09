@@ -11,12 +11,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
@@ -495,7 +496,7 @@ def manifest() -> dict[str, object]:
 def log_path() -> Path:
     directory = ROOT / "tmp" / "ci-logs"
     directory.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     return directory / f"ci-{stamp}-{os.getpid()}.log"
 
 
@@ -589,6 +590,13 @@ def run_group(name: str) -> int:
     return 0
 
 
+def format_command(command: Command) -> str:
+    env_str = "".join(f"{key}={shlex.quote(value)} " for key, value in command.env.items())
+    argv_str = " ".join(shlex.quote(arg) for arg in command.argv)
+    location = f" (cwd {command.cwd})" if command.cwd else ""
+    return f"{env_str}{argv_str}{location}"
+
+
 def dry_run_group(name: str) -> int:
     try:
         ids = GROUPS[name]
@@ -599,8 +607,7 @@ def dry_run_group(name: str) -> int:
         step = STEPS_BY_ID[step_id]
         print(paint(f"# {step.label}", "yellow"))
         for command in step.commands:
-            location = f" (cwd {command.cwd})" if command.cwd else ""
-            print(f"{' '.join(command.argv)}{location}")
+            print(format_command(command))
     return 0
 
 
@@ -610,8 +617,7 @@ def dry_run_step(step_id: str) -> int:
         sys.stderr.write(f"unknown CI step: {step_id}\n")
         return 2
     for command in step.commands:
-        location = f" (cwd {command.cwd})" if command.cwd else ""
-        print(f"{' '.join(command.argv)}{location}")
+        print(format_command(command))
     return 0
 
 

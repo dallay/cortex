@@ -374,8 +374,10 @@ it('finds just commands after echo or printf shell segments', () => {
 
 it('keeps help text that mentions just out of the violation', () => {
   const result = run(repo({
-    Makefile: MAKEFILE.replace('\\tcargo build --workspace\\n',
-        "\\t@printf '%s\\\\n' 'just is the recommended interface; just build'\\n\\tcargo build --workspace\\n"),
+    Makefile: MAKEFILE.replace(
+      '\tcargo build --workspace\n',
+      "\t@printf '%s\\n' 'just is the recommended interface; just build'\n\tcargo build --workspace\n",
+    ),
   }));
   assert.equal(result.status, 0, result.stderr);
 });
