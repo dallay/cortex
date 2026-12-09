@@ -16,6 +16,11 @@ Rook serves its OpenAI-compatible API on the configured host and port (default: 
 | `POST`                         | `/logout`                                                                                                         | Admin session + CSRF                                     | Always                                                      |
 | `GET`                          | `/api/me`                                                                                                         | Admin session                                            | Always                                                      |
 | `GET`                          | `/api/models`                                                                                                     | Admin session                                            | Always                                                      |
+| `GET`                          | `/api/provider-descriptors`                                                                                       | Admin session                                            | Connection management enabled                               |
+| `GET`, `POST`                  | `/api/providers`                                                                                                  | Admin session                                            | Connection management enabled                               |
+| `GET`, `PUT`, `DELETE`         | `/api/providers/{id}`                                                                                             | Admin session                                            | Connection management enabled                               |
+| `POST`                         | `/api/providers/{id}/test`, `/api/providers/test-credentials`                                                     | Admin session + CSRF                                     | Connection management enabled                               |
+| `PUT`                          | `/api/providers/kind/{provider_kind}/active`                                                                       | Admin session + CSRF                                     | Connection management enabled                               |
 | `GET`, `POST`                  | `/api/models/aliases`                                                                                             | Admin session                                            | Always                                                      |
 | `DELETE`                       | `/api/models/aliases/{alias}`                                                                                     | Admin session                                            | Always                                                      |
 | `GET`, `POST`                  | `/api/api-keys`                                                                                                   | Admin session                                            | API-key management enabled                                  |
@@ -35,6 +40,30 @@ Rook serves its OpenAI-compatible API on the configured host and port (default: 
 | `DELETE`                       | `/api/oauth/{provider}`                                                                                           | Admin session + CSRF                                     | Connection management enabled                               |
 
 The `/api/models/aliases` prefix stores ordinary aliases from an alias to a canonical model. The `rook/` prefix is reserved for virtual combo aliases and cannot be created as a model alias.
+
+## Provider connection management
+
+These endpoints require an admin session and are mounted when connection management is enabled. State-changing requests also require CSRF. `POST /api/providers` accepts camelCase fields including `providerKind`, `providerRuntimeId`, `authType`, `credentials`, and `config`. The API accepts `apikey`, `api_key`, `api-key`, or `oauth` for `authType` (case-insensitive); responses use `apiKey` or `oauth`. The credential object must match the selected type.
+
+Azure OpenAI accepts both API Key and OAuth credentials. For API Key, send `providerKind: "azure-openai"`, `authType: "apikey"`, and `credentials: { "apiKey": "<azure-api-key>" }`. The `config.baseUrl` must be an HTTPS Azure resource endpoint without a path, query, or fragment, and `config.defaultModel` must contain the deployment name. API Key requests use the Azure `api-key` header; OAuth requests use a bearer token. Responses never return credential material.
+
+```json
+{
+  "providerKind": "azure-openai",
+  "providerRuntimeId": "azure-primary",
+  "authType": "apikey",
+  "name": "Azure primary",
+  "priority": 1,
+  "isActive": true,
+  "credentials": { "apiKey": "<azure-api-key>" },
+  "config": {
+    "maxConcurrent": 5,
+    "quotaWindowThresholds": { "warning": 0.7, "error": 0.9 },
+    "defaultModel": "deployment-name",
+    "baseUrl": "https://resource.openai.azure.com"
+  }
+}
+```
 
 ## API key management
 

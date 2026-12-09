@@ -344,22 +344,83 @@ fn azure_openai_connection_uses_configured_deployment_as_model() {
 }
 
 #[test]
-fn azure_openai_rejects_static_api_key_authentication() {
+fn azure_openai_api_key_credentials_build_a_provider() {
     let credentials = DecryptedCredentials::ApiKey {
-        api_key: "not-an-entra-token".to_string(),
+        api_key: "azure-test-key".to_string(),
     };
-    let result = build_provider_from_connection(
+    let provider = build_provider_from_connection(
         &conn_id(),
         rook_core::descriptor_by_id("azure-openai").expect("azure-openai descriptor"),
         &credentials,
         Some("https://example.openai.azure.com".to_string()),
         vec![ModelId::new("deployment-chat")],
-    );
+    )
+    .expect("Azure provider should build from API key credentials");
 
-    assert!(matches!(
-        result,
-        Err(rook::di::ProviderBuildError::AzureOpenAIRequiresOAuth)
-    ));
+    assert!(provider.supports_model(&ModelId::new("deployment-chat")));
+}
+
+#[tokio::test]
+async fn azure_api_key_runtime_builder_sends_the_api_key_header() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/chat/completions"))
+        .and(wiremock::matchers::header("api-key", "azure-test-key"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": "chatcmpl-azure",
+                "model": "deployment-chat",
+                "choices": [{
+                    "message": { "role": "assistant", "content": "ok" },
+                    "finish_reason": "stop"
+                }],
+                "usage": { "prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2 }
+            })),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let mut descriptor =
+        *rook_core::descriptor_by_id("azure-openai").expect("azure-openai descriptor");
+    descriptor.endpoint_validation = rook_core::EndpointValidation::OpenAiEndpointPolicy;
+    descriptor.paths = rook_core::WirePaths {
+        chat: "/chat/completions",
+        models: "/models",
+        health: "/health",
+    };
+    let descriptor = Box::leak(Box::new(descriptor));
+    let server_origin = server.uri();
+    let provider = build_provider_from_connection_with_policy(
+        &conn_id(),
+        descriptor,
+        &DecryptedCredentials::ApiKey {
+            api_key: "azure-test-key".to_string(),
+        },
+        Some(server_origin.clone()),
+        vec![ModelId::new("deployment-chat")],
+        ProviderConnectionBuildOptions {
+            quota_recorder: None,
+            oauth_token_port: None,
+            endpoint_policy: rook_core::EndpointPolicy {
+                allowed_origins: vec![server_origin],
+            },
+        },
+    )
+    .expect("Azure API-key provider should build with an allowed test endpoint");
+
+    provider
+        .complete(&completion_request("deployment-chat"))
+        .await
+        .expect("Azure API-key completion should succeed");
+
+    let requests = server.received_requests().await.expect("recorded requests");
+    assert_eq!(requests.len(), 1);
+    assert_eq!(
+        requests[0].headers.get("api-key").unwrap(),
+        "azure-test-key"
+    );
+    assert!(!requests[0].headers.contains_key("authorization"));
 }
 
 fn minimal_config_toml(extra: &str) -> String {

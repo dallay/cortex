@@ -21,6 +21,7 @@ import { useAvailableModels } from "@/composables/useAvailableModels";
 import { useProviderDescriptors } from "@/composables/useProviderDescriptors";
 import { useProviders } from "@/composables/useProviders";
 import type {
+	AuthType,
 	CatalogEntry,
 	CategoryKind,
 	ProviderKind,
@@ -32,6 +33,10 @@ export { isConnectionFailed };
 
 /** A catalog entry enriched with live, per-kind derived data. */
 export interface ProviderCatalogItem extends CatalogEntry {
+	/** Stable visual identity when one provider kind has multiple auth options. */
+	readonly catalogKey?: string;
+	/** Authentication method fixed by this catalog option, when applicable. */
+	readonly authType?: AuthType;
 	readonly label: string;
 	readonly iconKey: string;
 	/** Number of connections of this kind (all states). */

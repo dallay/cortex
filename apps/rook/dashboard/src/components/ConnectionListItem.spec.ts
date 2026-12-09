@@ -118,6 +118,28 @@ describe("ConnectionListItem status", () => {
 });
 
 describe("ConnectionListItem oauth state", () => {
+	it("labels Azure connections by authentication type", () => {
+		const apiKey = mountRow(
+			makeConnection({
+				providerKind: "azure-openai",
+				authType: "apiKey",
+			} as Partial<ProviderConnectionResponse>),
+		);
+		const oauth = mountRow(
+			makeConnection({
+				providerKind: "azure-openai",
+				authType: "oauth",
+			} as Partial<ProviderConnectionResponse>),
+		);
+
+		expect(
+			apiKey.get('[data-testid="connection-auth-type-conn-1"]').text(),
+		).toBe("API Key");
+		expect(
+			oauth.get('[data-testid="connection-auth-type-conn-1"]').text(),
+		).toBe("OAuth");
+	});
+
 	it("shows the OAuth status and its expiry", () => {
 		const wrapper = mountRow(
 			makeConnection({

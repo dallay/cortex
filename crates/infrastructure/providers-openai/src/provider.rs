@@ -189,6 +189,7 @@ pub struct OpenAIProvider {
     pub(crate) config: OpenAIProviderConfig,
     pub(crate) client: Client,
     quota_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
+    credential_kind: rook_core::AuthType,
     oauth_token_port: Option<Arc<dyn rook_core::OAuthTokenPort>>,
     connection_id: Option<ConnectionId>,
     chat_path: String,
@@ -265,6 +266,7 @@ impl OpenAIProvider {
             config,
             client,
             quota_recorder,
+            credential_kind: rook_core::AuthType::ApiKey,
             oauth_token_port: None,
             connection_id: None,
             chat_path: paths.map_or_else(
@@ -307,10 +309,7 @@ impl OpenAIProvider {
         connection_id: ConnectionId,
         oauth_token_port: Arc<dyn rook_core::OAuthTokenPort>,
     ) -> anyhow::Result<Self> {
-        let mut provider = Self::new(config)?;
-        provider.oauth_token_port = Some(oauth_token_port);
-        provider.connection_id = Some(connection_id);
-        Ok(provider)
+        Self::new_with_oauth_and_quota_recorder(config, connection_id, oauth_token_port, None)
     }
 
     pub fn new_with_oauth_and_quota_recorder(
@@ -319,9 +318,19 @@ impl OpenAIProvider {
         oauth_token_port: Arc<dyn rook_core::OAuthTokenPort>,
         quota_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
     ) -> anyhow::Result<Self> {
-        let mut provider = Self::new_with_quota_recorder(config, quota_recorder)?;
+        let mut provider = Self::new_with_oauth_access_token(config, quota_recorder)?;
         provider.oauth_token_port = Some(oauth_token_port);
         provider.connection_id = Some(connection_id);
+        Ok(provider)
+    }
+
+    /// Use the OAuth access token in `config.api_key` when no refresh service is available.
+    pub fn new_with_oauth_access_token(
+        config: OpenAIProviderConfig,
+        quota_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
+    ) -> anyhow::Result<Self> {
+        let mut provider = Self::new_with_quota_recorder(config, quota_recorder)?;
+        provider.credential_kind = rook_core::AuthType::OAuth;
         Ok(provider)
     }
 
@@ -339,13 +348,29 @@ impl OpenAIProvider {
         }
     }
 
+    fn with_auth_header(
+        &self,
+        request: reqwest::RequestBuilder,
+        token: &str,
+    ) -> reqwest::RequestBuilder {
+        if self.config.provider_id == "azure-openai"
+            && self.credential_kind == rook_core::AuthType::ApiKey
+        {
+            request.header("api-key", token)
+        } else {
+            request.header("Authorization", format!("Bearer {token}"))
+        }
+    }
+
     async fn send_chat_request(&self, body: &OpenAIRequest) -> CortexResult<reqwest::Response> {
         for attempt in 0..=1 {
             let token = self.access_token(attempt == 1).await?;
             let response = self
-                .client
-                .post(format!("{}{}", self.config.base_url, self.chat_path))
-                .header("Authorization", format!("Bearer {token}"))
+                .with_auth_header(
+                    self.client
+                        .post(format!("{}{}", self.config.base_url, self.chat_path)),
+                    &token,
+                )
                 .json(body)
                 .send()
                 .await
@@ -367,9 +392,7 @@ impl OpenAIProvider {
                 .await
                 .map_err(|error| error.to_string())?;
             let response = self
-                .client
-                .get(url)
-                .header("Authorization", format!("Bearer {token}"))
+                .with_auth_header(self.client.get(url), &token)
                 .send()
                 .await
                 .map_err(|error| error.to_string())?;

@@ -73,6 +73,25 @@ Providers return one of: `Healthy { provider, latency_ms }`, `Unhealthy { provid
 
 ---
 
+## Azure OpenAI
+
+**Kind:** `azure-openai`
+
+**Auth:** API key in the `api-key` request header or Microsoft Entra ID OAuth access token in the `Authorization: Bearer` header.
+
+**Base URL:** Azure resource endpoint (required; HTTPS, without an API path).
+
+**Model ID:** The Azure deployment name.
+
+The dashboard presents API Key and OAuth as separate connection choices. Both
+use the `azure-openai` provider kind and appear together in its connection
+details. The selected authentication method is fixed when creating a connection.
+
+See [Microsoft Learn: Azure OpenAI REST API reference](https://learn.microsoft.com/en-us/azure/foundry/openai/reference)
+for the official authentication headers.
+
+---
+
 ## Anthropic
 
 **Kind:** `anthropic`
