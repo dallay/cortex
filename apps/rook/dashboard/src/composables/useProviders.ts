@@ -71,6 +71,25 @@ export function useProviders() {
 		}
 	}
 
+	async function setKindActive(
+		providerKind: ProviderKind,
+		isActive: boolean,
+	): Promise<boolean> {
+		try {
+			error.value = null;
+			const updated = await api.setProviderKindActive(providerKind, isActive);
+			const byId = new Map(updated.map((conn) => [conn.id, conn]));
+			providers.value = providers.value.map(
+				(conn) => byId.get(conn.id) ?? conn,
+			);
+			return true;
+		} catch (e) {
+			error.value =
+				e instanceof Error ? e.message : "Failed to update provider status";
+			return false;
+		}
+	}
+
 	async function remove(id: string): Promise<boolean> {
 		try {
 			const connection = providers.value.find((provider) => provider.id === id);
@@ -165,6 +184,7 @@ export function useProviders() {
 		fetch,
 		create,
 		update,
+		setKindActive,
 		remove,
 		test,
 		testCredentials,

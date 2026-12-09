@@ -1065,6 +1065,19 @@ function createApiClient() {
 			});
 		},
 
+		async setProviderKindActive(
+			providerKind: ProviderKind,
+			isActive: boolean,
+		): Promise<ProviderConnectionResponse[]> {
+			return request<ProviderConnectionResponse[]>(
+				`/api/providers/kind/${encodeURIComponent(providerKind)}/active`,
+				{
+					method: "PUT",
+					body: JSON.stringify({ isActive }),
+				},
+			);
+		},
+
 		async deleteProvider(id: string): Promise<void> {
 			return request<void>(`/api/providers/${id}`, {
 				method: "DELETE",

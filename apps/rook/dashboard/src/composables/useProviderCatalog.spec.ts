@@ -97,11 +97,35 @@ describe("useProviderCatalog items", () => {
 		expect(item.hasActiveConnections).toBe(true);
 	});
 
-	it("flags a kind without active connections", () => {
-		providers.value = [makeConnection({ isActive: false })];
+	it("flags a kind without active connections and computes failed/disabled counts", () => {
+		providers.value = [
+			makeConnection({
+				id: "a",
+				isActive: false,
+				testStatus: {
+					status: "unhealthy",
+					lastTestAt: null,
+					latencyMs: null,
+					error: "timeout",
+				},
+			}),
+			makeConnection({
+				id: "b",
+				isActive: false,
+				testStatus: {
+					status: "active",
+					lastTestAt: null,
+					latencyMs: 42,
+					error: null,
+				},
+			}),
+		];
 		const catalog = useProviderCatalog();
 
 		expect(catalog.items.value[0].hasActiveConnections).toBe(false);
+		expect(catalog.items.value[0].allDisabled).toBe(true);
+		expect(catalog.items.value[0].activeConnectionCount).toBe(0);
+		expect(catalog.items.value[0].failedConnectionCount).toBe(1);
 	});
 
 	it("collects the configured models per kind, de-duplicated and sorted", () => {

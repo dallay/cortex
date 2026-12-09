@@ -11,8 +11,8 @@ use rook_usecases::manage_connections::ManageConnectionsError;
 use shared_kernel::ConnectionId;
 
 use super::provider_dto::{
-    CreateProviderRequest, ProviderConnectionResponse, TestConnectionResponse,
-    TestCredentialsRequest, UpdateProviderRequest,
+    CreateProviderRequest, ProviderConnectionResponse, SetProviderKindActiveRequest,
+    TestConnectionResponse, TestCredentialsRequest, UpdateProviderRequest,
 };
 use super::HttpError;
 
@@ -27,6 +27,10 @@ pub fn router(usecases: Usecases) -> Router {
         .route("/api/providers/{id}", put(update_provider))
         .route("/api/providers/{id}", delete(delete_provider))
         .route("/api/providers/{id}/test", post(test_provider))
+        .route(
+            "/api/providers/kind/{provider_kind}/active",
+            put(set_provider_kind_active),
+        )
         .route("/api/providers/test-credentials", post(test_credentials))
         .with_state(usecases)
 }
@@ -163,6 +167,24 @@ async fn update_provider(
         .map_err(validation_error)?;
     let conn = mc.update(&id, domain_req).await.map_err(map_error)?;
     Ok(Json(ProviderConnectionResponse::from(&conn)))
+}
+
+async fn set_provider_kind_active(
+    State(usecases): State<Usecases>,
+    Path(provider_kind): Path<String>,
+    Json(req): Json<SetProviderKindActiveRequest>,
+) -> Result<Json<Vec<ProviderConnectionResponse>>, HttpError> {
+    let mc = manage_connections(&usecases)?;
+    let connections = mc
+        .set_provider_kind_active(&provider_kind, req.is_active)
+        .await
+        .map_err(map_error)?;
+    Ok(Json(
+        connections
+            .iter()
+            .map(ProviderConnectionResponse::from)
+            .collect(),
+    ))
 }
 
 async fn delete_provider(
