@@ -8,10 +8,8 @@
  *
  * Renders a search + category filter at the top, then 7 sections
  * (Compatible / OAuth / IDE / API Key / Free / Local / Other) populated
- * from `useProviderCatalog`. Click
- * "Add" on a card to open the AddProviderDialog pre-scoped to that
- * provider kind. Click the card body to drill into the per-kind
- * details view at `/providers/:kind`.
+ * from `useProviderCatalog`. Click a provider card to open its per-kind
+ * details view at `/providers/:kind` and use its connection actions.
  */
 
 import {SearchX} from "@lucide/vue";
@@ -28,10 +26,12 @@ import ProviderCatalogFilter, {type CategoryFilter,} from "@/components/Provider
 import ProviderCategorySection from "@/components/ProviderCategorySection.vue";
 import {Button} from "@/components/ui/button";
 import {useAvailableModels} from "@/composables/useAvailableModels";
+import type {ProviderCatalogItem} from "@/composables/useProviderCatalog";
 import {useProviderCatalog} from "@/composables/useProviderCatalog";
 import {useProviders} from "@/composables/useProviders";
 import {CATEGORIES, type ProviderKind} from "@/config/providerCatalog";
 import {type CodexAccountsResponse, useApi} from "@/lib/api";
+import {isConnectionFailed} from "@/lib/connectionStatus";
 
 const {t} = useI18n();
 const router = useRouter();
@@ -41,7 +41,6 @@ const {providers, update, setKindActive, test, fetch, loading, error} = useProvi
 const {fetch: fetchModels} = useAvailableModels();
 const {
   items,
-  byCategory,
   fetch: fetchDescriptors,
   loading: descriptorsLoading,
   error: descriptorsError
@@ -86,18 +85,71 @@ onMounted(() => {
   void fetchCodexAccounts();
 });
 
+const catalogOptions = computed<readonly ProviderCatalogItem[]>(() =>
+  items.value.flatMap((item) => {
+    if (item.kind !== "azure-openai") {
+      return [{...item, catalogKey: item.kind}];
+    }
+
+    return item.authTypes.map((authType) => {
+      const wireAuthType = authType === "apikey" ? "apiKey" : "oauth";
+      const connections = providers.value.filter(
+        (connection) =>
+          connection.providerKind === item.kind &&
+          connection.authType === wireAuthType,
+      );
+      const connectionCount = connections.length;
+      const activeConnectionCount = connections.filter(
+        (connection) => connection.isActive,
+      ).length;
+
+      return {
+        ...item,
+        authType,
+        authTypes: [authType],
+        catalogKey: `azure-openai-${authType === "apikey" ? "api-key" : "oauth"}`,
+        category: authType === "apikey" ? "api-key" : "oauth",
+        displayNameKey:
+          authType === "apikey"
+            ? "providers.kind.azureOpenaiApiKey.name"
+            : "providers.kind.azureOpenaiOauth.name",
+        descriptionKey:
+          authType === "apikey"
+            ? "providers.kind.azureOpenaiApiKey.description"
+            : "providers.kind.azureOpenaiOauth.description",
+        connectionCount,
+        activeConnectionCount,
+        failedConnectionCount: connections.filter(isConnectionFailed).length,
+        hasActiveConnections: activeConnectionCount > 0,
+        allDisabled: connectionCount > 0 && activeConnectionCount === 0,
+      };
+    });
+  }),
+);
+
 const filteredByCategory = computed(() => {
   const query = searchQuery.value.trim().toLowerCase();
   const hideDisabledCodex = codexAccounts.value?.enabled === false;
-  const matches = (kind: ProviderKind, displayNameKey: string) =>
-    !(hideDisabledCodex && kind === "openai-codex") &&
-    (query === "" ||
-      kind.toLowerCase().includes(query) ||
-      displayNameKey.toLowerCase().includes(query));
+  const matches = (item: ProviderCatalogItem) => {
+    if (hideDisabledCodex && item.kind === "openai-codex") return false;
+    if (query === "") return true;
+    const authTypeLabel = item.authType
+      ? t(
+          item.authType === "apikey"
+            ? "providers.form.authTypeApikey"
+            : "providers.form.authTypeOauth",
+        ).toLowerCase()
+      : "";
+    return (
+      item.kind.toLowerCase().includes(query) ||
+      t(item.displayNameKey).toLowerCase().includes(query) ||
+      authTypeLabel.includes(query)
+    );
+  };
   return CATEGORIES.map((category) => ({
     category,
-    items: byCategory(category.kind).value.filter((item) =>
-      matches(item.kind, item.displayNameKey),
+    items: catalogOptions.value.filter(
+      (item) => item.category === category.kind && matches(item),
     ),
   }));
 });

@@ -212,6 +212,90 @@ describe("ProviderCatalogCard", () => {
 		expect(router.currentRoute.value.path).toBe("/providers/ollama");
 	});
 
+	it("renders distinct Azure auth cards without inline add actions", async () => {
+		const apiKeyItem = makeItem({
+			kind: "azure-openai",
+			category: "api-key",
+			displayNameKey: "providers.kind.azureOpenaiApiKey.name",
+			descriptionKey: "providers.kind.azureOpenaiApiKey.description",
+			catalogKey: "azure-openai-api-key",
+			authType: "apikey",
+		} as Partial<ProviderCatalogItem> & {
+			catalogKey: string;
+			authType: "apikey";
+		});
+		const oauthItem = makeItem({
+			kind: "azure-openai",
+			category: "oauth",
+			displayNameKey: "providers.kind.azureOpenaiOauth.name",
+			descriptionKey: "providers.kind.azureOpenaiOauth.description",
+			catalogKey: "azure-openai-oauth",
+			authType: "oauth",
+		} as Partial<ProviderCatalogItem> & {
+			catalogKey: string;
+			authType: "oauth";
+		});
+		const apiKeyCard = await mountCard(apiKeyItem);
+		const oauthCard = await mountCard(oauthItem);
+
+		expect(
+			apiKeyCard.wrapper
+				.get('[data-testid="provider-card-azure-openai-api-key"] h3')
+				.text(),
+		).toBe("Azure OpenAI API Key");
+		expect(
+			oauthCard.wrapper
+				.get('[data-testid="provider-card-azure-openai-oauth"] h3')
+				.text(),
+		).toBe("Azure OpenAI OAuth");
+		expect(
+			apiKeyCard.wrapper
+				.get('[data-testid="provider-card-link-azure-openai-api-key"]')
+				.attributes("href"),
+		).toBe("/providers/azure-openai");
+		expect(
+			oauthCard.wrapper
+				.get('[data-testid="provider-card-link-azure-openai-oauth"]')
+				.attributes("href"),
+		).toBe("/providers/azure-openai");
+		expect(
+			apiKeyCard.wrapper
+				.find('[data-testid="provider-card-toggle-azure-openai-api-key"]')
+				.exists(),
+		).toBe(false);
+		expect(
+			oauthCard.wrapper
+				.find('[data-testid="provider-card-toggle-azure-openai-oauth"]')
+				.exists(),
+		).toBe(false);
+		expect(
+			apiKeyCard.wrapper
+				.find('[data-testid="provider-card-add-azure-openai-api-key"]')
+				.exists(),
+		).toBe(false);
+		expect(
+			oauthCard.wrapper
+				.find('[data-testid="provider-card-add-azure-openai-oauth"]')
+				.exists(),
+		).toBe(false);
+
+		await apiKeyCard.wrapper
+			.get('[data-testid="provider-card-link-azure-openai-api-key"]')
+			.trigger("click");
+		await flushPromises();
+		expect(apiKeyCard.router.currentRoute.value.path).toBe(
+			"/providers/azure-openai",
+		);
+
+		await oauthCard.wrapper
+			.get('[data-testid="provider-card-link-azure-openai-oauth"]')
+			.trigger("click");
+		await flushPromises();
+		expect(oauthCard.router.currentRoute.value.path).toBe(
+			"/providers/azure-openai",
+		);
+	});
+
 	it("shows Codex account connection badges and failed count for expired accounts", async () => {
 		const zero = await mountCard(
 			makeItem({

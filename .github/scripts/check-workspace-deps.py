@@ -82,7 +82,7 @@ def workspace_members(cargo: dict, root: Path) -> list[str]:
 
 
 def find_violations(root: Path) -> dict[str, set[str]]:
-    cargo = tomllib.loads((root / "Cargo.toml").read_text())
+    cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     workspace_dependencies = cargo.get("workspace", {}).get("dependencies") or {}
     shared = {package_name(name, spec) for name, spec in workspace_dependencies.items()}
     found: dict[str, set[str]] = {}
@@ -90,7 +90,7 @@ def find_violations(root: Path) -> dict[str, set[str]]:
         manifest_path = root / member / "Cargo.toml"
         if not manifest_path.exists():
             continue
-        manifest = tomllib.loads(manifest_path.read_text())
+        manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
         for section, table in dependency_tables(manifest):
             for name, spec in table.items():
                 if package_name(name, spec) not in shared or inherits(spec):
@@ -100,7 +100,7 @@ def find_violations(root: Path) -> dict[str, set[str]]:
 
 
 def load_baseline(path: Path) -> dict[str, set[str]]:
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     return {key: set(names) for key, names in data["allow"].items()}
 
 

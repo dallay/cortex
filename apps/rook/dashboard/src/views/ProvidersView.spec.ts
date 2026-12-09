@@ -315,6 +315,166 @@ describe("ProvidersView descriptor requests", () => {
 		expect(filteredSections.length).toBe(1);
 	});
 
+	it("splits Azure authentication options into their own catalog categories", async () => {
+		const azureItem = {
+			kind: "azure-openai",
+			category: "oauth",
+			displayNameKey: "providers.kind.azureOpenai.name",
+			label: "Azure OpenAI",
+			descriptionKey: "providers.kind.azureOpenai.description",
+			capabilities: ["chat"],
+			authTypes: ["apikey", "oauth"],
+		} as (typeof mockItems.value)[number];
+		mockItems.value = [...mockItems.value, azureItem];
+		const wrapper = mountView();
+
+		const sections = wrapper.findAllComponents({
+			name: "ProviderCategorySection",
+		});
+		const apiKeySection = sections.find(
+			(section) =>
+				(section.props("category") as { kind: string }).kind === "api-key",
+		);
+		const oauthSection = sections.find(
+			(section) =>
+				(section.props("category") as { kind: string }).kind === "oauth",
+		);
+		const apiKeyOption = (
+			apiKeySection?.props("items") as Array<{
+				kind: string;
+				catalogKey?: string;
+				authType?: string;
+			}>
+		)?.find((item) => item.kind === "azure-openai");
+		const oauthOption = (
+			oauthSection?.props("items") as Array<{
+				kind: string;
+				catalogKey?: string;
+				authType?: string;
+			}>
+		)?.find((item) => item.kind === "azure-openai");
+
+		expect(apiKeyOption).toMatchObject({
+			catalogKey: "azure-openai-api-key",
+			authType: "apikey",
+		});
+		expect(oauthOption).toMatchObject({
+			catalogKey: "azure-openai-oauth",
+			authType: "oauth",
+		});
+	});
+
+	it("counts Azure connections and failures separately for each auth option", async () => {
+		const azureItem = {
+			kind: "azure-openai",
+			category: "oauth",
+			displayNameKey: "providers.kind.azureOpenai.name",
+			label: "Azure OpenAI",
+			descriptionKey: "providers.kind.azureOpenai.description",
+			capabilities: ["chat"],
+			authTypes: ["apikey", "oauth"],
+			connectionCount: 2,
+			activeConnectionCount: 1,
+			failedConnectionCount: 1,
+			hasActiveConnections: true,
+			allDisabled: false,
+		} as (typeof mockItems.value)[number];
+		mockItems.value = [...mockItems.value, azureItem];
+		const makeAzureConnection = (
+			id: string,
+			authType: "apiKey" | "oauth",
+			isActive: boolean,
+			status: "active" | "unhealthy",
+		) =>
+			({
+				id,
+				providerKind: "azure-openai",
+				providerRuntimeId: id,
+				authType,
+				name: id,
+				priority: 1,
+				isActive,
+				config: {},
+				testStatus: {
+					status,
+					lastTestAt: null,
+					latencyMs: null,
+					error: status === "unhealthy" ? "unavailable" : null,
+				},
+				createdAt: "2026-01-01T00:00:00Z",
+				updatedAt: "2026-01-01T00:00:00Z",
+			}) as ProviderConnectionResponse;
+		mockProviders.value = [
+			makeAzureConnection("azure-key", "apiKey", false, "unhealthy"),
+			makeAzureConnection("azure-oauth", "oauth", true, "active"),
+		];
+
+		const wrapper = mountView();
+		const options = wrapper
+			.findAllComponents({ name: "ProviderCategorySection" })
+			.flatMap((section) =>
+				(section.props("items") as Array<Record<string, unknown>>).filter(
+					(item) => item.kind === "azure-openai",
+				),
+			);
+
+		expect(options).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					authType: "apikey",
+					connectionCount: 1,
+					activeConnectionCount: 0,
+					failedConnectionCount: 1,
+					hasActiveConnections: false,
+					allDisabled: true,
+				}),
+				expect.objectContaining({
+					authType: "oauth",
+					connectionCount: 1,
+					activeConnectionCount: 1,
+					failedConnectionCount: 0,
+					hasActiveConnections: true,
+					allDisabled: false,
+				}),
+			]),
+		);
+	});
+
+	it.each([
+		{ category: "api-key", authType: "apikey" },
+		{ category: "oauth", authType: "oauth" },
+	] as const)(
+		"does not open the Azure $authType setup dialog from the catalog",
+		async ({ category, authType }) => {
+			const azureItem = {
+				kind: "azure-openai",
+				category: "oauth",
+				displayNameKey: "providers.kind.azureOpenai.name",
+				label: "Azure OpenAI",
+				descriptionKey: "providers.kind.azureOpenai.description",
+				capabilities: ["chat"],
+				authTypes: ["apikey", "oauth"],
+			} as (typeof mockItems.value)[number];
+			mockItems.value = [...mockItems.value, azureItem];
+			const wrapper = mountView();
+			const section = wrapper
+				.findAllComponents({ name: "ProviderCategorySection" })
+				.find(
+					(section) =>
+						(section.props("category") as { kind: string }).kind === category,
+				);
+
+			section?.vm.$emit("add", {
+				kind: "azure-openai",
+				authType,
+			});
+			await flushPromises();
+
+			const dialog = wrapper.findComponent({ name: "AddProviderDialog" });
+			expect(dialog.props("open")).toBe(false);
+		},
+	);
+
 	it("filters items by search query and shows empty state when no matches found", async () => {
 		const wrapper = mountView();
 		const filter = wrapper.findComponent({ name: "ProviderCatalogFilter" });

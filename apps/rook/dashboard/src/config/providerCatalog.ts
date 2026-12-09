@@ -156,7 +156,7 @@ export const PROVIDER_KINDS: readonly CatalogEntry[] = [
 		kind: "azure-openai",
 		category: "oauth",
 		defaultBaseUrl: "",
-		authTypes: ["oauth"],
+		authTypes: ["apikey", "oauth"],
 		displayNameKey: "providers.kind.azureOpenai.name",
 		brandUrl: "https://azure.microsoft.com/products/ai-services/openai-service",
 		descriptionKey: "providers.kind.azureOpenai.description",

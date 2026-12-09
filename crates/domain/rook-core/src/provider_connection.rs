@@ -133,6 +133,7 @@ pub enum ValidationError {
     UnsupportedApiFormat,
     AzureOpenAIRequiresEndpoint,
     AzureOpenAIRequiresDeployment,
+    /// Legacy error kept for compatibility; current Azure validation no longer emits it.
     AzureOpenAIRequiresOAuth,
 }
 

@@ -3,7 +3,9 @@ use super::{
     ProviderBuildInput, ProviderBuilderPort, ProviderId, StaticModelCatalog,
 };
 use async_trait::async_trait;
-use rook_core::{CapabilityState, ModelDeclaration, OAuthTokenPort};
+use rook_core::{
+    CapabilityState, ModelDeclaration, OAuthTokenPort, ProviderPort, ProviderRegistryPort,
+};
 
 struct NoOAuth;
 
@@ -332,4 +334,171 @@ async fn migrated_openai_descriptors_build_with_api_key_and_descriptor_models() 
             descriptor.id
         );
     }
+}
+
+#[derive(Default)]
+struct AzureConnectionRepository(std::sync::Mutex<Vec<rook_core::ProviderConnection>>);
+
+#[async_trait]
+impl rook_core::ProviderRepositoryPort for AzureConnectionRepository {
+    async fn list(&self) -> Result<Vec<rook_core::ProviderConnection>, rook_core::RepositoryError> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+
+    async fn find(
+        &self,
+        id: &rook_core::ConnectionId,
+    ) -> Result<Option<rook_core::ProviderConnection>, rook_core::RepositoryError> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|connection| connection.id == *id)
+            .cloned())
+    }
+
+    async fn create(
+        &self,
+        connection: &rook_core::ProviderConnection,
+    ) -> Result<(), rook_core::RepositoryError> {
+        self.0.lock().unwrap().push(connection.clone());
+        Ok(())
+    }
+
+    async fn update(
+        &self,
+        connection: &rook_core::ProviderConnection,
+        expected_updated_at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<(), rook_core::RepositoryError> {
+        let mut connections = self.0.lock().unwrap();
+        let Some(existing) = connections
+            .iter_mut()
+            .find(|existing| existing.id == connection.id)
+        else {
+            return Err(rook_core::RepositoryError::NotFound(connection.id));
+        };
+        if existing.updated_at != expected_updated_at {
+            return Err(rook_core::RepositoryError::StaleUpdate);
+        }
+        *existing = connection.clone();
+        Ok(())
+    }
+
+    async fn delete(&self, id: &rook_core::ConnectionId) -> Result<(), rook_core::RepositoryError> {
+        let mut connections = self.0.lock().unwrap();
+        let original_len = connections.len();
+        connections.retain(|connection| connection.id != *id);
+        if original_len == connections.len() {
+            return Err(rook_core::RepositoryError::NotFound(*id));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct AzureConnectionRegistry(std::sync::Mutex<Vec<Arc<dyn ProviderPort>>>);
+
+impl ProviderRegistryPort for AzureConnectionRegistry {
+    fn providers(&self) -> Vec<ProviderId> {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|provider| provider.id().clone())
+            .collect()
+    }
+
+    fn get(&self, id: &ProviderId) -> Option<Arc<dyn ProviderPort>> {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|provider| provider.id() == id)
+            .cloned()
+    }
+
+    fn replace_all(
+        &self,
+        providers: Vec<Arc<dyn ProviderPort>>,
+    ) -> Result<(), rook_core::RegistryError> {
+        *self.0.lock().unwrap() = providers;
+        Ok(())
+    }
+
+    fn upsert(&self, provider: Arc<dyn ProviderPort>) -> Result<(), rook_core::RegistryError> {
+        let mut providers = self.0.lock().unwrap();
+        providers.retain(|existing| existing.id() != provider.id());
+        providers.push(provider);
+        Ok(())
+    }
+
+    fn remove(&self, id: &ProviderId) -> Result<(), rook_core::RegistryError> {
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|provider| provider.id() != id);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn azure_api_key_connection_passes_validation_and_builds_through_runtime_manager() {
+    let repository = Arc::new(AzureConnectionRepository::default());
+    let registry = Arc::new(AzureConnectionRegistry::default());
+    let catalog = Arc::new(StaticModelCatalog::with_declarations(vec![]).unwrap());
+    let key_manager = Arc::new(
+        super::AesGcmKeyManager::from_passphrase_and_salt(
+            "test-only-encryption-passphrase",
+            "BwcHBwcHBwcHBwcHBwcHBw",
+        )
+        .unwrap(),
+    );
+    let builder = Arc::new(DynamicProviderBuilder::new(
+        catalog,
+        None,
+        Arc::new(rook_usecases::PricingConfig {
+            providers: Default::default(),
+        }),
+    ));
+    let manager =
+        rook_usecases::ManageConnections::new(repository, registry.clone(), key_manager, builder);
+
+    let connection = manager
+        .create(rook_usecases::manage_connections::CreateConnectionRequest {
+            provider: rook_core::descriptor_by_id("azure-openai").expect("azure-openai descriptor"),
+            provider_runtime_id: ProviderId::new("azure-primary"),
+            auth_type: rook_core::AuthType::ApiKey,
+            name: "Azure primary".to_string(),
+            priority: 1,
+            is_active: true,
+            credentials: rook_usecases::manage_connections::CredentialsInput::ApiKey {
+                api_key: "azure-test-key".to_string(),
+            },
+            config: rook_core::ConnectionConfig {
+                max_concurrent: 5,
+                quota_window_thresholds: rook_core::QuotaWindowThresholds {
+                    warning: 0.7,
+                    error: 0.9,
+                },
+                default_model: Some(ModelId::new("deployment-chat")),
+                base_url: Some("https://example.openai.azure.com".to_string()),
+                supported_models: vec![],
+                api_format: None,
+            },
+        })
+        .await
+        .expect("validated Azure API-key connection should build and register");
+
+    assert_eq!(connection.auth_type, rook_core::AuthType::ApiKey);
+    assert_eq!(
+        connection.config.default_model,
+        Some(ModelId::new("deployment-chat"))
+    );
+    let provider_ids = registry.providers();
+    assert_eq!(provider_ids.len(), 1);
+    let provider = registry
+        .get(&provider_ids[0])
+        .expect("Azure provider should be registered");
+    assert!(provider.supports_model(&ModelId::new("deployment-chat")));
 }

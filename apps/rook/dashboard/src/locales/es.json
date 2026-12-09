@@ -253,7 +253,15 @@
 			},
 			"azureOpenai": {
 				"name": "Azure OpenAI",
-				"description": "Modelos OpenAI alojados en Azure con autenticación Microsoft Entra ID."
+				"description": "Modelos OpenAI alojados en Azure con autenticación por API Key o OAuth de Microsoft Entra ID."
+			},
+			"azureOpenaiApiKey": {
+				"name": "Azure OpenAI API Key",
+				"description": "Conecta con Azure OpenAI mediante una clave API."
+			},
+			"azureOpenaiOauth": {
+				"name": "Azure OpenAI OAuth",
+				"description": "Conecta con Azure OpenAI mediante OAuth de Microsoft Entra ID."
 			},
 			"groq": {
 				"name": "Groq",
@@ -387,6 +395,8 @@
 			"title": "Conexiones de {providerName}",
 			"subtitle": "Administra todas las conexiones de {providerName}.",
 			"addConnection": "Agregar conexión",
+			"addConnectionApiKey": "Agregar conexión con API Key",
+			"addConnectionOAuth": "Agregar conexión con OAuth",
 			"noConnections": "Aún no has agregado conexiones de {providerName}.",
 			"backToCatalog": "Volver a proveedores",
 			"deleteConfirm": "¿Eliminar esta conexión?",
@@ -409,6 +419,8 @@
 			"sortStatus": "Estado",
 			"noFilterResults": "Ninguna conexión coincide con tu búsqueda o filtro.",
 			"statusConnected": "Conectada",
+			"authApiKey": "API Key",
+			"authOAuth": "OAuth",
 			"statusError": "Error",
 			"statusExpired": "Expirada",
 			"statusUntested": "Sin probar",

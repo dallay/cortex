@@ -575,7 +575,7 @@ const fn azure_openai() -> ProviderDescriptor {
         display_name: "Azure OpenAI",
         quota_header_policy: QuotaHeaderPolicy::OpenAi,
         auth: AuthKind::OAuth,
-        accepted_auth_kinds: &[AuthKind::OAuth],
+        accepted_auth_kinds: &[AuthKind::ApiKey, AuthKind::OAuth],
         default_base_url: "",
         requires_base_url: true,
         endpoint_validation: EndpointValidation::AzureHost,

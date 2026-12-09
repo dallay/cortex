@@ -90,8 +90,8 @@ Product-specific design systems, component conventions, and interaction contract
 - Derive versions from `rust-toolchain.toml`, manifests, and CI. Do not duplicate versions or package inventories. **Why**: one table decides each version. Repeating a version in a member manifest already produced two resolved versions of `sha2` in `Cargo.lock` (`0.10.9` from the workspace table, `0.11.1` from the Rook crates).
   Enforced by: `check-workspace-deps.py` · `workspace-deps` (only in workspace member manifests: a dependency declared in `[workspace.dependencies]` is inherited with `workspace = true`).
 - Consult `Cargo.toml`, root `package.json`, and CI for workspace boundaries. Preserve the single Cargo workspace and root `pnpm-lock.yaml`; CI rejects `pnpm-lock.yaml` or `pnpm-workspace.yaml` inside the dashboard. Use pnpm exclusively.
-- `justfile` is the canonical task runner. A tracked `Makefile` mirrors the public recipes as an optional alternative and runs tools directly without invoking `just`; `docs/development.md` owns the details.
-  Enforced by: `check-repo-invariants.py` · `makefile-targets` (only: every Makefile target has a justfile recipe and the Makefile never invokes `just`; the reverse direction is not enforced).
+- `justfile` and `Makefile` are independent interfaces over the same public tasks. Neither invokes the other, and either one produces the same result. Shared behavior belongs in `dev/cli/`, `dev/ci/pipeline.py`, or a `dev/*.sh` helper that both files call; `docs/development.md` owns the details.
+  Enforced by: `check-repo-invariants.py` · `makefile-targets` (the Makefile never invokes `just`), `task-parity` (the same public task names on both sides), `ci-delegation-parity` (every CI step in the shared manifest is reached from both interfaces, never reimplemented).
 - MCP definitions and synchronization destinations belong in `.agents/agentsync.toml`, not this document.
 
 ## Documentation on demand

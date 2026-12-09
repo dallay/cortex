@@ -155,3 +155,11 @@ fn every_descriptor_declares_accepted_auth_kinds() {
         );
     }
 }
+
+#[test]
+fn azure_openai_accepts_api_key_and_oauth_authentication() {
+    let azure = descriptor_by_id("azure-openai").expect("Azure OpenAI descriptor");
+
+    assert!(azure.accepted_auth_kinds.contains(&AuthKind::ApiKey));
+    assert!(azure.accepted_auth_kinds.contains(&AuthKind::OAuth));
+}

@@ -38,8 +38,8 @@ workspace = true
 const JUSTFILE = `clippy:
     cargo clippy --workspace --all-targets -- -D warnings
 
-ci-clippy: (_ci-header "clippy...")
-    @cargo clippy --workspace --all-targets -- -D warnings
+ci-clippy:
+    @python3 dev/ci/pipeline.py step ci-clippy
 
 build:
     cargo build --workspace
@@ -50,6 +50,30 @@ _ci-header phase:
 
 const MAKEFILE = `build:
 \tcargo build --workspace
+
+clippy:
+\tcargo clippy --workspace --all-targets -- -D warnings
+
+ci-clippy:
+\t@$(CI) step ci-clippy
+`;
+
+const PIPELINE = `import json
+import sys
+
+STEPS = [
+    {
+        "id": "ci-clippy",
+        "commands": [
+            {"argv": ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]},
+        ],
+    },
+]
+
+if sys.argv[1:] == ["manifest"]:
+    print(json.dumps({"steps": STEPS, "groups": {"ci": ["ci-clippy"]}}))
+    raise SystemExit(0)
+raise SystemExit(2)
 `;
 
 const AGENTSYNC = `[agents.claude]
@@ -80,6 +104,7 @@ const DEFAULTS = {
   'renovate.json': JSON.stringify({minimumReleaseAge: '14 days'}, null, 2),
   justfile: JUSTFILE,
   Makefile: MAKEFILE,
+  'dev/ci/pipeline.py': PIPELINE,
   '.github/workflows/ci.yml': WORKFLOW,
   '.agents/agentsync.toml': AGENTSYNC,
   '.agents/AGENTS.md': '# Canonical instructions\n',
@@ -107,7 +132,7 @@ function run(root) {
 it('passes on a repository that satisfies every rule', () => {
   const result = run(repo());
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Repository invariants passed \(5 rules\)/);
+  assert.match(result.stdout, /Repository invariants passed \(7 rules\)/);
 });
 
 it('fails when the cooldown and the Renovate window differ', () => {
@@ -166,23 +191,61 @@ it('does not accept an unrelated -D warnings mention in a just recipe', () => {
   assert.match(result.stderr, /clippy recipe does not pass -D warnings/);
 });
 
-it('fails when the clippy recipe stops denying warnings', () => {
+it('fails when a shared CI step stops denying warnings', () => {
   const result = run(repo({
-    justfile: JUSTFILE.replace(
-        '@cargo clippy --workspace --all-targets -- -D warnings',
-        'cargo clippy --workspace'),
+    'dev/ci/pipeline.py': PIPELINE.replace('"-D", "warnings"', '"-A", "warnings"'),
   }));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /rule: clippy-deny-warnings/);
-  assert.match(result.stderr, /ci-clippy recipe does not pass -D warnings/);
+  assert.match(result.stderr, /a shared CI step runs clippy without -D warnings/);
+});
+
+it('fails when a Make target stops denying warnings', () => {
+  const result = run(repo({
+    Makefile: MAKEFILE.replace(
+        '\tcargo clippy --workspace --all-targets -- -D warnings',
+        '\tcargo clippy --workspace'),
+  }));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /rule: clippy-deny-warnings/);
+  assert.match(result.stderr, /the clippy target runs clippy without -D warnings/);
 });
 
 it('fails when a canonical clippy recipe disappears', () => {
   const result = run(repo({
-    justfile: JUSTFILE.replace(/ci-clippy:[^\n]*\n[^\n]*\n/, ''),
+    justfile: JUSTFILE.replace('ci-clippy:\n    @python3 dev/ci/pipeline.py step ci-clippy\n\n', ''),
   }));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /the ci-clippy recipe is missing/);
+});
+
+it('fails when a public justfile recipe has no Make target', () => {
+  const result = run(repo({
+    justfile: `${JUSTFILE}\ncoverage:\n    cargo llvm-cov --workspace\n`,
+  }));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /rule: task-parity/);
+  assert.match(result.stderr, /the public justfile recipe coverage has no Make target/);
+});
+
+it('fails when a Make target has no public justfile recipe', () => {
+  const result = run(repo({
+    justfile: JUSTFILE.replace('build:\n    cargo build --workspace\n', ''),
+  }));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /rule: task-parity/);
+  assert.match(result.stderr, /the Make target build has no public justfile recipe/);
+});
+
+it('fails when a CI step is reimplemented instead of delegated', () => {
+  const result = run(repo({
+    Makefile: MAKEFILE.replace(
+        '\t@$(CI) step ci-clippy',
+        '\tcargo clippy --workspace --all-targets -- -D warnings'),
+  }));
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /rule: ci-delegation-parity/);
+  assert.match(result.stderr, /the ci-clippy target does not delegate/);
 });
 
 it('fails when a workflow clippy step drops -D warnings', () => {
@@ -311,7 +374,10 @@ it('finds just commands after echo or printf shell segments', () => {
 
 it('keeps help text that mentions just out of the violation', () => {
   const result = run(repo({
-    Makefile: "build:\n\t@printf '%s\\n' 'just is the recommended interface; just build'\n\tcargo build --workspace\n",
+    Makefile: MAKEFILE.replace(
+      '\tcargo build --workspace\n',
+      "\t@printf '%s\\n' 'just is the recommended interface; just build'\n\tcargo build --workspace\n",
+    ),
   }));
   assert.equal(result.status, 0, result.stderr);
 });

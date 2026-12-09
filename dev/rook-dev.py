@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the Rook backend and dashboard together for local development."""
+"""Run the Rook backend and dashboard together for local development with session logs."""
 
 from __future__ import annotations
 
@@ -10,12 +10,17 @@ import signal
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ROOK_DIR = ROOT / "apps" / "rook"
 DASHBOARD_DIR = ROOK_DIR / "dashboard"
 SHUTDOWN_TIMEOUT = 5.0
+
+sys.path.insert(0, str(ROOT / "dev" / "cli"))
+from console import paint
+from logs import SessionLogger
 
 
 def port_is_open(host: str, port: int) -> bool:
@@ -34,7 +39,7 @@ def preflight() -> bool:
     ]
     if missing:
         print(
-            f"Faltan herramientas de desarrollo: {', '.join(missing)}",
+            paint(f"Faltan herramientas de desarrollo: {', '.join(missing)}", "red"),
             file=sys.stderr,
         )
         return False
@@ -52,7 +57,10 @@ def preflight() -> bool:
             f"{label} ({host}:{port})" for label, host, port in occupied
         )
         print(
-            f"Puertos ocupados: {details}. Detén esos procesos y vuelve a ejecutar just rook.",
+            paint(
+                f"Puertos ocupados: {details}. Detén esos procesos y vuelve a ejecutar just rook.",
+                "red",
+            ),
             file=sys.stderr,
         )
         return False
@@ -67,11 +75,16 @@ def process_group_is_alive(process_group: int) -> bool:
         return False
 
 
-def process_groups_for_descendants(pid: int) -> set[int]:
-    output = subprocess.check_output(
-        ("ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid="),
-        text=True,
-    )
+def get_process_tree() -> dict[int, list[tuple[int, int]]]:
+    """Capture a single snapshot of the system process tree (PID, PPID, PGID)."""
+    try:
+        output = subprocess.check_output(
+            ("ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid="),
+            text=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+
     children: dict[int, list[tuple[int, int]]] = {}
     for line in output.splitlines():
         try:
@@ -79,7 +92,13 @@ def process_groups_for_descendants(pid: int) -> set[int]:
         except ValueError:
             continue
         children.setdefault(parent_pid, []).append((child_pid, process_group))
+    return children
 
+
+def process_groups_from_tree(
+    pid: int, children: dict[int, list[tuple[int, int]]]
+) -> set[int]:
+    """Extract descendant process groups for a PID from a captured process tree."""
     process_groups: set[int] = set()
     descendants = [pid]
     seen = {pid}
@@ -95,7 +114,8 @@ def process_groups_for_descendants(pid: int) -> set[int]:
 
 
 async def stop_process_group(
-    process: asyncio.subprocess.Process, tracked_process_groups: set[int] | None = None
+    process: asyncio.subprocess.Process,
+    tracked_process_groups: set[int] | None = None,
 ) -> None:
     if os.name == "posix":
         process_groups = set(tracked_process_groups or set())
@@ -111,14 +131,8 @@ async def stop_process_group(
                 process_groups.add(process.pid)
 
         def discover_process_groups() -> set[int]:
-            try:
-                return process_groups_for_descendants(process.pid)
-            except (OSError, subprocess.SubprocessError) as error:
-                print(
-                    f"No se pudieron identificar los grupos de procesos descendientes: {error}",
-                    file=sys.stderr,
-                )
-                return set()
+            tree = get_process_tree()
+            return process_groups_from_tree(process.pid, tree)
 
         def signal_process_groups(groups: set[int], signum: int) -> None:
             for process_group in groups:
@@ -166,9 +180,19 @@ async def stop_process_group(
         signal_process_groups(process_groups, signal.SIGKILL)
         return
 
+    # Windows process tree termination
     if process.returncode is not None:
         return
-    process.terminate()
+    try:
+        # Use taskkill /T /F to terminate entire tree on Windows
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except Exception:
+        process.terminate()
     try:
         await asyncio.wait_for(process.wait(), timeout=SHUTDOWN_TIMEOUT)
     except asyncio.TimeoutError:
@@ -176,9 +200,67 @@ async def stop_process_group(
         await process.wait()
 
 
+async def stream_output(
+    stream: asyncio.StreamReader | None,
+    name: str,
+    color: str,
+    logger: SessionLogger,
+) -> None:
+    if stream is None:
+        return
+    prefix = paint(f"[{name}]", "bold", color)
+    buffer = bytearray()
+    while True:
+        try:
+            chunk = await stream.read(65536)
+        except Exception as read_err:
+            sys.stderr.write(f"Error reading stream from {name}: {read_err}\n")
+            break
+        if not chunk:
+            if buffer:
+                line = buffer.decode("utf-8", errors="replace")
+                try:
+                    logger.write_line(name, line if line.endswith("\n") else line + "\n")
+                except Exception as log_err:
+                    sys.stderr.write(f"Warning: failed to write log for {name}: {log_err}\n")
+                sys.stdout.write(f"{prefix} {line}\n" if not line.endswith("\n") else f"{prefix} {line}")
+                sys.stdout.flush()
+            break
+        buffer.extend(chunk)
+        while b"\n" in buffer:
+            newline_idx = buffer.index(b"\n")
+            line_bytes = buffer[: newline_idx + 1]
+            del buffer[: newline_idx + 1]
+            line = line_bytes.decode("utf-8", errors="replace")
+            try:
+                logger.write_line(name, line)
+            except Exception as log_err:
+                sys.stderr.write(f"Warning: failed to write log for {name}: {log_err}\n")
+            sys.stdout.write(f"{prefix} {line}")
+            sys.stdout.flush()
+
+
+async def wait_for_ports(
+    services: list[tuple[str, str, int]], timeout: float = 15.0
+) -> bool:
+    """Poll services until their ports respond or timeout expires."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if all(port_is_open(host, port) for _, host, port in services):
+            return True
+        await asyncio.sleep(0.2)
+    return False
+
+
 async def main() -> int:
     if not preflight():
         return 1
+
+    logger = SessionLogger()
+    session_dir = logger.session_dir
+
+    print(paint(f"Starting Rook development session...", "bold", "cyan"))
+    print(paint(f"Session logs: {session_dir.relative_to(ROOT)}", "dim"))
 
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -187,9 +269,11 @@ async def main() -> int:
             loop.add_signal_handler(signum, stop_event.set)
 
     children: list[tuple[str, asyncio.subprocess.Process]] = []
+    stream_tasks: list[asyncio.Task] = []
     tracked_process_groups: dict[int, set[int]] = {}
     waiters: dict[asyncio.Task[int], str] = {}
     stop_waiter: asyncio.Task[bool] | None = None
+
     try:
         backend = await asyncio.create_subprocess_exec(
             "cargo",
@@ -197,32 +281,60 @@ async def main() -> int:
             "-x",
             "run",
             cwd=ROOK_DIR,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
             start_new_session=os.name == "posix",
         )
-        children.append(("Rook backend", backend))
+        children.append(("backend", backend))
         tracked_process_groups[backend.pid] = set()
+        stream_tasks.append(
+            asyncio.create_task(
+                stream_output(backend.stdout, "backend", "cyan", logger)
+            )
+        )
+
         dashboard = await asyncio.create_subprocess_exec(
             "pnpm",
             "exec",
             "vite",
             "--strictPort",
             cwd=DASHBOARD_DIR,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
             start_new_session=os.name == "posix",
         )
-        children.append(("Dashboard", dashboard))
+        children.append(("dashboard", dashboard))
         tracked_process_groups[dashboard.pid] = set()
-        print(
-            "Rook: http://127.0.0.1:3773 | Dashboard: http://localhost:4747/dashboard/",
-            flush=True,
+        stream_tasks.append(
+            asyncio.create_task(
+                stream_output(dashboard.stdout, "dashboard", "magenta", logger)
+            )
         )
+
+        # Async port probe background task
+        async def probe_announcement():
+            opened = await wait_for_ports(
+                [("Rook", "127.0.0.1", 3773), ("Dashboard", "localhost", 4747)]
+            )
+            if opened:
+                banner = (
+                    f"✔ Ready: Rook API on http://127.0.0.1:3773 | "
+                    f"Dashboard on http://localhost:4747/dashboard/"
+                )
+                print(paint(f"\n{banner}\n", "bold", "green"), flush=True)
+
+        asyncio.create_task(probe_announcement())
 
         waiters = {
             asyncio.create_task(process.wait()): name
             for name, process in children
         }
         stop_waiter = asyncio.create_task(stop_event.wait())
+
         while True:
+            # Single ps snapshot per monitoring loop iteration for ALL processes
             if os.name == "posix":
+                tree = get_process_tree()
                 for _, process in children:
                     try:
                         tracked_groups = tracked_process_groups[process.pid]
@@ -232,13 +344,11 @@ async def main() -> int:
                             if process_group_is_alive(process_group)
                         )
                         tracked_process_groups[process.pid].update(
-                            process_groups_for_descendants(process.pid)
+                            process_groups_from_tree(process.pid, tree)
                         )
-                    except (OSError, subprocess.SubprocessError) as error:
-                        print(
-                            f"No se pudieron identificar los grupos de procesos descendientes: {error}",
-                            file=sys.stderr,
-                        )
+                    except Exception as error:
+                        pass
+
             done, _ = await asyncio.wait(
                 [*waiters, stop_waiter],
                 timeout=0.25,
@@ -246,19 +356,32 @@ async def main() -> int:
             )
             if done:
                 break
+
         if stop_waiter in done:
+            print(paint("\nStopping Rook development environment...", "yellow"))
             return 0
 
         finished = next(task for task in done if task is not stop_waiter)
         name = waiters[finished]
         status = finished.result()
         print(
-            f"{name} terminó con código {status}; se detendrá el otro proceso.",
+            paint(
+                f"\n{name} terminó con código {status}; deteniendo los demás servicios.",
+                "red",
+            ),
+            file=sys.stderr,
+        )
+        print(
+            paint(
+                f"Consulta el log: {logger.get_log_file(name).relative_to(ROOT)}",
+                "dim",
+            ),
             file=sys.stderr,
         )
         return status or 1
+
     except FileNotFoundError as error:
-        print(f"No se pudo iniciar {error.filename}: {error}", file=sys.stderr)
+        print(paint(f"No se pudo iniciar {error.filename}: {error}", "red"), file=sys.stderr)
         return 127
     finally:
         if stop_waiter is not None:
@@ -274,6 +397,10 @@ async def main() -> int:
             return_exceptions=True,
         )
         await asyncio.gather(*waiters, return_exceptions=True)
+        for st in stream_tasks:
+            st.cancel()
+        await asyncio.gather(*stream_tasks, return_exceptions=True)
+        logger.close()
 
 
 if __name__ == "__main__":
