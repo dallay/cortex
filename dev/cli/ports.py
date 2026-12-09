@@ -110,7 +110,8 @@ def kill_pids(pids: set[int], force: bool = True) -> int:
                 pass
         else:
             try:
-                os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+                sig = getattr(signal, "SIGKILL", signal.SIGTERM) if force else signal.SIGTERM
+                os.kill(pid, sig)
                 killed += 1
             except ProcessLookupError:
                 pass

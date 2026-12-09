@@ -2,7 +2,7 @@
 """Safely run argument-bearing Make targets without shell-evaluating ARGS."""
 
 import os
-import re
+from pathlib import Path
 import shlex
 import subprocess
 import sys
@@ -33,36 +33,36 @@ BOLT_PARITY_TESTS = (
     "preference_relationships",
     "summary_isolation",
 )
-# All allowed Neo4j integration test targets.
-ALLOWED_BOLT_TARGETS = (
-    "ann_fallback",
-    "bolt",
-    "consolidation",
-    "consolidation_queries",
-    "cross_memory_edges",
-    "durability_reconnect",
-    "entity_enrichment",
-    "entity_resolution",
-    "exact_bound",
-    "extraction_mentions",
-    "local_operator",
-    "long_term_isolation_deletion",
-    "long_term_lifecycle",
-    "multi_tenant_isolation",
-    "observations",
-    "owner_namespace",
-    "preference_atomic",
-    "preference_filters",
-    "preference_relationships",
-    "preference_superseded",
-    "reasoning_execution",
-    "reasoning_owner_scope",
-    "schema_migrations",
-    "schema_non_vector",
-    "schema_vectors",
-    "spatial_locations",
-    "summary_isolation",
-)
+# All allowed Neo4j integration test targets mapped to their canonical names.
+ALLOWED_BOLT_TARGETS = {
+    "ann_fallback": "ann_fallback",
+    "bolt": "bolt",
+    "consolidation": "consolidation",
+    "consolidation_queries": "consolidation_queries",
+    "cross_memory_edges": "cross_memory_edges",
+    "durability_reconnect": "durability_reconnect",
+    "entity_enrichment": "entity_enrichment",
+    "entity_resolution": "entity_resolution",
+    "exact_bound": "exact_bound",
+    "extraction_mentions": "extraction_mentions",
+    "local_operator": "local_operator",
+    "long_term_isolation_deletion": "long_term_isolation_deletion",
+    "long_term_lifecycle": "long_term_lifecycle",
+    "multi_tenant_isolation": "multi_tenant_isolation",
+    "observations": "observations",
+    "owner_namespace": "owner_namespace",
+    "preference_atomic": "preference_atomic",
+    "preference_filters": "preference_filters",
+    "preference_relationships": "preference_relationships",
+    "preference_superseded": "preference_superseded",
+    "reasoning_execution": "reasoning_execution",
+    "reasoning_owner_scope": "reasoning_owner_scope",
+    "schema_migrations": "schema_migrations",
+    "schema_non_vector": "schema_non_vector",
+    "schema_vectors": "schema_vectors",
+    "spatial_locations": "spatial_locations",
+    "summary_isolation": "summary_isolation",
+}
 # Fixture URIs that must not leak into a live parity run.
 BOLT_PARITY_UNSET = (
     "MUNINN_FIXTURE_URI",
@@ -91,37 +91,35 @@ def run_muninn(arguments: list[str], mode: str) -> int:
         if len(arguments) != 2:
             print("usage: exec-args.py gm01-run <reference> <evidence>", file=sys.stderr)
             return 2
+        ref_path = str(Path(arguments[0]).resolve())
+        ev_path = str(Path(arguments[1]).resolve())
         command = [
-            "python3",
+            sys.executable,
             "dev/muninn/gm01_runner.py",
             "--reference",
-            arguments[0],
+            ref_path,
             "--evidence",
-            arguments[1],
+            ev_path,
         ]
-    elif mode == MODE_GM01_DIFF:
+        return subprocess.run(command, env=environment, check=False).returncode
+    if mode == MODE_GM01_DIFF:
         if len(arguments) != 2:
             print("usage: exec-args.py gm01-diff <reference> <candidate>", file=sys.stderr)
             return 2
+        ref_path = str(Path(arguments[0]).resolve())
+        cand_path = str(Path(arguments[1]).resolve())
         command = [
-            "python3",
+            sys.executable,
             "dev/muninn/gm01_differential.py",
-            arguments[0],
-            arguments[1],
+            ref_path,
+            cand_path,
         ]
-    else:
-        if len(arguments) != 1:
+        return subprocess.run(command, env=environment, check=False).returncode
+    if mode == MODE_GM01_TARGET:
+        if len(arguments) != 1 or arguments[0] not in ALLOWED_BOLT_TARGETS:
             print("usage: exec-args.py gm01-target <target>", file=sys.stderr)
             return 2
-        raw_target = arguments[0]
-        selected_target = None
-        for allowed in ALLOWED_BOLT_TARGETS:
-            if allowed == raw_target:
-                selected_target = allowed
-                break
-        if selected_target is None:
-            print(f"invalid test target identifier: {raw_target!r}", file=sys.stderr)
-            return 2
+        selected_target = ALLOWED_BOLT_TARGETS[arguments[0]]
         environment.pop("MUNINN_FIXTURE_URI", None)
         environment["MUNINN_REQUIRE_NEO4J"] = "1"
         command = [
@@ -135,7 +133,8 @@ def run_muninn(arguments: list[str], mode: str) -> int:
             "--ignored",
             "--test-threads=1",
         ]
-    return subprocess.run(command, env=environment, check=False).returncode
+        return subprocess.run(command, env=environment, check=False).returncode
+    return 2
 
 
 def main() -> int:
