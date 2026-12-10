@@ -58,7 +58,8 @@ it('limits the audited OSV exceptions to temporary unmaintained warnings and ver
         if (id.startsWith('RUSTSEC-')) {
           assert.match(entry, /^reason = "[^"]+ unmaintained warning[^\n]*"$/m);
         } else if (id === 'GHSA-mp7h-j8pr-w35w') {
-          assert.match(entry, /^reason = "vue-i18n [^"]+ upstream advisory missing fixed event[^\n]*"$/m);
+          assert.match(entry,
+              /^reason = "vue-i18n [^"]+ upstream advisory missing fixed event[^\n]*"$/m);
         } else {
           assert.fail(`unexpected audited OSV exception ID: ${id}`);
         }

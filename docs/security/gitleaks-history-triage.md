@@ -216,6 +216,7 @@ The alert is therefore a false positive of the advisory data model, not a
 vulnerability in this repository.
 
 Remediation history:
+
 - Under #863, an audited entry was added to `osv-scanner.toml` with
   `effectiveUntil = 2027-02-28`, and the invariant in
   `.github/scripts/ci-security-scanners.test.cjs` was updated to explicitly
