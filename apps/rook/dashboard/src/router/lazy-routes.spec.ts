@@ -130,15 +130,15 @@ function activeRecord() {
 	return matched[matched.length - 1];
 }
 
-beforeEach(async () => {
-	await bootRouter();
-});
-
 // Every test resets the module registry and re-imports the router, its stores
 // and the lazily loaded views. Under coverage instrumentation that import
-// chain takes longer than the default timeout allows, so the suites below
-// declare a timeout that fits the instrumented run.
+// chain takes longer than the default timeout allows, so the hook and the
+// suites below declare a timeout that fits the instrumented run.
 const SUITE_TIMEOUT_MS = 15_000;
+
+beforeEach(async () => {
+	await bootRouter();
+}, SUITE_TIMEOUT_MS);
 
 describe("router lazy loaders", { timeout: SUITE_TIMEOUT_MS }, () => {
 	it("loads the login view for the guest-only route", async () => {
