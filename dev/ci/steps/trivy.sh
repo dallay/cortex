@@ -11,5 +11,5 @@ mkdir -p tmp/ci-reports/trivy
 report=tmp/ci-reports/trivy/trivy-local.sarif
 trap 'rm -f "$report"' EXIT
 trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed \
-  --skip-dirs tmp --skip-dirs .opencode --skip-dirs .claude/worktrees \
+  --skip-dirs target --skip-dirs tmp --skip-dirs .opencode --skip-dirs .claude/worktrees \
   --skip-dirs node_modules --format sarif --output "$report" --exit-code 1 .
