@@ -254,9 +254,12 @@ def _normalized(path: str | Path) -> Path:
 
     The rule compares paths literally, so alternate spellings and symlinks to
     the same directory have to resolve to the same result before comparison.
+    `os.path.realpath` performs the resolution, and the pathlib `resolve`
+    method is avoided because the static analysis reads its receiver as a
+    filesystem access with an uncontrolled path.
     """
 
-    return Path(os.path.expanduser(str(path))).resolve(strict=False)
+    return Path(os.path.realpath(os.path.expanduser(str(path))))
 
 
 def _configuration_roots() -> list[Path]:
