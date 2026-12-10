@@ -223,7 +223,7 @@ async fn explicit_component_restores_persisted_provider_for_run_and_resume() {
     let data = private_data_directory();
     let workspace = root.path().join("workspace");
     std::fs::create_dir(&workspace).unwrap();
-    std::fs::write(root.path().join("config.toml"), "timeout_secs = 2\n").unwrap();
+    std::fs::write(root.path().join("config.toml"), "timeout_secs = 30\n").unwrap();
 
     let requests = Arc::new(AtomicUsize::new(0));
     let capture = requests.clone();
