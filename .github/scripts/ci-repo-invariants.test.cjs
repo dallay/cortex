@@ -193,11 +193,13 @@ it('does not accept an unrelated -D warnings mention in a just recipe', () => {
 
 it('fails when a shared CI step stops denying warnings', () => {
   const result = run(repo({
-    'dev/ci/pipeline.py': PIPELINE.replace('"-D", "warnings"', '"-A", "warnings"'),
+    'dev/ci/pipeline.py': PIPELINE.replace('"-D", "warnings"',
+        '"-A", "warnings"'),
   }));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /rule: clippy-deny-warnings/);
-  assert.match(result.stderr, /a shared CI step runs clippy without -D warnings/);
+  assert.match(result.stderr,
+      /a shared CI step runs clippy without -D warnings/);
 });
 
 it('fails when a Make target stops denying warnings', () => {
@@ -208,12 +210,14 @@ it('fails when a Make target stops denying warnings', () => {
   }));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /rule: clippy-deny-warnings/);
-  assert.match(result.stderr, /the clippy target runs clippy without -D warnings/);
+  assert.match(result.stderr,
+      /the clippy target runs clippy without -D warnings/);
 });
 
 it('fails when a canonical clippy recipe disappears', () => {
   const result = run(repo({
-    justfile: JUSTFILE.replace('ci-clippy:\n    @python3 dev/ci/pipeline.py step ci-clippy\n\n', ''),
+    justfile: JUSTFILE.replace(
+        'ci-clippy:\n    @python3 dev/ci/pipeline.py step ci-clippy\n\n', ''),
   }));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /the ci-clippy recipe is missing/);
@@ -225,7 +229,8 @@ it('fails when a public justfile recipe has no Make target', () => {
   }));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /rule: task-parity/);
-  assert.match(result.stderr, /the public justfile recipe coverage has no Make target/);
+  assert.match(result.stderr,
+      /the public justfile recipe coverage has no Make target/);
 });
 
 it('fails when a Make target has no public justfile recipe', () => {
@@ -234,7 +239,8 @@ it('fails when a Make target has no public justfile recipe', () => {
   }));
   assert.equal(result.status, 1);
   assert.match(result.stderr, /rule: task-parity/);
-  assert.match(result.stderr, /the Make target build has no public justfile recipe/);
+  assert.match(result.stderr,
+      /the Make target build has no public justfile recipe/);
 });
 
 it('fails when a CI step is reimplemented instead of delegated', () => {
@@ -294,13 +300,14 @@ it('ignores clippy mentions in workflow metadata', () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
-it('checks clippy commands in YAML block scalars without scanning metadata', () => {
-  const result = run(repo({
-    '.github/workflows/ci.yml': `name: cargo clippy --workspace without -D warnings\njobs:\n  build:\n    steps:\n      - name: cargo clippy --workspace without -D warnings\n        run: >-\n          cargo clippy --workspace\n`,
-  }));
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /the clippy step runs without -D warnings/);
-});
+it('checks clippy commands in YAML block scalars without scanning metadata',
+    () => {
+      const result = run(repo({
+        '.github/workflows/ci.yml': `name: cargo clippy --workspace without -D warnings\njobs:\n  build:\n    steps:\n      - name: cargo clippy --workspace without -D warnings\n        run: >-\n          cargo clippy --workspace\n`,
+      }));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /the clippy step runs without -D warnings/);
+    });
 
 it('ignores clippy mentions in workflow comments', () => {
   const result = run(repo({
@@ -353,13 +360,14 @@ it('fails when the Makefile shells out to just', () => {
   assert.match(result.stderr, /the target runs `just`/);
 });
 
-it('checks every explicit Makefile target before a static pattern separator', () => {
-  const result = run(repo({
-    Makefile: `${MAKEFILE}.PHONY: build coverage\nbuild coverage: %.out: %.src\n\tcargo build --workspace\n`,
-  }));
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /the coverage target has no justfile recipe/);
-});
+it('checks every explicit Makefile target before a static pattern separator',
+    () => {
+      const result = run(repo({
+        Makefile: `${MAKEFILE}.PHONY: build coverage\nbuild coverage: %.out: %.src\n\tcargo build --workspace\n`,
+      }));
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /the coverage target has no justfile recipe/);
+    });
 
 it('finds just commands after echo or printf shell segments', () => {
   for (const command of [
@@ -375,8 +383,8 @@ it('finds just commands after echo or printf shell segments', () => {
 it('keeps help text that mentions just out of the violation', () => {
   const result = run(repo({
     Makefile: MAKEFILE.replace(
-      '\tcargo build --workspace\n',
-      "\t@printf '%s\\n' 'just is the recommended interface; just build'\n\tcargo build --workspace\n",
+        '\tcargo build --workspace\n',
+        "\t@printf '%s\\n' 'just is the recommended interface; just build'\n\tcargo build --workspace\n",
     ),
   }));
   assert.equal(result.status, 0, result.stderr);

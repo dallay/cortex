@@ -2,7 +2,6 @@
 
 ## 0.1.0 (2026-12-07)
 
-
 ### Features
 
 * **bazel:** introduce the Bazel bootstrap and an informational crate classifier ([#729](https://github.com/dallay/cortex/issues/729)) ([317e72a](https://github.com/dallay/cortex/commit/317e72aacbb761e47b42638f2b546bb71d1d0d4b))
@@ -20,7 +19,6 @@
 * **muninn:** register enrichment stages and add the fused get_context ([93656aa](https://github.com/dallay/cortex/commit/93656aa1399d4548e3bee013d60cef9ca5a27906))
 * **muninn:** register the spaCy extraction stage in the shipped binary ([b4d02ca](https://github.com/dallay/cortex/commit/b4d02cafc9835ecd7fe72786c56f57695f2b07ef))
 
-
 ### Bug Fixes
 
 * **bazel:** add missing rust_test targets to nine BUILD.bazel files ([d8a5446](https://github.com/dallay/cortex/commit/d8a5446d1e2a72e57629cdf12514679f2c093fc0))
@@ -30,21 +28,17 @@
 * **muninn:** resolve all clippy warnings in ontology, core, mcp, observability ([eb393b3](https://github.com/dallay/cortex/commit/eb393b3983fdd97e4ff9520fc1c869e992ac3b97))
 * **muninn:** satisfy the workspace clippy gate ([7eb39a6](https://github.com/dallay/cortex/commit/7eb39a6b1b5b0b5bbbf0b1b14a1ffecf8622fbf4))
 
-
 ### Performance
 
 * **ci:** remove duplicated nextest run and pin llvm-cov provisioning ([#696](https://github.com/dallay/cortex/issues/696)) ([df6b8da](https://github.com/dallay/cortex/commit/df6b8da9f6fed8b7ad9c05472776598903bdb120))
-
 
 ### Documentation
 
 * **readme:** add product READMEs and quality badges ([#789](https://github.com/dallay/cortex/issues/789)) ([df0bb43](https://github.com/dallay/cortex/commit/df0bb433e3943f424ab528898ade43df2c53f857))
 
-
 ### Tests
 
 * **muninn:** align the enrichment contract test with the pinned write set ([08e715f](https://github.com/dallay/cortex/commit/08e715f1ed2996708cf0bd17f186a7eb85a1ee3e))
-
 
 ## Changelog
 

@@ -278,7 +278,8 @@ onScopeDispose(() => clearTimeout(copyTimer));
       </div>
     </div>
 
-    <div v-if="visibleModels.length > 0" class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/40">
+    <div v-if="visibleModels.length > 0"
+         class="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/40">
       <Badge
         v-for="model in visibleModels"
         :key="model"

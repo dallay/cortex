@@ -36,8 +36,7 @@ docker compose run --rm -T --no-deps muninn doctor
 ```
 
 Local Compose file secrets are bind-mounted. On desktop Docker engines, use a
-checkout and secret directory available through the engine’s local file sharing
-(e.g. under your home directory). The individual file is readable
+checkout and secret directory available through the engine’s local file sharing (e.g. under your home directory). The individual file is readable
 to the container UIDs, while its parent directory restricts host access to
 the operator. The password is not embedded in the YAML, service environment
 configuration, or command arguments. It is loaded into the process environment

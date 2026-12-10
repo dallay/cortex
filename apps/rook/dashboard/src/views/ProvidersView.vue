@@ -135,10 +135,10 @@ const filteredByCategory = computed(() => {
     if (query === "") return true;
     const authTypeLabel = item.authType
       ? t(
-          item.authType === "apikey"
-            ? "providers.form.authTypeApikey"
-            : "providers.form.authTypeOauth",
-        ).toLowerCase()
+        item.authType === "apikey"
+          ? "providers.form.authTypeApikey"
+          : "providers.form.authTypeOauth",
+      ).toLowerCase()
       : "";
     return (
       item.kind.toLowerCase().includes(query) ||

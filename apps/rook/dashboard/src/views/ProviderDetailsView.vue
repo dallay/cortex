@@ -413,7 +413,9 @@ const statusFilterOptions: readonly { value: ConnectionStatusFilter; labelKey: s
           class="flex items-center gap-2 rounded-lg border bg-card px-3 py-1.5"
         >
           <span class="text-xs font-medium text-muted-foreground">
-            {{ hasActiveConnections ? t('providers.catalog.active') : t('providers.catalog.disabled') }}
+            {{
+              hasActiveConnections ? t('providers.catalog.active') : t('providers.catalog.disabled')
+            }}
           </span>
           <Switch
             :aria-label="hasActiveConnections ? t('providers.catalog.disableProvider', {name: providerName}) : t('providers.catalog.enableProvider', {name: providerName})"
@@ -488,7 +490,9 @@ const statusFilterOptions: readonly { value: ConnectionStatusFilter; labelKey: s
               >
                 <Loader2 v-if="testingAll" class="size-3.5 mr-1.5 animate-spin"/>
                 <Play v-else class="size-3.5 mr-1.5"/>
-                {{ testingAll ? t('providers.details.testingAll') : t('providers.details.testAll') }}
+                {{
+                  testingAll ? t('providers.details.testingAll') : t('providers.details.testAll')
+                }}
               </Button>
               <Button
                 :disabled="loading"

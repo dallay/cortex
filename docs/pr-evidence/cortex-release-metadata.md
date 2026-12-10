@@ -6,11 +6,11 @@ The public PRs, tags, and channel settings were not changed.
 
 ## Before and after
 
-| Candidate | Before: `cargo metadata --locked` | After: workspace-only lock update and locked metadata |
-| --- | --- | --- |
-| [Rook #751](https://github.com/dallay/cortex/pull/751) | Failed: Rook manifest 0.1.0, lock 0.0.1 | Pass: only Rook moves to 0.1.0 |
+| Candidate                                                | Before: `cargo metadata --locked`          | After: workspace-only lock update and locked metadata                                 |
+|----------------------------------------------------------|--------------------------------------------|---------------------------------------------------------------------------------------|
+| [Rook #751](https://github.com/dallay/cortex/pull/751)   | Failed: Rook manifest 0.1.0, lock 0.0.1    | Pass: only Rook moves to 0.1.0                                                        |
 | [Huginn #752](https://github.com/dallay/cortex/pull/752) | Failed: lock also advanced Rook and Muninn | Pass: Huginn stays at 0.1.0; the sibling lock entries match their unchanged manifests |
-| [Muninn #874](https://github.com/dallay/cortex/pull/874) | Failed: Muninn manifest 0.2.0, lock 0.1.0 | Pass: only Muninn moves to the fixture's proposed 0.2.0 |
+| [Muninn #874](https://github.com/dallay/cortex/pull/874) | Failed: Muninn manifest 0.2.0, lock 0.1.0  | Pass: only Muninn moves to the fixture's proposed 0.2.0                               |
 
 Registry and Git entries (including checksums and dependency references) match
 main in all three corrected Cargo lockfiles. The Cargo inventory updates

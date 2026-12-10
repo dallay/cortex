@@ -1,21 +1,26 @@
 ---
-import type { Product } from "../products";
+import type {Product} from "../products";
 
-interface Props { product: Product }
-const { product } = Astro.props;
+interface Props {
+  product: Product
+}
+const {product} = Astro.props;
 ---
 {product.slug === "huginn" ? (
-  <div class="terminal">
-    <div class="terminal-bar"><span>HUGINN / WORKSPACE</span><span>QUICK START</span></div>
-    <pre><code>{'cargo run --release -p huginn -- \\\n  --workspace /path/to/project run "Explain this codebase"'}</code></pre>
-    <p class="trace">Run this from the Cortex repository after configuring a provider. Selected context is sent to that provider.</p>
-  </div>
-) : (
-  <div class="terminal memory">
-    <div class="terminal-bar"><span>MUNINN / GRAPH MEMORY</span><span>EXAMPLE</span></div>
-    <ol class="memory-flow">
-      <li><span>SESSION A</span><strong>Store a decision</strong><p>We chose Postgres because orders and inventory must update together.</p></li>
-      <li><span>SESSION B</span><strong>Retrieve the rationale</strong><p>“Why did we choose Postgres?” retrieves the earlier decision.</p></li>
-    </ol>
-  </div>
-)}
+<div class="terminal">
+  <div class="terminal-bar"><span>HUGINN / WORKSPACE</span><span>QUICK START</span></div>
+  <pre><code>{'cargo run --release -p huginn -- \\\n  --workspace /path/to/project run "Explain this codebase"'}</code></pre>
+  <p class="trace">Run this from the Cortex repository after configuring a provider. Selected
+    context is sent to that provider.</p>
+</div>
+    ) : (
+<div class="terminal memory">
+  <div class="terminal-bar"><span>MUNINN / GRAPH MEMORY</span><span>EXAMPLE</span></div>
+  <ol class="memory-flow">
+    <li><span>SESSION A</span><strong>Store a decision</strong>
+      <p>We chose Postgres because orders and inventory must update together.</p></li>
+    <li><span>SESSION B</span><strong>Retrieve the rationale</strong>
+      <p>“Why did we choose Postgres?” retrieves the earlier decision.</p></li>
+  </ol>
+</div>
+    )}

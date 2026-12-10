@@ -26,12 +26,12 @@ it with explicit cold-load Chromium budgets. The local `/cortex/` build
 produced these measurements with mobile emulation, 4× CPU throttling and
 150 ms network latency. This is not a Lighthouse score or field data.
 
-| Route | Largest Contentful Paint | Layout shift | Transfer |
-| --- | ---: | ---: | ---: |
-| `/` | 456 ms | 0 | 11,201 bytes |
-| `/rook/` | 428 ms | 0 | 7,693 bytes |
-| `/huginn/` | 424 ms | 0 | 7,898 bytes |
-| `/muninn/` | 412 ms | 0 | 6,357 bytes |
+| Route      | Largest Contentful Paint | Layout shift |     Transfer |
+|------------|-------------------------:|-------------:|-------------:|
+| `/`        |                   456 ms |            0 | 11,201 bytes |
+| `/rook/`   |                   428 ms |            0 |  7,693 bytes |
+| `/huginn/` |                   424 ms |            0 |  7,898 bytes |
+| `/muninn/` |                   412 ms |            0 |  6,357 bytes |
 
 The gate allows at most 2,500 ms, 0.1 layout shift, and 96 KiB per route,
 with all measured requests same-origin.

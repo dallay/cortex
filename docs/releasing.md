@@ -13,11 +13,11 @@ These do not need to share a lifecycle.
 
 Cortex is the repository and ecosystem. Its current products are:
 
-| Product | Binary   | Primary code  | Tag             | Distribution status |
-|---------|----------|---------------|-----------------|---------------------|
-| Rook    | `rook`   | `apps/rook`   | `rook@vX.Y.Z`   | Active pipeline; public distribution requires preflight |
+| Product | Binary   | Primary code  | Tag             | Distribution status                                                             |
+|---------|----------|---------------|-----------------|---------------------------------------------------------------------------------|
+| Rook    | `rook`   | `apps/rook`   | `rook@vX.Y.Z`   | Active pipeline; public distribution requires preflight                         |
 | Huginn  | `huginn` | `apps/huginn` | `huginn@vX.Y.Z` | Release Please active; distribution awaits MVP acceptance and channel preflight |
-| Muninn  | `muninn` | `apps/muninn` | `muninn@vX.Y.Z` | Versioned GHCR images and a private MCP pilot |
+| Muninn  | `muninn` | `apps/muninn` | `muninn@vX.Y.Z` | Versioned GHCR images and a private MCP pilot                                   |
 
 There is no `cortex@vX.Y.Z` product release. Historical unprefixed Rook tags
 are retained and never rewritten. New releases use `rook@vX.Y.Z`.

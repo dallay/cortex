@@ -180,7 +180,8 @@ function specColocation() {
 }
 
 function parentRelativeDynamicImports() {
-  const files = walk(SOURCE, (file) => SOURCE_EXTENSIONS.has(path.extname(file)));
+  const files = walk(SOURCE,
+      (file) => SOURCE_EXTENSIONS.has(path.extname(file)));
   const errors = [];
   for (const file of files) {
     const source = ts.createSourceFile(
@@ -189,20 +190,22 @@ function parentRelativeDynamicImports() {
         ts.ScriptTarget.Latest,
         true,
     );
+
     function visit(node) {
       if (
-        ts.isCallExpression(node) &&
-        node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-        node.arguments.length === 1 &&
-        (ts.isTemplateExpression(node.arguments[0]) ||
-          ts.isNoSubstitutionTemplateLiteral(node.arguments[0])) &&
-        /^(?:\.\/)?\.\.(?:\/|$)/.test(
-            ts.isTemplateExpression(node.arguments[0])
-                ? node.arguments[0].head.text
-                : node.arguments[0].text,
-        )
+          ts.isCallExpression(node) &&
+          node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+          node.arguments.length === 1 &&
+          (ts.isTemplateExpression(node.arguments[0]) ||
+              ts.isNoSubstitutionTemplateLiteral(node.arguments[0])) &&
+          /^(?:\.\/)?\.\.(?:\/|$)/.test(
+              ts.isTemplateExpression(node.arguments[0])
+                  ? node.arguments[0].head.text
+                  : node.arguments[0].text,
+          )
       ) {
-        const {line} = source.getLineAndCharacterOfPosition(node.getStart(source));
+        const {line} = source.getLineAndCharacterOfPosition(
+            node.getStart(source));
         errors.push(
             `${file}:${line + 1}: parent-relative dynamic import\\n` +
             '    Use: an @/ alias or a same-directory ./ import\\n' +
@@ -211,6 +214,7 @@ function parentRelativeDynamicImports() {
       }
       ts.forEachChild(node, visit);
     }
+
     visit(source);
   }
   return errors;

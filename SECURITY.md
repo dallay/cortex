@@ -11,11 +11,11 @@ The [Release Please manifest](.release-please-manifest.json) tracks a version
 for each product; a manifest version is not evidence of a released,
 supported distribution.
 
-| Product | Release phase              | Security maintenance commitment                                                   |
-|---------|----------------------------|-----------------------------------------------------------------------------------|
-| Rook    | Pre-GA                     | No supported released version; reports about current development code are welcome |
-| Huginn  | Pre-GA                     | No supported released version; reports about current development code are welcome |
-| Muninn  | Pre-GA pilot distribution | No supported released version; reports about the pilot are welcome |
+| Product | Release phase             | Security maintenance commitment                                                   |
+|---------|---------------------------|-----------------------------------------------------------------------------------|
+| Rook    | Pre-GA                    | No supported released version; reports about current development code are welcome |
+| Huginn  | Pre-GA                    | No supported released version; reports about current development code are welcome |
+| Muninn  | Pre-GA pilot distribution | No supported released version; reports about the pilot are welcome                |
 
 Cortex is an ecosystem and repository, **not** a separately versioned product.
 Internal crates are within the scope of
