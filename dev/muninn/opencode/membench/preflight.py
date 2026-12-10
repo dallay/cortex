@@ -130,7 +130,9 @@ def check_images(runner: DockerRunner, topology: Topology, preflight: Preflight)
 def check_topology(topology: Topology, preflight: Preflight) -> None:
     """Validate the rendered container topology."""
 
-    violations = validate_rendered(topology.render())
+    violations = validate_rendered(
+        topology.render(), compose_dir=topology.compose_file().parent
+    )
     if violations:
         preflight.add("TOPOLOGY", FAIL, "; ".join(violations))
     else:

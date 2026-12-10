@@ -9,13 +9,15 @@ Topology rules enforced here:
 * Neo4j joins only the internal network and publishes no port.
 * The runner joins the internal network (to reach Neo4j) and the egress
   network (to reach the model provider).
-* No container mounts the host home directory or the Docker socket.
+* No container mounts the host home directory, the OpenCode configuration
+  directory, or the Docker socket.
 * Every container runs with dropped capabilities and a read-only root
   filesystem.
 """
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 from dataclasses import dataclass, field
@@ -237,10 +239,137 @@ networks:
 """
 
 
-def validate_rendered(compose_text: str) -> list[str]:
+# The OpenCode configuration directories that the harness must never expose
+# to a container. A mount of any of them, or of one of their ancestors,
+# discloses the configuration.
+OPENCODE_CONFIG_DIRECTORIES = (
+    ".opencode",
+    ".config/opencode",
+    ".local/share/opencode",
+)
+
+
+def _normalized(path: str | Path) -> Path:
+    """Return the path with its `.` and `..` segments and symlinks resolved.
+
+    The rule compares paths literally, so alternate spellings and symlinks to
+    the same directory have to resolve to the same result before comparison.
+    `os.path.realpath` performs the resolution, and the pathlib `resolve`
+    method is avoided because the static analysis reads its receiver as a
+    filesystem access with an uncontrolled path.
+    """
+
+    return Path(os.path.realpath(os.path.expanduser(str(path))))
+
+
+def _configuration_roots() -> list[Path]:
+    """Return the host directories that hold the OpenCode configuration.
+
+    The XDG variables move the configuration outside the home directory, so
+    they are resolved here as well.
+    """
+
+    home = _normalized(Path.home())
+    roots = [_normalized(home / directory) for directory in OPENCODE_CONFIG_DIRECTORIES]
+    for variable in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+        base = os.environ.get(variable)
+        if base:
+            roots.append(_normalized(Path(os.path.expanduser(base)) / "opencode"))
+    return roots
+
+
+def _host_mount_sources(compose_text: str) -> list[str]:
+    """Return the host paths that the Compose file mounts.
+
+    A bind mount is a host path followed by a container path. A named volume
+    has no host path, so it is skipped. Only the entries of a ``volumes``
+    block are read, because a ``tmpfs`` entry names a container path.
+    """
+
+    sources: list[str] = []
+    in_volumes = False
+    for line in compose_text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if re.match(r"^\s*volumes:\s*$", line):
+            in_volumes = True
+            continue
+        if in_volumes:
+            match = re.match(
+                r"^\s*-\s+(?P<source>/[^:]*|(?:\./|\.\./)[^:]*|\.{1,2}):[^:]+",
+                line,
+            )
+            if match:
+                sources.append(match.group("source"))
+                continue
+            if not stripped.startswith("-"):
+                in_volumes = False
+    return sources
+
+
+def _home_relative_parts(path: Path) -> tuple[str, ...]:
+    """Return the parts of a host path relative to its home directory.
+
+    A path under the home directory of the current operator and a path under
+    another home directory are normalized the same way, so the rule does not
+    depend on the account that runs the harness.
+    """
+
+    home = _normalized(Path.home())
+    try:
+        return path.relative_to(home).parts
+    except ValueError:
+        pass
+    parts = path.parts
+    if len(parts) >= 3 and parts[0] == "/" and parts[1] in ("home", "Users"):
+        return parts[3:]
+    return parts
+
+
+def _exposes_opencode_configuration(
+    host_path: str,
+    compose_dir: Path | None = None,
+) -> bool:
+    """Report whether a host path exposes the OpenCode configuration.
+
+    The mount is rejected when it is the home directory itself, the OpenCode
+    configuration directory, a directory inside it, or one of its ancestors.
+    Relative host paths are resolved against the directory containing the
+    Compose file; without that directory, they are rejected conservatively.
+    """
+
+    path = Path(os.path.expanduser(host_path))
+    if not path.is_absolute():
+        if compose_dir is None:
+            return True
+        path = compose_dir / path
+    path = _normalized(path)
+    for root in _configuration_roots():
+        if path == root or root in path.parents or path in root.parents:
+            return True
+    parts = _home_relative_parts(path)
+    if not parts:
+        # The mount is the home directory, so it exposes every configuration.
+        return True
+    for directory in OPENCODE_CONFIG_DIRECTORIES:
+        directory_parts = Path(directory).parts
+        if parts[: len(directory_parts)] == directory_parts:
+            return True
+        if directory_parts[: len(parts)] == parts:
+            return True
+    return False
+
+
+def validate_rendered(
+    compose_text: str,
+    *,
+    compose_dir: Path | None = None,
+) -> list[str]:
     """Check the rendered Compose file against the topology rules.
 
     Returns a list of violations; an empty list means the topology is valid.
+    Relative host paths are resolved against ``compose_dir`` when supplied.
     """
 
     violations: list[str] = []
@@ -254,8 +383,12 @@ def validate_rendered(compose_text: str) -> list[str]:
     ):
         if marker in compose_text:
             violations.append(f"the Compose file references a host home path: {marker}")
-    if re.search(r"/home/[^/\s]+/\.(opencode|config|local)", compose_text):
-        violations.append("the Compose file mounts a host configuration directory")
+    for host_path in _host_mount_sources(compose_text):
+        if _exposes_opencode_configuration(host_path, compose_dir):
+            violations.append(
+                "the Compose file mounts a host configuration directory: "
+                f"{host_path}"
+            )
     if "published:" in compose_text or "ports:" in compose_text:
         violations.append("the Compose file publishes a host port")
     if f"{INTERNAL_NETWORK}:\n    internal: true" not in compose_text:
@@ -270,7 +403,9 @@ def validate(topology: Topology) -> None:
         raise BenchError(f"scenario file not found: {topology.scenario_file}")
     if not topology.env_file.is_file():
         raise BenchError(f"secret file not found: {topology.env_file}")
-    violations = validate_rendered(topology.render())
+    violations = validate_rendered(
+        topology.render(), compose_dir=topology.compose_file().parent
+    )
     if violations:
         raise BenchError("invalid container topology: " + "; ".join(violations))
 

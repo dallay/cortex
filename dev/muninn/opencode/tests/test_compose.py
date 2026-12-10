@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from membench.compose import Topology, validate_rendered
+from membench.compose import Topology, validate, validate_rendered
+from membench.errors import BenchError
+from membench.preflight import Preflight, check_topology
 
 
 def topology() -> Topology:
@@ -18,6 +23,20 @@ def topology() -> Topology:
         scenario_file=Path("/tmp/scenario.json"),
         config_dir=Path("/tmp"),
         env_file=Path("/tmp/bench.env"),
+    )
+
+
+def credential_topology(auth_dir: Path) -> Topology:
+    """Build a topology that mounts a credential directory from the host."""
+
+    return Topology(
+        project="membench-test",
+        compose_dir=Path("/tmp"),
+        run_dir=Path("/tmp"),
+        scenario_file=Path("/tmp/scenario.json"),
+        config_dir=Path("/tmp"),
+        env_file=Path("/tmp/bench.env"),
+        auth_dir=auth_dir,
     )
 
 
@@ -47,8 +66,190 @@ def bundle_mount_target(rendered: str) -> str:
 
 
 class TopologyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # The rule reads the home directory and the XDG variables from the
+        # environment. An inherited value could move the configuration roots
+        # and reject an unrelated mount, so the tests control the baseline
+        # and the XDG tests override it.
+        environment = mock.patch.dict(
+            os.environ,
+            {"HOME": "/home/operator", "XDG_CONFIG_HOME": "", "XDG_DATA_HOME": ""},
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def assert_rejected_for(self, path: Path) -> None:
+        """Assert that the mount of ``path`` is the only violation."""
+
+        violations = validate_rendered(credential_topology(path).render())
+        self.assertEqual(len(violations), 1)
+        self.assertIn(str(path), violations[0])
+
     def test_rendered_topology_has_no_violations(self) -> None:
         self.assertEqual(validate_rendered(topology().render()), [])
+
+    def test_the_operator_credential_directory_is_allowed(self) -> None:
+        # The credential directory lives under the local share directory, next
+        # to the OpenCode configuration directory and not inside it, so the
+        # operator can mount it read-only without exposing the configuration.
+        rendered = credential_topology(
+            Path("/home/operator/.local/share/membench/auth")
+        ).render()
+        self.assertEqual(validate_rendered(rendered), [])
+
+    def test_the_opencode_configuration_directory_is_rejected(self) -> None:
+        self.assert_rejected_for(Path("/home/operator/.local/share/opencode"))
+
+    def test_the_configuration_parent_directory_is_rejected(self) -> None:
+        # Mounting the parent of the configuration directory exposes it, so
+        # the rule rejects the ancestors too.
+        self.assert_rejected_for(Path("/home/operator/.local/share"))
+
+    def test_the_host_home_directory_is_rejected(self) -> None:
+        self.assert_rejected_for(Path("/home/operator"))
+
+    def test_the_xdg_configuration_directory_is_rejected(self) -> None:
+        # The XDG variables move the configuration outside the home directory,
+        # so a mount of that directory exposes it too.
+        with mock.patch.dict(
+            os.environ, {"XDG_CONFIG_HOME": "/srv/operator-config"}
+        ):
+            self.assert_rejected_for(Path("/srv/operator-config/opencode"))
+
+    def test_the_xdg_configuration_directory_expands_a_home_marker(self) -> None:
+        with mock.patch.dict(
+            os.environ,
+            {"HOME": "/home/operator", "XDG_CONFIG_HOME": "~/operator-config"},
+        ):
+            self.assert_rejected_for(Path("/home/operator/operator-config/opencode"))
+
+    def test_the_xdg_configuration_directory_is_rejected_when_normalized(self) -> None:
+        # The variable may spell the directory with a parent segment, so the
+        # rule resolves the path before it compares it.
+        with mock.patch.dict(
+            os.environ, {"XDG_CONFIG_HOME": "/srv/operator-base/../operator-config"}
+        ):
+            self.assert_rejected_for(Path("/srv/operator-config/opencode"))
+
+    def test_the_configuration_directory_is_rejected_with_a_normalized_path(self) -> None:
+        # A mount that reaches the configuration through a parent segment
+        # exposes it as well.
+        self.assert_rejected_for(Path("/home/operator/work/../.config/opencode"))
+
+    def test_a_mount_with_spaces_reaching_configuration_is_rejected(self) -> None:
+        # A host path may contain spaces, so the parser cannot skip such a
+        # mount: it would hide a configuration descendant.
+        rendered = credential_topology(
+            auth_dir=Path("/home/operator/.config/opencode/test fixtures/scenario.json")
+        ).render()
+        violations = validate_rendered(rendered)
+        self.assertEqual(len(violations), 1)
+        self.assertIn(
+            "/home/operator/.config/opencode/test fixtures/scenario.json",
+            violations[0],
+        )
+
+    def test_a_relative_mount_reaching_configuration_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            home = root / "home"
+            config_dir = home / ".config" / "opencode"
+            config_dir.mkdir(parents=True)
+            run_dir = root / "run"
+            run_dir.mkdir()
+            compose_dir = root / "repo"
+            compose_dir.mkdir()
+            scenario_file = run_dir / "scenario.json"
+            scenario_file.touch()
+            env_file = run_dir / "bench.env"
+            env_file.touch()
+            auth_dir = Path(os.path.relpath(config_dir, run_dir))
+            topology = Topology(
+                project="membench-test",
+                compose_dir=compose_dir,
+                run_dir=run_dir,
+                scenario_file=scenario_file,
+                config_dir=Path("/tmp"),
+                env_file=env_file,
+                auth_dir=auth_dir,
+            )
+
+            with mock.patch.dict(os.environ, {"HOME": str(home)}):
+                with self.assertRaisesRegex(
+                    BenchError, "host configuration directory"
+                ):
+                    validate(topology)
+
+    def test_preflight_allows_a_safe_relative_auth_mount(self) -> None:
+        topology = credential_topology(
+            Path("../home/operator/.local/share/membench/auth")
+        )
+        preflight = Preflight()
+
+        with mock.patch.dict(os.environ, {"HOME": "/home/operator"}):
+            check_topology(topology, preflight)
+
+        self.assertTrue(preflight.ok)
+
+    def test_a_symlink_mount_resolving_to_configuration_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            home = root / "home"
+            config_dir = home / ".config" / "opencode"
+            config_dir.mkdir(parents=True)
+            auth_dir = home / ".local" / "share" / "membench" / "auth"
+            auth_dir.parent.mkdir(parents=True)
+            auth_dir.symlink_to(config_dir, target_is_directory=True)
+            run_dir = root / "run"
+            run_dir.mkdir()
+            compose_dir = root / "repo"
+            compose_dir.mkdir()
+            scenario_file = run_dir / "scenario.json"
+            scenario_file.touch()
+            env_file = run_dir / "bench.env"
+            env_file.touch()
+            topology = Topology(
+                project="membench-test",
+                compose_dir=compose_dir,
+                run_dir=run_dir,
+                scenario_file=scenario_file,
+                config_dir=Path("/tmp"),
+                env_file=env_file,
+                auth_dir=auth_dir,
+            )
+
+            with mock.patch.dict(os.environ, {"HOME": str(home)}):
+                with self.assertRaisesRegex(
+                    BenchError, "host configuration directory"
+                ):
+                    validate(topology)
+
+    def test_a_container_path_is_not_treated_as_a_host_mount(self) -> None:
+        # A tmpfs entry names a container path, so it is not a host mount and
+        # the rule does not read it.
+        rendered = (
+            "  runner:\n"
+            "    tmpfs:\n"
+            "      - /home/operator/.opencode:mode=1777\n"
+            "networks:\n"
+            "  bench_db:\n"
+            "    internal: true\n"
+        )
+        self.assertEqual(validate_rendered(rendered), [])
+
+    def test_a_host_mount_inside_a_volumes_block_is_read(self) -> None:
+        # A comment inside the block must not end the block early, otherwise a
+        # forbidden mount after it would pass unnoticed.
+        rendered = (
+            "  runner:\n"
+            "    volumes:\n"
+            "      # The credential directory is mounted read-only.\n"
+            "      - /home/operator/.opencode:/opencode/auth:ro\n"
+            "networks:\n"
+            "  bench_db:\n"
+            "    internal: true\n"
+        )
+        self.assertTrue(validate_rendered(rendered))
 
     def test_internal_network_is_internal(self) -> None:
         rendered = topology().render()
