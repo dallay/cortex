@@ -3,56 +3,81 @@ import Arrow from "../components/Arrow.astro";
 import ProductDemo from "../components/ProductDemo.astro";
 import RookTrace from "../components/RookTrace.astro";
 import Base from "../layouts/Base.astro";
-import { type Product, products, repository, sitePath } from "../products";
-import { rookFallback } from "../rook-fallback";
+import {type Product, products, repository, sitePath} from "../products";
+import {rookFallback} from "../rook-fallback";
 
 export function getStaticPaths() {
-  return products.map((product) => ({ params: { product: product.slug }, props: { product } }));
+  return products.map((product) => ({params: {product: product.slug}, props: {product}}));
 }
 
-interface Props { product: Product }
-const { product: p } = Astro.props;
+interface Props {
+  product: Product
+}
+const {product: p} = Astro.props;
 const isRook = p.slug === "rook";
 ---
 <Base title={`${p.name} · ${p.role}`} description={p.description}>
-  <section class:list={["hero", "product-hero", { "rook-hero": isRook }]} aria-labelledby="product-title" data-enter>
+  <section class:list={["hero", "product-hero", {"rook-hero": isRook}]}
+           aria-labelledby="product-title" data-enter>
     <div class="hero-copy">
-      <a class="back quiet" href={sitePath("#products")}><Arrow direction="back" /> Product index</a>
+      <a class="back quiet" href={sitePath("#products")}>
+        <Arrow direction="back"/>
+        Product index</a>
       <p class="eyebrow"><span aria-hidden="true"></span> {p.id} / {p.role}</p>
       {isRook ? (
-        <h1 id="product-title">Rook keeps your app responding<em>.</em></h1>
+          <h1 id="product-title">Rook keeps your app responding<em>.</em></h1>
       ) : <h1 id="product-title">{p.name}<em>.</em></h1>}
       <p class="lead">{isRook ? "Route AI requests to a configured backup when your primary provider fails." : p.description}</p>
       <div class="actions">
-        <a class="btn" href="#example">{isRook ? "See integration example" : "See an example"} <Arrow direction="down" /></a>
-        {!isRook && <a class="quiet" href={p.docs}>Documentation <Arrow /></a>}
+        <a class="btn" href="#example">{isRook ? "See integration example" : "See an example"}
+          <Arrow direction="down"/>
+        </a>
+        {!isRook && <a class="quiet" href={p.docs}>Documentation
+          <Arrow/>
+        </a>}
       </div>
     </div>
-    {isRook ? <RookTrace mark={p.mark} /> : <div class={`plate product-plate ${p.slug}`}>
-      <div class="plate-top"><span>CORTEX / {p.verb.toUpperCase()}</span><span>FIG. {p.id}</span></div>
-      <div class="stamp"><img src={p.mark} alt="" width="220" height="180" /></div>
-      <div class="plate-bottom" aria-hidden="true"><span>+</span><span>+</span></div>
-    </div>
+    {isRook ?
+        <RookTrace mark={p.mark}/> :
+        <div class={`plate product-plate ${p.slug}`}>
+          <div class="plate-top">
+            <span>CORTEX / {p.verb.toUpperCase()}</span><span>FIG. {p.id}</span></div>
+          <div class="stamp"><img src={p.mark} alt="" width="220" height="180"/></div>
+          <div class="plate-bottom" aria-hidden="true"><span>+</span><span>+</span></div>
+        </div>
     }
   </section>
   <section id="example" class="product-section" aria-labelledby="example-title">
     <div class="section-head">
-      <p class="eyebrow"><span aria-hidden="true"></span> {isRook || p.slug === "huginn" ? "Quick start" : "Illustrative example"}</p>
+      <p class="eyebrow"><span
+          aria-hidden="true"></span> {isRook || p.slug === "huginn" ? "Quick start" : "Illustrative example"}
+      </p>
       <h2 id="example-title">{isRook ? "Reproduce the fallback" : p.sample}</h2>
     </div>
     {isRook ? (
-      <div class="terminal">
-        <p>Run the same gateway test from the Cortex repository. Rook uses real provider adapters against two local HTTP fixtures, not the live OpenAI or Anthropic APIs.</p>
-        <pre><code>{rookFallback.command}</code></pre>
-        <p>Request: <code>POST /v1/chat/completions</code></p>
-        <pre><code>{JSON.stringify(rookFallback.request, null, 2)}</code></pre>
-        <p>Ordered combo: <code>openai-e2e / gpt-4o</code> (priority 1), then <code>anthropic-e2e / claude-e2e</code> (priority 2).</p>
-        <p>Rook returns HTTP 200 with <code>fallback reply</code> and keeps <code>rook/e2e</code> as the client-facing model.</p>
-        <a class="btn btn-light" href={rookFallback.source}>View test fixture <Arrow /></a>
-      </div>
-    ) : <ProductDemo product={p} />}
-    <ul class="facets" aria-label="Capabilities">{p.notes.map((note) => <li>{note}</li>)}</ul>
-    {p.slug === "muninn" && <p class="support-note">Muninn is under active development. Check the <a href={`${repository}/blob/main/docs/muninn/README.md#compatibility-status`}>tested scope and limitations</a> before adopting it.</p>}
-    <a class="quiet" href={p.docs}>Read the {p.name} docs <Arrow /></a>
+            <div class="terminal">
+              <p>Run the same gateway test from the Cortex repository. Rook uses real provider adapters
+                against two local HTTP fixtures, not the live OpenAI or Anthropic APIs.</p>
+              <pre><code>{rookFallback.command}</code></pre>
+              <p>Request: <code>POST /v1/chat/completions</code></p>
+              <pre><code>{JSON.stringify(rookFallback.request, null, 2)}</code></pre>
+              <p>Ordered combo: <code>openai-e2e / gpt-4o</code> (priority 1), then <code>anthropic-e2e
+                / claude-e2e</code> (priority 2).</p>
+              <p>Rook returns HTTP 200 with <code>fallback reply</code> and keeps <code>rook/e2e</code>
+                as the client-facing model.</p>
+              <a class="btn btn-light" href={rookFallback.source}>View test fixture
+                <Arrow/>
+              </a>
+            </div>
+        ) :
+        <ProductDemo product={p}/>}
+    <ul class="facets" aria-label="Capabilities">{p.notes.map((note) =>
+        <li>{note}</li>)}</ul>
+    {p.slug === "muninn" && <p class="support-note">Muninn is under active development. Check the <a
+        href={`${repository}/blob/main/docs/muninn/README.md#compatibility-status`}>tested scope and
+      limitations</a> before adopting it.</p>}
+    <a class="quiet" href={p.docs}>Read the {p.name} docs
+      <Arrow/>
+    </a>
   </section>
 </Base>

@@ -1,10 +1,16 @@
 ---
-interface Props { direction?: "out" | "down" | "back" }
-const { direction = "out" } = Astro.props;
+interface Props {
+  direction?: "out" | "down" | "back"
+}
+const {direction = "out"} = Astro.props;
 const paths = {
   out: "M4 12 12 4M5 4h7v7",
   down: "M8 3v10m-4-4 4 4 4-4",
   back: "M13 8H3m4-4L3 8l4 4",
 };
 ---
-<svg class="arrow" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d={paths[direction]} /></svg>
+<svg class="arrow" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 16 16"
+     fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
+     stroke-linejoin="round">
+  <path d={paths[direction]}/>
+</svg>

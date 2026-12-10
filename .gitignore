@@ -62,6 +62,13 @@ Thumbs.db
 
 # Added by ggshield
 .cache_ggshield
+
+# Cortex website
+apps/website/.astro/
+apps/website/dist/
+apps/website/playwright-report/
+apps/website/test-results/
+apps/website/playwright-performance-report/
 # START AI Agent Symlinks
 .agent/commands
 .agent/commands.bak
@@ -257,10 +264,3 @@ crates/infrastructure/transport-axum/CLAUDE.md.bak
 crates/infrastructure/transport-axum/GEMINI.md
 crates/infrastructure/transport-axum/GEMINI.md.bak
 # END AI Agent Symlinks
-
-# Cortex website
-apps/website/.astro/
-apps/website/dist/
-apps/website/playwright-report/
-apps/website/test-results/
-apps/website/playwright-performance-report/

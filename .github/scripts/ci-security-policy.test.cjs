@@ -19,13 +19,15 @@ it('describes all product versions as pre-GA without inventing support',
       assert.deepEqual(Object.keys(manifest).sort(),
           ['apps/huginn', 'apps/muninn', 'apps/rook']);
       assert.match(security, /Current pre-GA position/);
-      assert.match(security, /manifest version is not evidence of a released,\s+supported distribution/);
+      assert.match(security,
+          /manifest version is not evidence of a released,\s+supported distribution/);
       assert.match(security, /No supported released version/);
       assert.match(security,
           /no guaranteed acknowledgment, fix, or disclosure\s+SLA/i);
       assert.doesNotMatch(security, /(?:>=\s*2\.x|1\.x).*:white_check_mark:/);
 
-      assert.match(security, /\| Muninn\s*\| Pre-GA pilot distribution\s*\| No supported released version/);
+      assert.match(security,
+          /\| Muninn\s*\| Pre-GA pilot distribution\s*\| No supported released version/);
       for (const product of ['Rook', 'Huginn']) {
         assert.match(
             security,

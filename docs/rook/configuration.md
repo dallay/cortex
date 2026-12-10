@@ -541,16 +541,16 @@ You can add multiple connections for the same provider kind (e.g., "OpenAI Produ
 
 ### Supported Provider Kinds
 
-| Kind                | Auth required          | base_url default              |
-|---------------------|------------------------|-------------------------------|
-| `openai`            | API key or OAuth token | `https://api.openai.com`      |
+| Kind                | Auth required          | base_url default                   |
+|---------------------|------------------------|------------------------------------|
+| `openai`            | API key or OAuth token | `https://api.openai.com`           |
 | `azure-openai`      | API key or OAuth token | Azure resource endpoint (required) |
-| `anthropic`         | API key or OAuth token | `https://api.anthropic.com`   |
-| `ollama`            | None (local)           | `http://localhost:11434`      |
-| `ollama-cloud`      | API key (Bearer)       | `https://ollama.com`          |
-| `gemini`            | API key or OAuth token | (uses Google's API)           |
-| `groq`              | API key or OAuth token | (uses Groq's API)             |
-| `openai-compatible` | API key (Bearer)       | none — `base_url` is required |
+| `anthropic`         | API key or OAuth token | `https://api.anthropic.com`        |
+| `ollama`            | None (local)           | `http://localhost:11434`           |
+| `ollama-cloud`      | API key (Bearer)       | `https://ollama.com`               |
+| `gemini`            | API key or OAuth token | (uses Google's API)                |
+| `groq`              | API key or OAuth token | (uses Groq's API)                  |
+| `openai-compatible` | API key (Bearer)       | none — `base_url` is required      |
 
 ## Routing Strategies
 

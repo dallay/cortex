@@ -2,7 +2,7 @@ name: Tooling & Portability
 
 on:
   push:
-    branches: [main, develop]
+    branches: [ main, develop ]
     paths:
       - 'dev/**'
       - 'justfile'
@@ -10,7 +10,7 @@ on:
       - '.github/workflows/tooling.yml'
       - '.github/scripts/**'
   pull_request:
-    branches: [main, develop]
+    branches: [ main, develop ]
     paths:
       - 'dev/**'
       - 'justfile'
@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ ubuntu-latest, macos-latest, windows-latest ]
     defaults:
       run:
         shell: bash

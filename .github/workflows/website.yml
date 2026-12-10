@@ -10,7 +10,7 @@ on:
       - 'pnpm-lock.yaml'
       - '.github/workflows/website.yml'
   push:
-    branches: [main]
+    branches: [ main ]
     paths:
       - 'apps/website/**'
       - 'docs/assets/brand/**'

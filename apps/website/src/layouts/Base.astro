@@ -1,48 +1,56 @@
 ---
 import "../style.css";
 import Arrow from "../components/Arrow.astro";
-import { repository, sitePath } from "../products";
+import {repository, sitePath} from "../products";
 
 interface Props {
   title: string;
   description: string;
 }
 
-const { title, description } = Astro.props;
+const {title, description} = Astro.props;
 const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site) : undefined;
 ---
 <!doctype html>
 <html lang="en" data-type="software" data-motion>
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content={description} />
-    <meta name="page-type" content="software" />
-    <meta name="site-kind" content="software" />
-    <meta name="theme-color" content="#f7f5f2" />
-    <meta property="og:type" content="website" />
-    <meta property="og:title" content={title} />
-    <meta property="og:description" content={description} />
-    {canonical && <link rel="canonical" href={canonical} />}
-    {canonical && <meta property="og:url" content={canonical} />}
-    <title>{title} · Cortex</title>
-  </head>
-  <body>
-    <a class="skip" href="#content">Skip to content</a>
-    <header class="masthead">
-      <nav class="wrap bar" aria-label="Primary">
-        <a class="wordmark" href={sitePath()}>CORTEX<span aria-hidden="true">.</span></a>
-        <div class="navlinks">
-          <a href={sitePath("#products")}>Products</a>
-          <a href={repository}>GitHub <Arrow /></a>
-        </div>
-      </nav>
-    </header>
-    <main id="content" class="wrap" tabindex="-1"><slot /></main>
-    <footer class="wrap footer">
-      <a class="wordmark" href={sitePath()}>CORTEX<span aria-hidden="true">.</span></a>
-      <p>Open source. Built in Rust.</p>
-      <a href={`${repository}/blob/main/LICENSE`}>License <Arrow /></a>
-    </footer>
-  </body>
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="description" content={description}/>
+  <meta name="page-type" content="software"/>
+  <meta name="site-kind" content="software"/>
+  <meta name="theme-color" content="#f7f5f2"/>
+  <meta property="og:type" content="website"/>
+  <meta property="og:title" content={title}/>
+  <meta property="og:description" content={description}/>
+  {canonical &&
+      <link rel="canonical" href={canonical}/>}
+  {canonical &&
+      <meta property="og:url" content={canonical}/>}
+  <title>{title} · Cortex</title>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="masthead">
+  <nav class="wrap bar" aria-label="Primary">
+    <a class="wordmark" href={sitePath()}>CORTEX<span aria-hidden="true">.</span></a>
+    <div class="navlinks">
+      <a href={sitePath("#products")}>Products</a>
+      <a href={repository}>GitHub
+        <Arrow/>
+      </a>
+    </div>
+  </nav>
+</header>
+<main id="content" class="wrap" tabindex="-1">
+  <slot/>
+</main>
+<footer class="wrap footer">
+  <a class="wordmark" href={sitePath()}>CORTEX<span aria-hidden="true">.</span></a>
+  <p>Open source. Built in Rust.</p>
+  <a href={`${repository}/blob/main/LICENSE`}>License
+    <Arrow/>
+  </a>
+</footer>
+</body>
 </html>

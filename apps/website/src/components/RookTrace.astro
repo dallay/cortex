@@ -1,25 +1,29 @@
 ---
-import { rookFallback } from "../rook-fallback";
+import {rookFallback} from "../rook-fallback";
 
-interface Props { mark: string }
-const { mark } = Astro.props;
+interface Props {
+  mark: string
+}
+const {mark} = Astro.props;
 ---
 <figure class="terminal rook-trace" data-rook-trace>
   <figcaption class="terminal-bar">
-    <img src={mark} width="46" height="38" alt="Rook" />
+    <img src={mark} width="46" height="38" alt="Rook"/>
     <span>Recorded test / Local fixtures</span>
   </figcaption>
-  <p class="request"><code>POST /v1/chat/completions</code><br /><code>{rookFallback.request.model}</code></p>
+  <p class="request"><code>POST
+    /v1/chat/completions</code><br/><code>{rookFallback.request.model}</code></p>
   <ol>
     {rookFallback.steps.map((step) => (
-      <li data-stage={step.status}>
-        <div class="stage"><span>{step.label}</span><code>{step.result}</code></div>
-      </li>
+        <li data-stage={step.status}>
+          <div class="stage"><span>{step.label}</span><code>{step.result}</code></div>
+        </li>
     ))}
   </ol>
   <p class="reply"><code>{rookFallback.reply}</code></p>
   <p role="status" class="announcement" data-trace-status>{rookFallback.steps[2].status}</p>
-  <button class="btn btn-light replay" type="button" data-trace-replay hidden>Replay fallback</button>
+  <button class="btn btn-light replay" type="button" data-trace-replay hidden>Replay fallback
+  </button>
 </figure>
 <script>
   const trace = document.querySelector("[data-rook-trace]");
@@ -46,16 +50,35 @@ const { mark } = Astro.props;
     margin: 0;
     border-top: 3px solid var(--coral);
   }
-  figcaption { align-items: center; }
+
+  figcaption {
+    align-items: center;
+  }
+
   figcaption img {
     padding: 0.3rem;
     background: var(--paper);
     object-fit: contain;
   }
-  .request { line-height: 1.5; overflow-wrap: anywhere; }
-  ol { padding-inline-start: 1.5rem; margin: 0; }
-  li { border-top: 1px solid #615a50; }
-  li::marker { color: #ded8ce; }
+
+  .request {
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  ol {
+    padding-inline-start: 1.5rem;
+    margin: 0;
+  }
+
+  li {
+    border-top: 1px solid #615a50;
+  }
+
+  li::marker {
+    color: #ded8ce;
+  }
+
   .stage {
     display: flex;
     flex-wrap: wrap;
@@ -64,13 +87,26 @@ const { mark } = Astro.props;
     gap: 0.2rem 0.7rem;
     padding: 0.45rem 0.5rem;
   }
+
   li[aria-current="step"] {
     box-shadow: inset 3px 0 var(--coral);
     background: #37312b;
   }
-  .reply { margin: 0.5rem 0 0; padding-inline: 0.5rem; }
-  .replay { min-height: 44px; margin-block-start: 0.85rem; }
-  .replay[hidden] { display: none; }
+
+  .reply {
+    margin: 0.5rem 0 0;
+    padding-inline: 0.5rem;
+  }
+
+  .replay {
+    min-height: 44px;
+    margin-block-start: 0.85rem;
+  }
+
+  .replay[hidden] {
+    display: none;
+  }
+
   .announcement {
     position: absolute;
     width: 1px;

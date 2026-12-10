@@ -298,8 +298,8 @@ just test-e2e
 
 ## 📚 Documentation
 
-| Resource                                    | Description             |
-|---------------------------------------------|-------------------------|
+| Resource                                          | Description             |
+|---------------------------------------------------|-------------------------|
 | [Rook Docs](../../docs/rook/README.md)            | Full Rook documentation |
 | [API Reference](../../docs/rook/api.md)           | HTTP endpoints          |
 | [Configuration](../../docs/rook/configuration.md) | Config options          |

@@ -6,7 +6,8 @@ const path = require('node:path');
 const {test} = require('node:test');
 
 const root = path.resolve(__dirname, '../..');
-const read = (file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
+const read = (file) => JSON.parse(
+    fs.readFileSync(path.join(root, file), 'utf8'));
 const productPath = 'apps/rook';
 const npmPath = 'npm/rook/package.json';
 const platforms = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'windows-x64'];
@@ -18,7 +19,8 @@ test('Rook release updates the wrapper, platform packages and pins', () => {
   const wrapper = read(path.posix.join(productPath, npmPath));
   const updates = new Set(component['extra-files'].map((entry) => {
     assert.equal(entry.type, 'json');
-    assert.ok(fs.existsSync(path.join(root, productPath, entry.path)), entry.path);
+    assert.ok(fs.existsSync(path.join(root, productPath, entry.path)),
+        entry.path);
     return entry.path + ':' + entry.jsonpath;
   }));
   assert.equal(wrapper.version, version);
