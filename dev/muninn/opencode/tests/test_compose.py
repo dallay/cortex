@@ -104,6 +104,25 @@ class TopologyTests(unittest.TestCase):
             ).render()
             self.assertTrue(validate_rendered(rendered))
 
+    def test_the_xdg_configuration_directory_is_rejected_when_normalized(self) -> None:
+        # The variable may spell the directory with a parent segment, so the
+        # rule resolves the path before it compares it.
+        with mock.patch.dict(
+            os.environ, {"XDG_CONFIG_HOME": "/srv/operator-base/../operator-config"}
+        ):
+            rendered = credential_topology(
+                auth_dir=Path("/srv/operator-config/opencode")
+            ).render()
+            self.assertTrue(validate_rendered(rendered))
+
+    def test_the_configuration_directory_is_rejected_with_a_normalized_path(self) -> None:
+        # A mount that reaches the configuration through a parent segment
+        # exposes it as well.
+        rendered = credential_topology(
+            auth_dir=Path("/home/operator/work/../.config/opencode")
+        ).render()
+        self.assertTrue(validate_rendered(rendered))
+
     def test_a_container_path_is_not_treated_as_a_host_mount(self) -> None:
         # A tmpfs entry names a container path, so it is not a host mount and
         # the rule does not read it.

@@ -249,6 +249,16 @@ OPENCODE_CONFIG_DIRECTORIES = (
 )
 
 
+def _normalized(path: str | Path) -> Path:
+    """Return the path with its `.` and `..` segments resolved.
+
+    The rule compares paths literally, so two spellings of the same directory
+    have to resolve to the same result before the comparison.
+    """
+
+    return Path(os.path.normpath(str(path)))
+
+
 def _configuration_roots() -> list[Path]:
     """Return the host directories that hold the OpenCode configuration.
 
@@ -256,11 +266,16 @@ def _configuration_roots() -> list[Path]:
     they are resolved here as well.
     """
 
-    home = Path.home()
-    roots = [home / directory for directory in OPENCODE_CONFIG_DIRECTORIES]
+    home = _normalized(Path.home())
+    roots = [_normalized(home / directory) for directory in OPENCODE_CONFIG_DIRECTORIES]
     for variable in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
         base = os.environ.get(variable)
         if base:
+            base = os.path.normpath(base)
+            # The variable is set by the operator, who also chooses the mounts,
+            # and the path is only compared and never opened, so the taint
+            # cannot reach a protected resource.
+            # codeql[py/path-injection]
             roots.append(Path(base).expanduser() / "opencode")
     return roots
 
@@ -292,7 +307,7 @@ def _host_mount_sources(compose_text: str) -> list[str]:
     return sources
 
 
-def _home_relative_parts(host_path: str) -> tuple[str, ...]:
+def _home_relative_parts(path: Path) -> tuple[str, ...]:
     """Return the parts of a host path relative to its home directory.
 
     A path under the home directory of the current operator and a path under
@@ -300,8 +315,7 @@ def _home_relative_parts(host_path: str) -> tuple[str, ...]:
     depend on the account that runs the harness.
     """
 
-    path = Path(host_path)
-    home = Path.home()
+    home = _normalized(Path.home())
     try:
         return path.relative_to(home).parts
     except ValueError:
@@ -319,11 +333,11 @@ def _exposes_opencode_configuration(host_path: str) -> bool:
     configuration directory, a directory inside it, or one of its ancestors.
     """
 
-    path = Path(host_path)
+    path = _normalized(host_path)
     for root in _configuration_roots():
         if path == root or root in path.parents or path in root.parents:
             return True
-    parts = _home_relative_parts(host_path)
+    parts = _home_relative_parts(path)
     if not parts:
         # The mount is the home directory, so it exposes every configuration.
         return True

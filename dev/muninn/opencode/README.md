@@ -18,7 +18,9 @@ personal data.
 * No container publishes a port, mounts the host home directory, mounts the
   OpenCode configuration directory, or mounts the Docker socket. The operator
   credential directory is the only host path the runner mounts, and it is
-  mounted read-only.
+  mounted read-only. The comparison resolves `.` and `..` segments first, so a
+  mount that reaches the configuration through another spelling is rejected
+  too.
 * The runner container joins an internal network (for Neo4j) and an egress
   network (for the model provider). Neo4j joins the internal network only.
 * The provider credential is imported by the operator into a Docker volume.
