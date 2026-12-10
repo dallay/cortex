@@ -16,11 +16,12 @@ personal data.
 
 * Every run uses a disposable Neo4j container with an ephemeral password.
 * No container publishes a port, mounts the host home directory, mounts the
-  OpenCode configuration directory, or mounts the Docker socket. The operator
-  credential directory is the only host path the runner mounts, and it is
-  mounted read-only. The comparison resolves `.` and `..` segments first, so a
-  mount that reaches the configuration through another spelling is rejected
-  too.
+  OpenCode configuration directory, or mounts the Docker socket. The runner
+  mounts two host paths, both read-only: the operator credential directory and
+  the run directory, which the container sees at `/run-config`. The comparison
+  resolves `.` and `..` segments and symbolic links first, so a mount that
+  reaches the configuration through another spelling or through an alias is
+  rejected too.
 * The runner container joins an internal network (for Neo4j) and an egress
   network (for the model provider). Neo4j joins the internal network only.
 * The provider credential is imported by the operator into a Docker volume.
