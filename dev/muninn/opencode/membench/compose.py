@@ -272,11 +272,7 @@ def _configuration_roots() -> list[Path]:
         base = os.environ.get(variable)
         if base:
             base = os.path.normpath(base)
-            # The variable is set by the operator, who also chooses the mounts,
-            # and the path is only compared and never opened, so the taint
-            # cannot reach a protected resource.
-            # codeql[py/path-injection]
-            roots.append(Path(base).expanduser() / "opencode")
+            roots.append(Path(os.path.expanduser(base)) / "opencode")
     return roots
 
 

@@ -104,6 +104,16 @@ class TopologyTests(unittest.TestCase):
             ).render()
             self.assertTrue(validate_rendered(rendered))
 
+    def test_the_xdg_configuration_directory_expands_a_home_marker(self) -> None:
+        with mock.patch.dict(
+            os.environ,
+            {"HOME": "/home/operator", "XDG_CONFIG_HOME": "~/operator-config"},
+        ):
+            rendered = credential_topology(
+                auth_dir=Path("/home/operator/operator-config/opencode")
+            ).render()
+            self.assertTrue(validate_rendered(rendered))
+
     def test_the_xdg_configuration_directory_is_rejected_when_normalized(self) -> None:
         # The variable may spell the directory with a parent segment, so the
         # rule resolves the path before it compares it.
