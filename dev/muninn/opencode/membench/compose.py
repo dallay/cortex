@@ -250,13 +250,13 @@ OPENCODE_CONFIG_DIRECTORIES = (
 
 
 def _normalized(path: str | Path) -> Path:
-    """Return the path with its `.` and `..` segments resolved.
+    """Return the path with its `.` and `..` segments and symlinks resolved.
 
-    The rule compares paths literally, so two spellings of the same directory
-    have to resolve to the same result before the comparison.
+    The rule compares paths literally, so alternate spellings and symlinks to
+    the same directory have to resolve to the same result before comparison.
     """
 
-    return Path(os.path.normpath(str(path)))
+    return Path(path).expanduser().resolve(strict=False)
 
 
 def _configuration_roots() -> list[Path]:
@@ -271,8 +271,7 @@ def _configuration_roots() -> list[Path]:
     for variable in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
         base = os.environ.get(variable)
         if base:
-            base = os.path.normpath(base)
-            roots.append(Path(os.path.expanduser(base)) / "opencode")
+            roots.append(_normalized(Path(base).expanduser() / "opencode"))
     return roots
 
 
@@ -294,7 +293,10 @@ def _host_mount_sources(compose_text: str) -> list[str]:
             in_volumes = True
             continue
         if in_volumes:
-            match = re.match(r"^\s*-\s+(?P<source>/[^:\s]+):[^:\s]+", line)
+            match = re.match(
+                r"^\s*-\s+(?P<source>/[^:]*|(?:\./|\.\./)[^:]*|\.{1,2}):[^:]+",
+                line,
+            )
             if match:
                 sources.append(match.group("source"))
                 continue
@@ -322,14 +324,24 @@ def _home_relative_parts(path: Path) -> tuple[str, ...]:
     return parts
 
 
-def _exposes_opencode_configuration(host_path: str) -> bool:
+def _exposes_opencode_configuration(
+    host_path: str,
+    compose_dir: Path | None = None,
+) -> bool:
     """Report whether a host path exposes the OpenCode configuration.
 
     The mount is rejected when it is the home directory itself, the OpenCode
     configuration directory, a directory inside it, or one of its ancestors.
+    Relative host paths are resolved against the directory containing the
+    Compose file; without that directory, they are rejected conservatively.
     """
 
-    path = _normalized(host_path)
+    path = Path(host_path).expanduser()
+    if not path.is_absolute():
+        if compose_dir is None:
+            return True
+        path = compose_dir / path
+    path = _normalized(path)
     for root in _configuration_roots():
         if path == root or root in path.parents or path in root.parents:
             return True
@@ -346,10 +358,15 @@ def _exposes_opencode_configuration(host_path: str) -> bool:
     return False
 
 
-def validate_rendered(compose_text: str) -> list[str]:
+def validate_rendered(
+    compose_text: str,
+    *,
+    compose_dir: Path | None = None,
+) -> list[str]:
     """Check the rendered Compose file against the topology rules.
 
     Returns a list of violations; an empty list means the topology is valid.
+    Relative host paths are resolved against ``compose_dir`` when supplied.
     """
 
     violations: list[str] = []
@@ -364,7 +381,7 @@ def validate_rendered(compose_text: str) -> list[str]:
         if marker in compose_text:
             violations.append(f"the Compose file references a host home path: {marker}")
     for host_path in _host_mount_sources(compose_text):
-        if _exposes_opencode_configuration(host_path):
+        if _exposes_opencode_configuration(host_path, compose_dir):
             violations.append(
                 "the Compose file mounts a host configuration directory: "
                 f"{host_path}"
@@ -383,7 +400,9 @@ def validate(topology: Topology) -> None:
         raise BenchError(f"scenario file not found: {topology.scenario_file}")
     if not topology.env_file.is_file():
         raise BenchError(f"secret file not found: {topology.env_file}")
-    violations = validate_rendered(topology.render())
+    violations = validate_rendered(
+        topology.render(), compose_dir=topology.compose_file().parent
+    )
     if violations:
         raise BenchError("invalid container topology: " + "; ".join(violations))
 
