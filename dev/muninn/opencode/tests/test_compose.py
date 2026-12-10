@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from membench.compose import Topology, validate_rendered
 
@@ -18,6 +20,20 @@ def topology() -> Topology:
         scenario_file=Path("/tmp/scenario.json"),
         config_dir=Path("/tmp"),
         env_file=Path("/tmp/bench.env"),
+    )
+
+
+def credential_topology(auth_dir: Path) -> Topology:
+    """Build a topology that mounts a credential directory from the host."""
+
+    return Topology(
+        project="membench-test",
+        compose_dir=Path("/tmp"),
+        run_dir=Path("/tmp"),
+        scenario_file=Path("/tmp/scenario.json"),
+        config_dir=Path("/tmp"),
+        env_file=Path("/tmp/bench.env"),
+        auth_dir=auth_dir,
     )
 
 
@@ -49,6 +65,71 @@ def bundle_mount_target(rendered: str) -> str:
 class TopologyTests(unittest.TestCase):
     def test_rendered_topology_has_no_violations(self) -> None:
         self.assertEqual(validate_rendered(topology().render()), [])
+
+    def test_the_operator_credential_directory_is_allowed(self) -> None:
+        # The credential directory lives under the local share directory, next
+        # to the OpenCode configuration directory and not inside it, so the
+        # operator can mount it read-only without exposing the configuration.
+        rendered = credential_topology(
+            Path("/home/operator/.local/share/membench/auth")
+        ).render()
+        self.assertEqual(validate_rendered(rendered), [])
+
+    def test_the_opencode_configuration_directory_is_rejected(self) -> None:
+        rendered = credential_topology(
+            auth_dir=Path("/home/operator/.local/share/opencode")
+        ).render()
+        self.assertTrue(validate_rendered(rendered))
+
+    def test_the_configuration_parent_directory_is_rejected(self) -> None:
+        # Mounting the parent of the configuration directory exposes it, so
+        # the rule rejects the ancestors too.
+        rendered = credential_topology(
+            auth_dir=Path("/home/operator/.local/share")
+        ).render()
+        self.assertTrue(validate_rendered(rendered))
+
+    def test_the_host_home_directory_is_rejected(self) -> None:
+        rendered = credential_topology(auth_dir=Path("/home/operator")).render()
+        self.assertTrue(validate_rendered(rendered))
+
+    def test_the_xdg_configuration_directory_is_rejected(self) -> None:
+        # The XDG variables move the configuration outside the home directory,
+        # so a mount of that directory exposes it too.
+        with mock.patch.dict(
+            os.environ, {"XDG_CONFIG_HOME": "/srv/operator-config"}
+        ):
+            rendered = credential_topology(
+                auth_dir=Path("/srv/operator-config/opencode")
+            ).render()
+            self.assertTrue(validate_rendered(rendered))
+
+    def test_a_container_path_is_not_treated_as_a_host_mount(self) -> None:
+        # A tmpfs entry names a container path, so it is not a host mount and
+        # the rule does not read it.
+        rendered = (
+            "  runner:\n"
+            "    tmpfs:\n"
+            "      - /home/operator/.opencode:mode=1777\n"
+            "networks:\n"
+            "  bench_db:\n"
+            "    internal: true\n"
+        )
+        self.assertEqual(validate_rendered(rendered), [])
+
+    def test_a_host_mount_inside_a_volumes_block_is_read(self) -> None:
+        # A comment inside the block must not end the block early, otherwise a
+        # forbidden mount after it would pass unnoticed.
+        rendered = (
+            "  runner:\n"
+            "    volumes:\n"
+            "      # The credential directory is mounted read-only.\n"
+            "      - /home/operator/.opencode:/opencode/auth:ro\n"
+            "networks:\n"
+            "  bench_db:\n"
+            "    internal: true\n"
+        )
+        self.assertTrue(validate_rendered(rendered))
 
     def test_internal_network_is_internal(self) -> None:
         rendered = topology().render()

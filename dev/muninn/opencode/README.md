@@ -15,8 +15,10 @@ The runner is a development tool. It must never be pointed at production or
 personal data.
 
 * Every run uses a disposable Neo4j container with an ephemeral password.
-* No container publishes a port, mounts the host home directory, or mounts the
-  Docker socket.
+* No container publishes a port, mounts the host home directory, mounts the
+  OpenCode configuration directory, or mounts the Docker socket. The operator
+  credential directory is the only host path the runner mounts, and it is
+  mounted read-only.
 * The runner container joins an internal network (for Neo4j) and an egress
   network (for the model provider). Neo4j joins the internal network only.
 * The provider credential is imported by the operator into a Docker volume.
