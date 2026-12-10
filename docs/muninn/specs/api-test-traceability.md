@@ -11,12 +11,12 @@ Generated from `docs/muninn/specs/api-test-traceability.json` by `dev/muninn/api
 - **Curated entries:** `49`
 - **Distinct positive mapped operations:** `20`
 
-| Entry kind              | Count |
-|-------------------------|------:|
-| `mapped_reference_test` |    39 |
-| `failed_reference_test` |     6 |
-| `planned_test`          |     3 |
-| `rejected_association`  |     1 |
+| Entry kind | Count |
+|------------|------:|
+| `mapped_reference_test` | 39 |
+| `failed_reference_test` | 6 |
+| `planned_test` | 3 |
+| `rejected_association` | 1 |
 
 This artifact tracks curated reference traceability only. It is not a
 product TCK execution report and does not establish functional parity.
