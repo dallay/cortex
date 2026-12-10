@@ -256,7 +256,7 @@ def _normalized(path: str | Path) -> Path:
     the same directory have to resolve to the same result before comparison.
     """
 
-    return Path(path).expanduser().resolve(strict=False)
+    return Path(os.path.expanduser(str(path))).resolve(strict=False)
 
 
 def _configuration_roots() -> list[Path]:
@@ -271,7 +271,7 @@ def _configuration_roots() -> list[Path]:
     for variable in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
         base = os.environ.get(variable)
         if base:
-            roots.append(_normalized(Path(base).expanduser() / "opencode"))
+            roots.append(_normalized(Path(os.path.expanduser(base)) / "opencode"))
     return roots
 
 
@@ -336,7 +336,7 @@ def _exposes_opencode_configuration(
     Compose file; without that directory, they are rejected conservatively.
     """
 
-    path = Path(host_path).expanduser()
+    path = Path(os.path.expanduser(host_path))
     if not path.is_absolute():
         if compose_dir is None:
             return True
