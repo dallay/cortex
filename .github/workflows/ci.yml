@@ -843,7 +843,8 @@ jobs:
           MUNINN_FIXTURE_URI=bolt://spatial:7687 cargo llvm-cov -p muninn-neo4j --test spatial_locations --no-report -- --ignored
           # preference_atomic requires Neo4j transaction/lock timeout configuration
           # that is not available in the community Docker image; skip for coverage.
-          # huginn TUI tests are flaky in CI (PTY child hangs); exclude from coverage.
+          # Keep Huginn out of the parallel workspace run; its PTY suite is covered
+          # serially with a dedicated package gate in the Sonar coverage step below.
           # Report existing profiles only; do not rerun tests. Keep the gate last.
           echo '### Rust global line coverage (minimum 82%)' >> "$GITHUB_STEP_SUMMARY"
           echo '```text' >> "$GITHUB_STEP_SUMMARY"
@@ -871,7 +872,8 @@ jobs:
       - name: Include Huginn in the SonarCloud report
         timeout-minutes: 20
         run: |
-          cargo llvm-cov -p huginn --all-features --no-report
+          cargo llvm-cov -p huginn --all-targets --all-features --no-report -- --test-threads=1
+          cargo llvm-cov report -p huginn --fail-under-lines 93 --show-missing-lines
           mkdir -p coverage
           cargo llvm-cov report --lcov --output-path coverage/rust-lcov.info
           node .github/scripts/ci-lcov.cjs coverage/rust-lcov.info

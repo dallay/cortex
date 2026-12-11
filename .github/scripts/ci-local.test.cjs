@@ -147,6 +147,21 @@ describe('threshold parity', () => {
         /cargo llvm-cov -p huginn --all-targets --all-features[\s\S]*?--fail-under-lines "\$huginn_threshold" --show-missing-lines/);
   });
 
+  it('enforces the Huginn coverage threshold in the workflow serially', () => {
+    const huginnThreshold = manifest.thresholds.huginn_line_coverage;
+    const workflowHuginnThreshold = workflow.match(
+        /cargo llvm-cov report -p huginn --fail-under-lines\s+(\d+(?:\.\d+)?)/)?.[1];
+    assert.ok(workflowHuginnThreshold,
+        'the workflow enforces a package-specific Huginn coverage gate');
+    assert.equal(workflowHuginnThreshold, String(huginnThreshold));
+    assert.match(workflow,
+        /cargo llvm-cov -p huginn --all-targets --all-features --no-report -- --test-threads=1/);
+
+    const script = stepScript(steps.get('ci-coverage-rust'));
+    assert.match(script,
+        /cargo llvm-cov -p huginn --all-targets --all-features \\\s*--fail-under-lines "\$huginn_threshold" --show-missing-lines -- --test-threads=1/);
+  });
+
   it('matches the frontend thresholds to the dashboard decision', () => {
     const declared = manifest.thresholds.frontend;
     for (const key of ['statements', 'branches', 'functions', 'lines']) {

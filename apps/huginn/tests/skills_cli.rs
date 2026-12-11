@@ -123,6 +123,7 @@ fn json_and_human_output_inspect_untrusted_metadata_without_loading_config() {
 fn human_output_marks_project_skill_overrides() {
     let home = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
+    fs::create_dir(workspace.path().join(".git")).unwrap();
     for (root, description) in [
         (home.path(), "User workflow"),
         (workspace.path(), "Project workflow"),
