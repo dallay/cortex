@@ -403,7 +403,8 @@ it('keeps the Rust threshold and includes the Muninn product packages', () => {
       /cargo llvm-cov -p muninn-providers -p muninn --no-report/);
   assert.match(coverage,
       /cargo llvm-cov report --fail-under-lines 82 --lcov --output-path lcov\.info/);
-  assert.match(coverage, /cargo llvm-cov -p huginn --all-features --no-report/);
+  assert.match(coverage,
+      /cargo llvm-cov -p huginn --all-targets --all-features --no-report -- --test-threads=1/);
   assert.match(coverage,
       /cargo llvm-cov report --lcov --output-path coverage\/rust-lcov\.info/);
 });

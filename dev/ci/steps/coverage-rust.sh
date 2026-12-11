@@ -28,4 +28,4 @@ fi
 cargo llvm-cov report --fail-under-lines "$threshold" --lcov --output-path "$report"
 
 cargo llvm-cov -p huginn --all-targets --all-features \
-  --fail-under-lines "$huginn_threshold" --show-missing-lines
+  --fail-under-lines "$huginn_threshold" --show-missing-lines -- --test-threads=1
