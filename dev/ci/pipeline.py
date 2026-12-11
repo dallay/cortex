@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT / "dev" / "cli"))
 from console import paint, safe_char  # noqa: E402
 
 RUST_LINE_COVERAGE = 82
+HUGINN_LINE_COVERAGE = 93
 FRONTEND_COVERAGE = {
     "statements": 83,
     "branches": 72,
@@ -345,11 +346,17 @@ STEPS: tuple[Step, ...] = (
             command(
                 "bash",
                 "dev/ci/steps/coverage-rust.sh",
-                env={"CORTEX_RUST_COVERAGE_MIN": str(RUST_LINE_COVERAGE)},
+                env={
+                    "CORTEX_RUST_COVERAGE_MIN": str(RUST_LINE_COVERAGE),
+                    "CORTEX_HUGINN_COVERAGE_MIN": str(HUGINN_LINE_COVERAGE),
+                },
             ),
         ),
         requires=("bash", "cargo", "cargo-llvm-cov"),
-        metadata={"rust_line_coverage": RUST_LINE_COVERAGE},
+        metadata={
+            "rust_line_coverage": RUST_LINE_COVERAGE,
+            "huginn_line_coverage": HUGINN_LINE_COVERAGE,
+        },
     ),
     Step(
         "ci-coverage-frontend",
@@ -488,6 +495,7 @@ def manifest() -> dict[str, object]:
         ],
         "thresholds": {
             "rust_line_coverage": RUST_LINE_COVERAGE,
+            "huginn_line_coverage": HUGINN_LINE_COVERAGE,
             "frontend": FRONTEND_COVERAGE,
         },
     }

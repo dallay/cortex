@@ -69,6 +69,15 @@ class ManifestTests(unittest.TestCase):
             82,
         )
 
+    def test_huginn_threshold_matches_the_shared_constant(self) -> None:
+        self.assertEqual(pipeline.HUGINN_LINE_COVERAGE, 93)
+        step = pipeline.STEPS_BY_ID["ci-coverage-rust"]
+        self.assertEqual(step.metadata["huginn_line_coverage"], 93)
+        self.assertEqual(
+            step.commands[0].env["CORTEX_HUGINN_COVERAGE_MIN"],
+            "93",
+        )
+
     def test_ci_check_runs_every_architecture_gate(self) -> None:
         argv = [
             " ".join(c.argv)
@@ -110,6 +119,7 @@ class ManifestTests(unittest.TestCase):
         encoded = json.dumps(payload, sort_keys=True)
         decoded = json.loads(encoded)
         self.assertEqual(decoded["thresholds"]["rust_line_coverage"], 82)
+        self.assertEqual(decoded["thresholds"]["huginn_line_coverage"], 93)
         self.assertEqual(set(decoded["groups"]), {"local", "ci", "lint", "check", "test"})
 
 

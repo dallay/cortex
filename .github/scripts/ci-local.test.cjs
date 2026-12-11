@@ -134,10 +134,17 @@ describe('threshold parity', () => {
 
     const script = stepScript(step);
     assert.match(script, /--exclude huginn/,
-        'the shared script excludes the flaky Huginn TUI suite like CI does');
+        'the workspace report excludes Huginn in favor of its dedicated package gate');
     assert.match(script, /threshold="\$\{CORTEX_RUST_COVERAGE_MIN:-82\}"/);
+    assert.match(script, /cargo llvm-cov report --fail-under-lines "\$threshold"/);
+
+    const huginnThreshold = manifest.thresholds.huginn_line_coverage;
+    assert.equal(huginnThreshold, 93);
+    assert.equal(step.metadata.huginn_line_coverage, huginnThreshold);
+    assert.equal(environment.CORTEX_HUGINN_COVERAGE_MIN, String(huginnThreshold));
+    assert.match(script, /huginn_threshold="\$\{CORTEX_HUGINN_COVERAGE_MIN:-93\}"/);
     assert.match(script,
-        /cargo llvm-cov report --fail-under-lines "\$threshold"/);
+        /cargo llvm-cov -p huginn --all-targets --all-features[\s\S]*?--fail-under-lines "\$huginn_threshold" --show-missing-lines/);
   });
 
   it('matches the frontend thresholds to the dashboard decision', () => {
