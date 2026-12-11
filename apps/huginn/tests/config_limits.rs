@@ -30,6 +30,78 @@ fn empty_config_uses_model_resolution_defaults() {
 }
 
 #[test]
+fn full_access_and_always_approval_map_to_the_effective_policy() {
+    use huginn_application::permission_policy::{ApprovalMode, ProcessProfile};
+
+    let config = parse_config("[permissions]\nprofile = 'full-access'\napproval = 'always'\n")
+        .expect("valid permission settings should parse");
+    let policy = config.effective_policy();
+
+    assert_eq!(policy.profile(), ProcessProfile::FullAccess);
+    assert_eq!(policy.approval_mode(), ApprovalMode::Always);
+}
+
+#[test]
+fn runtime_limits_reject_values_outside_supported_ranges() {
+    for (text, message) in [
+        ("timeout_secs = 0\n", "timeouts must be between 1 and 3600"),
+        (
+            "timeout_secs = 3601\n",
+            "timeouts must be between 1 and 3600",
+        ),
+        (
+            "tool_timeout_secs = 0\n",
+            "timeouts must be between 1 and 3600",
+        ),
+        (
+            "tool_timeout_secs = 3601\n",
+            "timeouts must be between 1 and 3600",
+        ),
+        ("max_iterations = 0\n", "max_iterations"),
+        ("max_iterations = 101\n", "max_iterations"),
+        ("max_output_tokens = 0\n", "max_output_tokens"),
+    ] {
+        assert_error_mentions(validate(text), message);
+    }
+}
+
+#[test]
+fn model_readiness_distinguishes_unconfigured_and_invalid_settings() {
+    let unconfigured = parse_config("").unwrap();
+    assert!(unconfigured.require_model().is_err());
+
+    let ready = parse_config("provider = 'mock'\n").unwrap();
+    ready.require_model().unwrap();
+
+    let invalid = parse_config("base_url = 'not a URL'\nmodel = 'fixture'\n").unwrap();
+    assert_eq!(
+        invalid.model_readiness(),
+        huginn::config::ModelReadiness::Invalid
+    );
+}
+
+#[test]
+fn explicit_missing_config_does_not_fall_back_to_defaults() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing.toml");
+
+    let error = Config::load(Some(&missing)).err().unwrap();
+
+    assert!(format!("{error:#}").contains("cannot read configuration"));
+}
+
+#[test]
+fn invalid_utf8_configuration_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("invalid.toml");
+    std::fs::write(&path, b"provider = 'mock'\n\xff").unwrap();
+
+    let error = Config::load(Some(&path)).err().unwrap();
+
+    assert!(format!("{error:#}").contains("invalid utf-8"));
+}
+
+#[test]
 fn toml_model_limits_example_builds_the_expected_policies() {
     let config = validate(
         r#"

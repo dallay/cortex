@@ -120,6 +120,36 @@ fn json_and_human_output_inspect_untrusted_metadata_without_loading_config() {
 }
 
 #[test]
+fn human_output_marks_project_skill_overrides() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    for (root, description) in [
+        (home.path(), "User workflow"),
+        (workspace.path(), "Project workflow"),
+    ] {
+        let skill = root.join(".agents/skills/shared");
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(
+            skill.join("SKILL.md"),
+            format!("---\nname: shared\ndescription: {description}\n---\n"),
+        )
+        .unwrap();
+    }
+
+    let output = command(home.path(), workspace.path())
+        .args(["skills", "list"])
+        .output()
+        .unwrap();
+
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("User workflow"));
+    assert!(text.contains("Project workflow"));
+    assert!(text.contains("overridden; untrusted"));
+    assert!(text.contains("selected; untrusted"));
+}
+
+#[test]
 fn absent_home_is_valid_and_skills_does_not_change_legacy_instructions() {
     let workspace = tempfile::tempdir().unwrap();
     fs::write(

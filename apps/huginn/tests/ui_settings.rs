@@ -210,6 +210,40 @@ fn failed_replace_preserves_destination_and_cleans_temp() {
 }
 
 #[test]
+fn persist_rejects_malformed_seed_without_creating_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let seed = dir.path().join("legacy.toml");
+    let target = dir.path().join("config.toml");
+    fs::write(&seed, "invalid [[ TOML").unwrap();
+
+    let error = persist_seeded(&UiConfig::defaults(), &target, Some(&seed)).unwrap_err();
+
+    assert!(format!("{error:#}").contains("invalid TOML"));
+    assert!(!target.exists());
+    assert_eq!(fs::read_to_string(seed).unwrap(), "invalid [[ TOML");
+}
+
+#[test]
+fn atomic_write_rejects_targets_without_a_parent() {
+    let error = atomic_write("config", Path::new("")).unwrap_err();
+
+    assert!(error.to_string().contains("config path has no parent"));
+}
+
+#[test]
+fn atomic_write_rejects_a_file_as_the_parent_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocker = dir.path().join("not-a-directory");
+    fs::write(&blocker, "keep this file").unwrap();
+    let target = blocker.join("config.toml");
+
+    let error = atomic_write("config", &target).unwrap_err();
+
+    assert!(format!("{error:#}").contains("cannot mkdir"));
+    assert_eq!(fs::read_to_string(blocker).unwrap(), "keep this file");
+}
+
+#[test]
 fn writes_to_missing_path() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nested/config.toml");

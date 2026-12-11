@@ -281,6 +281,7 @@ async fn branch_at_turn_excludes_later_history_and_can_be_resumed() {
     branch_command
         .arg("--db")
         .arg(&db)
+        .arg("--json")
         .args(["branch", source_id, "--turn", "1"])
         .env_remove("HUGINN_BASE_URL")
         .env_remove("HUGINN_MODEL")
@@ -294,8 +295,8 @@ async fn branch_at_turn_excludes_later_history_and_can_be_resumed() {
         "{}",
         String::from_utf8_lossy(&branch.stderr)
     );
-    let branch_id = String::from_utf8(branch.stdout).unwrap();
-    let branch_id = branch_id.trim();
+    let branch: serde_json::Value = serde_json::from_slice(&branch.stdout).unwrap();
+    let branch_id = branch["id"].as_str().unwrap();
     let branch_session = sessions.load(branch_id).await.unwrap();
 
     assert_eq!(branch_session.forked_at_turn, Some(1));
@@ -341,6 +342,93 @@ async fn branch_at_turn_excludes_later_history_and_can_be_resumed() {
 }
 
 #[cfg(unix)]
+#[tokio::test]
+async fn sessions_command_lists_human_readable_rows_without_json() {
+    let workspace = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let db = data.path().join("sessions.db");
+    make_db_parent_private(&db);
+
+    let mut create = Command::new(env!("CARGO_BIN_EXE_huginn"));
+    create
+        .args(["--provider", "mock", "--workspace"])
+        .arg(workspace.path())
+        .arg("--db")
+        .arg(&db)
+        .args(["run", "create a session"]);
+    let created = run_command(create).await;
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+
+    let sessions = SqliteSessions::open(&db).unwrap();
+    let session = sessions.list().await.unwrap().pop().unwrap();
+    let mut stored = sessions.load(&session.id).await.unwrap();
+    stored.interrupted = true;
+    sessions.save(&stored).await.unwrap();
+
+    let mut create_another = Command::new(env!("CARGO_BIN_EXE_huginn"));
+    create_another
+        .args(["--provider", "mock", "--workspace"])
+        .arg(workspace.path())
+        .arg("--db")
+        .arg(&db)
+        .args(["run", "create a second session"]);
+    let created = run_command(create_another).await;
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+
+    let mut list = Command::new(env!("CARGO_BIN_EXE_huginn"));
+    list.arg("--db").arg(&db).arg("sessions");
+    let listed = run_command(list).await;
+
+    assert!(listed.status.success());
+    let row = String::from_utf8(listed.stdout).unwrap();
+    let rows: Vec<_> = row.lines().collect();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|row| row.ends_with("\tinterrupted")));
+    assert!(rows.iter().any(|row| !row.ends_with("\tinterrupted")));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn run_without_workspace_uses_the_current_directory() {
+    let home = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let db = data.path().join("sessions.db");
+    make_db_parent_private(&db);
+
+    let output = Command::new(env!("CARGO_BIN_EXE_huginn"))
+        .args(["--provider", "mock", "--db"])
+        .arg(&db)
+        .args(["--json", "run", "use the current directory"])
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path())
+        .env_remove("HUGINN_BASE_URL")
+        .env_remove("HUGINN_MODEL")
+        .env_remove("HUGINN_API_KEY")
+        .env_remove("AGENT_BASE_URL")
+        .env_remove("AGENT_MODEL")
+        .env_remove("AGENT_API_KEY")
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let sessions = SqliteSessions::open(&db).unwrap();
+    let saved = sessions.list().await.unwrap().pop().unwrap();
+    assert_eq!(saved.workspace, std::env::current_dir().unwrap());
+}
+
+#[cfg(unix)]
 #[test]
 fn resume_rejects_a_different_workspace_before_running_the_prompt() {
     let saved_workspace = tempfile::tempdir().unwrap();
@@ -375,6 +463,61 @@ fn resume_rejects_a_different_workspace_before_running_the_prompt() {
         "unexpected output: {}",
         String::from_utf8_lossy(&rejected.stdout)
     );
+
+    let branch = Command::new(env!("CARGO_BIN_EXE_huginn"))
+        .arg("--workspace")
+        .arg(requested_workspace.path())
+        .arg("--db")
+        .arg(&db)
+        .args(["branch", id])
+        .output()
+        .unwrap();
+    assert!(!branch.status.success());
+    assert!(String::from_utf8_lossy(&branch.stderr)
+        .contains("branch workspace differs from saved session"));
+}
+
+#[cfg(all(unix, feature = "experimental-wasm"))]
+#[test]
+fn wasm_tool_and_hook_selection_limits_and_command_scopes_are_enforced() {
+    for (flag, expected) in [
+        (
+            "--experimental-wasm-tool",
+            "at most 8 external WASM tool components",
+        ),
+        (
+            "--experimental-wasm-tool-hook",
+            "at most 8 external WASM tool hook components",
+        ),
+    ] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));
+        for component in 0..9 {
+            command.arg(flag).arg(format!("component-{component}.wasm"));
+        }
+        let output = command.output().unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(expected));
+    }
+
+    for (flag, expected) in [
+        (
+            "--experimental-wasm-tool",
+            "--experimental-wasm-tool is available only for chat, run or resume",
+        ),
+        (
+            "--experimental-wasm-tool-hook",
+            "--experimental-wasm-tool-hook is available only for chat, run or resume",
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_huginn"))
+            .arg(flag)
+            .arg("unused-component.wasm")
+            .args(["skills", "list"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(expected));
+    }
 }
 
 #[cfg(unix)]

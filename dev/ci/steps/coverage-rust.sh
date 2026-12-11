@@ -5,6 +5,7 @@
 set -euo pipefail
 
 threshold="${CORTEX_RUST_COVERAGE_MIN:-82}"
+huginn_threshold="${CORTEX_HUGINN_COVERAGE_MIN:-93}"
 coverage_parent="${CORTEX_CI_TMPDIR:-${HOME}/.cache/cortex-ci}"
 mkdir -p "$coverage_parent"
 coverage_parent="$(cd "$coverage_parent" && pwd)"
@@ -25,3 +26,6 @@ else
 fi
 
 cargo llvm-cov report --fail-under-lines "$threshold" --lcov --output-path "$report"
+
+cargo llvm-cov -p huginn --all-targets --all-features \
+  --fail-under-lines "$huginn_threshold" --show-missing-lines
