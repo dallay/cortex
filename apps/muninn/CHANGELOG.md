@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/dallay/cortex/compare/muninn@v0.1.0...muninn@v0.2.0) (2026-12-12)
+
+
+### Features
+
+* **rook:** show Codex account metadata in dashboard ([#869](https://github.com/dallay/cortex/issues/869)) ([d2b2462](https://github.com/dallay/cortex/commit/d2b24629ad9224a77364e986c180f05829f71603))
+
+
+### Styles
+
+* reformat dashboard and website files ([56e0492](https://github.com/dallay/cortex/commit/56e0492969706b123e8b04d48e9db8b1b42dc8bb))
+
 ## 0.1.0 (2026-12-07)
 
 ### Features
