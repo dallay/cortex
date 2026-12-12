@@ -1,6 +1,6 @@
 {
   "name": "@dallay/rook",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "AI proxy/router that routes LLM requests to multiple providers (OpenAI, Anthropic, Ollama, Gemini, Groq) with fallback, caching, and audit logging.",
   "author": "Yuniel Acosta <info@yunielacosta.com>",
   "license": "MIT",
@@ -41,10 +41,10 @@
     "prepublishOnly": "node --check lib/index.js"
   },
   "optionalDependencies": {
-    "@dallay/rook-darwin-arm64": "0.0.1",
-    "@dallay/rook-darwin-x64": "0.0.1",
-    "@dallay/rook-linux-x64": "0.0.1",
-    "@dallay/rook-windows-x64": "0.0.1"
+    "@dallay/rook-darwin-arm64": "0.1.0",
+    "@dallay/rook-darwin-x64": "0.1.0",
+    "@dallay/rook-linux-x64": "0.1.0",
+    "@dallay/rook-windows-x64": "0.1.0"
   },
   "engines": {
     "node": ">=24"
