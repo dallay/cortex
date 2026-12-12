@@ -20,7 +20,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use rand::RngExt;
 
@@ -200,7 +200,7 @@ fn ensure_private_dir(path: &Path) -> anyhow::Result<()> {
             {
                 use std::os::unix::fs::PermissionsExt;
                 if meta.permissions().mode() & 0o077 != 0 {
-                    bail!(
+                    anyhow::bail!(
                         "directory {} has insecure permissions; run `chmod 700 {}` first",
                         path.display(),
                         path.display()
@@ -258,7 +258,7 @@ fn validate_regular_file(path: &Path, max_bytes: u64, require_private: bool) -> 
     if require_private {
         use std::os::unix::fs::PermissionsExt;
         if meta.permissions().mode() & 0o077 != 0 {
-            bail!(
+            anyhow::bail!(
                 "refusing to modify {} with insecure permissions; run `chmod 600 {}` first",
                 path.display(),
                 path.display()
