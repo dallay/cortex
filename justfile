@@ -183,7 +183,7 @@ test-e2e-cleanup:
 # Install dashboard npm dependencies required for E2E
 test-e2e-install-deps:
     @echo "{{ YELLOW }}Installing dashboard dependencies...{{ RESET }}"
-    cd apps/rook/dashboard && pnpm install
+    cd apps/rook && pnpm install
 
 # === Muninn GM-01 ===
 
@@ -299,11 +299,11 @@ init-config:
 
 # Run the Vue dashboard dev server (requires pnpm install first)
 run-dashboard:
-    cd apps/rook/dashboard && pnpm dev
+    cd apps/rook && pnpm dev
 
 # Install dashboard npm dependencies (run once after cloning)
 dashboard-install:
-    cd apps/rook/dashboard && pnpm install
+    cd apps/rook && pnpm install
 
 # === DB ===
 

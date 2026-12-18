@@ -2,6 +2,7 @@
 name = "rook"
 version = "0.0.1"
 edition = "2021"
+rust-version = "1.99"
 
 [[bin]]
 name = "rook"
@@ -13,7 +14,7 @@ path = "src/main.rs"
 shared-kernel = { path = "../../crates/domain/shared-kernel" }
 rook-core = { path = "../../crates/domain/rook-core" }
 rook-usecases = { path = "../../crates/application/rook-usecases" }
-transport-axum = { path = "../../crates/infrastructure/transport-axum" }
+laravel-rust = { workspace = true }
 cache-memory = { path = "../../crates/infrastructure/cache-memory" }
 audit-sqlite = { path = "../../crates/infrastructure/audit-sqlite" }
 combo-sqlite = { path = "../../crates/infrastructure/combo-sqlite" }
@@ -30,15 +31,17 @@ db-migration = { path = "../../crates/infrastructure/db-migration" }
 models-catalog = { path = "../../crates/infrastructure/models-catalog" }
 tokio = { version = "1", features = ["full"] }
 reqwest = { workspace = true }
+url = { workspace = true }
+openai-compat-transport = { workspace = true }
+anthropic-compat-transport = { workspace = true }
+oauth-callback-page = { workspace = true }
+chrono = { workspace = true }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 tracing = "0.1"
-axum = { version = "0.8", features = ["macros"] }
-tower = "0.5"
-bytes = "1"
 rust-embed = { version = "8", features = ["debug-embed"] }
-mime = "0.3"
 mime_guess = "2"
+ring = { workspace = true }
 toml = "1.1"
 dirs = "7"
 serde = { version = "1", features = ["derive"] }
@@ -50,12 +53,18 @@ base64 = { workspace = true }
 rand = { workspace = true }
 dashmap = "6"
 fs2 = "0.4"
+parking_lot = { workspace = true }
+uuid = { workspace = true }
 
 [dev-dependencies]
+axum = { workspace = true, features = ["macros"] }
+bytes = "1"
+transport-axum = { path = "../../crates/infrastructure/transport-axum" }
+tower = "0.5"
 tempfile = "=3.27.0"
-chrono = { workspace = true }
 cortex-test-support = { path = "../../crates/test-support" }
 wiremock = "=0.6.5"
+rusqlite = { workspace = true }
 
 [lints]
 workspace = true

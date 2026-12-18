@@ -48,6 +48,40 @@ regexTarget = "match"
 paths = ['''^docs/deployment\.md$''']
 regexes = ['''(?i)^api_key["']?\s*:\s*"ollama-xxxxxxxxxxxxxxxx$''']
 
+[[rules.allowlists]]
+description = "Synthetic browser API-key fixtures in Laravel provider E2E tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/e2e/laravel-providers\.spec\.ts$''']
+regexes = [
+  '''^.*synthetic-browser-key-valid$''',
+  '''^.*synthetic-browser-key-invalid$''',
+]
+
+[[rules.allowlists]]
+description = "Synthetic upstream API-key fixtures in Laravel gateway tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/tests/laravel_gateway\.rs$''']
+regexes = [
+  '''^.*synthetic-s04-upstream-key$''',
+  '''^.*synthetic-s06-upstream-key$''',
+]
+
+[[rules.allowlists]]
+description = "Synthetic provider API key used by the local gateway parity harness"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^dev/rook/capture_gateway\.py$''']
+regexes = ['''^.*rook-parity-provider-key$''']
+
+[[rules.allowlists]]
+description = "Synthetic inherited API-key environment fixture in the gateway capture tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^dev/rook/test_capture_gateway\.py$''']
+regexes = ['''^.*synthetic-parent-secret$''']
+
 [[rules]]
 id = "aws_access_key"
 description = "AWS Access Key"
@@ -213,7 +247,7 @@ regexes = [
 description = "Synthetic passwords and setup token in the dashboard auth-store tests"
 condition = "AND"
 regexTarget = "match"
-paths = ['''^apps/rook/dashboard/src/stores/auth\.spec\.ts$''']
+paths = ['''^apps/rook/resources/js/stores/auth\.spec\.ts$''']
 regexes = [
   '''(?i)^password\s*:\s*['"]test-fixture-password$''',
   '''(?i)^token\s*:\s*['"]rk-setup-token-from-logs$''',
@@ -223,7 +257,7 @@ regexes = [
 description = "Synthetic password and CSRF token fixtures in the dashboard API tests"
 condition = "AND"
 regexTarget = "match"
-paths = ['''^apps/rook/dashboard/src/lib/api\.spec\.ts$''']
+paths = ['''^apps/rook/resources/js/lib/api\.spec\.ts$''']
 regexes = [
   '''(?i)^password\s*:\s*['"]test-fixture-password$''',
   '''(?i)^token\s*:\s*['"]csrf-from-login-body$''',
@@ -305,6 +339,51 @@ condition = "AND"
 regexTarget = "match"
 paths = ['''^docs/api-key-troubleshooting\.md$''']
 regexes = ['''(?i)^SECRET="your-generated-secret-here$''']
+
+[[rules.allowlists]]
+description = "Synthetic CSRF token fixture in the Laravel S06 dashboard journey"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/e2e/laravel-s06\.spec\.ts$''']
+regexes = ['''^.*synthetic-csrf-token$''']
+
+[[rules.allowlists]]
+description = "Synthetic admin password fixture in Laravel gateway integration tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/tests/laravel_gateway\.rs$''']
+regexes = ['''^.*Strong-Test-Password-123$''']
+
+[[rules.allowlists]]
+description = "Synthetic OAuth credentials in Laravel OAuth integration tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/tests/laravel_oauth\.rs$''']
+regexes = [
+  '''^.*synthetic-s05-client-secret$''',
+  '''^.*synthetic-s05-access-token$''',
+  '''^.*synthetic-s05-refresh-token$''',
+  '''^.*synthetic-s05-refresh-before-refresh$''',
+  '''^.*synthetic-s05-access-after-refresh$''',
+  '''^.*synthetic-s05-refresh-after-refresh$''',
+]
+
+[[rules.allowlists]]
+description = "Synthetic setup token and admin password in the gateway parity harness"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^dev/rook/capture_gateway\.py$''']
+regexes = [
+  '''^.*rook-parity-setup-token$''',
+  '''^.*Rook-Parity-Admin-2026$''',
+]
+
+[[rules.allowlists]]
+description = "Synthetic inherited secret fixture in the gateway capture tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^dev/rook/test_capture_gateway\.py$''']
+regexes = ['''^.*synthetic-parent-secret$''']
 
 [[rules]]
 id = "openai_gcp_hf_api_key"

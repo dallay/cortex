@@ -22,7 +22,7 @@ NEW = (
     ("apps/rook/src/di.rs", "default_codex_state_dir",
      "let db = Path::new(db_path);",
      "rook-db-dir", "Operator-configured SQLite db_path at startup; Path::new derives the sibling codex-state dir."),
-    ("apps/rook/src/di.rs", "build",
+    ("apps/rook/src/di.rs", "build_with_provider_key_manager",
      "SqliteUsageRepository::new(Path::new(&config.database.db_path))",
      "rook-usage-db", "Operator SQLite path; Path::new only converts; constructor opens authorized DB."),
     ("apps/rook/src/init.rs", "run_init",
@@ -151,7 +151,10 @@ def check_inventory(root=ROOT):
         )
         if not is_scanned_source:
             continue
-        lines = (root / filename).read_text().splitlines()
+        source = root / filename
+        if not source.is_file():
+            continue
+        lines = source.read_text().splitlines()
         function = ""
         for index, line in enumerate(lines):
             match = re.search(r"\bfn\s+(\w+)\s*(?:<|\()", line)

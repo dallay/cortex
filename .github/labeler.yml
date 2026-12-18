@@ -65,7 +65,7 @@ area/providers:
 
 area/dashboard:
   - changed-files:
-      - any-glob-to-any-file: 'apps/rook/dashboard/**'
+      - any-glob-to-any-file: 'apps/rook/resources/**'
 
 area/runtime:
   - changed-files:

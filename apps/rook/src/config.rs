@@ -242,7 +242,7 @@ const fn default_usage_sweep_interval_hours() -> u32 {
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
-    /// Optional local-only Codex browser login configuration.
+    /// Optional overrides for local-only Codex browser login.
     pub codex_accounts: Option<CodexAccountsConfig>,
     /// Background health check interval in seconds (default: 30)
     #[serde(default = "default_health_check_interval_secs")]
@@ -252,6 +252,7 @@ pub struct ServerConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CodexAccountsConfig {
+    /// Retained for compatibility with existing configs; linking is enabled automatically on supported local hosts.
     #[serde(default = "default_codex_enabled")]
     pub enabled: bool,
     #[serde(default = "default_codex_client_id")]
@@ -468,8 +469,8 @@ impl CacheConfig {
         // Validate signature_cache (currently just structural checks)
         if !self.signature_cache.enabled && self.signature_cache.inspection_endpoints {
             tracing::warn!(
-                "cache.signature_cache.inspection_endpoints=true but enabled=false; \
-                 inspection endpoints will not return any data"
+                "cache.signature_cache settings are compatibility-only and have no runtime effect; \
+                 cache.enabled controls response caching and cache inspection"
             );
         }
 

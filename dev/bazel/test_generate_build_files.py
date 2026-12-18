@@ -124,14 +124,42 @@ class GeneratorTests(unittest.TestCase):
     def targets_by_name(self, plan):
         return {target_plan.name: target_plan for target_plan in plan.targets}
 
-    def test_rook_build_script_receives_dashboard_distribution(self):
+    def test_rook_targets_receive_dashboard_distribution_and_laravel_view(self):
         packages = [package(name="rook", directory="apps/rook", targets=[
             target("rook", ["lib"], "/repo/apps/rook/src/lib.rs"),
             target("build-script-build", ["custom-build"], "/repo/apps/rook/build.rs"),
         ])]
-        plans, _ = self.plan(packages)
-        build_script = self.targets_by_name(plans[0])["build_script"]
-        self.assertEqual(build_script.attributes["data"], ["//apps/rook/dashboard:dist"])
+        plans, _ = self.plan(packages, {
+            "apps/rook/src/lib.rs": '#[derive(RustEmbed)]\n#[folder = "public/build"]\nstruct TestAssets;\n',
+            "apps/rook/public/build/index.html": "<html></html>",
+        })
+        targets = self.targets_by_name(plans[0])
+        assets = ["//apps/rook:dashboard_dist", "resources/views/app.html"]
+        self.assertEqual(targets["build_script"].attributes["data"], assets)
+        self.assertEqual(targets["rook"].attributes["compile_data"], '["//apps/rook:dashboard_dist", "resources/views/app.html"]')
+
+    def test_rook_laravel_gateway_includes_shared_fixture_without_ambient_keys(self):
+        gateway = package(
+            name="rook",
+            directory="apps/rook",
+            targets=[target(
+                "laravel_gateway",
+                ["test"],
+                "/repo/apps/rook/tests/laravel_gateway.rs",
+                crate_types=["bin"],
+            )],
+        )
+        plans, _ = self.plan(
+            [gateway],
+            {
+                "apps/rook/tests/laravel_gateway.rs": '#[path = "support/laravel_fixture.rs"]\nmod fixture;\n',
+                "apps/rook/tests/support/laravel_fixture.rs": "pub fn fixture() {}\n",
+            },
+        )
+        test = self.targets_by_name(plans[0])["laravel_gateway"]
+        self.assertIn("tests/support/laravel_fixture.rs", test.attributes["srcs"])
+        self.assertNotIn("ENCRYPTION_PASSPHRASE", test.attributes.get("env", {}))
+        self.assertNotIn("ENCRYPTION_SALT", test.attributes.get("env", {}))
 
     # -- naming ----------------------------------------------------------
 

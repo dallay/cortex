@@ -15,6 +15,7 @@ use observability::init_tracing;
 
 #[derive(Parser)]
 #[command(name = "rook")]
+#[command(version)]
 #[command(about = "AI proxy server", long_about = None)]
 struct Cli {
     #[command(subcommand)]
@@ -28,9 +29,6 @@ enum Commands {
         /// Target directory (defaults to ~/.cortex/rook)
         #[arg(short, long)]
         dir: Option<PathBuf>,
-        /// Skip configuring local OpenAI Codex OAuth state directory and encryption secrets
-        #[arg(long)]
-        no_codex: bool,
     },
     /// Admin setup and user management commands
     Admin {
@@ -71,7 +69,7 @@ enum DbCommands {
     Migrate,
     /// Show current migration status
     Status,
-    /// Rollback: create a new migration to undo the last applied migration
+    /// Explain the safe forward-migration process; no rollback is performed
     Rollback,
 }
 
@@ -81,8 +79,8 @@ async fn main() -> anyhow::Result<()> {
 
     let cli = Cli::parse();
 
-    if let Some(Commands::Init { dir, no_codex }) = cli.command {
-        return run_init_command(dir, !no_codex);
+    if let Some(Commands::Init { dir }) = cli.command {
+        return run_init_command(dir);
     }
 
     // Extract the explicit config path (if any) so dotenv loads from the right directory
@@ -105,11 +103,11 @@ async fn main() -> anyhow::Result<()> {
     start_server().await
 }
 
-fn run_init_command(dir: Option<PathBuf>, with_codex: bool) -> anyhow::Result<()> {
+fn run_init_command(dir: Option<PathBuf>) -> anyhow::Result<()> {
     let target_dir = dir.unwrap_or_else(init::default_rook_dir);
     let outcome = init::run_init(&init::InitOptions {
         dir: target_dir,
-        with_codex,
+        with_codex: true,
     })?;
 
     if outcome.config_created {
@@ -300,12 +298,9 @@ async fn run_db_command(cmd: DbCommands) -> anyhow::Result<()> {
             }
         }
         DbCommands::Rollback => {
-            println!("Refinery does not support automatic rollback.");
-            println!("To rollback, create a new migration that undoes the last change:");
-            println!("  1. Inspect the last applied migration in _migrations table");
-            println!("  2. Run: rook db create-migration <name>");
-            println!("  3. Write SQL in the new migration file to undo the change");
-            println!("  4. Run: rook db migrate");
+            println!("Automatic rollback is not supported.");
+            println!("No database changes were made.");
+            println!("To reverse a schema change, add a forward SQL migration to the application, rebuild Rook, and run `rook db migrate`.");
         }
     }
 
@@ -483,8 +478,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "child process entry point; spawned by fresh_data_directory_completes_bootstrap_and_login"]
     async fn fresh_data_directory_child() {
-        use axum::body::{to_bytes, Body};
-        use axum::http::{header::SET_COOKIE, Request, StatusCode};
+        use laravel::axum::body::{to_bytes, Body};
+        use laravel::axum::http::{header::SET_COOKIE, Request, StatusCode};
         use tower::ServiceExt;
 
         let Ok(directory) = std::env::var(FIRST_RUN_DIRECTORY_ENV) else {
@@ -528,21 +523,16 @@ mod tests {
             .await
             .expect("bootstrap banner is emitted");
 
-        let app = transport_axum::router(
-            container.usecases.clone(),
-            container.authz_config.clone(),
-            container.login_rate_limiter.clone(),
-            container.ip_rate_limiter.clone(),
-            container.api_key_rate_limiter.clone(),
-            container.csrf_guard.clone(),
-            container.rate_limit_store.clone(),
-        );
+        let application = server::build_application(&container);
+        application.boot().await.expect("Laravel application boots");
+        let app = application.into_router();
 
         let status_response = app
             .clone()
             .oneshot(
                 Request::builder()
                     .uri("/api/bootstrap/status")
+                    .header("host", "localhost")
                     .body(Body::empty())
                     .expect("valid bootstrap status request"),
             )
@@ -562,6 +552,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .uri("/login")
+                    .header("host", "localhost")
                     .body(Body::empty())
                     .expect("valid setup CSRF request"),
             )
@@ -591,6 +582,7 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri("/api/bootstrap/setup")
+                    .header("host", "localhost")
                     .header("content-type", "application/json")
                     .header("cookie", setup_csrf_cookie)
                     .header("x-csrf-token", setup_csrf_token)
@@ -619,6 +611,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .uri("/login")
+                    .header("host", "localhost")
                     .body(Body::empty())
                     .expect("valid login page request"),
             )
@@ -640,6 +633,7 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri("/login")
+                    .header("host", "localhost")
                     .header("content-type", "application/json")
                     .header("cookie", format!("csrf_token={csrf_token}"))
                     .header("x-csrf-token", csrf_token)
@@ -669,6 +663,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .uri("/api/me")
+                    .header("host", "localhost")
                     .header("cookie", format!("auth_token={auth_token}"))
                     .body(Body::empty())
                     .expect("valid authenticated user request"),

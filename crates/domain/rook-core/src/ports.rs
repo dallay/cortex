@@ -630,6 +630,15 @@ pub trait UserRepositoryPort: Send + Sync {
         user_id: &UserId,
         hash: &PasswordHash,
     ) -> Result<(), UserRepositoryError>;
+    async fn set_password_hash_if_unset(
+        &self,
+        _user_id: &UserId,
+        _hash: &PasswordHash,
+    ) -> Result<bool, UserRepositoryError> {
+        Err(UserRepositoryError::Database(
+            "atomic password initialization is not supported by this repository".to_string(),
+        ))
+    }
 }
 
 // ---------------------------------------------------------------------------

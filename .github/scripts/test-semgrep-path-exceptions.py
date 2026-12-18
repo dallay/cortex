@@ -90,6 +90,16 @@ class InventoryTests(unittest.TestCase):
     def test_exact_inventory_passes(self):
         gate.check_inventory(self.root)
 
+    def test_inventory_ignores_deleted_tracked_source_files(self):
+        target = self.root / "deleted.rs"
+        target.write_text("fn removed() {}\n")
+        subprocess.run(
+            ["git", "-C", str(self.root), "add", "--", target.name],
+            check=True,
+        )
+        target.unlink()
+        gate.check_inventory(self.root)
+
     def test_root_inventory_passes(self):
         gate.check_inventory(gate.ROOT)
 

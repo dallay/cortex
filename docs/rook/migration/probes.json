@@ -1,0 +1,266 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "R01-C01-HEALTH",
+      "method": "GET",
+      "path": "/health",
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"],
+      "ignoreJsonPaths": []
+    },
+    {
+      "id": "R01-C01-BOOTSTRAP-STATUS",
+      "method": "GET",
+      "path": "/api/bootstrap/status",
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"]
+    },
+    {
+      "id": "R01-C01-BOOTSTRAP-MANAGEMENT",
+      "method": "GET",
+      "path": "/api/me",
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"]
+    },
+    {
+      "id": "R01-C01-BOOTSTRAP-TELEMETRY",
+      "method": "GET",
+      "path": "/api/telemetry/summary",
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"]
+    },
+    {
+      "id": "R01-C01-SETUP-CSRF",
+      "method": "POST",
+      "path": "/api/bootstrap/setup",
+      "requestJson": {},
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"]
+    },
+    {
+      "id": "R01-C01-BOOTSTRAP-CHAT",
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "requestJson": {},
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"]
+    },
+    {
+      "id": "R01-C02-UNAUTHORIZED-MANAGEMENT",
+      "method": "GET",
+      "path": "/api/me",
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"]
+    },
+    {
+      "id": "R01-C02-MISSING-API-KEY",
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "requestJson": {
+        "model": "gpt-4o",
+        "messages": [{"role": "user", "content": "parity-no-key"}]
+      },
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"]
+    },
+    {
+      "id": "R01-C03-JSON",
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "headers": {"Authorization": "Bearer ${ROOK_PARITY_CLIENT_API_KEY}"},
+      "requestJson": {
+        "model": "gpt-4o",
+        "messages": [{"role": "user", "content": "parity-json"}],
+        "stream": false
+      },
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"],
+      "redactJsonPaths": ["/id", "/created"]
+    },
+    {
+      "id": "R01-C04-SSE",
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "headers": {"Authorization": "Bearer ${ROOK_PARITY_CLIENT_API_KEY}"},
+      "requestJson": {
+        "model": "gpt-4o",
+        "messages": [{"role": "user", "content": "parity-sse"}],
+        "stream": true
+      },
+      "bodyKind": "sse",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"],
+      "redactJsonPaths": ["/id", "/created"]
+    },
+    {
+      "id": "R01-C05-PROVIDER-FAILURE",
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "headers": {"Authorization": "Bearer ${ROOK_PARITY_CLIENT_API_KEY}"},
+      "requestJson": {
+        "model": "gpt-4o",
+        "messages": [{"role": "user", "content": "parity-failure"}],
+        "stream": false
+      },
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"]
+    },
+    {
+      "id": "R01-C02-MISSING-API-KEY-RESPONSES",
+      "method": "POST",
+      "path": "/v1/responses",
+      "requestJson": {
+        "model": "gpt-4o",
+        "input": "parity-no-key",
+        "stream": false
+      },
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"]
+    },
+    {
+      "id": "R01-C07-RESPONSES-JSON",
+      "method": "POST",
+      "path": "/v1/responses",
+      "headers": {"Authorization": "Bearer ${ROOK_PARITY_CLIENT_API_KEY}"},
+      "requestJson": {
+        "model": "gpt-4o",
+        "input": "parity-responses-json",
+        "stream": false
+      },
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"],
+      "redactJsonPaths": ["/id", "/created_at", "/output/0/id"]
+    },
+    {
+      "id": "R01-C07-RESPONSES-SSE",
+      "method": "POST",
+      "path": "/v1/responses",
+      "headers": {"Authorization": "Bearer ${ROOK_PARITY_CLIENT_API_KEY}"},
+      "requestJson": {
+        "model": "gpt-4o",
+        "input": "parity-responses-sse",
+        "stream": true
+      },
+      "bodyKind": "sse",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type", "cache-control"],
+      "redactJsonPaths": [
+        "/response/id",
+        "/response/created_at",
+        "/response/output/0/id",
+        "/item/id",
+        "/item_id"
+      ]
+    },
+    {
+      "id": "R01-C02-MISSING-API-KEY-MESSAGES",
+      "method": "POST",
+      "path": "/v1/messages",
+      "headers": {"anthropic-version": "2023-06-01"},
+      "requestJson": {
+        "model": "gpt-4o",
+        "max_tokens": 32,
+        "messages": [{"role": "user", "content": "parity-no-key"}],
+        "stream": false
+      },
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"]
+    },
+    {
+      "id": "R01-C08-MESSAGES-JSON",
+      "method": "POST",
+      "path": "/v1/messages",
+      "headers": {
+        "x-api-key": "${ROOK_PARITY_CLIENT_API_KEY}",
+        "anthropic-version": "2023-06-01"
+      },
+      "requestJson": {
+        "model": "gpt-4o",
+        "max_tokens": 32,
+        "messages": [{"role": "user", "content": "parity-messages-json"}],
+        "stream": false
+      },
+      "bodyKind": "json",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type"],
+      "redactJsonPaths": ["/id"]
+    },
+    {
+      "id": "R01-C08-MESSAGES-SSE",
+      "method": "POST",
+      "path": "/v1/messages",
+      "headers": {
+        "x-api-key": "${ROOK_PARITY_CLIENT_API_KEY}",
+        "anthropic-version": "2023-06-01"
+      },
+      "requestJson": {
+        "model": "gpt-4o",
+        "max_tokens": 32,
+        "messages": [{"role": "user", "content": "parity-messages-sse"}],
+        "stream": true
+      },
+      "bodyKind": "sse",
+      "captureBody": true,
+      "compareBody": true,
+      "compareHeaders": ["content-type", "cache-control"],
+      "redactJsonPaths": ["/message/id"]
+    },
+    {
+      "id": "R01-C06-UNKNOWN-API",
+      "method": "GET",
+      "path": "/api/__rook_parity_missing__",
+      "bodyKind": "text",
+      "captureBody": false,
+      "compareBody": false,
+      "compareHeaders": ["content-type"]
+    },
+    {
+      "id": "R01-C06-DASHBOARD-DEEP-LINK",
+      "method": "GET",
+      "path": "/dashboard/not-a-view",
+      "bodyKind": "text",
+      "captureBody": false,
+      "compareBody": false,
+      "compareHeaders": ["content-type"]
+    },
+    {
+      "id": "R01-C06-DASHBOARD-REDIRECT",
+      "method": "GET",
+      "path": "/dashboard",
+      "bodyKind": "text",
+      "captureBody": false,
+      "compareBody": false,
+      "compareHeaders": ["location"]
+    }
+  ]
+}

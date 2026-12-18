@@ -175,14 +175,28 @@ impl ProviderRepositoryPort for SqliteProviderRepository {
         let models_json = encode_connection_models(conn_model)?;
 
         let mut conn = self.lock()?;
-        let tx = conn.transaction().map_err(db_error)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_error)?;
         if has_duplicate_name(&tx, conn_model)? {
             return Err(duplicate_connection(conn_model));
+        }
+        let current_updated_at = tx
+            .query_row(
+                "SELECT updated_at FROM provider_connections WHERE id = ?1",
+                params![conn_model.id.to_string()],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(db_error)?
+            .ok_or(RepositoryError::NotFound(conn_model.id))?;
+        if parse_datetime(&current_updated_at).map_err(db_error)? != expected_updated_at {
+            return Err(RepositoryError::StaleUpdate);
         }
         let rows = tx
             .execute(
                 UPDATE_PROVIDER_CONNECTION,
-                update_params(conn_model, models_json, expected_updated_at),
+                update_params(conn_model, models_json, &current_updated_at),
             )
             .map_err(|error| update_error(error, conn_model))?;
 
@@ -311,13 +325,13 @@ fn provider_params(
 fn update_params(
     conn: &ProviderConnection,
     models_json: String,
-    expected_updated_at: DateTime<Utc>,
+    expected_updated_at: &str,
 ) -> rusqlite::ParamsFromIter<Vec<rusqlite::types::Value>> {
     let mut values = common_values(conn, models_json);
     values.push(conn.created_at.to_rfc3339().into());
     values.push(conn.updated_at.to_rfc3339().into());
     values.push(conn.adapter_revision.into());
-    values.push(expected_updated_at.to_rfc3339().into());
+    values.push(expected_updated_at.to_string().into());
     rusqlite::params_from_iter(values)
 }
 
@@ -935,6 +949,38 @@ mod tests {
                 .await
                 .expect("updated candidate state");
             assert_eq!(updated_states[0].adapter_revision, 8);
+        });
+    }
+
+    #[test]
+    fn updates_connections_with_legacy_utc_z_timestamps() {
+        runtime().block_on(async {
+            let repo = SqliteProviderRepository::new(":memory:").expect("repo");
+            let mut connection = connection("legacy-z-timestamp", 1, Utc::now());
+            let legacy_updated_at = "2026-12-16T12:34:56.123456789Z";
+            connection.updated_at = timestamp(legacy_updated_at);
+            repo.create(&connection).await.expect("create connection");
+
+            repo.lock()
+                .expect("database lock")
+                .execute(
+                    "UPDATE provider_connections SET updated_at = ?1 WHERE id = ?2",
+                    params![legacy_updated_at, connection.id.to_string()],
+                )
+                .expect("store legacy timestamp spelling");
+
+            let mut loaded = repo
+                .find(&connection.id)
+                .await
+                .expect("find connection")
+                .expect("connection exists");
+            let expected_updated_at = loaded.updated_at;
+            loaded.name = "legacy-z-timestamp-updated".to_string();
+            loaded.updated_at += chrono::Duration::seconds(1);
+
+            repo.update(&loaded, expected_updated_at)
+                .await
+                .expect("legacy UTC timestamp still matches its expected version");
         });
     }
 

@@ -79,6 +79,33 @@ pub(crate) fn test_endpoint_override_allowed(url: &str) -> bool {
     })
 }
 
+/// Allow `userinfo` endpoint overrides only for local HTTP test doubles.
+pub(crate) fn loopback_http_endpoint_allowed(url: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    if url.scheme() != "http"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return false;
+    }
+    url.host_str().is_some_and(|host| {
+        if host == "localhost" {
+            return true;
+        }
+        let ip_host = host
+            .strip_prefix('[')
+            .and_then(|host| host.strip_suffix(']'))
+            .unwrap_or(host);
+        ip_host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
+    })
+}
+
 impl OAuthTokenManager {
     pub fn new(
         repository: Arc<dyn ProviderRepositoryPort>,
@@ -478,7 +505,30 @@ pub fn refresh_interval() -> Duration {
 
 #[cfg(test)]
 mod tests {
-    use super::tenant_segment;
+    use super::{loopback_http_endpoint_allowed, tenant_segment};
+
+    #[test]
+    fn userinfo_test_overrides_are_loopback_http_only() {
+        assert!(loopback_http_endpoint_allowed(
+            "http://localhost:8080/userinfo"
+        ));
+        assert!(loopback_http_endpoint_allowed(
+            "http://127.0.0.1:8080/userinfo"
+        ));
+        assert!(loopback_http_endpoint_allowed("http://[::1]:8080/userinfo"));
+        assert!(!loopback_http_endpoint_allowed(
+            "http://userinfo.example.com/userinfo"
+        ));
+        assert!(!loopback_http_endpoint_allowed(
+            "https://userinfo.example.com/userinfo"
+        ));
+        assert!(!loopback_http_endpoint_allowed(
+            "http://user:password@localhost:8080/userinfo"
+        ));
+        assert!(!loopback_http_endpoint_allowed(
+            "http://localhost:8080/userinfo?access_token=secret"
+        ));
+    }
 
     #[test]
     fn tenant_segment_is_validated_only_for_templated_endpoints() {

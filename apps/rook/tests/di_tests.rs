@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use rook::config::{RateLimiterConfig, RookConfig, TierConfig};
 use rook::di::{
-    build_api_key_auth, build_cache_port, build_manage_connections, build_provider_from_connection,
+    build_api_key_auth, build_application_rate_limiter_config, build_cache_port,
+    build_manage_connections, build_provider_from_connection,
     build_provider_from_connection_with_policy, build_provider_from_connection_with_recorder,
-    build_rate_limiter_config, generate_setup_token, is_canonical_base_url, ProviderBuildError,
+    generate_setup_token, is_canonical_base_url, ProviderBuildError,
     ProviderConnectionBuildOptions,
 };
 use rook_core::{ApiKeyTier, CompletionRequest, ConnectionId, DecryptedCredentials, ModelId, Role};
@@ -479,7 +480,7 @@ async fn build_cache_port_returns_noop_cache_when_disabled() {
 }
 
 #[test]
-fn build_rate_limiter_config_maps_tiers_correctly() {
+fn build_application_rate_limiter_config_maps_tiers_correctly() {
     use std::collections::HashMap;
 
     let mut tiers = HashMap::new();
@@ -505,7 +506,7 @@ fn build_rate_limiter_config_maps_tiers_correctly() {
         ip_limits: Default::default(),
     };
 
-    let result = build_rate_limiter_config(&cfg);
+    let result = build_application_rate_limiter_config(&cfg);
 
     assert!(result.enabled);
     assert_eq!(result.default_tier, ApiKeyTier::Free);
@@ -523,7 +524,7 @@ fn build_rate_limiter_config_maps_tiers_correctly() {
 }
 
 #[test]
-fn build_rate_limiter_config_disabled() {
+fn build_application_rate_limiter_config_disabled() {
     use std::collections::HashMap;
 
     let cfg = RateLimiterConfig {
@@ -533,7 +534,7 @@ fn build_rate_limiter_config_disabled() {
         ip_limits: Default::default(),
     };
 
-    let result = build_rate_limiter_config(&cfg);
+    let result = build_application_rate_limiter_config(&cfg);
 
     assert!(!result.enabled);
 }

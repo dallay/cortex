@@ -122,10 +122,10 @@ rook:
 	python3 dev/rook-dev.py
 
 run-dashboard:
-	cd apps/rook/dashboard && pnpm dev
+	cd apps/rook && pnpm dev
 
 dashboard-install:
-	cd apps/rook/dashboard && pnpm install
+	cd apps/rook && pnpm install
 
 init-config:
 	@mkdir -p ~/.cortex/rook
@@ -160,7 +160,7 @@ test-e2e-cleanup:
 	./dev/e2e/run-api-keys-e2e.sh --cleanup
 
 test-e2e-install-deps:
-	cd apps/rook/dashboard && pnpm install
+	cd apps/rook && pnpm install
 
 # === Huginn ===
 

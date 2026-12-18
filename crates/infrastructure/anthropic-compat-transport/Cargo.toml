@@ -1,0 +1,13 @@
+[package]
+name = "anthropic-compat-transport"
+version = "0.0.1"
+edition = "2021"
+
+[dependencies]
+shared-kernel = { path = "../../domain/shared-kernel" }
+rook-core = { path = "../../domain/rook-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

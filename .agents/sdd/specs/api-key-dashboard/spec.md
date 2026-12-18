@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the Vue 3 + TypeScript dashboard UI in `apps/rook/dashboard/src/views/ApiKeysView.vue` for managing API keys post-#46. Captures the 5-scope chip group, `allowedModels` and `allowedProviders` inputs, the rotate action with confirmation and copyable banner, and the restrictions badge.
+Defines the Vue 3 + TypeScript dashboard UI in `apps/rook/resources/js/views/ApiKeysView.vue` for managing API keys post-#46. Captures the 5-scope chip group, `allowedModels` and `allowedProviders` inputs, the rotate action with confirmation and copyable banner, and the restrictions badge.
 
 This spec replaces the pre-#46 version at `openspec/changes/archive/2026-05-31-api-key-crud/specs/api-key-dashboard.md`.
 

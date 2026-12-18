@@ -17,13 +17,13 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const ts = require('../../apps/rook/dashboard/node_modules/typescript');
+const ts = require('../../apps/rook/node_modules/typescript');
 
 let ROOT = path.resolve(__dirname, '../..');
 let BASELINE = path.join(__dirname, 'dashboard-conventions-baseline.json');
 const CONVENTION = '.agents/contexts/dashboard.md';
-const DASHBOARD = 'apps/rook/dashboard';
-const SOURCE = path.join(DASHBOARD, 'src');
+const DASHBOARD = 'apps/rook';
+const SOURCE = path.join(DASHBOARD, 'resources', 'js');
 
 const SOURCE_EXTENSIONS = new Set(['.vue', '.ts', '.tsx', '.js', '.css']);
 const SPEC_PATTERN = /\.(spec|test)\.[cm]?[jt]sx?$/;

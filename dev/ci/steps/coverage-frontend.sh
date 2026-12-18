@@ -9,7 +9,7 @@ coverage_parent="$(cd "$coverage_parent" && pwd)"
 coverage_dir="$(mktemp -d "$coverage_parent/cortex-frontend-coverage.XXXXXX")"
 trap 'rm -rf "$coverage_dir"' EXIT
 
-cd apps/rook/dashboard
+cd apps/rook
 pnpm exec vitest run --coverage --coverage.provider=v8 \
   --coverage.thresholds.statements="${CORTEX_FRONTEND_STATEMENTS:-83}" \
   --coverage.thresholds.branches="${CORTEX_FRONTEND_BRANCHES:-72}" \

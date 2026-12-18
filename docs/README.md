@@ -85,7 +85,7 @@ docs/
 2. [rook/configuration.md](rook/configuration.md) — How to configure Rook
 3. [rook/api.md](rook/api.md) — Available endpoints
 4. [rook/providers.md](rook/providers.md) — Configuring AI models
-5. [Dashboard](../apps/rook/dashboard/README.md) — Visual management interface
+5. [Dashboard](../apps/rook/resources/js/README.md) — Visual management interface
 6. [rook/deployment.md](rook/deployment.md) — Production and containers
 
 ### For Huginn users

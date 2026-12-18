@@ -25,19 +25,19 @@ ARG TARGETARCH
 RUN echo "Target architecture: ${TARGETARCH}"
 COPY rook-${TARGETARCH} /usr/local/bin/rook
 
-# Create config directory with proper permissions and ensure binary is executable
-RUN mkdir -p /app/config \
+# Create config and data directories with proper permissions and ensure binary is executable
+RUN mkdir -p /app/config /app/data \
     && chown -R rook:rook /app \
     && chmod +x /usr/local/bin/rook
 
 USER rook
 
-EXPOSE 8080
+EXPOSE 3773
 
 ENV RUST_LOG=info
+ENV ROOK_CONFIG=/app/config/rook.toml
 
 ENTRYPOINT ["/usr/local/bin/rook"]
-CMD ["server", "--config", "/app/config/rook.toml"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD curl -fsS http://localhost:8080/health || exit 1
+  CMD curl -fsS -H 'Host: localhost' http://127.0.0.1:3773/health || exit 1

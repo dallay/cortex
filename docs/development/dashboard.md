@@ -40,7 +40,7 @@ Open [http://localhost:4747/dashboard/](http://localhost:4747/dashboard/). The V
 To use a different backend, set `API_TARGET` when starting Vite:
 
 ```bash
-cd apps/rook/dashboard
+cd apps/rook
 API_TARGET=http://127.0.0.1:8081 pnpm dev
 ```
 
@@ -78,7 +78,7 @@ The Docker-based Playwright suite and its manual-testing environment are documen
 
 ## Related documentation
 
-- [Rook dashboard package overview](../../apps/rook/dashboard/README.md)
+- [Rook dashboard package overview](../../apps/rook/resources/js/README.md)
 - [Rook backend development](rook.md)
 - [Rook API reference](../rook/api.md)
 - [Docker and E2E testing](../../dev/README.md)

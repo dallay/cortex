@@ -133,18 +133,28 @@ mod tests {
     #[test]
     fn matches_python_default_separators_and_ascii_escaping() {
         let value = json!({"b": [1, 2.0, true, null], "a": "café 🎉\n"});
-        // serde_json sorts keys while Python keeps insertion order; the spec
-        // treats JSON key order as a representational difference (§10.2).
-        assert_eq!(
-            python_json_dumps(&value),
-            concat!(
-                r#"{"a": "caf\u"#,
-                "00e9 ",
-                r#"\u"#,
-                "d83c",
-                r#"\u"#,
-                r#"df89\n", "b": [1, 2.0, true, null]}"#
-            )
+        // JSON key order is a representational difference (§10.2); serde_json
+        // may preserve insertion order when another workspace crate enables it.
+        let output = python_json_dumps(&value);
+        let sorted_keys = concat!(
+            r#"{"a": "caf\u"#,
+            "00e9 ",
+            r#"\u"#,
+            "d83c",
+            r#"\u"#,
+            r#"df89\n", "b": [1, 2.0, true, null]}"#
+        );
+        let insertion_order = concat!(
+            r#"{"b": [1, 2.0, true, null], "a": "caf\u"#,
+            "00e9 ",
+            r#"\u"#,
+            "d83c",
+            r#"\u"#,
+            r#"df89\n"}"#
+        );
+        assert!(
+            output == sorted_keys || output == insertion_order,
+            "unexpected JSON encoding: {output}"
         );
     }
 

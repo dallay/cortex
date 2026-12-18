@@ -20,6 +20,9 @@ members = [
   "crates/infrastructure/provider-sqlite",
   "crates/infrastructure/db-migration",
   "crates/infrastructure/models-catalog",
+  "crates/infrastructure/openai-compat-transport",
+  "crates/infrastructure/anthropic-compat-transport",
+  "crates/infrastructure/oauth-callback-page",
   "crates/infrastructure/combo-sqlite",
   "crates/infrastructure/alias-sqlite",
   "apps/rook",
@@ -89,6 +92,9 @@ futures = "0.3"
 
 # Web
 axum = "0.8"
+http = "1"
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
+laravel-rust = { version = "=0.1.1", default-features = false, features = ["inertia", "minijinja"] }
 
 # Serialization
 serde = { version = "1", features = ["derive"] }
@@ -135,8 +141,17 @@ clap = { version = "4", features = ["derive", "env"] }
 aes-gcm = "0.11.0"
 argon2 = "0.6.0"
 base64 = "0.23"
+ring = "0.17"
 
 tempfile = "=3.27.0"
+
+# Local OAuth test servers
+rcgen = "=0.14.10"
+
+# Shared Rook transport adapters
+openai-compat-transport = { path = "crates/infrastructure/openai-compat-transport" }
+anthropic-compat-transport = { path = "crates/infrastructure/anthropic-compat-transport" }
+oauth-callback-page = { path = "crates/infrastructure/oauth-callback-page" }
 
 # Dev tools (installed via cargo install or as dependencies)
 # cargo install cargo-hack cargo-udeps cargo-audit cargo-outdated cargo-llvm-cov cargo-spellcheck

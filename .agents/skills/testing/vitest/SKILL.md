@@ -10,15 +10,15 @@ metadata:
 
 Vitest runs on the same Vite pipeline as the application, so tests share plugins,
 aliases and transforms. This skill targets **Vitest 5.0.5**, the version pinned in
-`apps/rook/dashboard/package.json`. Check that manifest before assuming an older API.
+`apps/rook/package.json`. Check that manifest before assuming an older API.
 
 ## In this repository
 
-Dashboard tests are colocated `*.spec.ts` files under `apps/rook/dashboard/src`
+Dashboard tests are colocated `*.spec.ts` files under `apps/rook/resources/js`
 (44 files at the time of writing). They run in `jsdom`, never in a browser.
 
 ```text
-apps/rook/dashboard/
+apps/rook/
 ├── vitest.config.ts   # merged with vite.config.ts; jsdom, excludes e2e/**
 ├── vite.config.ts     # plugins and the `@` → ./src alias
 └── src/**/*.spec.ts   # colocated unit/component tests

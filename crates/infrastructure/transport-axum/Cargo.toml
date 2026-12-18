@@ -9,12 +9,15 @@ shared-kernel = { path = "../../domain/shared-kernel" }
 rook-core = { path = "../../domain/rook-core" }
 rook-usecases = { path = "../../application/rook-usecases" }
 models-catalog = { path = "../models-catalog" }
+openai-compat-transport = { workspace = true }
+anthropic-compat-transport = { workspace = true }
+oauth-callback-page = { workspace = true }
 
 # Web
 axum = { version = "0.8", features = ["macros"] }
 base64 = "0.23"
 parking_lot = { workspace = true }
-ring = "0.17"
+ring = { workspace = true }
 tower = "0.5"
 tower-http = { version = "0.7", features = ["cors", "limit", "trace"] }
 tokio = { version = "1", features = ["rt"] }
@@ -46,6 +49,7 @@ hex = "0.4"
 dashmap = "6"
 
 [dev-dependencies]
+http = { workspace = true }
 http-body-util = "=0.1.5"
 tower = { version = "0.5", features = ["util"] }
 encryption-inmemory = { path = "../encryption-inmemory" }

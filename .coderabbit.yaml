@@ -175,7 +175,7 @@ reviews:
           approval denial, session ownership, TTY restoration and CLI fallback.
         - Flag assertions that merely restate implementation details.
 
-    - path: 'apps/rook/dashboard/**'
+    - path: 'apps/rook/resources/**'
       instructions: |
         ROOK DASHBOARD — Vue + TypeScript + Vitest + Playwright.
         - Preserve API contracts, typed state and accessible interactions.
@@ -341,7 +341,7 @@ code_generation:
         instructions: >-
           Prefer separate Rust test targets, deterministic fakes and behavior
           assertions. For plugin code test failure, revocation and cancellation.
-      - path: 'apps/rook/dashboard/**'
+      - path: 'apps/rook/resources/**'
         instructions: >-
           Use Vitest for component/unit behavior and Playwright for critical
           user flows; include error, empty and denied-permission states.

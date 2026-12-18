@@ -17,6 +17,7 @@ pub fn router(accounts: Accounts) -> Router {
     Router::new()
         .route("/api/codex/accounts", get(list))
         .route("/api/codex/accounts/{id}", delete(disconnect))
+        .route("/api/codex/accounts/{id}/reauth", post(reauthenticate))
         .route("/api/codex/login", post(start))
         .route("/api/codex/login/{id}", delete(cancel))
         .with_state(accounts)
@@ -36,6 +37,17 @@ async fn list(State(accounts): State<Accounts>) -> Result<PrivateJson<CodexAccou
 
 async fn start(State(accounts): State<Accounts>) -> Result<PrivateJson<CodexLogin>, HttpError> {
     let login = enabled(accounts)?.start().await.map_err(http_error)?;
+    Ok(([(CACHE_CONTROL, "no-store")], Json(login)))
+}
+
+async fn reauthenticate(
+    State(accounts): State<Accounts>,
+    Path(id): Path<String>,
+) -> Result<PrivateJson<CodexLogin>, HttpError> {
+    let login = enabled(accounts)?
+        .reauthenticate(&id)
+        .await
+        .map_err(http_error)?;
     Ok(([(CACHE_CONTROL, "no-store")], Json(login)))
 }
 

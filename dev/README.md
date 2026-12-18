@@ -179,7 +179,7 @@ just test-e2e-build
 just test-e2e
 
 # Run specific test file
-cd apps/rook/dashboard
+cd apps/rook
 pnpm exec playwright test e2e/login.spec.ts
 
 # Run with UI (headed mode)
@@ -212,7 +212,7 @@ docker compose -f docker-compose.test.yml up -d
 sleep 10
 
 # 3. Run tests
-cd apps/rook/dashboard
+cd apps/rook
 pnpm exec playwright test
 
 # 4. Cleanup

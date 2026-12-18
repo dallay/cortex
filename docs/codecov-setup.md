@@ -14,7 +14,7 @@ The flags cover these paths and targets:
 
 - `backend`: `apps/rook/src/**`, `apps/rook/tests/**` and `crates/**`; project target of 85% and
   patch target of 85%.
-- `frontend`: `apps/rook/dashboard/**`; project target of 80% and patch target of 75%.
+- `frontend`: `apps/rook/resources/**`; project target of 80% and patch target of 75%.
 - The flags use carryforward to keep the last report when a job does not run because of the path
   filter.
 
@@ -32,7 +32,7 @@ with `cargo llvm-cov --workspace`, so each component narrows it by path.
 - `rook`: `apps/rook/src/**`, `apps/rook/tests/**`, `crates/domain/**`, `crates/application/**`,
   `crates/infrastructure/**` and `crates/test-support/**`.
 - `huginn`: `apps/huginn/src/**`, `apps/huginn/tests/**` and `crates/huginn/**`.
-- `dashboard`: `apps/rook/dashboard/**`.
+- `dashboard`: `apps/rook/resources/**`.
 
 The component paths are disjoint, so each file belongs to a single component. The `huginn`
 component covers code that no flag reports: the `backend` flag declares `crates/**`,
@@ -59,7 +59,7 @@ a column that identifies the flags with carryforward data.
 
 ## Bundle Analysis
 
-The dashboard uses `@codecov/vite-plugin` in `apps/rook/dashboard/vite.config.ts`. The plugin
+The dashboard uses `@codecov/vite-plugin` in `apps/rook/vite.config.ts`. The plugin
 appears after the other Vite plugins and publishes the bundle with the name `rook-dashboard`.
 
 The `build-dashboard` job enables the plugin when the detector marks frontend changes. It passes
@@ -82,7 +82,7 @@ Codecov Test Analytics accepts JUnit XML results. CI produces two main reports:
   integration tests with the `ci` profile of `.config/nextest.toml`. The report is written to
   `target/nextest/ci/junit.xml`. Nextest does not run doctests; CI keeps them with
   `cargo test --workspace --all-features --doc`.
-- **Dashboard:** Vitest writes `apps/rook/dashboard/junit.xml` with the `default` and `junit`
+- **Dashboard:** Vitest writes `apps/rook/junit.xml` with the `default` and `junit`
   reporters, to keep details in the console and generate the XML file.
 
 The workflow uploads both files with `codecov/codecov-action` v7 and `report_type: test_results`. It
@@ -114,7 +114,7 @@ pnpm --filter @dallay/rook-dashboard exec vitest run --reporter=default --report
 curl -s --data-binary "@codecov.yml" -H "Content-Type: application/yaml" https://api.codecov.io/validate
 ```
 
-The last command creates `apps/rook/dashboard/junit.xml`. The bundle configuration is verified
+The last command creates `apps/rook/junit.xml`. The bundle configuration is verified
 in CI, where the plugin is enabled only for frontend changes. The `curl` command validates
 `codecov.yml` against the official Codecov validator and replies `Valid!` when the schema is
 correct.

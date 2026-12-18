@@ -5,7 +5,10 @@
 
 use std::sync::Arc;
 
-use rook_core::{PasswordHashError, PasswordHasher, UserRepositoryError, UserRepositoryPort};
+use rook_core::{
+    PasswordHash, PasswordHashError, PasswordHasher, UserId, UserRepositoryError,
+    UserRepositoryPort,
+};
 
 #[derive(Clone)]
 pub struct SetAdminPassword {
@@ -24,34 +27,49 @@ impl SetAdminPassword {
     /// - Hash the password via `hasher.hash_password()` → `HashingError` on failure
     /// - Update admin's password_hash → `UpdateFailed` on failure
     pub async fn execute(&self, input: SetAdminPasswordInput) -> Result<(), SetAdminPasswordError> {
-        let SetAdminPasswordInput { new_password } = input;
+        let (user_id, hash) = self.prepare_password(input).await?;
 
-        // Validate password strength
+        // Update password hash
+        self.user_repo
+            .update_password_hash(&user_id, &hash)
+            .await
+            .map_err(SetAdminPasswordError::UpdateFailed)?;
+
+        Ok(())
+    }
+
+    /// Atomically set the first admin password without replacing a concurrent setup.
+    pub async fn execute_if_unset(
+        &self,
+        input: SetAdminPasswordInput,
+    ) -> Result<bool, SetAdminPasswordError> {
+        let (user_id, hash) = self.prepare_password(input).await?;
+        self.user_repo
+            .set_password_hash_if_unset(&user_id, &hash)
+            .await
+            .map_err(SetAdminPasswordError::UpdateFailed)
+    }
+
+    async fn prepare_password(
+        &self,
+        input: SetAdminPasswordInput,
+    ) -> Result<(UserId, PasswordHash), SetAdminPasswordError> {
+        let SetAdminPasswordInput { new_password } = input;
         if !is_strong_password(&new_password) {
             return Err(SetAdminPasswordError::WeakPassword);
         }
 
-        // Find admin
         let user = self
             .user_repo
             .find_by_username("admin")
             .await
             .map_err(SetAdminPasswordError::UserRepositoryError)?
             .ok_or(SetAdminPasswordError::AdminNotFound)?;
-
-        // Hash password
         let hash = self
             .hasher
             .hash_password(&new_password)
             .map_err(SetAdminPasswordError::HashingError)?;
-
-        // Update password hash
-        self.user_repo
-            .update_password_hash(&user.id, &hash)
-            .await
-            .map_err(SetAdminPasswordError::UpdateFailed)?;
-
-        Ok(())
+        Ok((user.id, hash))
     }
 }
 

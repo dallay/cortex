@@ -67,7 +67,7 @@ flag_management:
 
     - name: frontend
       paths:
-        - "apps/rook/dashboard/**"
+        - "apps/rook/resources/**"
       carryforward: true
 
 # Component Management - Coverage breakdown by product
@@ -112,7 +112,7 @@ component_management:
     - component_id: dashboard
       name: dashboard
       paths:
-        - "apps/rook/dashboard/**"
+        - "apps/rook/resources/**"
 
 # Comment configuration
 comment:
@@ -129,8 +129,8 @@ comment:
 
 # Ignore patterns
 ignore:
-  - "apps/rook/dashboard/node_modules"
-  - "apps/rook/dashboard/dist"
+  - "apps/rook/node_modules"
+  - "apps/rook/public/build"
   - "target/**"
   - "**/*.test.ts"
   - "**/*.spec.ts"

@@ -27,11 +27,14 @@ fn init_creates_private_config_and_valid_encryption_secrets_idempotently() {
 
     let first = run_init(&InitOptions {
         dir: dir.clone(),
-        with_codex: true,
+        with_codex: false,
     })
     .unwrap();
 
     assert!(first.config_created);
+    assert!(!fs::read_to_string(&first.config_path)
+        .unwrap()
+        .contains("enabled = false"));
     assert_eq!(
         first.added_env_keys,
         vec!["ENCRYPTION_PASSPHRASE", "ENCRYPTION_SALT"]
@@ -85,22 +88,6 @@ fn init_creates_private_config_and_valid_encryption_secrets_idempotently() {
     assert!(!second.config_created);
     assert!(second.added_env_keys.is_empty());
     assert_eq!(fs::read_to_string(&second.env_path).unwrap(), env_before);
-}
-
-#[test]
-fn init_with_no_codex_writes_explicit_disable_block() {
-    let parent = tempfile::tempdir().unwrap();
-    let dir = parent.path().join("rook-no-codex");
-
-    let outcome = run_init(&InitOptions {
-        dir,
-        with_codex: false,
-    })
-    .unwrap();
-
-    let config_content = fs::read_to_string(&outcome.config_path).unwrap();
-    assert!(config_content.contains("[server.codex_accounts]"));
-    assert!(config_content.contains("enabled = false"));
 }
 
 #[test]
@@ -198,7 +185,7 @@ fn init_rejects_symlinks_and_insecure_permissions() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn local_provider_crud_auto_enables_codex_and_respects_disable_override() {
+async fn local_provider_crud_keeps_codex_enabled_when_legacy_disable_override_is_set() {
     let parent = tempfile::tempdir().unwrap();
     let dir = parent.path().join("auto-codex");
     let outcome = run_init(&InitOptions {
@@ -226,16 +213,29 @@ async fn local_provider_crud_auto_enables_codex_and_respects_disable_override() 
     assert!(dir.join("codex-state").is_dir());
     container.shutdown().await.unwrap();
 
-    // Explicit [server.codex_accounts] enabled = false disables Codex.
-    let mut disabled_config = config.clone();
-    disabled_config.server.codex_accounts = Some(rook::config::CodexAccountsConfig {
+    // Older configs may contain enabled = false; local Codex OAuth remains available.
+    let mut legacy_disabled_config = config.clone();
+    let legacy_database_dir = parent.path().join("legacy-disabled");
+    fs::create_dir(&legacy_database_dir).unwrap();
+    legacy_disabled_config.database.db_path = legacy_database_dir
+        .join("rook.db")
+        .to_string_lossy()
+        .into_owned();
+    legacy_disabled_config.server.codex_accounts = Some(rook::config::CodexAccountsConfig {
         enabled: false,
-        client_id: String::new(),
+        client_id: rook::config::default_codex_client_id(),
         state_dir: None,
     });
-    let disabled_container = rook::RookContainer::build(&disabled_config).await.unwrap();
-    assert!(disabled_container.usecases.codex_accounts.is_none());
-    disabled_container.shutdown().await.unwrap();
+    let legacy_disabled_container = rook::RookContainer::build(&legacy_disabled_config)
+        .await
+        .unwrap();
+    let codex = legacy_disabled_container
+        .usecases
+        .codex_accounts
+        .as_ref()
+        .expect("legacy enabled = false must not hide Codex OAuth");
+    assert!(codex.list().await.unwrap().enabled);
+    legacy_disabled_container.shutdown().await.unwrap();
 
     // Non-loopback host auto-disables Codex without failing startup.
     let mut remote_config = config.clone();

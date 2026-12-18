@@ -280,7 +280,7 @@ describe('affected crate resolver', () => {
 
   it('recognizes only explicit documentation locations as docs-only', () => {
     for (const file of
-        ['crates/leaf/README.md', 'apps/rook/dashboard/README.md',
+        ['crates/leaf/README.md', 'apps/rook/resources/js/README.md',
           'dev/bazel/README.md', 'docs/muninn/specs/tck-baseline.csv']) {
       assert.equal(resolve([file]).mode, 'workspace', file);
     }
@@ -299,7 +299,7 @@ describe('affected crate resolver', () => {
       () => {
         for (const file of [
           'crates/leaf/README.md',
-          'apps/rook/dashboard/README.md',
+          'apps/rook/resources/js/README.md',
           'dev/bazel/README.md',
           '.github/workflows/notes.md',
         ]) {

@@ -619,6 +619,7 @@ pub trait StreamOutputValidation: Send {
 pub struct RouteRequest {
     router: Arc<dyn RouterPort>,
     cache: Arc<dyn CachePort>,
+    cache_ttl: Duration,
     audit: Arc<dyn AuditPort>,
     usage_recorder: Option<Arc<dyn UsageRecorderPort>>,
     provider_repository: Option<Arc<dyn ProviderRepositoryPort>>,
@@ -663,6 +664,7 @@ impl RouteRequest {
         Self {
             router,
             cache,
+            cache_ttl: DEFAULT_CACHE_TTL,
             audit,
             usage_recorder,
             provider_repository,
@@ -678,6 +680,12 @@ impl RouteRequest {
             output_validation: None,
             spending_guard: None,
         }
+    }
+
+    /// Set the lifetime used for eligible cached responses.
+    pub fn with_cache_ttl(mut self, ttl: Duration) -> Self {
+        self.cache_ttl = ttl;
+        self
     }
 
     /// Wire the durable ledger used to enforce strict per-key spending budgets.
@@ -862,7 +870,8 @@ impl RouteRequest {
         self.check_model_restriction(&req)?;
 
         // 1. Cache hit?
-        if let Some(cached) = self.try_get_cached(&req, &cache_key).await? {
+        if let Some(mut cached) = self.try_get_cached(&req, &cache_key).await? {
+            cached.id = req.id.clone();
             if let Some(validation) = &self.output_validation {
                 validation.response(&cached)?;
             }
@@ -2093,12 +2102,11 @@ impl RouteRequest {
         Err(CortexError::all_providers_exhausted())
     }
 
-    /// Resolve `req.model` through the alias table (global scope only).
+    /// Resolve `req.model` through the globally unique alias table.
     ///
-    /// Provider-scoped aliases are storage-ready (`find_by_alias` supports a
-    /// provider filter) but are deliberately NOT consulted here: the provider
-    /// hasn't been selected yet at this point, so request-time resolution is
-    /// global-only. Unknown models pass through unchanged.
+    /// The request is resolved before provider selection. `provider_id` is
+    /// retained as alias metadata, but it does not limit request-time lookup.
+    /// Unknown models pass through unchanged.
     async fn resolve_model_alias(&self, req: &mut CompletionRequest) {
         if !self.alias_config.enabled {
             return;
@@ -2188,11 +2196,7 @@ impl RouteRequest {
         if ctx.req.metadata.cacheable
             && !rook_core::RequiredCapabilities::from_request(&ctx.req).tools
         {
-            if let Err(e) = self
-                .cache
-                .set(&ctx.cache_key, &resp, DEFAULT_CACHE_TTL)
-                .await
-            {
+            if let Err(e) = self.cache.set(&ctx.cache_key, &resp, self.cache_ttl).await {
                 tracing::warn!(error = %e, "failed to cache response");
             }
         }
@@ -3638,6 +3642,15 @@ impl RouteRequest {
                 tracing::warn!(error = %e, "failed to record combo usage entry");
             }
         }
+
+        if let Some(telemetry) = &self.telemetry {
+            telemetry.record_observation(
+                step.provider_id.clone(),
+                latency_ms,
+                None,
+                ObservationStatus::Success,
+            );
+        }
     }
 
     /// Record combo failure — fire-and-forget audit + usage.
@@ -3694,6 +3707,19 @@ impl RouteRequest {
             if let Err(e) = recorder.record(entry).await {
                 tracing::warn!(error = %e, "failed to record combo failure usage");
             }
+        }
+
+        if let Some(telemetry) = &self.telemetry {
+            telemetry.record_observation(
+                step.provider_id.clone(),
+                latency_ms,
+                None,
+                if status == RequestStatus::RateLimited {
+                    ObservationStatus::RateLimited
+                } else {
+                    ObservationStatus::Failure
+                },
+            );
         }
     }
 

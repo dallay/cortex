@@ -9,14 +9,14 @@ metadata:
 
 # Vue 3 — Rook dashboard
 
-Conventions for `apps/rook/dashboard`. They extend
+Conventions for `apps/rook`. They extend
 `.agents/contexts/dashboard.md`; global and dashboard instructions still apply.
 
 ## Stack (verify before assuming)
 
 | Piece          | Value                                                | Source                             |
 |----------------|------------------------------------------------------|------------------------------------|
-| Framework      | Vue `^3.6.0-rc`                                      | `apps/rook/dashboard/package.json` |
+| Framework      | Vue `^3.6.0-rc`                                      | `apps/rook/package.json` |
 | Router / state | `vue-router` 5, Pinia 4 (setup stores)               | same                               |
 | UI             | shadcn-vue components in `src/components/ui`         | `components.json`                  |
 | Styling        | Tailwind CSS 4 + tokens in `src/style.css`           | same                               |

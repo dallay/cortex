@@ -2,6 +2,7 @@
 //
 // This is the ONLY place where all crates are assembled.
 
+use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::Path;
 use std::sync::Arc;
@@ -22,7 +23,7 @@ use provider_sqlite::SqliteProviderRepository;
 #[allow(unused_imports)]
 use providers_ollama::OllamaProvider;
 use rook_core::{
-    ApiKeyRepositoryPort, AuditPort, CachePort, Combo, ComboAliasRepositoryPort,
+    ApiKeyRepositoryPort, ApiKeyTier, AuditPort, CachePort, Combo, ComboAliasRepositoryPort,
     ComboRepositoryPort, ComboStep, ComboStrategy, ConnectionId, DecryptedCredentials,
     ModelAliasRepositoryPort, ModelCatalogPort, PasswordHasher, ProviderDescriptor, ProviderId,
     ProviderPort, ProviderRegistryPort, ProviderRepositoryPort, QuotaObservation,
@@ -56,11 +57,22 @@ pub fn run_startup_migrations(db_path: &str) -> anyhow::Result<usize> {
 
 pub struct RookContainer {
     pub usecases: Arc<RookUsecases>,
+    pub session_validator: Arc<ValidateSession>,
+    pub laravel_csrf_guard: Arc<crate::csrf::CsrfGuard>,
+    pub laravel_api_key_rate_limiter: Arc<crate::api_key_rate_limiter::ApiKeyRateLimiter>,
+    pub(crate) laravel_rate_limit_rules_store: Option<crate::app::rate_limits::RateLimitRuleStore>,
+    #[cfg(test)]
     pub authz_config: transport_axum::authz::AuthzConfig,
+    #[cfg(test)]
     pub login_rate_limiter: Arc<transport_axum::LoginRateLimiter>,
+    pub laravel_login_rate_limiter: Arc<crate::login_rate_limiter::LoginRateLimiter>,
+    #[cfg(test)]
     pub ip_rate_limiter: Arc<transport_axum::IpRateLimiter>,
+    #[cfg(test)]
     pub api_key_rate_limiter: Arc<transport_axum::ApiKeyRateLimiter>,
+    #[cfg(test)]
     pub csrf_guard: Arc<transport_axum::CsrfGuard>,
+    #[cfg(test)]
     pub rate_limit_store: Option<transport_axum::handlers::rate_limits::RateLimitRuleStore>,
     /// Concrete usage repository — used for retention sweep task.
     pub usage_repository: Arc<SqliteUsageRepository>,
@@ -189,6 +201,7 @@ fn build_manage_connections_with_key_manager(
     )
 }
 
+#[cfg(test)]
 fn build_rate_limit_store(
     config: &RookConfig,
 ) -> Option<transport_axum::handlers::rate_limits::RateLimitRuleStore> {
@@ -339,10 +352,7 @@ fn build_codex_accounts(
     provider_key_manager: Option<&Arc<AesGcmKeyManager>>,
 ) -> anyhow::Result<Option<CodexAccountsRuntime>> {
     let explicit = config.server.codex_accounts.as_ref();
-    if let Some(accounts) = explicit {
-        if !accounts.enabled {
-            return Ok(None);
-        }
+    if explicit.is_some() {
         anyhow::ensure!(
             config.server.host == "127.0.0.1",
             "Codex account linking requires server.host = 127.0.0.1"
@@ -401,6 +411,19 @@ impl RookContainer {
 
     pub async fn build(config: &RookConfig) -> anyhow::Result<Self> {
         let provider_key_manager = build_provider_key_manager(config)?;
+        Self::build_with_provider_key_manager(config, provider_key_manager).await
+    }
+
+    /// Compose Rook with an already resolved key manager. Production uses [Self::build]
+    /// to enforce the existing environment-based provider encryption configuration.
+    pub async fn build_with_provider_key_manager(
+        config: &RookConfig,
+        provider_key_manager: Option<Arc<AesGcmKeyManager>>,
+    ) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            config.provider_crud.enabled == provider_key_manager.is_some(),
+            "provider encryption key manager must be present exactly when provider CRUD is enabled"
+        );
         let codex_runtime = build_codex_accounts(config, provider_key_manager.as_ref())?;
         let (codex_accounts, codex_extra_providers, codex_on_change) = match codex_runtime {
             Some(rt) => (
@@ -457,7 +480,7 @@ impl RookContainer {
         // Resolve persistent signing material once. CSRF uses a domain-separated
         // key derived from this secret, including when API-key auth is disabled.
         let hash_secret = resolve_api_key_secret(&config.database.db_path)?;
-        let csrf_signing_key = transport_axum::derive_csrf_signing_key(hash_secret.as_bytes());
+        let csrf_signing_key = crate::csrf::derive_csrf_signing_key(hash_secret.as_bytes());
 
         // 6. Auth use cases
         let bootstrap_status = BootstrapStatus::new(user_repo.clone());
@@ -624,6 +647,7 @@ impl RookContainer {
                     config.model_aliases.clone().into(),
                     telemetry_tracker,
                 )
+                .with_cache_ttl(config.cache.ttl())
                 .with_combo_alias_repository(combo_alias_repo.clone())
                 .with_default_combo(default_combo)
                 .with_quota_observation_reader(quota_observation_recorder.clone())
@@ -633,7 +657,7 @@ impl RookContainer {
                 authenticate_client_api.clone(),
                 manage_connections,
                 manage_api_keys,
-                None,
+                usage_recorder.clone(),
                 bootstrap_status.clone(),
                 ensure_admin_user,
                 set_admin_password,
@@ -684,32 +708,54 @@ impl RookContainer {
             *guard = setup_token_value;
         }
 
+        #[cfg(test)]
         let authz_config = transport_axum::authz::AuthzConfig::from_env_with_client_auth(
             authenticate_client_api,
             config.auth.api_keys.allow_env_fallback,
         )
-        .with_session_validator(validate_session)
+        .with_session_validator(validate_session.clone())
         .with_bootstrap_status(bootstrap_status.clone());
 
         // Build rate limiter config from TOML
-        let rate_limiter_config = Arc::new(build_rate_limiter_config(&config.rate_limiting));
+        #[cfg(test)]
+        let rate_limiter_config = Arc::new(build_legacy_rate_limiter_config(&config.rate_limiting));
 
         // Build rate limit rule store if rate limiting is enabled
+        #[cfg(test)]
         let rate_limit_store = build_rate_limit_store(config);
+        let laravel_rate_limit_rules_store = config
+            .rate_limiting
+            .enabled
+            .then(crate::app::rate_limits::RateLimitRuleStore::default);
 
         Ok(Self {
             usecases,
+            session_validator: validate_session,
+            laravel_csrf_guard: Arc::new(crate::csrf::CsrfGuard::with_signing_key(
+                csrf_signing_key,
+            )),
+            #[cfg(test)]
             authz_config,
+            #[cfg(test)]
             login_rate_limiter: Arc::new(transport_axum::LoginRateLimiter::new()),
+            laravel_login_rate_limiter: Arc::new(crate::login_rate_limiter::LoginRateLimiter::new()),
+            laravel_api_key_rate_limiter: Arc::new(
+                crate::api_key_rate_limiter::ApiKeyRateLimiter::new(&config.rate_limiting),
+            ),
+            laravel_rate_limit_rules_store,
+            #[cfg(test)]
             ip_rate_limiter: Arc::new(transport_axum::IpRateLimiter::with_capacity(
                 config.rate_limiting.ip_limits.requests_per_minute,
             )),
+            #[cfg(test)]
             api_key_rate_limiter: Arc::new(transport_axum::ApiKeyRateLimiter::with_config(
                 rate_limiter_config,
             )),
+            #[cfg(test)]
             csrf_guard: Arc::new(transport_axum::CsrfGuard::with_signing_key(
                 csrf_signing_key,
             )),
+            #[cfg(test)]
             rate_limit_store,
             usage_repository: sqlite_usage,
             quota_observation_recorder,
@@ -727,27 +773,58 @@ fn required_env(name: &str, context: &str) -> anyhow::Result<String> {
     Ok(value)
 }
 
-/// Build transport-axum RateLimiterConfig from apps/rook config
-pub fn build_rate_limiter_config(
-    cfg: &crate::config::RateLimiterConfig,
-) -> transport_axum::middleware::api_key_rate_limiter::RateLimiterConfig {
-    use std::collections::HashMap;
-    use transport_axum::middleware::api_key_rate_limiter::{RateLimiterConfig, TierConfig};
+#[derive(Debug, Clone)]
+pub struct ApiKeyRateLimiterConfig {
+    pub enabled: bool,
+    pub default_tier: ApiKeyTier,
+    pub tiers: HashMap<ApiKeyTier, crate::config::TierConfig>,
+}
 
+/// Copy the application rate-limit settings into the composition contract.
+pub fn build_application_rate_limiter_config(
+    cfg: &crate::config::RateLimiterConfig,
+) -> ApiKeyRateLimiterConfig {
     let mut tiers = HashMap::new();
     for (tier, tier_cfg) in &cfg.tiers {
         tiers.insert(
             *tier,
-            TierConfig {
+            crate::config::TierConfig {
                 requests_per_minute: tier_cfg.requests_per_minute,
                 requests_per_day: tier_cfg.requests_per_day,
             },
         );
     }
 
-    RateLimiterConfig {
+    ApiKeyRateLimiterConfig {
         enabled: cfg.enabled,
         default_tier: cfg.default_tier,
+        tiers,
+    }
+}
+
+#[cfg(test)]
+fn build_legacy_rate_limiter_config(
+    cfg: &crate::config::RateLimiterConfig,
+) -> transport_axum::middleware::api_key_rate_limiter::RateLimiterConfig {
+    use transport_axum::middleware::api_key_rate_limiter::{RateLimiterConfig, TierConfig};
+
+    let application_config = build_application_rate_limiter_config(cfg);
+    let tiers = application_config
+        .tiers
+        .into_iter()
+        .map(|(tier, tier_config)| {
+            (
+                tier,
+                TierConfig {
+                    requests_per_minute: tier_config.requests_per_minute,
+                    requests_per_day: tier_config.requests_per_day,
+                },
+            )
+        })
+        .collect();
+    RateLimiterConfig {
+        enabled: application_config.enabled,
+        default_tier: application_config.default_tier,
         tiers,
     }
 }

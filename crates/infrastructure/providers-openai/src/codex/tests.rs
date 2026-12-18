@@ -225,6 +225,319 @@ async fn disconnect_removes_only_the_selected_profile_and_persists_after_restart
 }
 
 #[tokio::test]
+async fn reauthentication_replaces_credentials_in_the_existing_profile() {
+    use wiremock::{
+        matchers::{method, path},
+        Mock, MockServer, ResponseTemplate,
+    };
+
+    const ACCOUNT_ID: &str = "11111111-1111-4111-8111-111111111111";
+    const ACCOUNT_IDENTITY: &str = "acct-existing";
+    let root = root();
+    let profiles = root.path().join("rook-codex-oauth-v1");
+    create_private_directory(&profiles).unwrap();
+    let linked_at = 1_700_000_000;
+    let old_tokens = serde_json::json!({
+        "access_token": "old-access-token",
+        "refresh_token": "old-refresh-token",
+        "token_type": "Bearer",
+        "expires_in": 3600,
+    })
+    .to_string();
+    save_account(
+        &profiles,
+        ACCOUNT_ID,
+        &old_tokens,
+        &CodexAccountMetadata {
+            email: Some("owner@example.com".into()),
+            account_id: Some(ACCOUNT_IDENTITY.into()),
+            linked_at: Some(linked_at),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let new_access_token = fake_jwt(serde_json::json!({
+        "exp": chrono::Utc::now().timestamp() + 3600,
+        "https://api.openai.com/auth": {
+            "chatgpt_account_id": ACCOUNT_IDENTITY,
+            "chatgpt_plan_type": "plus",
+        },
+        "https://api.openai.com/profile": {"email": "owner@example.com"},
+    }));
+    let new_id_token = fake_jwt(serde_json::json!({
+        "https://api.openai.com/auth": {
+            "chatgpt_account_id": ACCOUNT_IDENTITY,
+            "chatgpt_plan_type": "plus",
+        },
+        "email": "owner@example.com",
+    }));
+    let idp = MockServer::start().await;
+    let _exchange = Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "access_token": new_access_token,
+            "refresh_token": "new-refresh-token",
+            "id_token": new_id_token,
+            "token_type": "Bearer",
+            "expires_in": 3600,
+        })))
+        .expect(1)
+        .mount_as_scoped(&idp)
+        .await;
+    let store = CodexProfileStore::open_with_client(
+        oauth::Client::new(CLIENT)
+            .unwrap()
+            .with_test_token_endpoint(&format!("{}/oauth/token", idp.uri())),
+        ephemeral(),
+        root.path(),
+        Arc::new(RoundTripTestKey),
+    )
+    .unwrap();
+    let changes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let changes_callback = Arc::clone(&changes);
+    store.set_on_change(Arc::new(move || {
+        changes_callback.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }));
+
+    let login = store.reauthenticate(ACCOUNT_ID).await.unwrap();
+    assert_eq!(store.list().await.unwrap().accounts.len(), 1);
+    assert!(matches!(
+        store.disconnect(ACCOUNT_ID).await,
+        Err(Error::Busy)
+    ));
+    let state = start_params(&login)["state"].clone();
+    store
+        .callback(&state, CodexCallback::Code("synthetic-code".into()))
+        .await
+        .unwrap();
+    wait_status(&store, Status::Linked).await;
+
+    let accounts = store.list().await.unwrap().accounts;
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0].id, ACCOUNT_ID);
+    assert_eq!(
+        accounts[0].metadata.account_id.as_deref(),
+        Some(ACCOUNT_IDENTITY)
+    );
+    assert_eq!(accounts[0].metadata.linked_at, Some(linked_at));
+    assert_eq!(accounts[0].metadata.plan_type.as_deref(), Some("plus"));
+    assert_eq!(changes.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(
+        store
+            .valid_credentials(ACCOUNT_ID)
+            .await
+            .unwrap()
+            .access_token,
+        new_access_token
+    );
+    let saved_tokens = fs::read_to_string(profiles.join(ACCOUNT_ID).join(CREDENTIALS)).unwrap();
+    assert!(saved_tokens.contains("new-refresh-token"));
+    assert!(!saved_tokens.contains("old-refresh-token"));
+
+    store.shutdown().await;
+}
+
+#[test]
+fn reauthentication_requires_matching_verified_chatgpt_account_ids() {
+    let existing = CodexAccountMetadata {
+        account_id: Some("acct-existing".into()),
+        ..Default::default()
+    };
+    let matching = CodexAccountMetadata {
+        account_id: Some("acct-existing".into()),
+        ..Default::default()
+    };
+    let different = CodexAccountMetadata {
+        account_id: Some("acct-different".into()),
+        ..Default::default()
+    };
+    let missing = CodexAccountMetadata::default();
+
+    assert!(same_chatgpt_identity(&existing, &matching));
+    assert!(!same_chatgpt_identity(&existing, &different));
+    assert!(!same_chatgpt_identity(&existing, &missing));
+    assert!(!same_chatgpt_identity(&missing, &matching));
+    assert!(!same_chatgpt_identity(&missing, &missing));
+}
+
+#[tokio::test]
+async fn failed_reauthentication_does_not_replace_the_existing_profile() {
+    use wiremock::{
+        matchers::{method, path},
+        Mock, MockServer, ResponseTemplate,
+    };
+
+    const ACCOUNT_ID: &str = "11111111-1111-4111-8111-111111111111";
+    let root = root();
+    let profiles = root.path().join("rook-codex-oauth-v1");
+    create_private_directory(&profiles).unwrap();
+    let old_tokens = serde_json::json!({
+        "access_token": "old-access-token",
+        "refresh_token": "old-refresh-token",
+        "token_type": "Bearer",
+        "expires_in": 3600,
+    })
+    .to_string();
+    save_account(
+        &profiles,
+        ACCOUNT_ID,
+        &old_tokens,
+        &CodexAccountMetadata {
+            account_id: Some("acct-existing".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let idp = MockServer::start().await;
+    let _exchange = Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .respond_with(ResponseTemplate::new(400))
+        .expect(1)
+        .mount_as_scoped(&idp)
+        .await;
+    let store = CodexProfileStore::open_with_client(
+        oauth::Client::new(CLIENT)
+            .unwrap()
+            .with_test_token_endpoint(&format!("{}/oauth/token", idp.uri())),
+        ephemeral(),
+        root.path(),
+        Arc::new(RoundTripTestKey),
+    )
+    .unwrap();
+
+    let login = store.reauthenticate(ACCOUNT_ID).await.unwrap();
+    let state = start_params(&login)["state"].clone();
+    store
+        .callback(&state, CodexCallback::Code("synthetic-code".into()))
+        .await
+        .unwrap();
+    wait_status(&store, Status::Failed).await;
+
+    assert_eq!(store.list().await.unwrap().accounts.len(), 1);
+    assert_eq!(
+        fs::read_to_string(profiles.join(ACCOUNT_ID).join(CREDENTIALS)).unwrap(),
+        old_tokens
+    );
+    store.shutdown().await;
+}
+
+#[tokio::test]
+async fn reauthentication_rejects_an_unverified_chatgpt_identity() {
+    use wiremock::{
+        matchers::{method, path},
+        Mock, MockServer, ResponseTemplate,
+    };
+
+    const ACCOUNT_ID: &str = "11111111-1111-4111-8111-111111111111";
+    let root = root();
+    let profiles = root.path().join("rook-codex-oauth-v1");
+    create_private_directory(&profiles).unwrap();
+    let old_tokens = serde_json::json!({
+        "access_token": "old-access-token",
+        "refresh_token": "old-refresh-token",
+        "token_type": "Bearer",
+        "expires_in": 3600,
+    })
+    .to_string();
+    save_account(
+        &profiles,
+        ACCOUNT_ID,
+        &old_tokens,
+        &CodexAccountMetadata {
+            account_id: Some("acct-existing".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let fake_access_jwt = fake_jwt(serde_json::json!({
+        "exp": chrono::Utc::now().timestamp() + 3600,
+    }));
+    let unverified_id_token = fake_jwt(serde_json::json!({}));
+    let idp = MockServer::start().await;
+    let _exchange = Mock::given(method("POST"))
+        .and(path("/oauth/token"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "access_token": fake_access_jwt,
+            "refresh_token": "test-refresh",
+            "id_token": unverified_id_token,
+            "token_type": "Bearer",
+            "expires_in": 3600,
+        })))
+        .expect(1)
+        .mount_as_scoped(&idp)
+        .await;
+    let store = CodexProfileStore::open_with_client(
+        oauth::Client::new(CLIENT)
+            .unwrap()
+            .with_test_token_endpoint(&format!("{}/oauth/token", idp.uri())),
+        ephemeral(),
+        root.path(),
+        Arc::new(RoundTripTestKey),
+    )
+    .unwrap();
+
+    let login = store.reauthenticate(ACCOUNT_ID).await.unwrap();
+    let state = start_params(&login)["state"].clone();
+    store
+        .callback(&state, CodexCallback::Code("synthetic-code".into()))
+        .await
+        .unwrap();
+    wait_status(&store, Status::Failed).await;
+
+    assert_eq!(store.list().await.unwrap().accounts.len(), 1);
+    assert_eq!(
+        fs::read_to_string(profiles.join(ACCOUNT_ID).join(CREDENTIALS)).unwrap(),
+        old_tokens
+    );
+    store.shutdown().await;
+}
+
+#[tokio::test]
+async fn cancelled_reauthentication_preserves_the_existing_profile() {
+    const ACCOUNT_ID: &str = "11111111-1111-4111-8111-111111111111";
+    let root = root();
+    let profiles = root.path().join("rook-codex-oauth-v1");
+    create_private_directory(&profiles).unwrap();
+    let old_tokens = serde_json::json!({
+        "access_token": "old-access-token",
+        "refresh_token": "old-refresh-token",
+        "token_type": "Bearer",
+        "expires_in": 3600,
+    })
+    .to_string();
+    save_account(
+        &profiles,
+        ACCOUNT_ID,
+        &old_tokens,
+        &CodexAccountMetadata::default(),
+    )
+    .unwrap();
+    let store = CodexProfileStore::open_with_client(
+        oauth::Client::new(CLIENT).unwrap(),
+        ephemeral(),
+        root.path(),
+        Arc::new(RoundTripTestKey),
+    )
+    .unwrap();
+
+    let login = store.reauthenticate(ACCOUNT_ID).await.unwrap();
+    let state = start_params(&login)["state"].clone();
+    store.callback(&state, CodexCallback::Denied).await.unwrap();
+
+    assert!(matches!(
+        store.list().await.unwrap().attempt.unwrap().status,
+        Status::Cancelled
+    ));
+    assert_eq!(
+        fs::read_to_string(profiles.join(ACCOUNT_ID).join(CREDENTIALS)).unwrap(),
+        old_tokens
+    );
+    store.disconnect(ACCOUNT_ID).await.unwrap();
+    store.shutdown().await;
+}
+
+#[tokio::test]
 async fn cancelled_disconnect_request_still_updates_memory_after_removal() {
     const ACCOUNT_ID: &str = "11111111-1111-4111-8111-111111111111";
 

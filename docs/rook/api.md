@@ -6,10 +6,10 @@ Rook serves its OpenAI-compatible API on the configured host and port (default: 
 
 | Method                         | Path                                                                                                              | Authentication                                           | Availability                                                |
 |--------------------------------|-------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------|-------------------------------------------------------------|
-| `POST`                         | `/v1/chat/completions`                                                                                            | API key if configured; otherwise public                  | Always                                                      |
-| `POST`                         | `/v1/responses`                                                                                                   | API key if configured; otherwise public                  | Stateless text/function subset                              |
-| `GET`                          | `/v1/models`                                                                                                      | API key if configured; otherwise public                  | Always                                                      |
-| `POST`                         | `/v1/messages`                                                                                                    | API key if configured; otherwise public                  | Always                                                      |
+| `POST`                         | `/v1/chat/completions`                                                                                            | Client API key required; missing key returns `401 MISSING_API_KEY` | Always                                              |
+| `POST`                         | `/v1/responses`                                                                                                   | Client API key required; missing key returns `401 MISSING_API_KEY` | Stateless text/function subset                   |
+| `GET`                          | `/v1/models`                                                                                                      | Client API key required; missing key returns `401 MISSING_API_KEY` | Always                                              |
+| `POST`                         | `/v1/messages`                                                                                                    | Client API key required; missing key returns `401 MISSING_API_KEY` | Anthropic Messages JSON/SSE                       |
 | `GET`                          | `/health`                                                                                                         | Public                                                   | Always                                                      |
 | `GET`                          | `/login`                                                                                                          | Public                                                   | Always                                                      |
 | `POST`                         | `/login`                                                                                                          | Public + CSRF                                            | Always                                                      |
@@ -21,6 +21,7 @@ Rook serves its OpenAI-compatible API on the configured host and port (default: 
 | `GET`, `PUT`, `DELETE`         | `/api/providers/{id}`                                                                                             | Admin session                                            | Connection management enabled                               |
 | `POST`                         | `/api/providers/{id}/test`, `/api/providers/test-credentials`                                                     | Admin session + CSRF                                     | Connection management enabled                               |
 | `PUT`                          | `/api/providers/kind/{provider_kind}/active`                                                                      | Admin session + CSRF                                     | Connection management enabled                               |
+| `GET`                          | `/api/providers/quota`                                                                                             | Admin session                                            | Usage recorder and provider management required             |
 | `GET`, `POST`                  | `/api/models/aliases`                                                                                             | Admin session                                            | Always                                                      |
 | `DELETE`                       | `/api/models/aliases/{alias}`                                                                                     | Admin session                                            | Always                                                      |
 | `GET`, `POST`                  | `/api/api-keys`                                                                                                   | Admin session                                            | API-key management enabled                                  |
@@ -33,13 +34,29 @@ Rook serves its OpenAI-compatible API on the configured host and port (default: 
 | `GET`, `DELETE`                | `/api/cache/stats`, `/api/cache`, `/api/cache/signatures`, `/api/cache/signature/{sig}`, `/api/cache/{signature}` | Admin session                                            | Always mounted; cache operations depend on configured cache |
 | `GET`                          | `/api/usage`, `/api/usage/summary`, `/api/usage/cost`                                                             | Admin session                                            | Always mounted; recorder may be unavailable                 |
 | `GET`, `POST`, `PUT`, `DELETE` | `/api/rate-limits...`                                                                                             | Admin session                                            | Rate-limit store enabled                                    |
-| `GET`                          | `/api/telemetry/summary`, `/api/telemetry/{provider}`, `/api/telemetry/{provider}/latency`                        | Public                                                   | Always; telemetry may be disabled                           |
+| `GET`                          | `/api/telemetry/summary`, `/api/telemetry/{provider}`, `/api/telemetry/{provider}/latency`                        | Admin session                                            | Always; telemetry may be disabled                           |
 | `GET`, `POST`                  | `/api/resilience`, `/api/resilience/{provider}/reset`                                                             | Admin session                                            | Always                                                      |
 | `POST`                         | `/api/oauth/{provider}/authorize`, `/api/oauth/{provider}/refresh`                                                | Admin session + CSRF for POST                            | Connection management enabled                               |
-| `GET`                          | `/api/oauth/{provider}/status`, `/api/oauth/callback`                                                             | Admin session for status; provider redirect for callback | Connection management enabled                               |
+| `GET`                          | `/api/oauth/{provider}/status`, `/api/oauth/callback`                                                             | Admin for status; callback public with state validation    | Connection management enabled                               |
 | `DELETE`                       | `/api/oauth/{provider}`                                                                                           | Admin session + CSRF                                     | Connection management enabled                               |
+| `GET`                          | `/api/codex/accounts`                                                                                             | Admin session                                            | Always mounted; enabled on supported local hosts with encryption |
+| `POST`, `DELETE`               | `/api/codex/login`, `/api/codex/login/{id}`                                                                       | Admin session + CSRF                                     | Always mounted; enabled on supported local hosts with encryption |
+| `POST`                         | `/api/codex/accounts/{id}/reauth`                                                                                  | Admin session + CSRF                                     | Always mounted; enabled on supported local hosts with encryption |
+| `DELETE`                       | `/api/codex/accounts/{id}`                                                                                        | Admin session + CSRF                                     | Always mounted; enabled on supported local hosts with encryption |
 
-The `/api/models/aliases` prefix stores ordinary aliases from an alias to a canonical model. The `rook/` prefix is reserved for virtual combo aliases and cannot be created as a model alias.
+The `/api/models/aliases` prefix stores ordinary aliases from an alias to a canonical model. The `rook/` prefix is reserved for virtual combo aliases and cannot be created as a model alias. Alias names are globally unique. `providerId` is retained as management metadata and does not limit request-time resolution; the gateway resolves the alias before selecting a provider. This preserves the current R01 baseline behavior.
+
+## Usage, quota, and telemetry
+
+`GET /api/usage`, `/api/usage/summary`, `/api/usage/cost`, and `GET /api/providers/quota` require an admin session. Usage endpoints accept provider, model, API-key, connection, status, RFC 3339 date-range, and pagination filters where applicable. A date range with `start` later than `end` returns HTTP `400` with code `INVALID_DATE_RANGE`. The quota report combines routed usage history, local quota thresholds, and any recorded upstream quota observations; it does not claim visibility into provider-account quota that Rook cannot observe.
+
+Telemetry summary and provider detail routes require an admin session, matching the route authorization in the existing Axum runtime. When telemetry is disabled, they return HTTP `501`; a provider with no observations returns HTTP `404`.
+
+## Administrative rate limits
+
+`/api/rate-limits` requires an admin session; create, update, and delete also require CSRF. The available scopes are `api-key`, `ip-address`, and `global`. Rate-limit rules and their counters are process-local and reset when Rook restarts. Rules are applied after client authentication to `/v1/models` and `/v1/chat/completions`; rejected requests return HTTP `429`, a `Retry-After` header, and the `X-Admin-RateLimit-*` headers.
+
+Audit records remain internal persistence. Rook does not expose an audit HTTP endpoint or dashboard view.
 
 ## Provider connection management
 
@@ -102,6 +119,10 @@ Budget exhaustion returns HTTP `429` with code `spending_budget_exceeded`. When 
 
 The [Responses compatibility guide](responses.md) defines the stateless subset,
 supported SSE events, errors, and validation against a pinned SDK version.
+
+## `POST /v1/messages`
+
+Accepts Anthropic Messages JSON with text and tool-use content. A client API key is required. Non-streaming requests return an Anthropic-shaped message; `stream: true` returns incremental content-block events as SSE. Successful requests use the same routing, usage accounting, audit, budget, and rate-limit policies as other client API requests.
 
 ## `GET /v1/models`
 
@@ -208,7 +229,7 @@ Aliases must use the `rook/` namespace. Invalid aliases return `400 INVALID_ALIA
 
 ## Cache administration
 
-Requires an admin session. All cache responses are JSON unless the status is `204`.
+Requires an admin session. State-changing `DELETE` requests also require CSRF. All cache responses are JSON unless the status is `204`.
 
 | Method and path                  | Success                                                           | Errors                                                                      |
 |----------------------------------|-------------------------------------------------------------------|-----------------------------------------------------------------------------|
@@ -219,6 +240,8 @@ Requires an admin session. All cache responses are JSON unless the status is `20
 | `DELETE /api/cache/{signature}`  | `204 No Content` (idempotent)                                     | `400` unless signature is 64 hexadecimal characters; `500` on cache error   |
 
 A signature-list entry contains the signature, request ID, model, provider, cache timestamps, and request metadata. The detail endpoint returns the cached completion, not the signature-list entry.
+
+With `cache.enabled = false`, the routes remain mounted and return empty cache state. A hit reuses cached content but returns the current request ID; it increments the hit counter and does not create a new provider usage or audit record. Streaming and tool requests bypass cache lookup, and provider failures are not stored.
 
 ## Usage and cost
 
@@ -279,7 +302,7 @@ Both endpoints are public and intended for initial setup.
 
 ## OAuth connection management
 
-Mounted only when connection management is enabled. Management calls require an admin session; state-changing calls require CSRF. The callback is reached by the provider's browser redirect.
+Mounted only when connection management is enabled. Management calls require an admin session; state-changing calls require CSRF. The callback is public because an external provider redirect may not send Rook's strict session cookie. It can only complete or cancel a flow started by an authenticated administrator, and the use case validates the single-use state and PKCE verifier before exchanging a code.
 
 ### `POST /api/oauth/{provider}/authorize`
 
@@ -302,18 +325,18 @@ Accepts `{ "connectionId": "uuid" }`. Returns `204 No Content` on success; error
 The provider redirects with `state` and `code`; on cancellation it may send `error` and `state`. The
 response is a self-contained branded HTML page whose copy matches the terminal state: success,
 cancellation, or error. The page negotiates English or Spanish from `Accept-Language`, falls back to
-English, and never reflects query parameters. It sends `Cache-Control: no-store`,
-`Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, and a restrictive
-`Content-Security-Policy`.
+English, and never reflects query parameters. All OAuth responses send `Cache-Control: no-store`;
+the callback also sends `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, and a
+restrictive `Content-Security-Policy`.
 
 With `error` present the endpoint returns the `200` cancellation page, even when `state` and `code`
 are absent. Otherwise, missing `state` or `code` returns `400`; an unknown, expired, or already used
 `state` returns `400` when connection management is configured and `404` when it is not; a failed
 code exchange or persistence returns its mapped error status.
 
-Failures that reach the handler render the same branded error page. A malformed query string does
-not: repeated `state`, `code`, `error`, `flow_id`, or `connection_id` parameters fail `Query`
-extraction and return the framework's plain-text `400` before the handler runs.
+Failures that reach the callback render the same branded error page. The handler rejects repeated
+`state`, `code`, or `error` parameters with that static `400` page. The status route rejects repeated
+`flowId` or `connectionId` parameters with a JSON `400` response.
 
 ## Authentication and CSRF
 
@@ -329,7 +352,8 @@ For first-run installation, use the bootstrap API above. For pre-seeding an admi
 ### Codex account management
 
 These endpoints require a Management session. `POST` and `DELETE` also require
-CSRF double-submit validation. They do not expose provider credentials.
+CSRF double-submit validation. Every response uses `Cache-Control: no-store`; the
+handlers do not expose provider credentials.
 
 - `GET /api/codex/accounts` returns `enabled`, `accounts` (each with a local
   `id` and optional non-secret display metadata extracted from OAuth tokens:
@@ -339,6 +363,13 @@ CSRF double-submit validation. They do not expose provider credentials.
 - `POST /api/codex/login` returns `id` and the OpenAI `authUrl`. It returns
   `409` when an attempt is pending or the account limit has been reached. It
   returns `503` when linking is disabled or unavailable.
+- `POST /api/codex/accounts/{id}/reauth` starts ChatGPT OAuth for an existing
+  local account and returns the new attempt `id` and `authUrl`. It requires the
+  account to remain linked and returns `404` otherwise; it returns `409` when
+  another login, reauthentication, or disconnect is in progress. Existing tokens
+  remain active until OAuth succeeds with the same verified ChatGPT account ID.
+  Cancellation, exchange failure, or an unverifiable/different identity leaves
+  the existing profile unchanged.
 - `DELETE /api/codex/login/{id}` returns `204` if it cancels the pending attempt,
   or `404` if the ID does not match a pending attempt.
 - `DELETE /api/codex/accounts/{id}` removes only that locally stored account and
@@ -359,4 +390,5 @@ code and state from the browser address bar. The listener serves the result page
 for up to five seconds, then closes. Cancellation, expiration, and Rook shutdown
 also close the listener. The dashboard reads the outcome from
 `GET /api/codex/accounts`; the callback page does not expose tokens. If port 1455
-is busy, `POST /api/codex/login` returns `409 CODEX_CALLBACK_BUSY`.
+is busy, `POST /api/codex/login` and `POST /api/codex/accounts/{id}/reauth` return
+`409 CODEX_CALLBACK_BUSY`.

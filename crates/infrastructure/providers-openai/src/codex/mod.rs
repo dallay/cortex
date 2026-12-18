@@ -62,6 +62,7 @@ struct State {
     accounts: Vec<CodexAccount>,
     attempt: Option<CodexAttempt>,
     pending: Option<oauth::Pending>,
+    reauth_account_id: Option<String>,
     task: Option<tokio::task::JoinHandle<()>>,
     listener: Option<tokio::task::JoinHandle<()>>,
     committing: bool,
@@ -138,6 +139,7 @@ impl CodexProfileStore {
                     accounts,
                     attempt: None,
                     pending: None,
+                    reauth_account_id: None,
                     task: None,
                     listener: None,
                     committing: false,
@@ -684,7 +686,21 @@ fn finish_disconnect(
 enum FailureStage {
     Exchange,
     Encryption,
+    IdentityMismatch,
     Persistence,
+}
+
+fn same_chatgpt_identity(
+    existing: &CodexAccountMetadata,
+    replacement: &CodexAccountMetadata,
+) -> bool {
+    matches!(
+        (
+            existing.account_id.as_deref(),
+            replacement.account_id.as_deref()
+        ),
+        (Some(existing_id), Some(replacement_id)) if existing_id == replacement_id
+    )
 }
 
 impl FailureStage {
@@ -692,6 +708,7 @@ impl FailureStage {
         match self {
             Self::Exchange => "exchange",
             Self::Encryption => "encryption",
+            Self::IdentityMismatch => "identity_mismatch",
             Self::Persistence => "persistence",
         }
     }
@@ -710,6 +727,7 @@ fn record_failure(state: &mut State, id: &str, stage: FailureStage) {
 impl State {
     fn finish(&mut self, status: Status) {
         self.pending = None;
+        self.reauth_account_id = None;
         if let Some(attempt) = &mut self.attempt {
             attempt.status = status;
         }
@@ -764,6 +782,7 @@ impl CodexProfileStore {
             CodexCallback::Failed => state.finish(Status::Failed),
             CodexCallback::Code(code) => {
                 let id = state.attempt.as_ref().expect("active attempt").id.clone();
+                let reauth_account_id = state.reauth_account_id.clone();
                 let inner = self.inner.clone();
                 state.task = Some(tokio::spawn(async move {
                     let exchange = match inner
@@ -792,23 +811,75 @@ impl CodexProfileStore {
                     if !state.active(&id) || state.closing {
                         return;
                     }
+                    let metadata = if let Some(account_id) = &reauth_account_id {
+                        let Some(existing) = state
+                            .accounts
+                            .iter()
+                            .find(|account| account.id == *account_id)
+                        else {
+                            record_failure(&mut state, &id, FailureStage::Persistence);
+                            return;
+                        };
+                        if !same_chatgpt_identity(&existing.metadata, &metadata) {
+                            record_failure(&mut state, &id, FailureStage::IdentityMismatch);
+                            return;
+                        }
+                        let mut merged = metadata;
+                        merged.email = merged.email.or_else(|| existing.metadata.email.clone());
+                        merged.name = merged.name.or_else(|| existing.metadata.name.clone());
+                        merged.plan_type = merged
+                            .plan_type
+                            .or_else(|| existing.metadata.plan_type.clone());
+                        merged.account_id = merged
+                            .account_id
+                            .or_else(|| existing.metadata.account_id.clone());
+                        merged.linked_at = existing.metadata.linked_at.or(merged.linked_at);
+                        merged
+                    } else {
+                        metadata
+                    };
                     state.committing = true;
                     drop(state);
 
                     let root = inner.root.clone();
-                    let profile_id = id.clone();
+                    let profile_id = reauth_account_id.clone().unwrap_or_else(|| id.clone());
+                    let replacing = reauth_account_id.is_some();
                     let metadata_to_save = metadata.clone();
                     let persisted = tokio::task::spawn_blocking(move || {
-                        save_account(&root, &profile_id, &ciphertext, &metadata_to_save)
+                        if replacing {
+                            update_account(&root, &profile_id, &ciphertext, &metadata_to_save)
+                        } else {
+                            save_account(&root, &profile_id, &ciphertext, &metadata_to_save)
+                        }
                     })
                     .await
                     .is_ok_and(|result| result.is_ok());
 
                     let mut state = inner.state.lock().await;
                     state.committing = false;
-                    let linked = persisted && state.active(&id);
+                    let linked = if persisted && state.active(&id) {
+                        if let Some(account_id) = &reauth_account_id {
+                            if let Some(account) = state
+                                .accounts
+                                .iter_mut()
+                                .find(|account| account.id == *account_id)
+                            {
+                                account.metadata = metadata.clone();
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            state.accounts.push(CodexAccount {
+                                id: id.clone(),
+                                metadata,
+                            });
+                            true
+                        }
+                    } else {
+                        false
+                    };
                     if linked {
-                        state.accounts.push(CodexAccount { id, metadata });
                         state.finish(Status::Linked);
                     } else {
                         record_failure(&mut state, &id, FailureStage::Persistence);
@@ -825,6 +896,74 @@ impl CodexProfileStore {
 }
 
 impl CodexProfileStore {
+    async fn start_for(&self, reauth_account_id: Option<&str>) -> Result<CodexLogin, Error> {
+        let mut state = self.inner.state.lock().await;
+        if state.closing {
+            return Err(Error::Unavailable);
+        }
+        if state.committing {
+            return Err(Error::Busy);
+        }
+        if state
+            .attempt
+            .as_ref()
+            .is_some_and(|attempt| attempt.status == Status::Pending)
+        {
+            return Err(Error::Busy);
+        }
+        if let Some(id) = reauth_account_id {
+            if !valid_id(id) || !state.accounts.iter().any(|account| account.id == id) {
+                return Err(Error::NotFound);
+            }
+            if state.disconnecting.contains(id) {
+                return Err(Error::Busy);
+            }
+        } else if state.accounts.len() >= MAX_ACCOUNTS {
+            return Err(Error::Capacity);
+        }
+        state.stop_listener().await;
+        let listener = TcpListener::bind(self.inner.callback_addr)
+            .await
+            .map_err(|error| {
+                if error.kind() == std::io::ErrorKind::AddrInUse {
+                    Error::CallbackBusy
+                } else {
+                    Error::Unavailable
+                }
+            })?;
+        let port = listener
+            .local_addr()
+            .map_err(|_| Error::Unavailable)?
+            .port();
+        let redirect_uri = codex_redirect_uri(port);
+        let id = RequestId::new().to_string();
+        let (auth_url, pending) = self
+            .inner
+            .client
+            .authorize(&redirect_uri, self.inner.login_timeout);
+        let deadline = pending.deadline;
+        state.pending = Some(pending);
+        state.reauth_account_id = reauth_account_id.map(str::to_owned);
+        state.attempt = Some(CodexAttempt {
+            id: id.clone(),
+            status: Status::Pending,
+        });
+        state.listener = Some(listener::spawn(Arc::downgrade(&self.inner), listener));
+        let inner = Arc::downgrade(&self.inner);
+        let pending_id = id.clone();
+        state.task = Some(tokio::spawn(async move {
+            tokio::time::sleep_until(deadline).await;
+            if let Some(inner) = inner.upgrade() {
+                let mut state = inner.state.lock().await;
+                if state.pending.is_some() && state.active(&pending_id) {
+                    state.finish(Status::Expired);
+                    state.stop_listener().await;
+                }
+            }
+        }));
+        Ok(CodexLogin { id, auth_url })
+    }
+
     async fn disconnect_with<F>(&self, id: &str, remove: F) -> Result<(), Error>
     where
         F: FnOnce(PathBuf, String) -> Result<(), RemoveError> + Send + 'static,
@@ -835,6 +974,9 @@ impl CodexProfileStore {
         }
         if !valid_id(id) || !state.accounts.iter().any(|account| account.id == id) {
             return Err(Error::NotFound);
+        }
+        if state.reauth_account_id.as_deref() == Some(id) {
+            return Err(Error::Busy);
         }
         if state.disconnecting.contains(id)
             || state.disconnecting.len() >= MAX_CONCURRENT_DISCONNECTS
@@ -883,63 +1025,11 @@ impl CodexAccountsPort for CodexProfileStore {
     }
 
     async fn start(&self) -> Result<CodexLogin, Error> {
-        let mut state = self.inner.state.lock().await;
-        if state.closing {
-            return Err(Error::Unavailable);
-        }
-        if state.committing {
-            return Err(Error::Busy);
-        }
-        if state
-            .attempt
-            .as_ref()
-            .is_some_and(|attempt| attempt.status == Status::Pending)
-        {
-            return Err(Error::Busy);
-        }
-        if state.accounts.len() >= MAX_ACCOUNTS {
-            return Err(Error::Capacity);
-        }
-        state.stop_listener().await;
-        let listener = TcpListener::bind(self.inner.callback_addr)
-            .await
-            .map_err(|error| {
-                if error.kind() == std::io::ErrorKind::AddrInUse {
-                    Error::CallbackBusy
-                } else {
-                    Error::Unavailable
-                }
-            })?;
-        let port = listener
-            .local_addr()
-            .map_err(|_| Error::Unavailable)?
-            .port();
-        let redirect_uri = codex_redirect_uri(port);
-        let id = RequestId::new().to_string();
-        let (auth_url, pending) = self
-            .inner
-            .client
-            .authorize(&redirect_uri, self.inner.login_timeout);
-        let deadline = pending.deadline;
-        state.pending = Some(pending);
-        state.attempt = Some(CodexAttempt {
-            id: id.clone(),
-            status: Status::Pending,
-        });
-        state.listener = Some(listener::spawn(Arc::downgrade(&self.inner), listener));
-        let inner = Arc::downgrade(&self.inner);
-        let pending_id = id.clone();
-        state.task = Some(tokio::spawn(async move {
-            tokio::time::sleep_until(deadline).await;
-            if let Some(inner) = inner.upgrade() {
-                let mut state = inner.state.lock().await;
-                if state.pending.is_some() && state.active(&pending_id) {
-                    state.finish(Status::Expired);
-                    state.stop_listener().await;
-                }
-            }
-        }));
-        Ok(CodexLogin { id, auth_url })
+        self.start_for(None).await
+    }
+
+    async fn reauthenticate(&self, id: &str) -> Result<CodexLogin, Error> {
+        self.start_for(Some(id)).await
     }
 
     async fn callback(&self, oauth_state: &str, response: CodexCallback) -> Result<(), Error> {

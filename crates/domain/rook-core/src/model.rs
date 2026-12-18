@@ -159,8 +159,8 @@ pub struct CompletionRequest {
 
 impl CompletionRequest {
     /// Derives the cache key from this request.
-    /// Uses SHA-256 hash of semantic fields: model, messages, max_tokens, temperature, tools, tool_choice.
-    /// Excludes ephemeral fields: id, stream, metadata, restrictions.
+    /// Includes semantic request fields, allowed providers, and the authenticated API key ID.
+    /// Excludes ephemeral fields: request ID, stream mode, and origin metadata.
     pub fn cache_key(&self) -> CacheKey {
         use sha2::{Digest, Sha256};
         use std::collections::BTreeMap;
@@ -182,6 +182,10 @@ impl CompletionRequest {
         canonical.insert(
             "allowed_providers",
             serde_json::to_value(&self.restrictions.allowed_providers).unwrap(),
+        );
+        canonical.insert(
+            "api_key_id",
+            serde_json::to_value(&self.metadata.api_key_id).unwrap(),
         );
 
         // Serialize to JSON bytes
@@ -811,7 +815,7 @@ pub struct ModelAlias {
     pub alias: ModelId,
     /// The canonical model ID (e.g., "gpt-4o-2024-05-13")
     pub canonical: ModelId,
-    /// Optional provider scope (null = global)
+    /// Optional provider label for management and display; aliases remain globally unique.
     pub provider_id: Option<ProviderId>,
     /// Creation timestamp
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -1473,6 +1477,16 @@ mod cache_key_tests {
         req2.metadata.origin = "origin2".to_string();
 
         assert_eq!(req1.cache_key().signature, req2.cache_key().signature);
+    }
+
+    #[test]
+    fn cache_key_isolates_authenticated_api_keys() {
+        let mut req1 = make_request();
+        let mut req2 = make_request();
+        req1.metadata.api_key_id = Some(ApiKeyId::new("client-a"));
+        req2.metadata.api_key_id = Some(ApiKeyId::new("client-b"));
+
+        assert_ne!(req1.cache_key().signature, req2.cache_key().signature);
     }
 
     #[test]

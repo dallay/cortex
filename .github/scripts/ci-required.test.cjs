@@ -22,6 +22,9 @@ const successResults = {
   'test-huginn-seatbelt': 'success',
   'test-frontend': 'success',
   'test-e2e': 'success',
+  'build-targets': 'success',
+  'build-windows': 'success',
+  'rook-image-amd64': 'success',
   doc: 'success',
   audit: 'success',
   'trivy-fs': 'success',
@@ -85,6 +88,36 @@ describe('required coverage checks', () => {
       () => {
         const result = evaluateRequiredChecks(input({github: 'true'}));
         assert.equal(result.ok, true);
+      });
+});
+
+describe('required product platform checks', () => {
+  it('requires Linux AMD64, Windows MSVC, and the Linux AMD64 container on backend PRs',
+      () => {
+        const result = evaluateRequiredChecks(input({backend: 'true'}, {
+          ...successResults,
+          'build-targets': 'failure',
+          'build-windows': 'skipped',
+          'rook-image-amd64': 'missing',
+        }));
+        assert.equal(result.ok, false);
+        assert.ok(result.errors.includes(
+            'build-targets: expected success, got failure'));
+        assert.ok(result.errors.includes(
+            'build-windows: expected success, got skipped'));
+        assert.ok(result.errors.includes(
+            'rook-image-amd64: expected success, got missing'));
+      });
+
+  it('accepts platform checks as skipped only when no relevant code changed',
+      () => {
+        const results = {
+          ...successResults,
+          'build-targets': 'skipped',
+          'build-windows': 'skipped',
+          'rook-image-amd64': 'skipped',
+        };
+        assert.equal(evaluateRequiredChecks(input({}, results)).ok, true);
       });
 });
 

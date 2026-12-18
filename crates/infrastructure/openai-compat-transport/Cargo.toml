@@ -1,0 +1,14 @@
+[package]
+name = "openai-compat-transport"
+version = "0.0.1"
+edition = "2021"
+
+[dependencies]
+rook-core = { path = "../../domain/rook-core" }
+shared-kernel = { path = "../../domain/shared-kernel" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+
+[lints]
+workspace = true

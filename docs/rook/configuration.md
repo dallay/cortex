@@ -258,6 +258,8 @@ restarting. A provider's temporary unavailability does not invalidate the combo 
 | `enabled`  | bool | `true`  | Enable/disable response caching |
 | `ttl_secs` | u64  | `300`   | Cache TTL in seconds            |
 
+When `cache.enabled = false`, Rook selects a no-op cache. The admin cache routes remain mounted and report empty state. The legacy `cache.signature_cache.enabled` and `cache.signature_cache.inspection_endpoints` fields are parsed but are not consumed by the current runtime; use `cache.enabled` to disable response caching.
+
 #### Unsupported token-cache configuration — DALLAY-710 migration
 
 `cache.token_cache.mode` and `cache.token_cache.providers` are not supported:
@@ -662,7 +664,7 @@ There is no minimum provider requirement at startup — the registry starts empt
 
 4. Run E2E tests:
    ```bash
-   cd apps/rook/dashboard
+   cd apps/rook
    pnpm playwright test e2e/api-keys.spec.ts
    ```
 
@@ -685,21 +687,22 @@ registered. Rook uses the public Codex CLI client ID by default, so no separate
 OAuth app registration is required for the default.
 
 Run Rook as an unprivileged Unix user. On local Unix hosts with
-`server.host = "127.0.0.1"` and `[provider_crud] enabled = true`, Codex account
-linking is enabled automatically: Rook creates a private `codex-state` directory (`0700`) next to `database.db_path` and reuses the `ENCRYPTION_PASSPHRASE` /
-`ENCRYPTION_SALT` key manager unless dedicated
-`ROOK_CODEX_ENCRYPTION_PASSPHRASE` and `ROOK_CODEX_ENCRYPTION_SALT` variables
-are set. On non-loopback hosts (such as `0.0.0.0`) or when `provider_crud` is
-disabled, Codex account linking stays disabled automatically.
+`server.host = "127.0.0.1"` and an available encryption key manager, Codex
+account linking is enabled automatically. Rook creates a private `codex-state`
+directory (`0700`) next to `database.db_path` and reuses the
+`ENCRYPTION_PASSPHRASE` / `ENCRYPTION_SALT` key manager. If `provider_crud` is
+disabled, configure `ROOK_CODEX_ENCRYPTION_PASSPHRASE` and
+`ROOK_CODEX_ENCRYPTION_SALT` with a `[server.codex_accounts]` override. Linking
+is not available on non-loopback hosts such as `0.0.0.0`.
 
 For local installations, `rook init` creates `~/.cortex/rook` (`0700`), a
 default `config.toml` if absent, and a private `.env` (`0600`) with randomly
 generated values for any missing encryption keys without overwriting existing
-configuration or secrets. Pass `--no-codex` to write
-`[server.codex_accounts] enabled = false`.
+configuration or secrets. Codex account linking is enabled automatically for
+supported local installations.
 
-Use `[server.codex_accounts]` only when you want to override defaults or disable
-linking explicitly:
+Use `[server.codex_accounts]` only when you need to override the OAuth client ID
+or state directory:
 
 ```toml
 [server]
@@ -707,15 +710,16 @@ host = "127.0.0.1"
 port = 3773
 
 [server.codex_accounts]
-enabled = true
 state_dir = "/absolute/path/to/rook-codex-state"
 ```
 
 Set `client_id` only to override the default with an OAuth client that has the
-exact loopback redirect URI above registered. Set `enabled = false` to disable
-Codex account linking on a local loopback host.
+exact loopback redirect URI above registered. The `enabled` field is accepted
+for compatibility with existing configuration files, but it does not disable
+local Codex account linking.
 
-Omit `[server.codex_accounts]` to disable linking. Rook requires a Unix host and
+Omitting `[server.codex_accounts]` does not disable linking when the local
+prerequisites above are met. Rook requires a Unix host and
 `server.host = "127.0.0.1"`. During `POST /api/codex/login`, Rook binds
 `127.0.0.1:1455`; if another process uses the port (for example, `codex login`),
 Rook returns `CODEX_CALLBACK_BUSY` and does not start the attempt. The listener
@@ -733,6 +737,6 @@ after five minutes. Rook stores up to 32 links, each with a generated local ID
 and separate encrypted credentials. A record confirms a successful code exchange;
 it does not assert a verified email, plan, or distinct identity at OpenAI. Rook
 does not refresh tokens or check their current validity. Linked records survive
-restarts. Pending attempts do not. Disabling linking does not delete or revoke
-any account. The OAuth store does not read or migrate existing Codex CLI profiles
-or Rook provider connections. Protect the state directory and its backups.
+restarts. Pending attempts do not. The OAuth store does not read or migrate
+existing Codex CLI profiles or Rook provider connections. Protect the state
+directory and its backups.

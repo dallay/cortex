@@ -1,0 +1,739 @@
+{
+	"nav": {
+		"home": "Home",
+		"apiKeys": "API Keys",
+		"apiKeysList": "List",
+		"apiKeysCreate": "Create",
+		"endpoints": "Endpoints",
+		"providers": "Providers",
+		"providersCatalog": "Providers",
+		"providersQuota": "Quota",
+		"combos": "Combos",
+		"settings": "Settings",
+		"support": "Support",
+		"issues": "Issues",
+		"feedback": "Feedback",
+		"modelAliases": "Model Aliases",
+		"usage": "Usage",
+		"rateLimits": "Rate Limits",
+		"cache": "Cache",
+		"telemetry": "Telemetry",
+		"resilience": "Resilience"
+	},
+	"sidebar": {
+		"platform": "Platform"
+	},
+	"breadcrumb": {
+		"home": "Home",
+		"apiKeys": "API Keys",
+		"apiKeysList": "List",
+		"apiKeysCreate": "Create New Key",
+		"endpoints": "Endpoints",
+		"providers": "Providers",
+		"combos": "Combos",
+		"settings": "Settings"
+	},
+	"theme": {
+		"toggle": "Toggle theme",
+		"light": "Switch to light mode",
+		"dark": "Switch to dark mode"
+	},
+	"common": {
+		"loading": "Loading...",
+		"error": "An error occurred",
+		"save": "Save",
+		"cancel": "Cancel",
+		"delete": "Delete",
+		"edit": "Edit",
+		"create": "Create",
+		"search": "Search",
+		"noResults": "No results found",
+		"logout": "Log out",
+		"actions": "Actions",
+		"previous": "Previous",
+		"next": "Next"
+	},
+	"errors": {
+		"requestFailed": "Request failed"
+	},
+	"home": {
+		"title": "Dashboard",
+		"usageSummary": "Usage summary",
+		"requests24h": "Requests · 24 hours",
+		"tokens24h": "Tokens · 24 hours",
+		"cost7d": "Estimated cost · 7 days",
+		"costUnknown": "Unknown",
+		"costPartial": "partial",
+		"metricUnavailable": "Unavailable",
+		"subtitle": "Overview of your Rook instance",
+		"requestsToday": "Requests Today",
+		"activeProviders": "Active Providers",
+		"avgLatency": "Avg Latency",
+		"apiKeys": "API Keys",
+		"systemStatus": "System Status",
+		"providerStatus": "Provider Status",
+		"viewEndpoints": "View Endpoints",
+		"viewEndpointsDescription": "See all available API endpoints",
+		"manageKeys": "Manage Keys",
+		"manageKeysDescription": "Create and manage API keys",
+		"viewProviders": "View Providers",
+		"viewProvidersDescription": "Configure your AI providers",
+		"recentActivity": "Recent Activity",
+		"noProvidersTitle": "No providers configured",
+		"noProvidersDescription": "Add your first AI provider to start routing requests",
+		"ecosystem": "Cortex Ecosystem",
+		"rookDescription": "AI Gateway",
+		"huginnDescription": "Local Agent",
+		"muninnDescription": "Data Pipeline"
+	},
+	"endpoints": {
+		"title": "Endpoints",
+		"description": "Available API endpoints for connecting to Rook",
+		"baseUrl": "Base URL",
+		"copyUrl": "Copy URL",
+		"copied": "Copied!",
+		"categories": {
+			"core": "Core APIs",
+			"media": "Media & Multi-Modal",
+			"utility": "Utility"
+		},
+		"chatCompletions": "Chat completions",
+		"responses": "Responses API",
+		"completions": "Legacy completions",
+		"messages": "Anthropic messages",
+		"embeddings": "Embeddings creation",
+		"imagesGenerations": "Image generation",
+		"audioTranscriptions": "Whisper transcription",
+		"audioSpeech": "Text-to-speech",
+		"models": "List models catalog",
+		"files": "Files API",
+		"batches": "Batch processing"
+	},
+	"apiKeys": {
+		"description": "Manage your API keys for accessing Rook",
+		"create": "Create API Key",
+		"createNew": "Create new API key",
+		"namePlaceholder": "Enter key name",
+		"name": "Name",
+		"key": "Key",
+		"keyPrefix": "Prefix",
+		"created": "Created",
+		"lastUsed": "Last Used",
+		"empty": "No API keys yet",
+		"copyKey": "Copy key",
+		"budgetTitle": "Spending budget",
+		"budgetExplanation": "Amounts use USD. The budget window follows the UTC calendar. Requests remain blocked unless Rook can enforce a strict cost limit.",
+		"budgetEnabled": "Enable spending budget",
+		"budgetAmount": "Total budget (USD)",
+		"budgetRequestLimit": "Maximum cost per request (USD)",
+		"budgetWindow": "Budget window (UTC)",
+		"budgetDaily": "Daily",
+		"budgetMonthly": "Monthly",
+		"budgetValidation": "Enter positive amounts with at most 6 decimal places. The per-request limit must not exceed the total budget."
+	},
+	"providers": {
+		"codex": {
+			"title": "Codex accounts",
+			"description": "Link ChatGPT accounts in your browser to route OpenAI Codex models and use them in combos.",
+			"disabled": "Codex account linking requires a local Unix Rook server bound to 127.0.0.1 with an encryption key manager.",
+			"remoteBrowser": "Open the dashboard on the same host as the Rook server to link a ChatGPT account.",
+			"accounts": "Linked Codex accounts",
+			"accountId": "Account {id}",
+			"disconnect": "Disconnect",
+			"reauthenticate": "Reauthenticate",
+			"disconnectTitle": "Disconnect this Codex account?",
+			"disconnectDescription": "This removes the encrypted tokens from Rook only. It does not sign you out of OpenAI or revoke access there.",
+			"empty": "No Codex accounts are linked.",
+			"start": "Link a ChatGPT account",
+			"continue": "Continue with ChatGPT (new tab)",
+			"error": "Rook could not load or change the Codex accounts. Check the current status and try again.",
+			"connected": "Connected",
+			"expired": "Token expired",
+			"copyId": "Copy account ID",
+			"copied": "Copied",
+			"workspaceId": "Account ID: {id}",
+			"linkedAt": "Linked {date}",
+			"expiresAt": "Expires {date}",
+			"searchPlaceholder": "Search accounts by email, name, plan, or ID...",
+			"noSearchResults": "No Codex accounts match your search.",
+			"accountsSummary": "1 linked account | {count} linked accounts",
+			"refresh": "Refresh",
+			"status": {
+				"pending": "Waiting for ChatGPT sign-in.",
+				"linked": "ChatGPT account linked.",
+				"cancelled": "Sign-in cancelled.",
+				"expired": "Sign-in expired. Start again to retry.",
+				"failed": "Sign-in failed. Try again or ask the operator to check the OAuth registration."
+			}
+		},
+		"description": "Configure your AI providers and their status",
+		"add": "Add Provider",
+		"addProvider": "Add Provider",
+		"addProviderDescription": "Connect a new AI provider to Rook",
+		"name": "Name",
+		"status": "Status",
+		"latency": "Latency",
+		"priority": "Priority",
+		"active": "Active",
+		"apiKey": "API Key",
+		"apiKeyHint": "Get your API key from ollama.com/cloud",
+		"baseUrl": "Base URL",
+		"priorityHint": "Lower numbers have higher priority (0-255)",
+		"advancedConfig": "Advanced Configuration",
+		"maxConcurrent": "Max Concurrent Requests",
+		"defaultModel": "Default Model",
+		"testConnection": "Test Connection",
+		"testSuccess": "Connection successful",
+		"testFailed": "Connection failed",
+		"empty": "No providers yet",
+		"emptyDescription": "Add your first provider to start routing AI requests",
+		"quotes": {
+			"provider": "Provider",
+			"model": "Model",
+			"inputCost": "Input",
+			"outputCost": "Output",
+			"updated": "Updated"
+		},
+		"kind": {
+			"openai": {
+				"name": "OpenAI",
+				"description": "OpenAI's GPT models for chat and reasoning."
+			},
+			"anthropic": {
+				"name": "Anthropic",
+				"description": "Anthropic's Claude models with strong reasoning."
+			},
+			"gemini": {
+				"name": "Google Gemini",
+				"description": "Google's Gemini models with multimodal support."
+			},
+			"azureOpenai": {
+				"name": "Azure OpenAI",
+				"description": "Azure-hosted OpenAI models with API Key or Microsoft Entra ID OAuth authentication."
+			},
+			"azureOpenaiApiKey": {
+				"name": "Azure OpenAI API Key",
+				"description": "Connect to Azure OpenAI using an API key."
+			},
+			"azureOpenaiOauth": {
+				"name": "Azure OpenAI OAuth",
+				"description": "Connect to Azure OpenAI using Microsoft Entra ID OAuth."
+			},
+			"groq": {
+				"name": "Groq",
+				"description": "Groq's fast LPU inference for open-source models."
+			},
+			"ollama": {
+				"name": "Ollama",
+				"description": "Run open-source models locally with Ollama."
+			},
+			"ollamaCloud": {
+				"name": "Ollama Cloud",
+				"description": "Run open-source models on Ollama's managed cloud. Requires an API key from ollama.com/settings/keys."
+			},
+			"openaiCompatible": {
+				"name": "OpenAI Compatible",
+				"description": "Connect to any OpenAI-compatible API endpoint."
+			},
+			"anthropicCompatible": {
+				"name": "Anthropic Compatible",
+				"description": "Connect to any Anthropic-compatible API endpoint."
+			},
+			"openaiCodex": {
+				"name": "OpenAI Codex",
+				"description": "OpenAI Codex via OAuth authentication."
+			},
+			"xai": {
+				"name": "xAI",
+				"description": "xAI Grok models for chat and reasoning."
+			},
+			"mistral": {
+				"name": "Mistral",
+				"description": "Mistral AI models including Codestral."
+			},
+			"deepseek": {
+				"name": "DeepSeek",
+				"description": "DeepSeek chat and reasoning models."
+			},
+			"together": {
+				"name": "Together AI",
+				"description": "Together AI inference for open-source models."
+			},
+			"fireworks": {
+				"name": "Fireworks AI",
+				"description": "Fireworks fast inference platform."
+			},
+			"cerebras": {
+				"name": "Cerebras",
+				"description": "Cerebras wafer-scale inference."
+			},
+			"openrouter": {
+				"name": "OpenRouter",
+				"description": "Unified API for multiple model providers."
+			},
+			"nan": {
+				"name": "NAN",
+				"description": "NAN builders API for diverse models."
+			}
+		},
+		"category": {
+			"compatible": {
+				"name": "Compatible Providers",
+				"description": "OpenAI or Anthropic-compatible endpoints you configure yourself."
+			},
+			"oauth": {
+				"name": "OAuth Providers",
+				"description": "Providers authenticated via OAuth flow."
+			},
+			"ide": {
+				"name": "IDE Providers",
+				"description": "Integrations using IDE credentials."
+			},
+			"apiKey": {
+				"name": "API Key Providers",
+				"description": "Cloud providers authenticated with an API key."
+			},
+			"free": {
+				"name": "Free / No Auth",
+				"description": "Services that do not require authentication."
+			},
+			"local": {
+				"name": "Local Providers",
+				"description": "Self-hosted providers running on your machine."
+			},
+			"other": {
+				"name": "Other Providers",
+				"description": "Upstream proxies and additional integrations."
+			}
+		},
+		"catalog": {
+			"title": "Providers",
+			"subtitle": "Connect and manage your LLM provider integrations.",
+			"searchPlaceholder": "Search providers…",
+			"filterByCategory": "Filter by category",
+			"filterAll": "All",
+			"noResults": "No providers match your filters.",
+			"addProvider": "Add provider",
+			"connectionsCount": "{count} connection | {count} connections",
+			"failedCount": "{count} failed | {count} failed",
+			"disabled": "Disabled",
+			"enableProvider": "Enable {name}",
+			"disableProvider": "Disable {name}",
+			"codexLinked": "Linked",
+			"codexNotLinked": "Not linked",
+			"codexAccountsCount": "{count} linked account | {count} linked accounts",
+			"codexAccountsEmpty": "No linked accounts",
+			"codexAccountsUnavailable": "Codex account linking is unavailable.",
+			"codexUnavailable": "Unavailable",
+			"codexChecking": "Checking linked accounts",
+			"linkAccount": "Link account",
+			"manageAccounts": "Manage accounts",
+			"active": "Active",
+			"notConfigured": "Not configured"
+		},
+		"compatible": {
+			"addOpenAi": "Add OpenAI Compatible",
+			"addAnthropic": "Add Anthropic Compatible",
+			"testAll": "Test All",
+			"test": "Test",
+			"connected": "Connected",
+			"disabled": "Disabled",
+			"noConnections": "No compatible connections configured. Add one to get started.",
+			"untitled": "Untitled",
+			"deleteConfirm": "Delete this compatible connection?",
+			"toggleAriaLabel": "Toggle {name} connection",
+			"protocol": {
+				"openai": "OpenAI",
+				"anthropic": "Anthropic"
+			}
+		},
+		"details": {
+			"title": "{providerName} connections",
+			"subtitle": "Manage all connections for {providerName}.",
+			"addConnection": "Add connection",
+			"addConnectionApiKey": "Add API Key connection",
+			"addConnectionOAuth": "Add OAuth connection",
+			"noConnections": "You haven't added any connections for {providerName} yet.",
+			"backToCatalog": "Back to providers",
+			"deleteConfirm": "Delete this connection?",
+			"testSuccess": "Connection test succeeded.",
+			"testFailure": "Connection test failed: {error}",
+			"opensInNewTab": "{providerName} — opens in new tab",
+			"connectionsHeading": "Connections",
+			"testAll": "Test All",
+			"testingAll": "Testing…",
+			"refresh": "Refresh",
+			"searchPlaceholder": "Search connections…",
+			"filterByStatus": "Filter connections by status",
+			"filterAll": "All",
+			"filterActive": "Active",
+			"filterError": "Error",
+			"filterDisabled": "Disabled",
+			"sortBy": "Sort connections",
+			"sortPriority": "Priority",
+			"sortName": "Name",
+			"sortStatus": "Status",
+			"noFilterResults": "No connections match your current search or filter.",
+			"statusConnected": "Connected",
+			"authApiKey": "API Key",
+			"authOAuth": "OAuth",
+			"statusError": "Error",
+			"statusExpired": "Expired",
+			"statusUntested": "Not tested",
+			"copyId": "Copy connection ID",
+			"copied": "Copied",
+			"maxConcurrent": "Max {count}",
+			"testConnection": "Test connection",
+			"enableConnection": "Enable {name}",
+			"disableConnection": "Disable {name}"
+		},
+		"quota": {
+			"unknownProvider": "Unknown provider",
+			"title": "Provider usage",
+			"subtitle": "Usage recorded for requests routed through Cortex; this is not account-wide provider usage.",
+			"coverage": "Metrics cover Cortex-routed requests only, not activity outside Cortex.",
+			"coverageHeading": "Coverage and limits",
+			"generatedAt": "Updated {date}",
+			"last24hTokens": "24h tokens",
+			"last7dCost": "7d estimated cost",
+			"estimatedCost": "Estimated from configured pricing",
+			"partialCost": "Partial cost; total unknown",
+			"unknownCost": "Unknown",
+			"unavailable": "Unavailable",
+			"usageUnavailable": "Some usage measurements are unavailable; see each period's availability.",
+			"rateLimited": "Observed 7d rate limits",
+			"observedRateLimits": "Observed routed requests, not account quota",
+			"localWarningLabel": "Local routed-traffic warning",
+			"connections": "{configured} configured · {active} active",
+			"refresh": "Refresh",
+			"stale": "Showing previous data",
+			"staleDescription": "The latest refresh failed. Values below are from the last successful response.",
+			"accountNotProvided": "Provider account quota is not provided by this integration.",
+			"accountNotApplicable": "Account quota does not apply to self-hosted Ollama.",
+			"localThreshold": "Local warning {warning}, error {error} ({count} connections)",
+			"trendLabel": "Seven-day Cortex-routed usage trend for {provider}",
+			"requests": "requests",
+			"tokens": "tokens",
+			"trendCost": "Cost",
+			"empty": "No provider usage data is available.",
+			"availability": {
+				"available": "Available",
+				"no_data": "No usage in this period",
+				"unavailable": "Unavailable"
+			},
+			"level": {
+				"ok": "No local threshold crossed",
+				"warning": "Local warning threshold crossed",
+				"critical": "Local error threshold crossed",
+				"unknown": "Status unavailable",
+				"not_configured": "No connections configured"
+			},
+			"upstream": {
+				"title": "Provider-reported observations",
+				"availability": {
+					"available": "Available",
+					"not_reported": "No upstream observations captured",
+					"unavailable": "Unavailable"
+				},
+				"freshness": {
+					"fresh": "Fresh",
+					"stale": "Stale",
+					"unknown_expiry": "Unknown expiry"
+				},
+				"scope": "Scope",
+				"window": "Window",
+				"limit": "Limit",
+				"remaining": "Remaining",
+				"ageSeconds": "{seconds}s ago",
+				"resetAt": "Resets",
+				"source": "Source",
+				"connection": "Connection",
+				"notReported": "No upstream observations captured for this provider.",
+				"disclaimer": "These values are provider-reported observations, not Cortex activity or account-wide guarantees."
+			}
+		},
+		"form": {
+			"createTitle": "Add {providerName} connection",
+			"editTitle": "Edit {providerName} connection",
+			"selectProvider": "Select a provider",
+			"authType": "Authentication type",
+			"authTypeApikey": "API Key",
+			"authTypeOauth": "OAuth",
+			"apiKey": "API key",
+			"apiKeyPlaceholder": "sk-…",
+			"baseUrl": "Base URL",
+			"baseUrlHelp": "Override the default base URL for this provider.",
+			"displayName": "Display name",
+			"displayNamePlaceholder": "My {providerName} connection",
+			"priority": "Priority",
+			"priorityHelp": "Higher priority connections are tried first.",
+			"models": "Models",
+			"modelsHelp": "Comma-separated list of model IDs this connection supports.",
+			"modelsPlaceholder": "gpt-4o, gpt-4o-mini",
+			"enabled": "Enabled",
+			"testCredentials": "Test connection",
+			"testing": "Testing…",
+			"testSuccess": "Test passed",
+			"testWarning": "Test passed with warnings",
+			"testUnknown": "Test skipped (no probe available)",
+			"testFailed": "Test failed",
+			"save": "Save",
+			"cancel": "Cancel",
+			"delete": "Delete",
+			"oauthComingSoon": "OAuth authentication is not yet supported in this release."
+		},
+		"oauth": {
+			"clientId": "OAuth client ID",
+			"clientSecret": "OAuth client secret (optional for public clients)",
+			"tenantId": "Microsoft Entra tenant ID",
+			"azureDeploymentPlaceholder": "my-gpt-4o-deployment",
+			"azureDeploymentHelp": "Enter the Azure deployment name. Rook sends it as the model value.",
+			"googleProjectId": "Google Cloud project ID",
+			"flowType": "Authorization flow",
+			"authorizationCode": "Browser authorization",
+			"deviceCode": "Device code (headless)",
+			"connect": "Connect account",
+			"starting": "Starting secure authorization…",
+			"startFailed": "Could not start authorization. Check the OAuth client settings.",
+			"waiting": "Waiting for provider authorization…",
+			"openVerificationPage": "Open the verification page",
+			"openAuthorizationPage": "Open the authorization page",
+			"openAuthorizationLink": "Allow pop-ups or use the link below to continue.",
+			"refresh": "Refresh OAuth token",
+			"connectionNotFound": "Connection not found. Refresh the list and try again.",
+			"expiresAt": "Token expires {date}",
+			"status": {
+				"connected": "OAuth connected",
+				"expired": "OAuth token expired",
+				"reauthentication_required": "Reauthorization required"
+			}
+		}
+	},
+	"combos": {
+		"description": "Create fallback chains of AI providers",
+		"create": "Create Combo",
+		"createNew": "Create new combo",
+		"createFirst": "Create your first combo",
+		"empty": "No combos yet",
+		"emptyDescription": "Combos let you chain providers with automatic fallback",
+		"editTitle": "Edit combo",
+		"name": "Name",
+		"namePlaceholder": "Production fallback",
+		"strategy": "Strategy",
+		"strategyPriority": "lower value is tried first",
+		"steps": "Steps",
+		"stepNumber": "Step {index}",
+		"provider": "Provider",
+		"providerPlaceholder": "Select a provider",
+		"model": "Model",
+		"modelPlaceholder": "Select a model",
+		"priority": "Priority",
+		"addStep": "Add step",
+		"removeStep": "Remove step",
+		"save": "Save combo",
+		"retry": "Retry",
+		"saveFailed": "Could not save combo",
+		"deleteConfirm": "Delete combo \"{name}\"? This action cannot be undone.",
+		"aliases": "Virtual model aliases",
+		"aliasPlaceholder": "rook/coding",
+		"aliasAdd": "Add alias",
+		"aliasDelete": "Delete alias",
+		"aliasDeleteConfirm": "Delete alias \"{alias}\"?",
+		"aliasBackendError": "Could not update aliases for this combo",
+		"aliasLoadFailed": "Could not load aliases for this combo",
+		"aliasErrors": {
+			"alias_required": "Enter an alias",
+			"alias_prefix_required": "Alias must start with rook/",
+			"alias_name_required": "Enter a name after rook/",
+			"alias_too_long": "Alias name cannot exceed 64 characters",
+			"alias_format_invalid": "Use lowercase letters, numbers, underscores, or hyphens after rook/"
+		},
+		"noProviders": "No active provider exposes models",
+		"noModels": "No models available for this provider",
+		"errors": {
+			"nameRequired": "Name is required",
+			"strategyRequired": "Select a supported strategy",
+			"stepsRequired": "Add at least one step",
+			"invalidPriority": "Enter a valid priority",
+			"name_required": "Enter a name",
+			"name_too_long": "Name cannot exceed 100 characters",
+			"steps_required": "Add at least one step",
+			"steps_too_many": "A combo cannot have more than 10 steps",
+			"provider_required": "Select a provider for each step",
+			"model_required": "Select a model for each step",
+			"priority_invalid": "Priority must be between 1 and 255",
+			"priority_duplicate": "Priorities must be unique",
+			"step_provider_required": "Select a provider for each step",
+			"step_model_required": "Select a model for each step",
+			"step_priority_invalid": "Priority must be between 1 and 255",
+			"step_priority_duplicate": "Priorities must be unique"
+		}
+	},
+	"settings": {
+		"description": "Configure your Rook instance",
+		"api": "API Settings",
+		"baseUrl": "Custom Base URL",
+		"baseUrlAuto": "Using auto-detected URL",
+		"baseUrlCustom": "Using custom URL",
+		"port": "Port",
+		"security": "Security",
+		"auditLog": "Audit Log",
+		"auditLogDescription": "Log all API requests",
+		"metrics": "Metrics",
+		"metricsDescription": "Enable metrics collection",
+		"general": "General",
+		"logLevel": "Log Level",
+		"maxConcurrent": "Max Concurrent Requests",
+		"about": "About"
+	},
+	"auth": {
+		"title": "Admin login",
+		"description": "Sign in with the admin password",
+		"field": {
+			"password": "Password"
+		},
+		"submit": "Sign in",
+		"submitting": "Signing in…",
+		"showPassword": "Show password",
+		"hidePassword": "Hide password",
+		"logout": "Sign out",
+		"error": {
+			"invalidCredentials": "Invalid username or password.",
+			"unknown": "Authentication failed. Please try again."
+		}
+	},
+	"setup": {
+		"title": "Set admin password",
+		"description": "You must set the admin password before using Rook",
+		"field": {
+			"token": "Setup token",
+			"password": "Password",
+			"confirm": "Confirm password"
+		},
+		"submit": "Set password",
+		"submitting": "Setting password…",
+		"error": {
+			"passwordMismatch": "Passwords do not match",
+			"passwordTooShort": "Password must be at least 12 characters",
+			"invalidToken": "The setup token is invalid.",
+			"weakPassword": "Password must be at least 12 characters and include uppercase, lowercase, a number, and a symbol.",
+			"alreadyInitialized": "Setup is already complete. Sign in with the admin password.",
+			"unknown": "Setup failed. Please try again."
+		}
+	},
+	"modelAliases": {
+		"title": "Model Aliases",
+		"description": "Map short model names to canonical models. The rook/ prefix is reserved for combo aliases.",
+		"empty": "No model aliases yet",
+		"alias": "Alias",
+		"aliasPlaceholder": "chat-fast",
+		"canonical": "Canonical model",
+		"canonicalPlaceholder": "gpt-4o-mini",
+		"provider": "Provider (optional)",
+		"providerAny": "Any provider",
+		"create": "Create alias",
+		"deleteConfirm": "Delete model alias \"{alias}\"?",
+		"loadError": "Could not load model aliases",
+		"errors": {
+			"alias_required": "Alias is required",
+			"canonical_required": "Canonical model is required",
+			"reserved_combo_prefix": "Names beginning with rook/ are combo aliases, not model aliases"
+		}
+	},
+	"usage": {
+		"title": "Usage and Costs",
+		"description": "Inspect recorded requests, token use, and estimated costs.",
+		"filters": "Filters",
+		"provider": "Provider",
+		"model": "Model",
+		"apiKey": "API key ID",
+		"start": "Start",
+		"end": "End",
+		"time": "Time",
+		"status": "Status",
+		"tokens": "Tokens",
+		"cost": "Cost",
+		"latency": "Latency",
+		"averageLatency": "Average latency",
+		"requests": "Requests",
+		"totalCost": "Estimated cost",
+		"noData": "No usage data",
+		"unavailable": "Usage recording is not available",
+		"partialCost": "{count} cost unknown",
+		"unknownCost": "All matching costs are unknown",
+		"totalEntries": "{count} records",
+		"page": "Page {current} of {total}",
+		"byProvider": "Cost by provider",
+		"byModel": "Cost by model"
+	},
+	"resilience": {
+		"title": "Resilience",
+		"description": "Inspect and reset provider circuit breakers.",
+		"provider": "Provider",
+		"state": "Circuit state",
+		"failures": "Consecutive failures",
+		"lastFailure": "Last failure",
+		"cooldown": "Cooldown until",
+		"rateLimitReset": "Rate limit reset",
+		"reset": "Reset circuit",
+		"resetConfirm": "Reset the circuit breaker for {provider}?",
+		"empty": "No circuit-breaker state to report"
+	},
+	"telemetry": {
+		"title": "Provider telemetry",
+		"description": "Inspect request outcomes and latency percentiles by provider.",
+		"provider": "Provider",
+		"requests": "Requests",
+		"success": "Success",
+		"failures": "Failures / rate limits",
+		"details": "Details",
+		"empty": "No telemetry observations",
+		"unavailable": "Telemetry is not enabled",
+		"latencyDistribution": "Latency distribution",
+		"samples": "samples",
+		"minMax": "Min {min} · max {max}"
+	},
+	"cache": {
+		"title": "Cache",
+		"description": "Inspect cache activity and invalidate cached responses.",
+		"hits": "Hits",
+		"misses": "Misses",
+		"hitRate": "Hit rate",
+		"capacity": "Entries",
+		"unlimited": "Unlimited",
+		"noData": "Not available",
+		"state": {
+			"disabled": "Disabled",
+			"empty": "Empty",
+			"active": "Active"
+		},
+		"clear": "Clear cache",
+		"clearConfirm": "Clear the entire cache?",
+		"deleteConfirm": "Delete this cached response?",
+		"signatures": "Cached signatures",
+		"messages": "{count} messages",
+		"inspect": "Inspect",
+		"response": "Cached response",
+		"noSignatures": "No cached signature entries"
+	},
+	"rateLimits": {
+		"title": "Rate Limits",
+		"description": "Manage request limits by API key or IP address.",
+		"scope": "Scope",
+		"target": "Target",
+		"perMinute": "Requests per minute",
+		"perDay": "Requests per day",
+		"create": "Create rule",
+		"empty": "No rate-limit rules configured",
+		"unavailable": "Rate limit management is not available",
+		"deleteConfirm": "Delete this rate-limit rule?",
+		"statusTitle": "Check current usage",
+		"statusTarget": "Target to check",
+		"checkStatus": "Check status",
+		"current": "Requests this minute",
+		"remaining": "Remaining this minute",
+		"reset": "Resets at",
+		"changeRpm": "New requests per minute",
+		"invalidLimit": "Enter a positive whole-number limit"
+	}
+}

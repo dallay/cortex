@@ -10,6 +10,7 @@ const read = (file) => JSON.parse(
     fs.readFileSync(path.join(root, file), 'utf8'));
 const productPath = 'apps/rook';
 const npmPath = 'npm/rook/package.json';
+const dashboardPath = 'package.json';
 const platforms = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'windows-x64'];
 
 // Release Please resolves these paths relative to the configured package.
@@ -25,8 +26,8 @@ test('Rook release updates the wrapper, platform packages and pins', () => {
   }));
   assert.equal(wrapper.version, version);
   assert.ok(updates.has(npmPath + ':$.version'));
-  assert.ok(updates.has('dashboard/package.json:$.version'));
-  assert.equal(read(productPath + '/dashboard/package.json').version, version);
+  assert.ok(updates.has(dashboardPath + ':$.version'));
+  assert.equal(read(path.posix.join(productPath, dashboardPath)).version, version);
   assert.deepEqual(Object.keys(wrapper.optionalDependencies).sort(),
       platforms.map((platform) => '@dallay/rook-' + platform));
   for (const platform of platforms) {

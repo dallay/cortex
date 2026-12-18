@@ -61,7 +61,7 @@ pub struct ManageConnections {
 /// the descriptor-declared provider endpoints. Integration tests point
 /// entries at local mock servers. Values are never sourced from user input
 /// or DTOs. Endpoints are keyed by canonical provider id and endpoint kind
-/// (`"token"` or `"device_code"`).
+/// (`"token"`, `"device_code"`, or loopback-only `"userinfo"`).
 #[derive(Debug, Default, Clone)]
 pub struct OAuthEndpointOverrides {
     pub endpoints: std::collections::HashMap<(&'static str, &'static str), String>,
@@ -804,14 +804,27 @@ impl ManageConnections {
         // descriptor table test `every_oauth_endpoint_uses_https` pins that
         // these literals stay equal to the declared `userinfo_endpoint`.
         let expected = oauth.userinfo_endpoint;
-        let endpoint = match (connection.provider.id, expected) {
-            ("azure-openai", "https://graph.microsoft.com/oidc/userinfo") => {
-                "https://graph.microsoft.com/oidc/userinfo"
+        let endpoint = match self
+            .oauth_endpoint_overrides
+            .get(connection.provider.id, "userinfo")
+        {
+            Some(endpoint) if crate::oauth_tokens::loopback_http_endpoint_allowed(endpoint) => {
+                endpoint.as_str()
             }
-            ("gemini", "https://openidconnect.googleapis.com/v1/userinfo") => {
-                "https://openidconnect.googleapis.com/v1/userinfo"
+            Some(_) => {
+                return Err(ManageConnectionsError::OAuth(
+                    "userinfo test endpoint must use loopback HTTP".to_string(),
+                ));
             }
-            _ => return Ok(String::new()),
+            None => match (connection.provider.id, expected) {
+                ("azure-openai", "https://graph.microsoft.com/oidc/userinfo") => {
+                    "https://graph.microsoft.com/oidc/userinfo"
+                }
+                ("gemini", "https://openidconnect.googleapis.com/v1/userinfo") => {
+                    "https://openidconnect.googleapis.com/v1/userinfo"
+                }
+                _ => return Ok(String::new()),
+            },
         };
         let Some(client) = self.oauth_http_client.as_ref() else {
             return Ok(String::new());
@@ -1117,12 +1130,11 @@ impl ManageConnections {
                 conn.is_active,
             )?;
         }
+        let registry_id = ProviderId::new(conn.id.to_string());
         let provider = self
             .registry
-            .get(&conn.provider_runtime_id)
-            .ok_or_else(|| {
-                ManageConnectionsError::ProviderRuntimeNotFound(conn.provider_runtime_id.clone())
-            })?;
+            .get(&registry_id)
+            .ok_or(ManageConnectionsError::ProviderRuntimeNotFound(registry_id))?;
         let health = provider.health_check().await;
         let result = TestConnectionResult::from_health(&health);
         let expected = conn.updated_at;

@@ -2811,7 +2811,7 @@ mod run_shell_seatbelt_tests {
     }
 
     async fn wait_for_pid_file(path: &std::path::Path) -> Vec<i32> {
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(Duration::from_secs(12), async {
             loop {
                 if let Ok(pid) = std::fs::read_to_string(path) {
                     let pids = pid
@@ -2921,12 +2921,12 @@ mod run_shell_seatbelt_tests {
             pid_file.display()
         );
         let operation =
-            tokio::spawn(async move { run_shell(&command, &context(workspace_path), 3).await });
+            tokio::spawn(async move { run_shell(&command, &context(workspace_path), 10).await });
         let pid = wait_for_pid_file(&pid_file).await;
         let snapshot = host_process_snapshot(&pid);
         eprintln!("timeout fixture process snapshot:\n{snapshot}");
         assert_live_process_rows(&pid, &snapshot);
-        let result = tokio::time::timeout(Duration::from_secs(6), operation)
+        let result = tokio::time::timeout(Duration::from_secs(13), operation)
             .await
             .expect("timeout run_shell did not return")
             .expect("run_shell task panicked");

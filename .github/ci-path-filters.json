@@ -73,7 +73,13 @@
     ".github/workflows/ci.yml"
   ],
   "frontend": [
-    "apps/rook/dashboard/**",
+    "apps/rook/resources/**",
+    "apps/rook/e2e/**",
+    "apps/rook/package.json",
+    "apps/rook/*config*.ts",
+    "apps/rook/tsconfig*.json",
+    "apps/rook/biome.json",
+    "apps/rook/index.html",
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
     "package.json",
@@ -86,7 +92,7 @@
     ".dockerignore",
     "dev/e2e/**",
     "dev/test-configs/**",
-    "apps/rook/dashboard/e2e/**",
+    "apps/rook/e2e/**",
     "package.json",
     "justfile"
   ],
