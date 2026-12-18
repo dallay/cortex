@@ -471,9 +471,10 @@ async fn laravel_provider_management_preserves_the_dashboard_contract_and_encryp
     assert!(!encrypted_api_key.contains(VALID_API_KEY));
     drop(database);
 
-    let mut restarted_config = config.clone();
+    let restarted_config = config.clone();
     #[cfg(unix)]
-    {
+    let restarted_config = {
+        let mut restarted_config = restarted_config;
         let state_dir = data_dir.path().join("codex-state-restarted");
         std::fs::DirBuilder::new()
             .mode(0o700)
@@ -484,7 +485,8 @@ async fn laravel_provider_management_preserves_the_dashboard_contract_and_encryp
             client_id: rook::config::default_codex_client_id(),
             state_dir: Some(state_dir),
         });
-    }
+        restarted_config
+    };
     let restarted = build_fixture_container(&restarted_config)
         .await
         .expect("application container restarts with the same encryption config");

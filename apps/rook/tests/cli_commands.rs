@@ -11,29 +11,51 @@ fn test_password() -> String {
     format!("{}Aa!1", uuid::Uuid::new_v4().simple())
 }
 
-fn write_config(directory: &Path, name: &str, database: &Path) -> PathBuf {
-    std::fs::write(directory.join(".env"), "# isolated CLI test\n")
-        .expect("isolated dotenv file is written");
-    let config_path = directory.join(name);
-    let config = format!(
+fn config_contents(database: &Path) -> String {
+    let database = toml::Value::String(database.to_string_lossy().into_owned());
+    format!(
         r#"
 [server]
 host = "127.0.0.1"
 port = 3773
-[server.codex_accounts]
-enabled = false
 [routing]
 strategy = "priority"
 [cache]
 enabled = false
 ttl_secs = 300
 [database]
-db_path = "{}"
-"#,
-        database.display()
-    );
-    std::fs::write(&config_path, config).expect("isolated config file is written");
+db_path = {database}
+"#
+    )
+}
+
+fn write_config(directory: &Path, name: &str, database: &Path) -> PathBuf {
+    std::fs::write(directory.join(".env"), "# isolated CLI test\n")
+        .expect("isolated dotenv file is written");
+    let config_path = directory.join(name);
+    std::fs::write(&config_path, config_contents(database))
+        .expect("isolated config file is written");
     config_path
+}
+
+#[test]
+fn config_fixture_round_trips_windows_database_paths() {
+    let database = Path::new(r"C:\Users\fixture\rook.db");
+    let config: toml::Table =
+        toml::from_str(&config_contents(database)).expect("fixture is valid TOML");
+
+    assert_eq!(config["database"]["db_path"].as_str(), database.to_str());
+}
+
+#[test]
+fn cli_fixture_does_not_request_unix_only_codex_linking() {
+    let config: toml::Table =
+        toml::from_str(&config_contents(Path::new("rook.db"))).expect("fixture is valid TOML");
+
+    assert!(
+        config["server"].get("codex_accounts").is_none(),
+        "the portable CLI fixture must not explicitly request Codex account linking"
+    );
 }
 
 fn cli(config_path: &Path, args: &[&str]) -> Command {
