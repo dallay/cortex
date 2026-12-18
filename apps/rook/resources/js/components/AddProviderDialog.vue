@@ -146,7 +146,10 @@ const showKindSelector = computed(() => props.providerKind === undefined);
 const catalogEntry = computed(() => findCatalogEntry(kind.value));
 const authTypes = computed(() => descriptorCatalog.value.find((entry) => entry.kind === kind.value)?.authTypes ?? catalogEntry.value.authTypes);
 const showAuthTypeSelector = computed(
-  () => props.authType === undefined && kind.value !== "azure-openai",
+  () =>
+    props.authType === undefined &&
+    kind.value !== "azure-openai" &&
+    authTypes.value.length > 1,
 );
 
 function defaultAuthType(): AuthType {
@@ -658,7 +661,7 @@ onUnmounted(stopOAuthPolling);
           </NativeSelect>
         </div>
 
-        <!-- Auth type toggle (OAuth disabled when kind doesn't support it) -->
+        <!-- Auth type toggle (shown only when the provider supports multiple options) -->
         <div v-if="showAuthTypeSelector" class="space-y-2">
           <span id="provider-auth-type-label" class="text-sm font-medium">
             {{ t('providers.form.authType') }}

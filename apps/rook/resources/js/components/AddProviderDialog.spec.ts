@@ -1293,20 +1293,27 @@ describe("AddProviderDialog — test before save", () => {
 });
 
 describe("AddProviderDialog — auth type gating", () => {
-	it("disables the OAuth toggle when the catalog entry only supports apikey (ollama)", async () => {
+	it("shows the auth type selector when the provider supports API keys and OAuth", async () => {
+		const wrapper = mountDialog({ providerKind: "gemini" });
+		await flushPromises();
+		expect(wrapper.find('[data-testid="auth-type-toggle"]').exists()).toBe(
+			true,
+		);
+		wrapper.unmount();
+	});
+
+	it("hides the auth type selector when the catalog entry only supports apikey (ollama)", async () => {
 		const wrapper = mountDialog({ providerKind: "ollama" });
 		await flushPromises();
-		const oauthToggle = wrapper.find<HTMLButtonElement>(
-			'[data-testid="auth-type-oauth"]',
+		expect(wrapper.find('[data-testid="auth-type-toggle"]').exists()).toBe(
+			false,
 		);
-		expect(oauthToggle.exists()).toBe(true);
-		expect(oauthToggle.element.disabled).toBe(true);
 		expect(wrapper.find('[data-testid="oauth-coming-soon"]').exists()).toBe(
-			true,
+			false,
 		);
 	});
 
-	it("disables the OAuth toggle when the descriptor does not support OAuth", async () => {
+	it("hides the auth type selector when the descriptor only supports API keys", async () => {
 		const descriptorSpy = vi.spyOn(useApi(), "getProviderDescriptors");
 		descriptorSpy.mockResolvedValueOnce([
 			{
@@ -1328,12 +1335,11 @@ describe("AddProviderDialog — auth type gating", () => {
 		]);
 		const wrapper = mountDialog({ providerKind: "ollama" });
 		await flushPromises();
-		const oauthToggle = wrapper.find<HTMLButtonElement>(
-			'[data-testid="auth-type-oauth"]',
+		expect(wrapper.find('[data-testid="auth-type-toggle"]').exists()).toBe(
+			false,
 		);
-		expect(oauthToggle.element.disabled).toBe(true);
 		expect(wrapper.find('[data-testid="oauth-coming-soon"]').exists()).toBe(
-			true,
+			false,
 		);
 		wrapper.unmount();
 		descriptorSpy.mockRestore();
@@ -1493,16 +1499,14 @@ describe("AddProviderDialog — Ollama Cloud (e2e)", () => {
 		expect(baseUrlInput.element.value).toBe("http://localhost:11434");
 	});
 
-	it("disables the OAuth toggle (ollama-cloud only supports apikey)", async () => {
+	it("hides the auth type selector (ollama-cloud only supports apikey)", async () => {
 		const wrapper = mountDialog({ providerKind: "ollama-cloud" });
 		await flushPromises();
-		const oauthToggle = wrapper.find<HTMLButtonElement>(
-			'[data-testid="auth-type-oauth"]',
+		expect(wrapper.find('[data-testid="auth-type-toggle"]').exists()).toBe(
+			false,
 		);
-		expect(oauthToggle.exists()).toBe(true);
-		expect(oauthToggle.element.disabled).toBe(true);
 		expect(wrapper.find('[data-testid="oauth-coming-soon"]').exists()).toBe(
-			true,
+			false,
 		);
 	});
 

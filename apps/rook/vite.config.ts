@@ -148,10 +148,6 @@ export default defineConfig({
 				target: API_TARGET,
 				changeOrigin: false,
 			},
-			"/dashboard/": {
-				target: API_TARGET,
-				changeOrigin: false,
-			},
 			"/providers": {
 				target: API_TARGET,
 				changeOrigin: false,
