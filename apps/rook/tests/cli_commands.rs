@@ -18,8 +18,6 @@ fn config_contents(database: &Path) -> String {
 [server]
 host = "127.0.0.1"
 port = 3773
-[server.codex_accounts]
-enabled = false
 [routing]
 strategy = "priority"
 [cache]
@@ -47,6 +45,17 @@ fn config_fixture_round_trips_windows_database_paths() {
         toml::from_str(&config_contents(database)).expect("fixture is valid TOML");
 
     assert_eq!(config["database"]["db_path"].as_str(), database.to_str());
+}
+
+#[test]
+fn cli_fixture_does_not_request_unix_only_codex_linking() {
+    let config: toml::Table =
+        toml::from_str(&config_contents(Path::new("rook.db"))).expect("fixture is valid TOML");
+
+    assert!(
+        config["server"].get("codex_accounts").is_none(),
+        "the portable CLI fixture must not explicitly request Codex account linking"
+    );
 }
 
 fn cli(config_path: &Path, args: &[&str]) -> Command {
