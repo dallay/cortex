@@ -21,6 +21,8 @@ use wiremock::{
     Mock, MockServer, ResponseTemplate,
 };
 
+const TEST_ADMIN_USERNAME: &str = "admin";
+
 async fn start_server(
     application: laravel::Application,
 ) -> (String, JoinHandle<Result<(), std::io::Error>>) {
@@ -201,7 +203,7 @@ async fn login(container: &RookContainer, password: &str) -> (String, String) {
         .usecases
         .login
         .execute(rook_usecases::LoginInput {
-            username: "admin".to_owned(),
+            username: TEST_ADMIN_USERNAME.to_owned(),
             password: password.to_owned(),
         })
         .await
