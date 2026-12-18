@@ -11,12 +11,9 @@ fn test_password() -> String {
     format!("{}Aa!1", uuid::Uuid::new_v4().simple())
 }
 
-fn write_config(directory: &Path, name: &str, database: &Path) -> PathBuf {
-    std::fs::write(directory.join(".env"), "# isolated CLI test\n")
-        .expect("isolated dotenv file is written");
-    let config_path = directory.join(name);
+fn config_contents(database: &Path) -> String {
     let database = toml::Value::String(database.to_string_lossy().into_owned());
-    let config = format!(
+    format!(
         r#"
 [server]
 host = "127.0.0.1"
@@ -31,19 +28,23 @@ ttl_secs = 300
 [database]
 db_path = {database}
 "#
-    );
-    std::fs::write(&config_path, config).expect("isolated config file is written");
+    )
+}
+
+fn write_config(directory: &Path, name: &str, database: &Path) -> PathBuf {
+    std::fs::write(directory.join(".env"), "# isolated CLI test\n")
+        .expect("isolated dotenv file is written");
+    let config_path = directory.join(name);
+    std::fs::write(&config_path, config_contents(database))
+        .expect("isolated config file is written");
     config_path
 }
 
 #[test]
 fn config_fixture_round_trips_windows_database_paths() {
-    let directory = tempfile::tempdir().expect("temporary CLI directory");
     let database = Path::new(r"C:\Users\fixture\rook.db");
-    let config_path = write_config(directory.path(), "rook.toml", database);
-
-    let config = std::fs::read_to_string(config_path).expect("fixture config is readable");
-    let config: toml::Table = toml::from_str(&config).expect("fixture is valid TOML");
+    let config: toml::Table =
+        toml::from_str(&config_contents(database)).expect("fixture is valid TOML");
 
     assert_eq!(config["database"]["db_path"].as_str(), database.to_str());
 }

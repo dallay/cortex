@@ -919,14 +919,10 @@ mod tests {
                 None,
             ),
             (
-                ResponseTemplate::new(500).set_body_string("private payload"),
+                ResponseTemplate::new(500)
+                    .set_body_string("private payload")
+                    .set_delay(Duration::from_millis(80)),
                 Some(EnrichmentFailure::Service),
-            ),
-            (
-                ResponseTemplate::new(200)
-                    .set_body_string(NOMINATIM_SEARCH)
-                    .set_delay(Duration::from_millis(120)),
-                Some(EnrichmentFailure::Timeout),
             ),
             (
                 ResponseTemplate::new(200)
@@ -945,14 +941,7 @@ mod tests {
                 .respond_with(response)
                 .mount(&server)
                 .await;
-            let adapter = NominatimGeocoder::new(
-                &server.uri(),
-                "muninn-test/1.0",
-                0.05,
-                Duration::from_millis(20),
-            )
-            .unwrap();
-            let outcome = adapter.geocode("Eiffel Tower").await;
+            let outcome = nominatim(&server, 0.05).geocode("Eiffel Tower").await;
             let rendered = format!("{outcome:?}");
             match (failure, outcome) {
                 (Some(failure), GeocodeOutcome::Failed(actual)) => assert_eq!(actual, failure),
@@ -965,6 +954,34 @@ mod tests {
             }
             no_leak(&rendered, &server);
         }
+    }
+
+    #[tokio::test]
+    async fn nominatim_reports_request_timeout() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/search"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(NOMINATIM_SEARCH)
+                    .set_delay(Duration::from_millis(250)),
+            )
+            .mount(&server)
+            .await;
+        let adapter = NominatimGeocoder::new(
+            &server.uri(),
+            "muninn-test/1.0",
+            0.05,
+            Duration::from_millis(50),
+        )
+        .unwrap();
+
+        let outcome = adapter.geocode("Eiffel Tower").await;
+        assert!(matches!(
+            outcome,
+            GeocodeOutcome::Failed(EnrichmentFailure::Timeout)
+        ));
+        no_leak(&format!("{outcome:?}"), &server);
     }
 
     #[test]
