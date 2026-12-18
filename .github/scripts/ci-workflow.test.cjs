@@ -707,6 +707,19 @@ it('validates Rook release targets and the amd64 product image on pull requests'
       }
     });
 
+it('runs the Rook regression tests and strict Clippy on the native Windows PR runner',
+    () => {
+      const windows = jobBlock('build-windows');
+      const tests = yamlBlock(windows, /^      - name: Run Rook Windows regression tests$/m);
+      const clippy = yamlBlock(windows, /^      - name: Lint the Rook provider integration test on Windows$/m);
+      const onlyOnNativePr =
+          /if: github\.event_name == 'pull_request' && matrix\.target == 'x86_64-pc-windows-msvc'/;
+      assert.match(tests, onlyOnNativePr);
+      assert.match(clippy, onlyOnNativePr);
+      assert.match(tests, /cargo test --locked -p rook --test cli_commands --test laravel_providers/);
+      assert.match(clippy, /cargo clippy --locked -p rook --test laravel_providers -- -D warnings/);
+    });
+
 it('filters the C1 job by its own materials, uses cache and cancels stale runs',
     () => {
       const c1 = jobBlock('test-muninn-c1');

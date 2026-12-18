@@ -1161,6 +1161,13 @@ jobs:
             throw "Windows Rook binary did not report a valid version: $version"
           }
 
+      - name: Run Rook Windows regression tests
+        if: github.event_name == 'pull_request' && matrix.target == 'x86_64-pc-windows-msvc'
+        run: cargo test --locked -p rook --test cli_commands --test laravel_providers
+      - name: Lint the Rook provider integration test on Windows
+        if: github.event_name == 'pull_request' && matrix.target == 'x86_64-pc-windows-msvc'
+        run: cargo clippy --locked -p rook --test laravel_providers -- -D warnings
+
   build-darwin:
     name: Build (Darwin validation)
     runs-on: macos-latest
