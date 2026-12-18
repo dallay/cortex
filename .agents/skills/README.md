@@ -82,11 +82,11 @@ Base path: `frontend-platform/`.
 
 Base path: `testing/`.
 
-| Skill                                                                   | Use case                                 |
-|-------------------------------------------------------------------------|------------------------------------------|
-| [vitest](testing/vitest/SKILL.md)                                       | Unit and component tests; Vitest 5.0.5   |
-| [playwright](testing/playwright/SKILL.md)                               | Dashboard E2E; `apps/rook/e2e` |
-| [playwright-best-practices](testing/playwright-best-practices/SKILL.md) | Advanced Playwright patterns             |
+| Skill                                                                   | Use case                               |
+|-------------------------------------------------------------------------|----------------------------------------|
+| [vitest](testing/vitest/SKILL.md)                                       | Unit and component tests; Vitest 5.0.5 |
+| [playwright](testing/playwright/SKILL.md)                               | Dashboard E2E; `apps/rook/e2e`         |
+| [playwright-best-practices](testing/playwright-best-practices/SKILL.md) | Advanced Playwright patterns           |
 
 ## Languages and Typing
 

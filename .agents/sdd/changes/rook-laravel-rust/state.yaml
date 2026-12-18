@@ -1,0 +1,10 @@
+change: rook-laravel-rust
+current_phase: tasks
+completed:
+  - explore
+  - propose
+  - spec
+  - design
+  - tasks
+next: apply
+updated: 2026-12-15

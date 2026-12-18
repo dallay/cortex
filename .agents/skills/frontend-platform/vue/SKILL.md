@@ -14,16 +14,16 @@ Conventions for `apps/rook`. They extend
 
 ## Stack (verify before assuming)
 
-| Piece          | Value                                                | Source                             |
-|----------------|------------------------------------------------------|------------------------------------|
+| Piece          | Value                                                | Source                   |
+|----------------|------------------------------------------------------|--------------------------|
 | Framework      | Vue `^3.6.0-rc`                                      | `apps/rook/package.json` |
-| Router / state | `vue-router` 5, Pinia 4 (setup stores)               | same                               |
-| UI             | shadcn-vue components in `src/components/ui`         | `components.json`                  |
-| Styling        | Tailwind CSS 4 + tokens in `src/style.css`           | same                               |
-| i18n           | vue-i18n, `src/locales/en.json` + `es.json`          | same                               |
-| HTTP           | native `fetch` behind `useApi()` in `src/lib/api.ts` | same                               |
-| Forms          | vee-validate + `@vee-validate/zod` + Zod             | same                               |
-| Lint/format    | Biome (tabs, double quotes)                          | `biome.json`                       |
+| Router / state | `vue-router` 5, Pinia 4 (setup stores)               | same                     |
+| UI             | shadcn-vue components in `src/components/ui`         | `components.json`        |
+| Styling        | Tailwind CSS 4 + tokens in `src/style.css`           | same                     |
+| i18n           | vue-i18n, `src/locales/en.json` + `es.json`          | same                     |
+| HTTP           | native `fetch` behind `useApi()` in `src/lib/api.ts` | same                     |
+| Forms          | vee-validate + `@vee-validate/zod` + Zod             | same                     |
+| Lint/format    | Biome (tabs, double quotes)                          | `biome.json`             |
 
 There is no Axios dependency and no shared `@profiletailors/*` package. Do not
 reintroduce either.
