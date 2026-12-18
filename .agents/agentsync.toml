@@ -308,7 +308,7 @@ filename_override = "AGENTS.md"
 
 [[agents.root.targets.product_contexts.mappings]]
 source = "contexts/dashboard.md"
-destination = "apps/rook/dashboard"
+destination = "apps/rook/resources/js"
 filename_override = "AGENTS.md"
 
 [agents.claude.targets.product_contexts]
@@ -428,7 +428,7 @@ filename_override = "CLAUDE.md"
 
 [[agents.claude.targets.product_contexts.mappings]]
 source = "contexts/dashboard.md"
-destination = "apps/rook/dashboard"
+destination = "apps/rook/resources/js"
 filename_override = "CLAUDE.md"
 
 [agents.gemini.targets.product_contexts]
@@ -548,7 +548,7 @@ filename_override = "GEMINI.md"
 
 [[agents.gemini.targets.product_contexts.mappings]]
 source = "contexts/dashboard.md"
-destination = "apps/rook/dashboard"
+destination = "apps/rook/resources/js"
 filename_override = "GEMINI.md"
 
 # Copilot path-specific contexts reuse the canonical applyTo frontmatter.

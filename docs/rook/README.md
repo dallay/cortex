@@ -48,7 +48,7 @@ rook/
 1. [Configuration](configuration.md) — How to configure Rook
 2. [API Reference](api.md) — Available endpoints
 3. [Providers](providers.md) — Configuring AI models
-4. [Dashboard](../../apps/rook/dashboard/README.md) — Visual management interface
+4. [Dashboard](../../apps/rook/resources/js/README.md) — Visual management interface
 
 ### Development
 
@@ -82,6 +82,6 @@ The Vue SPA dashboard is embedded in the Rook binary under `/dashboard/` and all
 
 - [Cortex Security Policy](../../SECURITY.md) — Supported versions and vulnerability reporting
 - [Main README](../../README.md) — Cortex project overview
-- [Dashboard docs](../../apps/rook/dashboard/README.md) — Dashboard development
+- [Dashboard docs](../../apps/rook/resources/js/README.md) — Dashboard development
 - [Repository-wide development](../development.md) — Shared setup, test selection, and CI
 - [Rook backend development](../development/rook.md) — Local Rook workflow

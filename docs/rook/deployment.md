@@ -83,6 +83,8 @@ docker build --platform linux/amd64 -f docker-context/Dockerfile -t rook:local d
 # has product-specific build and smoke-test evidence. See docs/releasing.md.
 ```
 
+The runtime image selects `rook-amd64` or `rook-arm64` from `TARGETARCH`. Provide a Linux binary for the selected architecture. The image starts the binary with no subcommand, sets `ROOK_CONFIG=/app/config/rook.toml`, and exposes port `3773`. Mount persistent database data at `/app/data`; the health check sends `Host: localhost` to satisfy the local host policy.
+
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:06b1c6a4f99211399373f29858aceaafec735f1821cbe4ad60bd7e9f9c48452f -->

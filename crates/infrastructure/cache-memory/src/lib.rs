@@ -393,6 +393,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cache_lookup_uses_signature_across_distinct_request_ids() {
+        let cache = InMemoryCache::new(Duration::from_secs(60), None);
+        let first = CacheKey::test_key(RequestId::new(), "shared-signature".to_string());
+        let second = CacheKey::test_key(RequestId::new(), "shared-signature".to_string());
+
+        cache
+            .set(
+                &first,
+                &make_response("shared response"),
+                Duration::from_secs(60),
+            )
+            .await
+            .unwrap();
+
+        let cached = cache.get(&second).await.unwrap();
+        assert_eq!(
+            cached.expect("matching signature hits").content,
+            "shared response"
+        );
+    }
+
+    #[tokio::test]
     async fn cache_get_missing_returns_none() {
         let cache = InMemoryCache::new(Duration::from_secs(60), None);
         let key = make_key("missing_sig");

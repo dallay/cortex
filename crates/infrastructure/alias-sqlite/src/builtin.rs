@@ -1,7 +1,7 @@
 //! Built-in model aliases — seeded at startup when table is empty
 
 /// Built-in aliases: (alias, canonical, provider_id)
-/// All aliases are provider-scoped (provider_id is always Some)
+/// Built-ins carry provider labels, but alias names are globally unique.
 pub const DEFAULT_ALIASES: &[(&str, &str, Option<&str>)] = &[
     // OpenAI
     ("gpt-4o-latest", "gpt-4o-2024-05-13", Some("openai")),

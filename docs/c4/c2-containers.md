@@ -197,7 +197,7 @@ sequenceDiagram
 - Internal struct details (RouteRequest fields, FallbackRouter state)
 - Database schema details (SQL in audit-sqlite, provider-sqlite)
 - Encryption algorithm specifics
-- Dashboard Vue.js app (apps/rook/dashboard/)
+- Dashboard Vue.js app (apps/rook/)
 
 **Known limitations:**
 

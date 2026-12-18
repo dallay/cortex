@@ -30,7 +30,7 @@ pre-commit:
       glob: "*.md"
 
     dashboard-biome:
-      root: "apps/rook/dashboard/"
+      root: "apps/rook/"
       glob: "*.{js,ts,vue,json,css}"
       run: pnpm exec biome check --write --diagnostic-level=error --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
       stage_fixed: true
@@ -39,7 +39,7 @@ pre-commit:
     # locale-parity, design-tokens. Whole-tree read; the glob only decides when
     # it runs.
     dashboard-conventions:
-      glob: "apps/rook/dashboard/**"
+      glob: "apps/rook/resources/**"
       run: node .github/scripts/check-dashboard-conventions.cjs
 
     # Convention: .agents/AGENTS.md · rule: workspace-deps. The root manifest

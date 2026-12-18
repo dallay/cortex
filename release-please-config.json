@@ -106,7 +106,7 @@
         },
         {
           "type": "json",
-          "path": "dashboard/package.json",
+          "path": "package.json",
           "jsonpath": "$.version"
         }
       ]

@@ -30,7 +30,7 @@ node_modules/
 
 # Build outputs
 *.tsbuildinfo
-apps/rook/dashboard/dist/
+apps/rook/public/build/
 *.profraw
 
 # === Environment ===
@@ -137,12 +137,12 @@ apps/rook/CLAUDE.md
 apps/rook/CLAUDE.md.bak
 apps/rook/GEMINI.md
 apps/rook/GEMINI.md.bak
-apps/rook/dashboard/AGENTS.md
-apps/rook/dashboard/AGENTS.md.bak
-apps/rook/dashboard/CLAUDE.md
-apps/rook/dashboard/CLAUDE.md.bak
-apps/rook/dashboard/GEMINI.md
-apps/rook/dashboard/GEMINI.md.bak
+apps/rook/resources/js/AGENTS.md
+apps/rook/resources/js/AGENTS.md.bak
+apps/rook/resources/js/CLAUDE.md
+apps/rook/resources/js/CLAUDE.md.bak
+apps/rook/resources/js/GEMINI.md
+apps/rook/resources/js/GEMINI.md.bak
 crates/application/rook-usecases/AGENTS.md
 crates/application/rook-usecases/AGENTS.md.bak
 crates/application/rook-usecases/CLAUDE.md

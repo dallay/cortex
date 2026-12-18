@@ -34,6 +34,7 @@ const MAX_CONFIG_FILE_BYTES: u64 = 256 * 1024;
 #[derive(Debug, Clone)]
 pub struct InitOptions {
     pub dir: PathBuf,
+    /// Retained for source compatibility; Codex is enabled automatically on supported hosts.
     pub with_codex: bool,
 }
 
@@ -62,7 +63,7 @@ pub fn run_init(options: &InitOptions) -> anyhow::Result<InitOutcome> {
         validate_regular_file(&config_path, MAX_CONFIG_FILE_BYTES, false)?;
         false
     } else {
-        let content = render_default_config(&dir, options.with_codex);
+        let content = render_default_config(&dir);
         write_private_file_atomic(&dir, &config_path, content.as_bytes())?;
         true
     };
@@ -134,20 +135,16 @@ fn generate_salt() -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
-fn render_default_config(dir: &Path, with_codex: bool) -> String {
+fn render_default_config(dir: &Path) -> String {
     let db_path = dir.join("rook.db");
-    let mut out = format!(
+    format!(
         "[server]\nhost = \"127.0.0.1\"\nport = 3773\n\n\
          [routing]\nstrategy = \"priority\"\n\n\
          [cache]\nenabled = true\nttl_secs = 300\n\n\
          [database]\ndb_path = {}\n\n\
          [provider_crud]\nenabled = true\n",
         toml_string(&db_path.to_string_lossy())
-    );
-    if !with_codex {
-        out.push_str("\n[server.codex_accounts]\nenabled = false\n");
-    }
-    out
+    )
 }
 
 fn toml_string(value: &str) -> String {

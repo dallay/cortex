@@ -4,7 +4,7 @@
 // internal domain model. All format-specific logic lives here.
 
 pub mod alias_routes;
-pub mod anthropic_adapter;
+pub use anthropic_compat_transport as anthropic_adapter;
 pub mod api_key_dto;
 pub mod authz;
 pub mod bootstrap_helpers;
@@ -19,9 +19,9 @@ pub mod oauth_routes;
 pub mod openai_adapter;
 pub mod provider_dto;
 pub mod provider_routes;
-pub mod responses_adapter;
+pub use openai_compat_transport::responses_adapter;
 mod responses_routes;
-mod responses_stream;
+pub use openai_compat_transport::responses_stream;
 pub mod routes;
 
 pub use middleware::{

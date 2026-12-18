@@ -257,12 +257,12 @@ main() {
     else
         doctor_fail "Missing pnpm-lock.yaml or pnpm-workspace.yaml in root; run install from workspace root."
     fi
-    if [[ ! -e "$ROOT_DIR/apps/rook/dashboard/pnpm-lock.yaml" && ! -e "$ROOT_DIR/apps/rook/dashboard/pnpm-workspace.yaml" ]]; then
+    if [[ ! -e "$ROOT_DIR/apps/rook/pnpm-lock.yaml" && ! -e "$ROOT_DIR/apps/rook/pnpm-workspace.yaml" ]]; then
         doctor_ok "Dashboard uses the root pnpm workspace."
     else
         doctor_fail "Dashboard contains a local pnpm lockfile or workspace; CI requires a single root workspace."
     fi
-    if [[ -d "$ROOT_DIR/apps/rook/dashboard/node_modules" ]]; then
+    if [[ -d "$ROOT_DIR/apps/rook/node_modules" ]]; then
         doctor_ok "Dashboard dependencies installed."
     else
         doctor_warn "Dashboard dependencies missing; run 'just setup'."

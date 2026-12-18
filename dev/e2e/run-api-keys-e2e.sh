@@ -39,7 +39,12 @@ else
 fi
 TEST_CONFIG="${REPO_ROOT}/dev/test-configs/rook-api-keys-test.toml"
 ADMIN_PASSWORD="Admin123456-"
-DASHBOARD_DIR="${REPO_ROOT}/apps/rook/dashboard"
+DASHBOARD_DIR="${REPO_ROOT}/apps/rook"
+E2E_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rook-e2e-api-keys.XXXXXX")"
+COOKIE_JAR="${E2E_TMP_DIR}/cookies.txt"
+DASHBOARD_LOG="${E2E_TMP_DIR}/dashboard-dev.log"
+PLAYWRIGHT_OUTPUT_DIR="${E2E_TMP_DIR}/test-results"
+export PLAYWRIGHT_HTML_OUTPUT_DIR="${E2E_TMP_DIR}/playwright-report"
 
 # Colors
 RED='\033[0;31m'
@@ -58,7 +63,9 @@ cleanup() {
         kill "$DASHBOARD_PID" 2>/dev/null || true
     fi
     docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
-    rm -f /tmp/rook-e2e-cookies.txt 2>/dev/null || true
+    if [ -n "${E2E_TMP_DIR:-}" ] && [ -d "$E2E_TMP_DIR" ]; then
+        rm -rf "$E2E_TMP_DIR"
+    fi
 }
 
 # Always run cleanup on exit, error, or interrupt — regardless of set -e
@@ -68,6 +75,11 @@ trap cleanup EXIT ERR INT
 MODE="${1:-}"
 if [ "$MODE" = "--test" ]; then
     export PLAYWRIGHT_HEADLESS="${PLAYWRIGHT_HEADLESS:-1}"
+    if [ -n "${CI:-}" ]; then
+        export DASHBOARD_URL="http://localhost:4173/dashboard"
+    else
+        export DASHBOARD_URL="http://localhost:4747/dashboard"
+    fi
 fi
 
 if [ "$MODE" = "--cleanup" ]; then
@@ -75,8 +87,8 @@ if [ "$MODE" = "--cleanup" ]; then
     exit 0
 fi
 
-# Cleanup any existing container
-cleanup
+# Remove only the container with this test harness's reserved name before use.
+docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
 
 cd "$REPO_ROOT"
 if [ "${E2E_USE_PREBUILT_IMAGE:-0}" = "1" ]; then
@@ -141,9 +153,12 @@ log_info "Seeding test provider..."
 # Login from host to get auth cookies, then create a test provider
 # API is at 127.0.0.1:3773 (mapped from container's 3773)
 # Use 127.0.0.1 explicitly — macOS Docker userland proxy only forwards IPv4
+# Keep the HTTP Host as localhost; Rook rejects management requests with the proxy target IP.
 #
 # Step 1: GET /login to get CSRF token and set the csrf_token cookie
-CSRF_RESPONSE_WITH_STATUS=$(curl -s -w '\n%{http_code}' -X GET "${API_TARGET}/login" -c /tmp/rook-e2e-cookies.txt)
+CSRF_RESPONSE_WITH_STATUS=$(curl -s -w '\n%{http_code}' -X GET "${API_TARGET}/login" \
+    -H "Host: localhost" \
+    -c "$COOKIE_JAR")
 CSRF_STATUS="${CSRF_RESPONSE_WITH_STATUS##*$'\n'}"
 CSRF_RESPONSE="${CSRF_RESPONSE_WITH_STATUS%$'\n'*}"
 CSRF_TOKEN=$(echo "$CSRF_RESPONSE" | jq -r '.csrf_token' 2>/dev/null || echo "")
@@ -151,7 +166,7 @@ CSRF_TOKEN=$(echo "$CSRF_RESPONSE" | jq -r '.csrf_token' 2>/dev/null || echo "")
 if [ "$CSRF_STATUS" != "200" ] || [ -z "$CSRF_TOKEN" ] || [ "$CSRF_TOKEN" = "null" ]; then
     log_error "Failed to get CSRF token from GET /login (HTTP $CSRF_STATUS)"
     log_error "Response: $CSRF_RESPONSE"
-    cat /tmp/rook-e2e-cookies.txt 2>/dev/null || true
+    cat "$COOKIE_JAR" 2>/dev/null || true
     cleanup
     exit 1
 fi
@@ -159,10 +174,11 @@ log_info "Got CSRF token: ${CSRF_TOKEN:0:20}..."
 
 # Step 2: POST /login with CSRF token and cookie
 LOGIN_RESPONSE_WITH_STATUS=$(curl -s -w '\n%{http_code}' -X POST "${API_TARGET}/login" \
+    -H "Host: localhost" \
     -H "Content-Type: application/json" \
     -H "X-CSRF-Token: $CSRF_TOKEN" \
-    -b /tmp/rook-e2e-cookies.txt \
-    -c /tmp/rook-e2e-cookies.txt \
+    -b "$COOKIE_JAR" \
+    -c "$COOKIE_JAR" \
     -d "{\"username\":\"admin\",\"password\":\"$ADMIN_PASSWORD\"}")
 LOGIN_STATUS="${LOGIN_RESPONSE_WITH_STATUS##*$'\n'}"
 LOGIN_RESPONSE="${LOGIN_RESPONSE_WITH_STATUS%$'\n'*}"
@@ -171,7 +187,7 @@ AUTH_TOKEN=$(echo "$LOGIN_RESPONSE" | jq -r '.csrf_token' 2>/dev/null || echo ""
 if [ "$LOGIN_STATUS" != "200" ] || [ -z "$AUTH_TOKEN" ] || [ "$AUTH_TOKEN" = "null" ]; then
     log_error "Login failed or did not return a CSRF token (HTTP $LOGIN_STATUS)"
     log_error "Response: $LOGIN_RESPONSE"
-    cat /tmp/rook-e2e-cookies.txt 2>/dev/null || true
+    cat "$COOKIE_JAR" 2>/dev/null || true
     cleanup
     exit 1
 fi
@@ -183,9 +199,10 @@ log_info "Login successful"
 log_info "Using CSRF token for provider creation: ${AUTH_TOKEN:0:20}..."
 
 PROVIDER_RESPONSE_WITH_STATUS=$(curl -s -w '\n%{http_code}' -X POST "${API_TARGET}/api/providers" \
+    -H "Host: localhost" \
     -H "Content-Type: application/json" \
     -H "X-CSRF-Token: $AUTH_TOKEN" \
-    -b /tmp/rook-e2e-cookies.txt \
+    -b "$COOKIE_JAR" \
     -d '{
         "name": "test-openai",
         "providerKind": "openai",
@@ -209,7 +226,7 @@ fi
 log_info "Provider creation response: $PROVIDER_RESPONSE"
 
 # Clean up temp files
-rm -f /tmp/rook-e2e-cookies.txt
+rm -f "$COOKIE_JAR"
 
 log_info "Container ready!"
 log_info "  API: $API_TARGET"
@@ -222,7 +239,7 @@ if [ "$MODE" = "--test" ]; then
     # Start dashboard dev server in background
     log_info "Starting dashboard dev server..."
     cd "$DASHBOARD_DIR"
-    pnpm run dev > /tmp/dashboard-dev.log 2>&1 &
+    pnpm run dev > "$DASHBOARD_LOG" 2>&1 &
     DASHBOARD_PID=$!
 
     # Wait for dashboard to be ready
@@ -243,9 +260,15 @@ if [ "$MODE" = "--test" ]; then
         exit 1
     fi
 
-    # Run all Playwright e2e tests (api-keys, providers, login, vue)
+    # Run the API keys, providers, login, and Vue suites. Laravel migration
+    # journeys use the separate playwright.laravel.config.ts fixture.
     cd "$DASHBOARD_DIR"
-    if ADMIN_PASSWORD="$ADMIN_PASSWORD" pnpm playwright test e2e/; then
+    if ADMIN_PASSWORD="$ADMIN_PASSWORD" pnpm playwright test \
+        e2e/api-keys.spec.ts \
+        e2e/providers.spec.ts \
+        e2e/login.spec.ts \
+        e2e/vue.spec.ts \
+        --output "$PLAYWRIGHT_OUTPUT_DIR"; then
         log_info "Tests passed!"
         TEST_RESULT=0
     else

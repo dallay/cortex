@@ -154,7 +154,7 @@ Request
 └────────────────────────────────────────────────────────────────┘
 ```
 
-📖 [Docs](docs/rook/README.md) · [API Reference](docs/rook/api.md) · [Dashboard](apps/rook/dashboard/README.md) · [Configuration](docs/rook/configuration.md)
+📖 [Docs](docs/rook/README.md) · [API Reference](docs/rook/api.md) · [Dashboard](apps/rook/resources/js/README.md) · [Configuration](docs/rook/configuration.md)
 
 ---
 
@@ -520,7 +520,7 @@ cargo fmt --all
 cargo clippy --all -- -D warnings
 
 # Dashboard only
-cd apps/rook/dashboard
+cd apps/rook
 pnpm typecheck && pnpm build && pnpm exec vitest run
 ```
 

@@ -6,6 +6,8 @@
 target/
 dist/
 build/
+apps/rook/public/build/
+tmp/
 
 # dev/Dockerfile needs the pre-built binary from local cargo build
 # Only allow target/debug/rook for dev/Dockerfile workflow

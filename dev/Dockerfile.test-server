@@ -35,7 +35,7 @@ COPY crates crates
 COPY apps apps
 
 # Build dashboard first (needed for embed)
-RUN cd apps/rook/dashboard && pnpm install && pnpm build
+RUN cd apps/rook && pnpm install && pnpm build
 
 # Clean and rebuild to ensure fresh embed of dashboard assets
 RUN cargo clean && cargo build --bin rook 2>&1

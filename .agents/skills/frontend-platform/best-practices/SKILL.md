@@ -14,7 +14,7 @@ metadata:
 
 Rules for web code in this monorepo. They follow the priority order in
 `.agents/AGENTS.md`: security, then performance, then UX. Apply them to
-`apps/rook/dashboard` and any future web surface; Rust services follow the
+`apps/rook` and any future web surface; Rust services follow the
 security rules for headers, cookies and dependencies too.
 
 ## Security

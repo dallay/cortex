@@ -75,7 +75,8 @@ impl ModelAliasRepositoryPort for SqliteModelAliasRepository {
             .optional()
             .map_err(|e| ModelAliasRepositoryError::Database(e.to_string()))?
         } else {
-            // Global query
+            // Alias names are globally unique, so an unscoped lookup includes
+            // records that carry provider metadata.
             conn.query_row(
                 "SELECT alias, canonical, provider_id, created_at
                  FROM model_aliases

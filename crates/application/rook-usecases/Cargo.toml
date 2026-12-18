@@ -25,7 +25,7 @@ metrics = "0.24"
 
 # Errors
 thiserror = "2"
-ring = "0.17"
+ring = { workspace = true }
 
 # DashMap for circuit breaker
 dashmap = "6"
@@ -56,8 +56,8 @@ cortex-test-support = { path = "../../test-support" }
 tokio = { version = "=1.54.1", features = ["test-util", "net", "io-util"] }
 wiremock = "=0.6.5"
 serde_json = { workspace = true }
-tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
-rcgen = "=0.14.10"
+tokio-rustls = { workspace = true }
+rcgen = { workspace = true }
 
 [lints]
 workspace = true

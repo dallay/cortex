@@ -23,4 +23,4 @@
 **/node_modules
 **/target
 **/.cache
-apps/rook/dashboard
+apps/rook

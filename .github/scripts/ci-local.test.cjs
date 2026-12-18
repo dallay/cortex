@@ -17,9 +17,9 @@ const root = path.join(__dirname, '../..');
 const workflow = fs.readFileSync(
     path.join(__dirname, '../workflows/ci.yml'), 'utf8');
 const vitestConfig = fs.readFileSync(
-    path.join(root, 'apps/rook/dashboard/vitest.config.ts'), 'utf8');
+    path.join(root, 'apps/rook/vitest.config.ts'), 'utf8');
 const dashboardPackage = JSON.parse(fs.readFileSync(
-    path.join(root, 'apps/rook/dashboard/package.json'), 'utf8'));
+    path.join(root, 'apps/rook/package.json'), 'utf8'));
 
 function readManifest() {
   const result = spawnSync('python3', ['dev/ci/pipeline.py', 'manifest'],

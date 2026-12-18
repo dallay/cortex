@@ -5,7 +5,7 @@ applyTo: "crates/domain/rook-core/**,crates/application/rook-usecases/**,crates/
 # Rook — Product instructions
 
 These instructions extend `.agents/AGENTS.md` for Rook. Global invariants remain
-mandatory; dashboard instructions additionally apply inside `apps/rook/dashboard`.
+mandatory; dashboard instructions additionally apply inside `apps/rook/resources/js`.
 All paths below are relative to the repository root.
 
 ## Architecture

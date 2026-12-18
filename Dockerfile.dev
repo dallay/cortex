@@ -19,10 +19,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Keep dependency installation reusable when only application sources change.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY apps/rook/dashboard/package.json apps/rook/dashboard/package.json
+COPY apps/rook/package.json apps/rook/package.json
 RUN npm install -g "$(node -p "require('./package.json').packageManager")" \
     && pnpm install --frozen-lockfile --ignore-scripts
 
+COPY .cargo/config.toml .cargo/config.toml
 COPY Cargo.lock Cargo.toml rust-toolchain.toml ./
 COPY crates crates
 COPY apps apps
@@ -31,7 +32,7 @@ COPY third_party/candle-core third_party/candle-core
 COPY third_party/dbus-secret-service third_party/dbus-secret-service
 
 # Build the project
-RUN cargo build --bin rook --release 2>&1
+RUN cargo build --locked --bin rook --release 2>&1
 
 # Stage 2: Minimal runtime
 FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc

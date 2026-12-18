@@ -39,5 +39,5 @@ overrides:
   '@vue/shared': 3.6.0-rc.16
 
 packages:
-  - 'apps/rook/dashboard'
+  - 'apps/rook'
   - 'apps/website'

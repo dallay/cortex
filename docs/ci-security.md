@@ -69,7 +69,7 @@ Each scanner operates with a distinct cadence, targeted scope, rule enforcement 
 
 - **Workflow & Job:** `.github/workflows/ci.yml` &rarr; `sonar`
 - **Cadence:** All `main` pushes and weekly CI runs. On other CI runs, selected for pull requests that are not documentation only, backend, frontend, or GitHub workflow changes, or unclassified paths. A selected job requires `SONAR_TOKEN` and fails credential validation if it is missing.
-- **Scope:** Monorepo sources: `apps` (Rook Rust, Huginn Rust, Dashboard Vue/TS) and `crates` (all workspace crates). Integrates LCOV coverage from Rust (`coverage/rust-lcov.info`) and Dashboard Vitest (`apps/rook/dashboard/coverage/lcov.info`).
+- **Scope:** Monorepo sources: `apps` (Rook Rust, Huginn Rust, Dashboard Vue/TS) and `crates` (all workspace crates). Integrates LCOV coverage from Rust (`coverage/rust-lcov.info`) and Dashboard Vitest (`apps/rook/coverage/lcov.info`).
 - **Rules & Engine:** SonarCloud scanner (`sonarqube-scan-action@v8.4.1`) configured via `sonar-project.properties`. Evaluates security hotspots, vulnerabilities, bugs, code smells, duplication (CPD), and coverage exclusions.
 - **Enforcement & Blocking:** Required job in `ci.yml` under `CI / Required`. Direct synchronous blocking wait (`sonar.qualitygate.wait`) is temporarily relaxed to avoid failing on new excluded extension crates, but quality status decorates PRs and reports to SonarCloud dashboard.
 

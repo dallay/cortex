@@ -131,13 +131,17 @@ impl rook_usecases::route_request::OutputValidation for ResponsesValidation {
     }
 
     fn stream(&self) -> Box<dyn rook_usecases::route_request::StreamOutputValidation> {
-        Box::new(ResponsesStream::new(self.0.clone()))
+        Box::new(ResponsesStreamValidation(ResponsesStream::new(
+            self.0.clone(),
+        )))
     }
 }
 
-impl rook_usecases::route_request::StreamOutputValidation for ResponsesStream {
+struct ResponsesStreamValidation(ResponsesStream);
+
+impl rook_usecases::route_request::StreamOutputValidation for ResponsesStreamValidation {
     fn chunk(&mut self, chunk: &rook_core::StreamChunk) -> Result<(), rook_core::CortexError> {
-        self.push(chunk.clone()).map(|_| ()).map_err(|message| {
+        self.0.push(chunk.clone()).map(|_| ()).map_err(|message| {
             rook_core::StreamValidationError::attach(
                 rook_core::CortexError::provider(message),
                 chunk.usage.clone(),
@@ -146,7 +150,8 @@ impl rook_usecases::route_request::StreamOutputValidation for ResponsesStream {
     }
 
     fn finish(&mut self) -> Result<(), rook_core::CortexError> {
-        ResponsesStream::finish(self)
+        self.0
+            .finish()
             .map(|_| ())
             .map_err(rook_core::CortexError::provider)
     }

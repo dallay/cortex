@@ -1941,17 +1941,18 @@ fn test_returns_active_when_health_check_succeeds() {
                 updated_at: Utc::now(),
             };
             let conn_id = conn.id;
+            let registry_id = ProviderId::new(conn_id.to_string());
             let repo = Arc::new(RepoWithRefreshTracker::default());
             repo.store.lock().unwrap().push(conn);
             let mock_provider = Arc::new(MockProvider {
-                provider_id: ProviderId::new("openai-primary"),
+                provider_id: registry_id.clone(),
                 health_status: HealthStatus::Healthy {
-                    provider: ProviderId::new("openai-primary"),
+                    provider: registry_id.clone(),
                     latency_ms: 42,
                 },
             });
             let registry = Arc::new(MockRegistryWithProvider {
-                provider_id: ProviderId::new("openai-primary"),
+                provider_id: registry_id,
                 provider: mock_provider,
             });
             let mc = ManageConnections::new(
@@ -2012,17 +2013,18 @@ fn test_returns_unhealthy_when_health_check_fails() {
                 updated_at: Utc::now(),
             };
             let conn_id = conn.id;
+            let registry_id = ProviderId::new(conn_id.to_string());
             let repo = Arc::new(PopulatedRepo { conn });
             let mock_provider = Arc::new(MockProvider {
-                provider_id: ProviderId::new("openai-primary"),
+                provider_id: registry_id.clone(),
                 health_status: HealthStatus::Unhealthy {
-                    provider: ProviderId::new("openai-primary"),
+                    provider: registry_id.clone(),
                     latency_ms: None,
                     error: "connection refused".to_string(),
                 },
             });
             let registry = Arc::new(MockRegistryWithProvider {
-                provider_id: ProviderId::new("openai-primary"),
+                provider_id: registry_id,
                 provider: mock_provider,
             });
             let mc = ManageConnections::new(

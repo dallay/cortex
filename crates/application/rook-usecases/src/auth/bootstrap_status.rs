@@ -61,13 +61,16 @@ impl BootstrapStatus {
             return Err(BootstrapSetupError::InvalidSetupToken);
         }
 
-        set_admin_password
-            .execute(SetAdminPasswordInput {
+        let manage_api_keys = manage_api_keys.ok_or(BootstrapSetupError::ApiKeysDisabled)?;
+        let password_set = set_admin_password
+            .execute_if_unset(SetAdminPasswordInput {
                 new_password: input.new_password,
             })
             .await?;
+        if !password_set {
+            return Err(BootstrapSetupError::AlreadyInitialized);
+        }
 
-        let manage_api_keys = manage_api_keys.ok_or(BootstrapSetupError::ApiKeysDisabled)?;
         let (_, api_key) = manage_api_keys
             .create(CreateApiKeyRequest {
                 label: "Initial admin API key".to_string(),
@@ -138,7 +141,9 @@ mod tests {
         NewUser, PasswordHash, PasswordHashError, PasswordHasher, ProviderId, ProviderRegistryPort,
         User, UserId, UserRepositoryError,
     };
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
+    use tokio::sync::Barrier;
 
     fn setup_token_fixture() -> String {
         use ring::rand::SecureRandom;
@@ -225,6 +230,14 @@ mod tests {
             _: &PasswordHash,
         ) -> Result<(), UserRepositoryError> {
             Ok(())
+        }
+
+        async fn set_password_hash_if_unset(
+            &self,
+            _: &UserId,
+            _: &PasswordHash,
+        ) -> Result<bool, UserRepositoryError> {
+            Ok(true)
         }
     }
 
@@ -687,6 +700,108 @@ mod tests {
                 output.api_key.starts_with("rk-"),
                 "api_key should start with rk-"
             );
+        });
+    }
+
+    #[test]
+    fn setup_allows_only_one_concurrent_initialization() {
+        runtime().block_on(async {
+            struct RacingUserRepository {
+                admin: Mutex<User>,
+                initial_reads: AtomicUsize,
+                initial_reads_barrier: Barrier,
+            }
+
+            #[async_trait]
+            impl UserRepositoryPort for RacingUserRepository {
+                async fn find_by_username(
+                    &self,
+                    _: &str,
+                ) -> Result<Option<User>, UserRepositoryError> {
+                    let snapshot = self.admin.lock().unwrap().clone();
+                    if self.initial_reads.fetch_add(1, Ordering::SeqCst) < 2 {
+                        self.initial_reads_barrier.wait().await;
+                    }
+                    Ok(Some(snapshot))
+                }
+
+                async fn find_by_id(
+                    &self,
+                    _: &UserId,
+                ) -> Result<Option<User>, UserRepositoryError> {
+                    Ok(None)
+                }
+
+                async fn has_any_user(&self) -> Result<bool, UserRepositoryError> {
+                    Ok(true)
+                }
+
+                async fn create(&self, _: &NewUser) -> Result<User, UserRepositoryError> {
+                    unreachable!("bootstrap does not create users")
+                }
+
+                async fn update_password_hash(
+                    &self,
+                    user_id: &UserId,
+                    hash: &PasswordHash,
+                ) -> Result<(), UserRepositoryError> {
+                    let mut admin = self.admin.lock().unwrap();
+                    if &admin.id != user_id {
+                        return Err(UserRepositoryError::NotFound(user_id.clone()));
+                    }
+                    admin.password_hash = Some(hash.as_str().to_owned());
+                    Ok(())
+                }
+
+                async fn set_password_hash_if_unset(
+                    &self,
+                    user_id: &UserId,
+                    hash: &PasswordHash,
+                ) -> Result<bool, UserRepositoryError> {
+                    let mut admin = self.admin.lock().unwrap();
+                    if &admin.id != user_id {
+                        return Err(UserRepositoryError::NotFound(user_id.clone()));
+                    }
+                    if admin.password_hash.is_some() {
+                        return Ok(false);
+                    }
+                    admin.password_hash = Some(hash.as_str().to_owned());
+                    Ok(true)
+                }
+            }
+
+            let repository = Arc::new(RacingUserRepository {
+                admin: Mutex::new(User {
+                    id: UserId::new(),
+                    username: "admin".to_owned(),
+                    password_hash: None,
+                    created_at: Utc::now(),
+                    updated_at: Utc::now(),
+                }),
+                initial_reads: AtomicUsize::new(0),
+                initial_reads_barrier: Barrier::new(2),
+            });
+            let user_repo: Arc<dyn UserRepositoryPort> = repository;
+            let (set_password, manage_api_keys) = make_setup_deps(user_repo.clone());
+            let bootstrap = BootstrapStatus::new(user_repo);
+            let token = setup_token_fixture();
+            let input = || BootstrapSetupInput {
+                setup_token: token.clone(),
+                expected_setup_token: token.clone(),
+                new_password: strong_password_fixture(),
+            };
+
+            let (first, second) = tokio::join!(
+                bootstrap.setup(input(), &set_password, Some(&manage_api_keys)),
+                bootstrap.setup(input(), &set_password, Some(&manage_api_keys)),
+            );
+
+            assert_ne!(first.is_ok(), second.is_ok());
+            let rejected = if first.is_err() { first } else { second };
+            assert!(matches!(
+                rejected.unwrap_err(),
+                BootstrapSetupError::AlreadyInitialized
+            ));
         });
     }
 }

@@ -830,6 +830,38 @@ impl UserRepositoryPort for SqliteUserRepository {
         }
         Ok(())
     }
+
+    async fn set_password_hash_if_unset(
+        &self,
+        user_id: &UserId,
+        hash: &PasswordHash,
+    ) -> Result<bool, UserRepositoryError> {
+        let conn = self.lock()?;
+        let now = Utc::now();
+        let rows = conn
+            .execute(
+                "UPDATE users SET password_hash = ?1, updated_at = ?2
+                 WHERE id = ?3 AND password_hash IS NULL",
+                params![hash.as_str(), now.to_rfc3339(), user_id.to_string()],
+            )
+            .map_err(user_db_error)?;
+        if rows > 0 {
+            return Ok(true);
+        }
+
+        let exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM users WHERE id = ?1)",
+                params![user_id.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(user_db_error)?;
+        if exists {
+            Ok(false)
+        } else {
+            Err(UserRepositoryError::NotFound(user_id.clone()))
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1035,6 +1067,7 @@ mod tests {
     };
     use rusqlite::params;
     use std::path::PathBuf;
+    use std::sync::Arc;
 
     use super::{
         SqliteApiKeyRepository, SqliteSessionRepository, SqliteUserRepository, TestApiKeyRecord,
@@ -1737,6 +1770,67 @@ mod tests {
                 .expect("find by id")
                 .expect("user should exist");
             assert_eq!(found.password_hash.as_deref(), Some("$argon2id$hash"));
+        });
+    }
+
+    #[test]
+    fn user_repository_initial_password_is_claimed_once_across_connections() {
+        let (_db_dir, db_path) = shared_test_db();
+        let first_repo = SqliteUserRepository::new(&db_path).expect("first repo");
+        let second_repo = SqliteUserRepository::new(&db_path).expect("second repo");
+
+        runtime().block_on(async {
+            let admin = first_repo
+                .create(&CoreNewUser {
+                    username: "admin".to_string(),
+                    password_hash: None,
+                })
+                .await
+                .expect("create admin");
+            let first_hash = CorePasswordHash::from("$argon2id$first".to_string());
+            let second_hash = CorePasswordHash::from("$argon2id$second".to_string());
+            let first_repo = Arc::new(first_repo);
+            let second_repo = Arc::new(second_repo);
+            let barrier = Arc::new(tokio::sync::Barrier::new(2));
+            let first = tokio::spawn({
+                let repo = first_repo.clone();
+                let barrier = barrier.clone();
+                let user_id = admin.id.clone();
+                let hash = first_hash.clone();
+                async move {
+                    barrier.wait().await;
+                    repo.set_password_hash_if_unset(&user_id, &hash).await
+                }
+            });
+            let second = tokio::spawn({
+                let repo = second_repo.clone();
+                let user_id = admin.id.clone();
+                async move {
+                    barrier.wait().await;
+                    repo.set_password_hash_if_unset(&user_id, &second_hash)
+                        .await
+                }
+            });
+
+            let first_won = first
+                .await
+                .expect("first setup task")
+                .expect("first update");
+            let second_won = second
+                .await
+                .expect("second setup task")
+                .expect("second update");
+            assert_ne!(first_won, second_won);
+
+            let stored_admin = first_repo
+                .find_by_id(&admin.id)
+                .await
+                .expect("find admin")
+                .expect("admin exists");
+            assert!(matches!(
+                stored_admin.password_hash.as_deref(),
+                Some("$argon2id$first" | "$argon2id$second")
+            ));
         });
     }
 

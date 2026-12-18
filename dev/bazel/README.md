@@ -5,7 +5,7 @@ compares the declared Cargo workspace inventory with explicit Bazel target mappi
 exclusions. A matching package/target count is not evidence of coverage.
 
 Cargo metadata is the source of truth for package and declared-target inventory. The current
-workspace has 43 packages and 299 declared targets.
+workspace has 53 packages and 340 declared targets.
 
 ```sh
 cargo metadata --locked --no-deps --format-version 1
@@ -132,11 +132,11 @@ older than the version the tooling supports.
 `python3 dev/bazel/check_inventory.py` reports the current state:
 
 ```text
-Inventory coverage: 296/299 mapped; 3 reviewed exclusions.
+Inventory coverage: 334/340 mapped; 6 reviewed exclusions.
 ```
 
-- 187 non-Huginn Cargo targets: 184 map to verified Bazel labels and 3 carry reviewed exclusions.
-- 112 Huginn Cargo targets, including `apps/huginn`: 112 map to Bazel labels and none carry reviewed
+- 228 non-Huginn Cargo targets: 225 map to Bazel labels and 3 carry reviewed exclusions.
+- 112 Huginn Cargo targets, including `apps/huginn`: 109 map to Bazel labels and 3 carry reviewed
   exclusions.
 
 The excluded targets are:
@@ -145,6 +145,9 @@ The excluded targets are:
 |-------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `crates/domain/rook-core` `probes`              | The hand-tuned `rook-core` `BUILD.bazel` does not define this Cargo test target.                                                                                     |
 | `crates/domain/rook-core` `provider_descriptor` | The hand-tuned `rook-core` `BUILD.bazel` does not define this Cargo test target.                                                                                     |
+| `crates/huginn/runtime` `wasm_hooks`            | The hand-tuned runtime BUILD does not define this test; Rust CI runs it with `experimental-wasm`.                                                                     |
+| `crates/huginn/runtime` `wasm_providers`         | The hand-tuned runtime BUILD does not define this test; Rust CI runs it with `experimental-wasm`.                                                                     |
+| `crates/huginn/runtime` `wasm_tools`             | The hand-tuned runtime BUILD does not define this test; Rust CI runs it with `experimental-wasm`.                                                                     |
 | `crates/muninn/c1-exporter` `export_minilm_c1`  | The binary requires the non-default `cpu-f32` feature, whose optional `candle-*`, `safetensors`, and `tokenizers` dependencies are not vendored by `crate_universe`. |
 
 The root `BUILD.bazel` now exports `dev/muninn/fixtures/**`. The generator detects those exported
@@ -153,7 +156,10 @@ root-package files and adds their labels as compile data. The `c1-exporter` unit
 tag lets the filesystem mode checks exercise native macOS behavior without weakening or skipping
 the tests.
 
-## Test parity
+## Historical test parity snapshot
+
+The following case-count comparison predates the current 340-target inventory and was not rerun
+for S08/S09 or the protocol adapter extraction. It is historical evidence only, not a current parity claim.
 
 Parity was measured by running both build systems over the non-Huginn packages:
 
@@ -164,9 +170,10 @@ Parity was measured by running both build systems over the non-Huginn packages:
   and integration test cases, 0 failures, and 28 ignored tests, plus 6 passing doc-test cases.
 
 The recorded case totals predate this PR's `transport-axum` `codex_routes` target, which adds two
-tests; the target is included in the current full run. The current inventory has 299 Cargo targets,
-and `just bazel-test` reports 291 test targets with 0 failures, including the two `//dev/bazel`
-tooling targets. The earlier `csrf_session_binding` target added 7 cases to its recorded baseline.
+tests; the target is included in the earlier full run. At the time of that run, the inventory had
+299 targets and `just bazel-test` reported 291 test targets with 0 failures, including the two
+`//dev/bazel` tooling targets. The earlier `csrf_session_binding` target added 7 cases to its
+recorded baseline.
 
 The case comparison above still covers only the non-Huginn packages. Huginn is now modeled and
 green under Bazel (`bazel test //crates/huginn/... //apps/huginn/...`), but it is not part of the
@@ -174,16 +181,16 @@ measured case-count comparison, so no case parity is claimed for it.
 
 The remaining differences are known and reviewed:
 
-- The `apps/rook/dashboard` Bazel targets `lint`, `typecheck`, and `vitest` carry the `manual` tag,
+- The `apps/rook` Bazel targets `lint`, `typecheck`, and `vitest` carry the `manual` tag,
   so `//...` does not expand to them and the default suite leaves the dashboard to pnpm. Invoked
-  explicitly, all three pass: `bazel test //apps/rook/dashboard:lint
-  //apps/rook/dashboard:typecheck //apps/rook/dashboard:vitest`.
+  explicitly, all three pass: `bazel test //apps/rook:lint
+  //apps/rook:typecheck //apps/rook:vitest`.
 - Doc-tests are not modeled. `rules_rust` has no doc-test support, so the 3 doc-tests in
   `crates/muninn/observability` and the 3 doc-tests in `crates/infrastructure/providers-core` run
   under Cargo only.
-- The excluded targets listed above account for the remaining difference of 1 test case: the
-  `apps/rook` `dotenv_startup` integration test. The `crates/muninn/c1-exporter` `export_minilm_c1`
-  binary carries no test case of its own.
+- The historical case-count difference of 1 came from the `apps/rook` `dotenv_startup` integration
+  test. The current inventory exclusions are listed above; the `crates/muninn/c1-exporter`
+  `export_minilm_c1` binary carries no test case of its own.
 
 This measures Cargo package/target declaration inventory only. It does not establish feature,
 build-script, platform, artifact, or runtime test parity. `cargo metadata --no-deps` does not

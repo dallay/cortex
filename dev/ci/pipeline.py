@@ -65,7 +65,7 @@ def contract_tests() -> tuple[str, ...]:
 
 
 MUNINN_ENV = {"PYTHONPATH": "dev/muninn"}
-DASHBOARD = "apps/rook/dashboard"
+DASHBOARD = "apps/rook"
 
 
 STEPS: tuple[Step, ...] = (
@@ -106,8 +106,8 @@ STEPS: tuple[Step, ...] = (
             command(
                 "bash",
                 "-c",
-                "test ! -f apps/rook/dashboard/pnpm-workspace.yaml "
-                "&& test ! -f apps/rook/dashboard/pnpm-lock.yaml",
+                "test ! -f apps/rook/pnpm-workspace.yaml "
+                "&& test ! -f apps/rook/pnpm-lock.yaml",
             ),
             command("pnpm", "--filter", "@dallay/rook-dashboard", "run", "build"),
         ),

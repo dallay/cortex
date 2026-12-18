@@ -74,7 +74,7 @@ docs-only changes (*.md, docs/**):
   - Security scans ✅
   Time: ~3-5 min
 
-frontend-only changes (apps/rook/dashboard/**):
+frontend-only changes (apps/rook/resources/**):
   - Format ✅
   - Markdown ✅
   - Test (Frontend) ✅

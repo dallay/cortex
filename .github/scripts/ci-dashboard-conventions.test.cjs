@@ -15,9 +15,9 @@ const {spawnSync} = require('node:child_process');
 
 const script = path.join(__dirname, 'check-dashboard-conventions.cjs');
 const biome = path.join(__dirname,
-    '../../apps/rook/dashboard/node_modules/.bin/biome');
-const dashboardRoot = path.join(__dirname, '../../apps/rook/dashboard');
-const SRC = 'apps/rook/dashboard/src';
+    '../../apps/rook/node_modules/.bin/biome');
+const dashboardRoot = path.join(__dirname, '../../apps/rook');
+const SRC = 'apps/rook/resources/js';
 
 function dashboard(files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-conventions-'));
@@ -207,7 +207,7 @@ it('Biome rejects parent-relative import spellings but allows same-directory imp
         ['@/helper', false],
       ];
       const probeDirectory = fs.mkdtempSync(
-          path.join(dashboardRoot, 'src/.import-rules-'));
+          path.join(dashboardRoot, 'resources/js/.import-rules-'));
       try {
         for (const [specifier, rejected] of cases) {
           const probe = path.join(probeDirectory, 'probe.ts');

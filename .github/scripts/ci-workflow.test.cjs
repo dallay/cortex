@@ -10,6 +10,8 @@ const {evaluateRequiredChecks} = require('./ci-required.cjs');
 
 const workflow = fs.readFileSync(path.join(__dirname, '../workflows/ci.yml'),
     'utf8');
+const releaseWorkflow = fs.readFileSync(
+    path.join(__dirname, '../workflows/release.yml'), 'utf8');
 const categories = ['backend', 'doctor', 'frontend', 'docker', 'github', 'docs',
   'labeler', 'muninn_c1'];
 
@@ -255,7 +257,7 @@ const routeCases = [
   ['.config/nextest.toml', ['backend']],
   ['.cargo/config.toml', ['backend']],
   // The whole package includes the dashboard: extra backend checks are accepted.
-  ['apps/rook/dashboard/src/main.tsx', ['frontend', 'backend']],
+  ['apps/rook/resources/js/app.ts', ['frontend', 'backend']],
   ['apps/huginn/src/main.rs', ['backend']],
   ['crates/rook-core/src/lib.rs', ['backend']],
   ['Dockerfile.dev', ['docker']],
@@ -263,7 +265,7 @@ const routeCases = [
   ['dev/Dockerfile.runtime', ['docker']],
   ['new/directory/Dockerfile.ci', ['docker']],
   ['dev/e2e/run-api-keys-e2e.sh', ['docker']],
-  ['apps/rook/dashboard/e2e/login.spec.ts', ['frontend', 'docker']],
+  ['apps/rook/e2e/login.spec.ts', ['frontend', 'docker']],
   ['docs/development.md', ['docs']],
   ['.agents/contexts/dashboard.md', ['docs']],
 ];
@@ -387,7 +389,7 @@ it('imports Rust, dashboard and website LCOV without running tests in the scanne
       assert.match(sonar,
           /LCOV_SOURCE_ROOT=apps\/website node \.github\/scripts\/ci-lcov\.cjs apps\/website\/coverage\/lcov\.info/);
       assert.match(sonar,
-          /ci-lcov\.cjs coverage\/rust-lcov\.info apps\/rook\/dashboard\/coverage\/lcov\.info/);
+          /ci-lcov\.cjs coverage\/rust-lcov\.info apps\/rook\/coverage\/lcov\.info/);
       const scan = sonar.slice(sonar.indexOf('      - name: SonarQube Scan'));
       assert.doesNotMatch(scan, /^        if:/m);
       assert.doesNotMatch(workflow, /pull_request_target/);
@@ -666,6 +668,45 @@ it('runs Muninn with default features in addition to the opt-in C1 gate',
       assert.match(jobBlock('test-multi'), command);
     });
 
+it('validates Rook release targets and the amd64 product image on pull requests',
+    () => {
+      const linux = jobBlock('build-targets');
+      const windows = jobBlock('build-windows');
+      const container = jobBlock('rook-image-amd64');
+
+      for (const block of [linux, windows, container]) {
+        assert.match(block, /github\.event_name == 'pull_request'/);
+        assert.match(block, /needs\.changes\.outputs\.backend == 'true'/);
+      }
+      assert.match(linux, /runs-on: ubuntu-latest/);
+      assert.match(linux,
+          /cargo build --locked -p rook --release --target \$\{\{ matrix\.target \}\}/);
+      assert.match(windows, /runs-on: windows-latest/);
+      assert.match(windows,
+          /cargo build --locked -p rook --release --target \$\{\{ matrix\.target \}\}/);
+      assert.match(windows, /Verify x86_64 Windows binary starts/);
+
+      assert.match(container, /name: Build and smoke-test Rook container \(Linux AMD64\)/);
+      assert.match(container, /^    runs-on: ubuntu-22\.04$/m);
+      assert.match(container, /apps\/rook\/Dockerfile/);
+      assert.match(container, /platforms: linux\/amd64/);
+      assert.match(container, /docker image inspect --format '\{\{\.Os\}\}\/\{\{\.Architecture\}\}'/);
+      assert.match(container, /http:\/\/127\.0\.0\.1:3773\/health/);
+      assert.match(container, /http:\/\/127\.0\.0\.1:3773\/dashboard\//);
+      assert.match(container, /http:\/\/127\.0\.0\.1:3773\/api\/ci-unknown/);
+
+      const linuxRelease = yamlBlock(releaseWorkflow,
+          /^          - target: x86_64-unknown-linux-gnu$/m);
+      assert.match(linuxRelease, /os: ubuntu-22\.04/);
+
+      const required = jobBlock('required');
+      for (const id of ['build-targets', 'build-windows', 'rook-image-amd64']) {
+        assert.match(required, new RegExp(`^      - ${id}$`, 'm'));
+        assert.match(required,
+            new RegExp(`RESULT_${id.replaceAll('-', '_').toUpperCase()}: \\$\\{\\{ needs\\.${id}\\.result \\}\\}`));
+      }
+    });
+
 it('filters the C1 job by its own materials, uses cache and cancels stale runs',
     () => {
       const c1 = jobBlock('test-muninn-c1');
@@ -771,6 +812,88 @@ it('scopes the Gitleaks exception for the GM-05 fixture to its file and value',
 
       assert.doesNotMatch(globalSection, /synthetic-test-value/,
           'no global allowlist for the GM-05 synthetic token value');
+    });
+
+it('scopes Laravel migration fixtures to exact files and synthetic values',
+    () => {
+      const {globalSection, rules} = gitleaksRules(gitleaksConfig);
+      const fixtures = [
+        {
+          rule: 'generic_api_key',
+          path: String.raw`^apps/rook/e2e/laravel-providers\.spec\.ts$`,
+          values: ['synthetic-browser-key-valid', 'synthetic-browser-key-invalid'],
+        },
+        {
+          rule: 'generic_api_key',
+          path: String.raw`^apps/rook/tests/laravel_gateway\.rs$`,
+          values: ['synthetic-s04-upstream-key', 'synthetic-s06-upstream-key'],
+        },
+        {
+          rule: 'generic_api_key',
+          path: String.raw`^dev/rook/capture_gateway\.py$`,
+          values: ['rook-parity-provider-key'],
+        },
+        {
+          rule: 'generic_api_key',
+          path: String.raw`^dev/rook/test_capture_gateway\.py$`,
+          values: ['synthetic-parent-secret'],
+        },
+        {
+          rule: 'generic_secret',
+          path: String.raw`^apps/rook/e2e/laravel-s06\.spec\.ts$`,
+          values: ['synthetic-csrf-token'],
+        },
+        {
+          rule: 'generic_secret',
+          path: String.raw`^apps/rook/tests/laravel_gateway\.rs$`,
+          values: ['Strong-Test-Password-123'],
+        },
+        {
+          rule: 'generic_secret',
+          path: String.raw`^apps/rook/tests/laravel_oauth\.rs$`,
+          values: [
+            'synthetic-s05-client-secret',
+            'synthetic-s05-access-token',
+            'synthetic-s05-refresh-token',
+            'synthetic-s05-refresh-before-refresh',
+            'synthetic-s05-access-after-refresh',
+            'synthetic-s05-refresh-after-refresh',
+          ],
+        },
+        {
+          rule: 'generic_secret',
+          path: String.raw`^dev/rook/capture_gateway\.py$`,
+          values: ['rook-parity-setup-token', 'Rook-Parity-Admin-2026'],
+        },
+        {
+          rule: 'generic_secret',
+          path: String.raw`^dev/rook/test_capture_gateway\.py$`,
+          values: ['synthetic-parent-secret'],
+        },
+      ];
+
+      for (const fixture of fixtures) {
+        const rule = rules.find((candidate) => candidate.id === fixture.rule);
+        assert.ok(rule, `${fixture.rule} is present`);
+        const blocks = rule.allowlists.filter((section) => section.includes(
+            `paths = ['''${fixture.path}''']`));
+        assert.equal(blocks.length, 1,
+            `${fixture.rule} has one exact allowlist for ${fixture.path}`);
+        const [block] = blocks;
+        assert.match(block, /condition = "AND"/);
+        assert.match(block, /regexTarget = "match"/);
+        const configuredValues = [...block.matchAll(/'''(\^\.\*[^']+\$)'''/g)]
+            .map((match) => match[1])
+            .sort();
+        assert.deepEqual(
+            configuredValues,
+            fixture.values.map((value) => `^.*${value}$`).sort(),
+        );
+      }
+
+      assert.doesNotMatch(globalSection,
+          /synthetic-browser-key|synthetic-s0[456]-|rook-parity-|synthetic-parent-secret|Strong-Test-Password/,
+          'migration fixtures are not globally allowlisted');
     });
 
 it('scopes the Seatbelt synthetic markers to their file and values', () => {
@@ -889,7 +1012,7 @@ it('generates and uploads Vitest JUnit results after the frontend job', () => {
   assert.match(upload,
       pinnedAction('codecov/codecov-action', '\\d+'));
   assert.match(upload, /report_type: test_results/);
-  assert.match(upload, /files: apps\/rook\/dashboard\/junit\.xml/);
+  assert.match(upload, /files: apps\/rook\/junit\.xml/);
   assert.match(upload, /flags: frontend/);
   assert.match(upload, /fail_ci_if_error: false/);
   assert.match(upload, /token: \$\{\{ secrets\.CODECOV_TOKEN \}\}/);
@@ -897,10 +1020,10 @@ it('generates and uploads Vitest JUnit results after the frontend job', () => {
   const artifact = namedStep(
       'test-frontend', 'Retain Frontend JUnit report artifact');
   assert.match(artifact,
-      /if: \$\{\{ !cancelled\(\) && hashFiles\('apps\/rook\/dashboard\/junit\.xml'\) != '' \}\}/);
+      /if: \$\{\{ !cancelled\(\) && hashFiles\('apps\/rook\/junit\.xml'\) != '' \}\}/);
   assert.match(artifact,
       pinnedAction('actions/upload-artifact', '\\d+\\.\\d+\\.\\d+'));
-  assert.match(artifact, /path: apps\/rook\/dashboard\/junit\.xml/);
+  assert.match(artifact, /path: apps\/rook\/junit\.xml/);
   assert.match(artifact, /retention-days: 7/);
   assert.match(artifact, /continue-on-error: true/);
 });
@@ -914,7 +1037,7 @@ it('enables Bundle Analysis only for frontend changes and scopes the token',
           /CODECOV_TOKEN: \$\{\{ needs\.changes\.outputs\.frontend_changed == 'true' && github\.actor != 'dependabot\[bot\]' && \(github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository\) && secrets\.CODECOV_TOKEN \|\| '' \}\}/);
 
       const viteConfig = fs.readFileSync(
-          path.join(__dirname, '../../apps/rook/dashboard/vite.config.ts'),
+          path.join(__dirname, '../../apps/rook/vite.config.ts'),
           'utf8');
       assert.match(viteConfig,
           /enableBundleAnalysis: process\.env\.CODECOV_BUNDLE_ANALYSIS === "true"/);
@@ -960,7 +1083,7 @@ it('define componentes de cobertura por producto con estados informativos',
           'crates/huginn/**',
         ],
         dashboard: [
-          'apps/rook/dashboard/**',
+          'apps/rook/resources/**',
         ],
       };
 

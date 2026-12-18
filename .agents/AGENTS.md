@@ -101,7 +101,7 @@ Read only the references relevant to the affected scope:
 - Rook architecture: `docs/rook/architecture.md`.
 - Rook APIs, configuration, and providers: `docs/rook/api.md`, `docs/rook/configuration.md`, and `docs/rook/providers.md`.
 - Huginn overview and architecture: `docs/huginn/README.md` and `docs/huginn/architecture.md`.
-- Rook dashboard: `apps/rook/dashboard/README.md`.
+- Rook dashboard: `apps/rook/resources/js/README.md`.
 - Development workflows and diagnostics: `docs/development.md`.
 - Containers and E2E: `dev/README.md`.
 - Deployment: `docs/rook/deployment.md`.

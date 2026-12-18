@@ -4,7 +4,6 @@
     "apps/rook::dependencies": [
       "anyhow",
       "async-trait",
-      "axum",
       "clap",
       "dirs",
       "futures",
@@ -79,7 +78,6 @@
       "chrono",
       "serde",
       "thiserror",
-      "tokio",
       "tracing"
     ],
     "crates/infrastructure/combo-sqlite::dev-dependencies": [

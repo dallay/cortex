@@ -4,9 +4,8 @@ use std::future::Future;
 use std::net::SocketAddr;
 
 use anyhow::Context;
-use axum::routing::get;
-use axum::Router;
-
+#[cfg(test)]
+use laravel::axum::extract::connect_info::IntoMakeServiceWithConnectInfo;
 use tokio::net::TcpListener;
 use tracing::info;
 
@@ -15,6 +14,10 @@ use super::di::RookContainer;
 use crate::usage_retention::{
     run_startup_usage_retention_sweep, spawn_periodic_usage_retention_sweep,
 };
+
+pub fn build_application(container: &RookContainer) -> laravel::Application {
+    crate::app::build_application(container)
+}
 
 pub async fn run(container: RookContainer, config: ServerConfig) -> anyhow::Result<()> {
     run_with_shutdown(container, config, shutdown_signal()).await
@@ -63,44 +66,32 @@ where
             return Err(error.into());
         }
     };
-    serve(listener, build_router(&container), container, shutdown).await
+    serve_laravel(listener, build_application(&container), container, shutdown).await
 }
 
-fn build_router(container: &RookContainer) -> Router {
-    transport_axum::router(
-        container.usecases.clone(),
-        container.authz_config.clone(),
-        container.login_rate_limiter.clone(),
-        container.ip_rate_limiter.clone(),
-        container.api_key_rate_limiter.clone(),
-        container.csrf_guard.clone(),
-        container.rate_limit_store.clone(),
-    )
-    .route(
-        "/dashboard",
-        get(|| async { axum::response::Redirect::permanent("/dashboard/") }),
-    )
-    .nest("/dashboard/", crate::dashboard::dashboard_routes())
-    // Serve dashboard SPA at root path (/) for convenience
-    // This allows accessing the dashboard at http://host/ directly
-    .fallback(crate::dashboard::root_handler)
-}
-
-async fn serve<F>(
+async fn serve_laravel<F>(
     listener: TcpListener,
-    router: Router,
+    application: laravel::Application,
     container: RookContainer,
     shutdown: F,
 ) -> anyhow::Result<()>
 where
     F: Future<Output = ()> + Send + 'static,
 {
+    if let Err(error) = application.boot().await {
+        container.shutdown().await?;
+        return Err(anyhow::anyhow!("application boot failed: {error}"));
+    }
+
     let periodic_sweep = spawn_periodic_usage_retention_sweep(
         container.usage_repository.clone(),
         container.usage_config.retention_days,
         container.usage_config.sweep_interval_hours,
     );
-    let server_result = axum::serve(listener, make_service(router))
+    let service = application
+        .into_router()
+        .into_make_service_with_connect_info::<SocketAddr>();
+    let server_result = laravel::axum::serve(listener, service)
         .with_graceful_shutdown(shutdown)
         .await
         .context("server error");
@@ -117,9 +108,65 @@ where
     Ok(())
 }
 
+#[cfg(test)]
+fn build_router(container: &RookContainer) -> laravel::axum::Router {
+    use laravel::axum::routing::get;
+
+    transport_axum::router(
+        container.usecases.clone(),
+        container.authz_config.clone(),
+        container.login_rate_limiter.clone(),
+        container.ip_rate_limiter.clone(),
+        container.api_key_rate_limiter.clone(),
+        container.csrf_guard.clone(),
+        container.rate_limit_store.clone(),
+    )
+    .route(
+        "/dashboard",
+        get(|| async { laravel::axum::response::Redirect::permanent("/dashboard/") }),
+    )
+    .nest("/dashboard/", crate::dashboard::dashboard_routes())
+    // Serve dashboard SPA at root path (/) for convenience
+    // This allows accessing the dashboard at http://host/ directly
+    .fallback(crate::dashboard::root_handler)
+}
+
+#[cfg(test)]
+async fn serve<F>(
+    listener: TcpListener,
+    router: laravel::axum::Router,
+    container: RookContainer,
+    shutdown: F,
+) -> anyhow::Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let periodic_sweep = spawn_periodic_usage_retention_sweep(
+        container.usage_repository.clone(),
+        container.usage_config.retention_days,
+        container.usage_config.sweep_interval_hours,
+    );
+    let server_result = laravel::axum::serve(listener, make_service(router))
+        .with_graceful_shutdown(shutdown)
+        .await
+        .context("server error");
+
+    periodic_sweep.abort();
+    if let Err(error) = periodic_sweep.await {
+        if !error.is_cancelled() {
+            tracing::warn!(%error, "periodic usage retention task failed during shutdown");
+        }
+    }
+    container.shutdown().await?;
+    server_result?;
+
+    Ok(())
+}
+
+#[cfg(test)]
 fn make_service(
-    router: Router,
-) -> axum::extract::connect_info::IntoMakeServiceWithConnectInfo<Router, SocketAddr> {
+    router: laravel::axum::Router,
+) -> IntoMakeServiceWithConnectInfo<laravel::axum::Router, SocketAddr> {
     router.into_make_service_with_connect_info::<SocketAddr>()
 }
 

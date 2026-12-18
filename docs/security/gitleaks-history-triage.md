@@ -43,8 +43,8 @@ records that the scheduled full-history scan stays in place.
 
 | Path                                          | Alerts             | Rule             | Redacted evidence                                               |
 |-----------------------------------------------|--------------------|------------------|-----------------------------------------------------------------|
-| `apps/rook/dashboard/src/lib/api.spec.ts`     | #981–987, #991–994 | `generic_secret` | `tes…rd[21]` password fixture, `csr…dy[20]` CSRF-token fixture  |
-| `apps/rook/dashboard/src/stores/auth.spec.ts` | #990, #995–997     | `generic_secret` | `tes…rd[21]` password fixture, `rk-…gs[24]` setup-token fixture |
+| `apps/rook/resources/js/lib/api.spec.ts`     | #981–987, #991–994 | `generic_secret` | `tes…rd[21]` password fixture, `csr…dy[20]` CSRF-token fixture  |
+| `apps/rook/resources/js/stores/auth.spec.ts` | #990, #995–997     | `generic_secret` | `tes…rd[21]` password fixture, `rk-…gs[24]` setup-token fixture |
 
 Both files are Vitest suites. The values are constants declared inline in test
 bodies, they are never bound to a real account, and they authenticate nothing.
@@ -227,10 +227,13 @@ Remediation history:
 
 Every path allowlisted by a rule-level `[[rules.allowlists]]` entry in
 `.gitleaks.toml`, with the reason recorded in the configuration. "Triaged here"
-marks the paths that carry the 45 open alerts classified above; the remaining
-paths belong to alerts closed by earlier triage.
+marks the paths that carry the 45 open alerts classified above or exact
+synthetic fixtures used by current Rook migration tests. The migration fixtures
+are not historical alerts; their exceptions require both the exact path and an
+exact synthetic value. The remaining paths belong to alerts closed by earlier
+triage.
 
-The configuration holds 37 rule-level allowlist entries over 31 distinct paths.
+The configuration holds 46 rule-level allowlist entries over 37 distinct paths.
 The global `[allowlist]` entries are listed separately in Appendix B.
 
 | Path                                                                                | State          | Reason recorded in `.gitleaks.toml`                                                                                                                                                                                  |
@@ -238,11 +241,15 @@ The global `[allowlist]` entries are listed separately in Appendix B.
 | `.agents/skills/testing/playwright-best-practices/advanced/authentication-flows.md` | Triaged here   | Synthetic verification token in the vendored Playwright authentication-flows example                                                                                                                                 |
 | `.agents/skills/testing/playwright-best-practices/advanced/third-party.md`          | Triaged here   | Synthetic payment-intent client secret in the vendored Playwright third-party example                                                                                                                                |
 | `README.md`                                                                         | Triaged here   | Publishable SonarCloud project badge token in the historical README badge URL; project badge tokens grant no project access and are meant to be public                                                               |
-| `apps/rook/dashboard/src/lib/api.spec.ts`                                           | Triaged here   | Synthetic password and CSRF token fixtures in the dashboard API tests                                                                                                                                                |
-| `apps/rook/dashboard/src/stores/auth.spec.ts`                                       | Triaged here   | Synthetic passwords and setup token in the dashboard auth-store tests                                                                                                                                                |
+| `apps/rook/e2e/laravel-providers.spec.ts`                                 | Triaged here   | Synthetic valid and invalid API keys in the Laravel provider E2E test                                                                                                                                                 |
+| `apps/rook/e2e/laravel-s06.spec.ts`                                       | Triaged here   | Synthetic CSRF token in the Laravel S06 dashboard journey                                                                                                                                                              |
+| `apps/rook/resources/js/lib/api.spec.ts`                                           | Triaged here   | Synthetic password and CSRF token fixtures in the dashboard API tests                                                                                                                                                |
+| `apps/rook/resources/js/stores/auth.spec.ts`                                       | Triaged here   | Synthetic passwords and setup token in the dashboard auth-store tests                                                                                                                                                |
 | `apps/rook/src/di.rs`                                                               | Closed earlier | Rook signing-secret helper calls are identifiers, not secret values                                                                                                                                                  |
 | `apps/rook/src/server_tests.rs`                                                     | Closed earlier | Fake Codex token fixture in Rook server tests                                                                                                                                                                        |
 | `apps/rook/tests/di_tests.rs`                                                       | Closed earlier | Nonfunctional OAuth token fixture in Rook dependency-injection tests; synthetic admin password fixture in Rook dependency-injection tests                                                                            |
+| `apps/rook/tests/laravel_gateway.rs`                                               | Triaged here   | Synthetic admin password and upstream API keys in Laravel gateway integration tests                                                                                                                                  |
+| `apps/rook/tests/laravel_oauth.rs`                                                 | Triaged here   | Synthetic OAuth client secret, access tokens, and refresh tokens in Laravel OAuth integration tests                                                                                                                  |
 | `crates/application/rook-usecases/src/auth/bootstrap_status.rs`                     | Closed earlier | Generated password fixture in bootstrap status tests                                                                                                                                                                 |
 | `crates/application/rook-usecases/src/auth/set_admin_password.rs`                   | Triaged here   | Synthetic strong-password constant in the set-admin-password use-case tests                                                                                                                                          |
 | `crates/application/rook-usecases/src/manage_connections.rs`                        | Triaged here   | OAuth client secret field binding in the connection update path; the value is a decrypted blob variable, not a literal secret; synthetic Google access-token fixture declared in the connection use-case test helper |
@@ -259,6 +266,8 @@ The global `[allowlist]` entries are listed separately in Appendix B.
 | `dev/e2e/run-api-keys-e2e.sh`                                                       | Triaged here   | Synthetic API-key hash secret in the Rook end-to-end Docker test                                                                                                                                                     |
 | `dev/muninn/tests/test_gm05_build.py`                                               | Closed earlier | Synthetic cargo registry token fixture in the GM-05 build harness test                                                                                                                                               |
 | `dev/muninn/tests/test_product_chain_fixture_security.py`                           | Triaged here   | Synthetic password assignment in the Muninn product-chain fixture security tests                                                                                                                                     |
+| `dev/rook/capture_gateway.py`                                                      | Triaged here   | Synthetic setup token, admin password, and provider API key in the local gateway parity harness                                                                                                                     |
+| `dev/rook/test_capture_gateway.py`                                                 | Triaged here   | Synthetic inherited credential values in gateway capture environment tests                                                                                                                                           |
 | `docs/api-key-troubleshooting.md`                                                   | Triaged here   | Documentation example showing the Rook API-key prefix and placeholder; documentation placeholder for the generated hash secret in the API-key troubleshooting guide                                                  |
 | `docs/architecture/cortex-overview.html`                                            | Closed earlier | JavaScript token variable assigned the geometry helper in the generated Cortex architecture diagram                                                                                                                  |
 | `docs/architecture/huginn-architecture.html`                                        | Closed earlier | JavaScript token variable assigned the geometry helper in the generated Huginn architecture diagram                                                                                                                  |

@@ -136,6 +136,22 @@ impl UserRepositoryPort for FakeUserRepo {
         self.admin.lock().unwrap().password_hash = Some(hash.0.clone());
         Ok(())
     }
+
+    async fn set_password_hash_if_unset(
+        &self,
+        user_id: &UserId,
+        hash: &PasswordHash,
+    ) -> Result<bool, UserRepositoryError> {
+        let mut admin = self.admin.lock().unwrap();
+        if &admin.id != user_id {
+            return Err(UserRepositoryError::NotFound(user_id.clone()));
+        }
+        if admin.password_hash.is_some() {
+            return Ok(false);
+        }
+        admin.password_hash = Some(hash.0.clone());
+        Ok(true)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -513,9 +529,9 @@ async fn setup_succeeds_with_correct_token_and_returns_api_key() {
         .unwrap();
 
     let response = router.oneshot(req).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-
+    let status = response.status();
     let json = body_json(response).await;
+    assert_eq!(status, StatusCode::OK, "setup failed: {json}");
     let api_key = json["api_key"].as_str().expect("api_key must be present");
     assert!(
         api_key.starts_with("rk-"),

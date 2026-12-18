@@ -1,5 +1,7 @@
 //! Database migration runner powered by Refinery.
 
+use std::collections::HashMap;
+
 mod embedded {
     use refinery::embed_migrations;
     embed_migrations!("src/migrations");
@@ -32,6 +34,7 @@ pub fn run_migrations(db_path: &str) -> anyhow::Result<usize> {
 /// another connection sharing the same in-memory database via `cache=shared`),
 /// this returns 0 without error.
 pub fn run_on_connection(conn: &mut rusqlite::Connection) -> anyhow::Result<usize> {
+    validate_migration_history(conn)?;
     let runner = build_runner();
 
     // A new database has no migration table yet. Refinery reports that expected
@@ -113,6 +116,61 @@ fn is_missing_migration_table(error: &refinery::Error) -> bool {
     false
 }
 
+fn validate_migration_history(conn: &rusqlite::Connection) -> anyhow::Result<()> {
+    let expected_checksums = embedded_migration_checksums()?;
+    let has_migration_table: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_migrations')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_migration_table {
+        return Ok(());
+    }
+
+    let mut statement =
+        conn.prepare("SELECT version, CAST(checksum AS TEXT) FROM _migrations ORDER BY version")?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, i32>(0)?, row.get::<_, Option<String>>(1)?))
+    })?;
+    for row in rows {
+        let (version, checksum) = row?;
+        let Some(checksum) = checksum else {
+            anyhow::bail!("missing checksum for migration version {version} in _migrations");
+        };
+        let checksum = checksum.parse::<u64>().map_err(|_| {
+            anyhow::anyhow!("invalid checksum for migration version {version} in _migrations")
+        })?;
+        let Some(expected_checksum) = expected_checksums.get(&version) else {
+            anyhow::bail!("unknown migration version {version} in _migrations");
+        };
+        if checksum != *expected_checksum {
+            anyhow::bail!("invalid checksum for migration version {version} in _migrations");
+        }
+    }
+
+    Ok(())
+}
+
+fn embedded_migration_checksums() -> anyhow::Result<HashMap<i32, u64>> {
+    build_runner()
+        .get_migrations()
+        .iter()
+        .map(|migration| {
+            let serialized = serde_json::to_value(migration)?;
+            let checksum = serialized
+                .get("checksum")
+                .and_then(serde_json::Value::as_u64)
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "embedded migration {} has no numeric checksum",
+                        migration.version()
+                    )
+                })?;
+            Ok((migration.version(), checksum))
+        })
+        .collect()
+}
+
 /// Migration runner for CLI use cases.
 pub struct MigrationRunner {
     db_path: String,
@@ -131,6 +189,7 @@ impl MigrationRunner {
             connection::BUSY_TIMEOUT_MS as u64,
         ))?;
 
+        validate_migration_history(&conn)?;
         let runner = build_runner();
 
         let applied = runner.get_applied_migrations(&mut conn)?;
@@ -154,10 +213,7 @@ impl MigrationRunner {
             connection::BUSY_TIMEOUT_MS as u64,
         ))?;
 
-        let runner = build_runner();
-
-        let report = runner.run(&mut conn)?;
-        Ok(report.applied_migrations().len())
+        run_on_connection(&mut conn)
     }
 }
 
@@ -194,6 +250,89 @@ mod migration_tests {
         let applied = run_on_connection(&mut conn).unwrap();
         assert!(applied > 0);
         assert_eq!(run_on_connection(&mut conn).unwrap(), 0);
+    }
+
+    #[test]
+    fn invalid_migration_checksum_returns_error_without_mutating_history() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        run_on_connection(&mut conn).expect("initial schema migrations apply");
+        let valid_checksum: u64 = conn
+            .query_row(
+                "SELECT checksum FROM _migrations WHERE version = 0",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .expect("initial checksum is readable")
+            .parse()
+            .expect("initial checksum is numeric");
+        conn.execute(
+            "UPDATE _migrations SET checksum = 'invalid' WHERE version = 0",
+            [],
+        )
+        .expect("test fixture checksum is corrupted");
+
+        let error = run_on_connection(&mut conn)
+            .expect_err("invalid stored checksum must fail without panicking")
+            .to_string();
+        assert!(error.contains("invalid checksum for migration version 0"));
+
+        let checksum: String = conn
+            .query_row(
+                "SELECT checksum FROM _migrations WHERE version = 0",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .expect("checksum remains readable");
+        assert_eq!(checksum, "invalid");
+
+        let wrong_checksum = valid_checksum.wrapping_add(1).to_string();
+        conn.execute(
+            "UPDATE _migrations SET checksum = ?1 WHERE version = 0",
+            [&wrong_checksum],
+        )
+        .expect("test fixture gets a different numeric checksum");
+        let mismatch = run_on_connection(&mut conn)
+            .expect_err("mismatched numeric checksums must fail")
+            .to_string();
+        assert!(
+            mismatch.contains("checksum") || mismatch.contains("version"),
+            "unexpected migration checksum error: {mismatch}"
+        );
+        let stored_checksum: String = conn
+            .query_row(
+                "SELECT checksum FROM _migrations WHERE version = 0",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .expect("mismatched numeric checksum remains readable");
+        assert_eq!(stored_checksum, wrong_checksum);
+    }
+
+    #[test]
+    fn migration_runner_methods_return_errors_for_invalid_checksum() {
+        let directory = tempfile::tempdir().unwrap();
+        let db_path = directory.path().join("rook.sqlite");
+        let runner = MigrationRunner::new(db_path.to_string_lossy().into_owned());
+        runner.run().expect("initial migrations apply");
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute(
+            "UPDATE _migrations SET checksum = 'invalid' WHERE version = 0",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+
+        let status_error = runner
+            .status()
+            .expect_err("status rejects invalid migration history")
+            .to_string();
+        assert!(status_error.contains("invalid checksum for migration version 0"));
+
+        let run_error = runner
+            .run()
+            .expect_err("migrate rejects invalid migration history")
+            .to_string();
+        assert!(run_error.contains("invalid checksum for migration version 0"));
     }
 
     #[test]

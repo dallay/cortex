@@ -816,12 +816,13 @@ mod tests {
         assert_eq!(attributes.image_url, None);
 
         let value = serde_json::to_value(&attributes).unwrap();
-        let keys: Vec<&str> = value
+        let mut keys: Vec<&str> = value
             .as_object()
             .unwrap()
             .keys()
             .map(String::as_str)
             .collect();
+        keys.sort_unstable();
         assert_eq!(
             keys,
             [

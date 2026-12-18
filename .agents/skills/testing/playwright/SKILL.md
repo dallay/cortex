@@ -2,7 +2,7 @@
 name: playwright
 description: >
   Plan, write, run, and fix Playwright E2E tests for the Rook dashboard.
-  Trigger: when working with apps/rook/dashboard/e2e, playwright.config.ts,
+  Trigger: when working with apps/rook/e2e, playwright.config.ts,
   browser tests, or E2E failures.
 allowed-tools: Read Edit Write Glob Grep Bash
 metadata:
@@ -18,7 +18,7 @@ There is no `packages/testing-e2e`, `apps/portfolio` or `apps/blog` in Cortex.
 ## Where things are
 
 ```text
-apps/rook/dashboard/
+apps/rook/
 ├── playwright.config.ts      # testDir: e2e, baseURL, projects, webServer
 └── e2e/
     ├── global-setup.ts       # logs in once and saves storageState
@@ -31,12 +31,12 @@ apps/rook/dashboard/
 dev/e2e/run-api-keys-e2e.sh   # Docker-backed full suite
 ```
 
-Playwright version: `1.64.1` (`apps/rook/dashboard/package.json`). Do not assume
+Playwright version: `1.64.1` (`apps/rook/package.json`). Do not assume
 a different major without checking the manifest.
 
 ## Commands
 
-Run from `apps/rook/dashboard` unless noted:
+Run from `apps/rook` unless noted:
 
 ```bash
 pnpm exec playwright test                    # all specs, local dev server

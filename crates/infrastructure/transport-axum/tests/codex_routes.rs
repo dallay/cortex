@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use axum::{
     body::{to_bytes, Body},
-    http::{Request, StatusCode},
+    http::{header::CACHE_CONTROL, Request, StatusCode},
 };
 use rook_core::codex_accounts::{
     CodexAccountError, CodexAccounts, CodexAccountsPort, CodexCallback, CodexLogin,
@@ -26,6 +26,14 @@ impl CodexAccountsPort for TestAccounts {
 
     async fn start(&self) -> Result<CodexLogin, CodexAccountError> {
         Err(CodexAccountError::CallbackBusy)
+    }
+
+    async fn reauthenticate(&self, id: &str) -> Result<CodexLogin, CodexAccountError> {
+        self.0.lock().unwrap().push(format!("reauth:{id}"));
+        Ok(CodexLogin {
+            id: "reauth-attempt".into(),
+            auth_url: "https://auth.openai.com/oauth/authorize?state=synthetic".into(),
+        })
     }
 
     async fn callback(&self, _: &str, _: CodexCallback) -> Result<(), CodexAccountError> {
@@ -76,4 +84,21 @@ async fn account_disconnect_routes_the_specific_id_to_the_port() {
 
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
     assert_eq!(*accounts.0.lock().unwrap(), ["profile-1"]);
+}
+
+#[tokio::test]
+async fn account_reauthentication_routes_the_specific_id_to_the_port() {
+    let accounts = Arc::new(TestAccounts::default());
+    let response = router(Some(accounts.clone()))
+        .oneshot(
+            Request::post("/api/codex/accounts/profile-1/reauth")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[CACHE_CONTROL], "no-store",);
+    assert_eq!(*accounts.0.lock().unwrap(), ["reauth:profile-1"]);
 }

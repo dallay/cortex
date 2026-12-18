@@ -304,16 +304,16 @@ If every candidate is rejected by the API key's provider allowlist, the request 
 If a key-authorized candidate fails another eligibility check, the router returns
 all-providers-exhausted when no candidate remains eligible.
 
-### `transport-axum`
+### Transport adapters
 
-HTTP transport layer. All wire-format logic lives here.
+`apps/rook` owns the production HTTP composition root and serves routes through Laravel Rust. Protocol codecs stay in framework-neutral infrastructure crates so the Laravel runtime and the retained Axum reference use the same domain mappings.
 
-- **`routes.rs`** — axum router assembling the client-facing `/v1` routes together with the auth, bootstrap, resilience, API-key, rate-limit, usage and cache routers
-- **`openai_adapter.rs`** — OpenAI wire format ↔ domain model translation
-- **`anthropic_adapter.rs`** — Anthropic `/v1/messages` wire format ↔ domain model
-- **`responses_routes.rs`, `responses_adapter.rs`, `responses_stream.rs`** — the stateless `/v1/responses` surface, its request conversion and its streaming event encoder
-- **`provider_routes.rs`** — `/api/providers` CRUD endpoints, mounted only when enabled
-- **`oauth_routes.rs`, `combo_routes.rs`, `alias_routes.rs`, `models_routes.rs`** — dedicated routers for OAuth connections, combos, combo/model aliases and the model catalog
+- **`apps/rook/src/app.rs`, `gateway.rs`, `messages.rs`** — Laravel application, auth/bootstrap middleware, OpenAI Chat Completions and Responses routes, and Anthropic Messages routes
+- **`openai-compat-transport`** — OpenAI Chat Completions conversion plus stateless Responses request/response and ordered SSE event codecs
+- **`anthropic-compat-transport`** — Anthropic Messages conversion and incremental SSE event encoder
+- **`transport-axum`** — legacy HTTP adapter retained as a development dependency for Axum contract suites; it reexports the shared protocol codecs
+- **`provider_routes.rs`** — legacy `/api/providers` CRUD endpoints, mounted only when enabled
+- **`oauth_routes.rs`, `combo_routes.rs`, `alias_routes.rs`, `models_routes.rs`** — legacy routers for OAuth connections, combos, combo/model aliases and the model catalog
 - **`provider_dto.rs`** — provider connection JSON DTOs; responses always include `credentials: {}`
 
 ### Provider crates (`providers-openai`, `providers-anthropic`, `providers-ollama`, `providers-gemini`)
@@ -349,7 +349,7 @@ Binary crate. Assembles all infrastructure.
 
 - **`config.rs`** — loads `RookConfig` from TOML, expands `~` in paths, expands `${ENV_VAR}` in api_key
 - **`di.rs`** — `RookContainer::build()` — builds all providers, cache, audit, router, usecases. Single place where all crates are assembled.
-- **`server.rs`** — axum server bootstrap with graceful shutdown
+- **`server.rs`** — Laravel application bootstrap with graceful shutdown
 - **`main.rs`** — init tracing → load config → build container → start server
 
 ## Key Abstractions

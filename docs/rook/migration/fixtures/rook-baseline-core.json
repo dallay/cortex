@@ -1,0 +1,444 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-12-15T11:44:29.293513+00:00",
+  "results": [
+    {
+      "id": "R01-C01-HEALTH",
+      "status": 200,
+      "headers": {
+        "content-type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "kind": "json",
+        "value": {
+          "app_name": "Rook",
+          "cache_stats": {
+            "entries": 0,
+            "evictions": 0,
+            "hit_rate": 0.0,
+            "hits": 0,
+            "max_entries": 0,
+            "misses": 0,
+            "utilization": null
+          },
+          "providers": [],
+          "status": "no_providers_configured",
+          "version": "0.0.1"
+        }
+      },
+      "contentType": "application/json"
+    },
+    {
+      "id": "R01-C01-BOOTSTRAP-STATUS",
+      "status": 200,
+      "headers": {
+        "content-type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "kind": "json",
+        "value": {
+          "is_initialized": false,
+          "admin_user_exists": true
+        }
+      },
+      "contentType": "application/json"
+    },
+    {
+      "id": "R01-C01-BOOTSTRAP-MANAGEMENT",
+      "status": 503,
+      "headers": {
+        "content-type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "kind": "json",
+        "value": {
+          "error": "bootstrap_required",
+          "message": "Rook is in bootstrap mode. Set the admin password before using this endpoint."
+        }
+      },
+      "contentType": "application/json"
+    },
+    {
+      "id": "R01-C01-BOOTSTRAP-TELEMETRY",
+      "status": 503,
+      "headers": {
+        "content-type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "kind": "json",
+        "value": {
+          "error": "bootstrap_required",
+          "message": "Rook is in bootstrap mode. Set the admin password before using this endpoint."
+        }
+      },
+      "contentType": "application/json"
+    },
+    {
+      "id": "R01-C01-SETUP-CSRF",
+      "status": 403,
+      "headers": {
+        "content-type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "kind": "json",
+        "value": {
+          "error": "csrf_missing",
+          "message": "CSRF token required"
+        }
+      },
+      "contentType": "application/json"
+    },
+    {
+      "id": "R01-C01-BOOTSTRAP-CHAT",
+      "status": 503,
+      "headers": {
+        "content-type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "kind": "json",
+        "value": {
+          "error": "bootstrap_required",
+          "message": "Rook is in bootstrap mode. Set the admin password before using this endpoint."
+        }
+      },
+      "contentType": "application/json"
+    },
+    {
+      "id": "R01-C06-UNKNOWN-API",
+      "status": 200,
+      "headers": {
+        "content-type": [
+          "text/html"
+        ]
+      },
+      "body": {
+        "kind": "omitted"
+      },
+      "contentType": "text/html"
+    },
+    {
+      "id": "R01-C06-DASHBOARD-DEEP-LINK",
+      "status": 200,
+      "headers": {
+        "content-type": [
+          "text/html; charset=utf-8"
+        ]
+      },
+      "body": {
+        "kind": "omitted"
+      },
+      "contentType": "text/html; charset=utf-8"
+    },
+    {
+      "id": "R01-C06-DASHBOARD-REDIRECT",
+      "status": 308,
+      "headers": {
+        "location": [
+          "/dashboard/"
+        ]
+      },
+      "body": {
+        "kind": "omitted"
+      },
+      "contentType": ""
+    },
+    {
+      "id": "R01-C02-UNAUTHORIZED-MANAGEMENT",
+      "status": 401,
+      "headers": {
+        "content-type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "kind": "json",
+        "value": {
+          "error": {
+            "code": "MISSING_AUTH_TOKEN",
+            "message": "Missing auth token",
+            "retry_after": null
+          }
+        }
+      },
+      "contentType": "application/json"
+    },
+    {
+      "id": "R01-C02-MISSING-API-KEY",
+      "status": 401,
+      "headers": {
+        "content-type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "kind": "json",
+        "value": {
+          "error": {
+            "code": "MISSING_API_KEY",
+            "message": "Missing API key",
+            "retry_after": null
+          }
+        }
+      },
+      "contentType": "application/json"
+    },
+    {
+      "id": "R01-C03-JSON",
+      "status": 200,
+      "headers": {
+        "content-type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "kind": "json",
+        "value": {
+          "id": "<redacted>",
+          "object": "chat.completion",
+          "created": "<redacted>",
+          "model": "gpt-4o",
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "synthetic reply"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 5,
+            "completion_tokens": 2,
+            "total_tokens": 7
+          }
+        }
+      },
+      "contentType": "application/json"
+    },
+    {
+      "id": "R01-C04-SSE",
+      "status": 200,
+      "headers": {
+        "content-type": [
+          "text/event-stream"
+        ]
+      },
+      "body": {
+        "kind": "sse",
+        "events": [
+          {
+            "data": {
+              "id": "<redacted>",
+              "object": "chat.completion.chunk",
+              "created": "<redacted>",
+              "model": "gpt-4o",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {
+                    "content": "synthetic stream"
+                  },
+                  "finish_reason": null
+                }
+              ]
+            }
+          },
+          {
+            "data": {
+              "id": "<redacted>",
+              "object": "chat.completion.chunk",
+              "created": "<redacted>",
+              "model": "gpt-4o",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {},
+                  "finish_reason": "stop"
+                }
+              ]
+            }
+          },
+          {
+            "data": {
+              "id": "<redacted>",
+              "object": "chat.completion.chunk",
+              "created": "<redacted>",
+              "model": "gpt-4o",
+              "choices": [
+                {
+                  "index": 0,
+                  "delta": {},
+                  "finish_reason": null
+                }
+              ],
+              "usage": {
+                "prompt_tokens": 4,
+                "completion_tokens": 1,
+                "total_tokens": 5
+              }
+            }
+          },
+          {
+            "data": "[DONE]"
+          }
+        ]
+      },
+      "contentType": "text/event-stream"
+    },
+    {
+      "id": "R01-C05-PROVIDER-FAILURE",
+      "status": 503,
+      "headers": {
+        "content-type": [
+          "application/json"
+        ]
+      },
+      "body": {
+        "kind": "json",
+        "value": {
+          "error": {
+            "type": "internal_error",
+            "code": "all_providers_exhausted",
+            "message": "All providers failed or are unavailable",
+            "param": null
+          }
+        }
+      },
+      "contentType": "application/json"
+    }
+  ],
+  "evidence": {
+    "independentStoreCount": 2,
+    "unauthorizedUsageRowCount": 0,
+    "modelAliasResolution": {
+      "alias": "gpt-4o",
+      "canonical": "gpt-4o-2024-05-13",
+      "provider": "openai"
+    },
+    "upstreamRequests": [
+      {
+        "caseId": "R01-C03-JSON",
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "authorizationPresent": true,
+        "body": {
+          "model": "gpt-4o-2024-05-13",
+          "messages": [
+            {
+              "role": "user",
+              "content": "parity-json"
+            }
+          ],
+          "stream": false,
+          "max_tokens": null,
+          "temperature": null
+        }
+      },
+      {
+        "caseId": "R01-C04-SSE",
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "authorizationPresent": true,
+        "body": {
+          "model": "gpt-4o-2024-05-13",
+          "messages": [
+            {
+              "role": "user",
+              "content": "parity-sse"
+            }
+          ],
+          "stream": true,
+          "max_tokens": null,
+          "temperature": null,
+          "stream_options": {
+            "include_usage": true
+          }
+        }
+      },
+      {
+        "caseId": "R01-C05-PROVIDER-FAILURE",
+        "method": "POST",
+        "path": "/v1/chat/completions",
+        "authorizationPresent": true,
+        "body": {
+          "model": "gpt-4o-2024-05-13",
+          "messages": [
+            {
+              "role": "user",
+              "content": "parity-failure"
+            }
+          ],
+          "stream": false,
+          "max_tokens": null,
+          "temperature": null
+        }
+      }
+    ],
+    "usageHistory": [
+      {
+        "caseId": "R01-C03-JSON",
+        "requestIdPresent": true,
+        "providerIdPresent": true,
+        "providerConnectionMatched": true,
+        "model": "gpt-4o-2024-05-13",
+        "status": "success",
+        "requestedTier": null,
+        "apiKeyIdPresent": true,
+        "connectionIdPresent": true,
+        "connectionIdMatched": true,
+        "tokensPrompt": 5,
+        "tokensCompletion": 2,
+        "tokensCacheRead": null,
+        "tokensCacheCreation": null,
+        "tokensReasoning": null
+      },
+      {
+        "caseId": "R01-C04-SSE",
+        "requestIdPresent": true,
+        "providerIdPresent": true,
+        "providerConnectionMatched": true,
+        "model": "gpt-4o-2024-05-13",
+        "status": "success",
+        "requestedTier": null,
+        "apiKeyIdPresent": true,
+        "connectionIdPresent": true,
+        "connectionIdMatched": true,
+        "tokensPrompt": 4,
+        "tokensCompletion": 1,
+        "tokensCacheRead": null,
+        "tokensCacheCreation": null,
+        "tokensReasoning": null
+      },
+      {
+        "caseId": "R01-C05-PROVIDER-FAILURE",
+        "requestIdPresent": true,
+        "providerIdPresent": true,
+        "providerConnectionMatched": true,
+        "model": "gpt-4o-2024-05-13",
+        "status": "failure",
+        "requestedTier": null,
+        "apiKeyIdPresent": true,
+        "connectionIdPresent": true,
+        "connectionIdMatched": true,
+        "tokensPrompt": null,
+        "tokensCompletion": null,
+        "tokensCacheRead": null,
+        "tokensCacheCreation": null,
+        "tokensReasoning": null
+      }
+    ]
+  }
+}

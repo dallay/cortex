@@ -81,7 +81,8 @@ TARGET_EXCLUSIONS: dict[tuple[str, str], str] = {
 
 # Package specific compile data that cannot be discovered from the sources.
 PACKAGE_EXTRA_COMPILE_DATA: dict[str, list[str]] = {
-    "apps/rook": ["//apps/rook/dashboard:dist"],
+    # Laravel embeds its view directory at compile time.
+    "apps/rook": ["//apps/rook:dashboard_dist", "resources/views/app.html"],
 }
 
 # Test targets that must run outside the Bazel sandbox. The macOS sandbox
@@ -779,6 +780,9 @@ def compile_data_labels(
     for migration_directory in embedded_migration_directories(sources):
         labels.append(Raw(f'glob(["{migration_directory}/**"])'))
     for folder in rust_embed_folders(sources):
+        if plan_directory == "apps/rook" and folder == "public/build":
+            # The dashboard_dist target owns this generated directory.
+            continue
         if is_separate_package(folder, plan_directory, root):
             # The folder belongs to another Bazel package, so the filegroup of
             # that package carries the assets.
@@ -1228,7 +1232,9 @@ def starlark_dict(values: dict[str, Any], indent: str) -> str:
         return single_line
     lines = ["{"]
     for key, value in values.items():
-        lines.append(f"{indent}    {key}: {value},")
+        lines.append(
+            f"{indent}    {starlark_string(key)}: {starlark_value(value)},"
+        )
     lines.append(f"{indent}}}")
     return "\n".join(lines)
 
@@ -1300,8 +1306,12 @@ def render_package(plan: PackagePlan) -> str:
     for module, symbols in used_loads(plan, body):
         lines.append(f"load({module}, {', '.join(starlark_string(symbol) for symbol in symbols)})")
     lines.append("")
+    if plan.directory == "apps/rook":
+        lines.insert(-1, 'load(":rook_dashboard.bzl", "rook_dashboard")')
     lines.append('package(default_visibility = ["//visibility:public"])')
     lines.append("")
+    if plan.directory == "apps/rook":
+        lines.extend(["rook_dashboard()", ""])
     lines.append(body.rstrip("\n"))
     return "\n".join(lines).rstrip("\n") + "\n"
 

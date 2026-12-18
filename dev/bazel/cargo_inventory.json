@@ -247,6 +247,13 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/rook:cli_commands",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "target": "cli_commands"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/rook:config_diagnostics",
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.0.1",
@@ -293,6 +300,48 @@
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.0.1",
       "target": "init_test"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:laravel_api_keys",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "target": "laravel_api_keys"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:laravel_auth",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "target": "laravel_auth"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:laravel_gateway",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "target": "laravel_gateway"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:laravel_oauth",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "target": "laravel_oauth"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:laravel_providers",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "target": "laravel_providers"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:laravel_streaming",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "target": "laravel_streaming"
     },
     {
       "kinds": "test",
@@ -1359,6 +1408,13 @@
       "target": "alias_sqlite"
     },
     {
+      "kinds": "lib",
+      "label": "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport",
+      "manifest": "crates/infrastructure/anthropic-compat-transport/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/infrastructure/anthropic-compat-transport#0.0.1",
+      "target": "anthropic_compat_transport"
+    },
+    {
       "kinds": "test",
       "label": "//crates/infrastructure/audit-sqlite:audit_combo_connection",
       "manifest": "crates/infrastructure/audit-sqlite/Cargo.toml",
@@ -1465,10 +1521,24 @@
     },
     {
       "kinds": "lib",
+      "label": "//crates/infrastructure/oauth-callback-page:oauth_callback_page",
+      "manifest": "crates/infrastructure/oauth-callback-page/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/infrastructure/oauth-callback-page#0.0.1",
+      "target": "oauth_callback_page"
+    },
+    {
+      "kinds": "lib",
       "label": "//crates/infrastructure/observability:observability",
       "manifest": "crates/infrastructure/observability/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/infrastructure/observability#0.0.1",
       "target": "observability"
+    },
+    {
+      "kinds": "lib",
+      "label": "//crates/infrastructure/openai-compat-transport:openai_compat_transport",
+      "manifest": "crates/infrastructure/openai-compat-transport/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/infrastructure/openai-compat-transport#0.0.1",
+      "target": "openai_compat_transport"
     },
     {
       "kinds": "test",

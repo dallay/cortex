@@ -110,6 +110,9 @@ pub enum CodexCallback {
 pub trait CodexAccountsPort: Send + Sync {
     async fn list(&self) -> Result<CodexAccounts, CodexAccountError>;
     async fn start(&self) -> Result<CodexLogin, CodexAccountError>;
+    async fn reauthenticate(&self, _id: &str) -> Result<CodexLogin, CodexAccountError> {
+        Err(CodexAccountError::Unavailable)
+    }
     async fn callback(&self, state: &str, response: CodexCallback)
         -> Result<(), CodexAccountError>;
     async fn cancel(&self, id: &str) -> Result<(), CodexAccountError>;
