@@ -14,6 +14,7 @@
 		"issues": "Issues",
 		"feedback": "Feedback",
 		"modelAliases": "Model Aliases",
+		"freeModels": "Free Models",
 		"usage": "Usage",
 		"rateLimits": "Rate Limits",
 		"cache": "Cache",
@@ -620,6 +621,42 @@
 			"alreadyInitialized": "Setup is already complete. Sign in with the admin password.",
 			"unknown": "Setup failed. Please try again."
 		}
+	},
+	"freeModels": {
+		"title": "Free Models",
+		"description": "Browse free API tiers, promotional credits and models from your Ollama connections.",
+		"disclaimer": "Offers and limits can change. This catalog does not confirm your account access, balance or eligibility. Check each provider's current terms before sending sensitive data or requests.",
+		"filters": "Catalog filters",
+		"search": "Search",
+		"searchPlaceholder": "Search model or provider…",
+		"accessType": "Access type",
+		"provider": "Provider",
+		"allProviders": "All providers",
+		"categories": {
+			"all": "All access types",
+			"hosted": "Recurring free API tiers",
+			"promotional": "Promotional credits",
+			"local": "Ollama models"
+		},
+		"providerNotices": {
+			"gemini": "Gemini API's free tier has project-specific limits. Google may use data sent on the free tier to improve its products.",
+			"openrouter": "Free models share a daily limit: 50 requests by default, or 1,000 after purchasing at least $10 in credits. Availability and data policies depend on the serving provider."
+		},
+		"cerebrasCredit": "Promotional ${amount} credit for all public models. A verified payment method is required; the credit expires {days} days after activation. There is no automatic charge, and access pauses when the credit expires or runs out unless you purchase more.",
+		"freeTier": "Free tier (limits apply)",
+		"verifiedAt": "Source checked {date}",
+		"source": "Official source",
+		"modelDetails": "Model details",
+		"localDescription": "Running Ollama on your own hardware avoids hosted-model token fees, but it uses your hardware and electricity. Remote Ollama hosting may cost money; check provider terms and each model's license.",
+		"localProvider": "Available from {provider}",
+		"localEmptyTitle": "No models from active Ollama connections",
+		"localEmptyDescription": "Connect an active Ollama server with available models to see them here.",
+		"configureOllama": "Add an Ollama connection",
+		"ollamaLibrary": "Browse the Ollama library",
+		"loadingLocal": "Loading models from active Ollama connections…",
+		"localError": "Could not load Ollama models. Curated provider offers are still available.",
+		"retry": "Retry",
+		"noResults": "No catalog entries match your search and filters."
 	},
 	"modelAliases": {
 		"title": "Model Aliases",

@@ -55,6 +55,11 @@ export const navigationConfig = {
 			],
 		},
 		{
+			titleKey: "nav.freeModels",
+			url: "/free-models",
+			icon: "ListOrdered",
+		},
+		{
 			titleKey: "nav.combos",
 			url: "/combos",
 			icon: "CircleDot",

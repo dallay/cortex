@@ -92,6 +92,11 @@ const routes: RouteRecordRaw[] = [
 				component: () => import("@/views/ModelAliasesView.vue"),
 			},
 			{
+				path: "free-models",
+				name: "Free Models",
+				component: () => import("@/views/FreeModelsView.vue"),
+			},
+			{
 				path: "usage",
 				name: "Usage",
 				component: () => import("@/views/UsageView.vue"),

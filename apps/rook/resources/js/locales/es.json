@@ -14,6 +14,7 @@
 		"issues": "Issues",
 		"feedback": "Comentarios",
 		"modelAliases": "Aliases de modelo",
+		"freeModels": "Modelos gratuitos",
 		"usage": "Uso",
 		"rateLimits": "Límites de solicitudes",
 		"cache": "Caché",
@@ -111,6 +112,42 @@
 		"page": "Página {current} de {total}",
 		"byProvider": "Costo por proveedor",
 		"byModel": "Costo por modelo"
+	},
+	"freeModels": {
+		"title": "Modelos gratuitos",
+		"description": "Explora niveles API sin cargo, créditos promocionales y modelos de tus conexiones de Ollama.",
+		"disclaimer": "Las ofertas y sus límites pueden cambiar. Este catálogo no confirma el acceso, saldo ni elegibilidad de tu cuenta. Revisa las condiciones actuales de cada proveedor antes de enviar datos o solicitudes sensibles.",
+		"filters": "Filtros del catálogo",
+		"search": "Buscar",
+		"searchPlaceholder": "Buscar modelo o proveedor…",
+		"accessType": "Tipo de acceso",
+		"provider": "Proveedor",
+		"allProviders": "Todos los proveedores",
+		"categories": {
+			"all": "Todos los tipos de acceso",
+			"hosted": "Niveles API recurrentes sin cargo",
+			"promotional": "Créditos promocionales",
+			"local": "Modelos de Ollama"
+		},
+		"providerNotices": {
+			"gemini": "El nivel gratuito de Gemini API tiene límites por proyecto. Google puede usar los datos enviados con el nivel gratuito para mejorar sus productos.",
+			"openrouter": "Los modelos gratuitos comparten un límite diario: 50 solicitudes por defecto o 1.000 después de comprar al menos $10 en créditos. La disponibilidad y las políticas de datos dependen del proveedor que sirve el modelo."
+		},
+		"cerebrasCredit": "Crédito promocional de ${amount} para todos los modelos públicos. Requiere un método de pago verificado y vence {days} días después de activarse. No hay un cargo automático; el acceso se pausa al vencer o agotar el crédito, salvo que compres más.",
+		"freeTier": "Nivel gratuito (con límites)",
+		"verifiedAt": "Fuente verificada el {date}",
+		"source": "Fuente oficial",
+		"modelDetails": "Detalles del modelo",
+		"localDescription": "Ejecutar Ollama en tu propio equipo evita cargos por tokens alojados, pero consume tu hardware y electricidad. Un servidor remoto de Ollama puede tener costos; revisa las condiciones del proveedor y la licencia de cada modelo.",
+		"localProvider": "Disponible en {provider}",
+		"localEmptyTitle": "No hay modelos en conexiones Ollama activas",
+		"localEmptyDescription": "Conecta un servidor Ollama activo con modelos disponibles para mostrarlos aquí.",
+		"configureOllama": "Añadir una conexión de Ollama",
+		"ollamaLibrary": "Explorar la biblioteca de Ollama",
+		"loadingLocal": "Cargando modelos de las conexiones activas de Ollama…",
+		"localError": "No se pudieron cargar los modelos de Ollama. Las ofertas curadas siguen disponibles.",
+		"retry": "Reintentar",
+		"noResults": "Ninguna entrada del catálogo coincide con la búsqueda y los filtros."
 	},
 	"modelAliases": {
 		"title": "Aliases de modelo",
