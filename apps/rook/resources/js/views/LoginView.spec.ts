@@ -147,7 +147,7 @@ describe("LoginView", () => {
 	it("submits login through Inertia instead of the JSON auth store", async () => {
 		inertiaFormState.forms.length = 0;
 		inertiaCsrfState.getToken.mockResolvedValue("unit-test-token");
-		const syntheticPassword = ["synthetic", "value"].join("-");
+		const syntheticPassword = globalThis.crypto.randomUUID();
 		const pinia = createPinia();
 		setActivePinia(pinia);
 		const auth = useAuthStore();
@@ -201,7 +201,7 @@ describe("LoginView", () => {
 			global: { plugins: [pinia, i18n] },
 		});
 		const setupToken = `setup-${Date.now()}`;
-		const setupPassword = `Aa1!${Date.now()}abcdef`;
+		const setupPassword = globalThis.crypto.randomUUID();
 		await wrapper.get("input#setup-token").setValue(setupToken);
 		await wrapper.get("input#setup-password").setValue(setupPassword);
 		await wrapper.get("input#setup-confirm").setValue(setupPassword);
