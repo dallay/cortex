@@ -60,10 +60,12 @@ jobs:
       - name: Summarize Gitleaks reporting channel
         if: always()
         run: |
-          echo '### security / gitleaks-history' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Intent: reporting-only nightly scan with full repository history.' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Merge gate: none. For PR gate see `gitleaks-pr` in ci.yml.' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Publication: GitHub code scanning via SARIF and retained workflow artifact.' >> "$GITHUB_STEP_SUMMARY"
+          cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          ### security / gitleaks-history
+          - Intent: reporting-only nightly scan with full repository history.
+          - Merge gate: none. For PR gate see `gitleaks-pr` in ci.yml.
+          - Publication: GitHub code scanning via SARIF and retained workflow artifact.
+          EOF
 
   semgrep-full:
     name: security / semgrep-full
@@ -116,10 +118,12 @@ jobs:
       - name: Summarize Semgrep reporting channel
         if: always()
         run: |
-          echo '### security / semgrep-full' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Intent: reporting-only nightly SAST and security-sensitive config scan.' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Merge gate: none. For PR gate see `semgrep-pr` in ci.yml.' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Publication: GitHub code scanning via SARIF and retained workflow artifact.' >> "$GITHUB_STEP_SUMMARY"
+          cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          ### security / semgrep-full
+          - Intent: reporting-only nightly SAST and security-sensitive config scan.
+          - Merge gate: none. For PR gate see `semgrep-pr` in ci.yml.
+          - Publication: GitHub code scanning via SARIF and retained workflow artifact.
+          EOF
 
   trivy-full:
     name: security / trivy-full
@@ -174,11 +178,13 @@ jobs:
       - name: Summarize Trivy reporting channel
         if: always()
         run: |
-          echo '### security / trivy-full' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Intent: reporting-only nightly deep scan — filesystem, dependency, and IaC.' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Merge gate: none. For PR gate see `trivy-fs` in ci.yml.' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Severity coverage: UNKNOWN through CRITICAL for deep visibility.' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Publication: GitHub code scanning via SARIF and retained workflow artifact.' >> "$GITHUB_STEP_SUMMARY"
+          cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          ### security / trivy-full
+          - Intent: reporting-only nightly deep scan — filesystem, dependency, and IaC.
+          - Merge gate: none. For PR gate see `trivy-fs` in ci.yml.
+          - Severity coverage: UNKNOWN through CRITICAL for deep visibility.
+          - Publication: GitHub code scanning via SARIF and retained workflow artifact.
+          EOF
 
   retention-summary:
     name: security / retention-summary
@@ -198,15 +204,20 @@ jobs:
           TRIVY_RESULT: ${{ needs.trivy-full.result }}
         run: |
           {
-            echo '## Scheduled deep security summary'
-            echo ''
-            echo 'This workflow is reporting-oriented (no merge gate). It preserves evidence with non-cancelling concurrency and retained artifacts for triage. Merge gating is handled by `audit`, `trivy-fs`, `gitleaks-pr`, and `semgrep-pr` in ci.yml.'
-            echo ''
-            echo '### Job results'
-            echo "- gitleaks-history: $GITLEAKS_RESULT"
-            echo "- semgrep-full: $SEMGREP_RESULT"
-            echo "- trivy-full: $TRIVY_RESULT"
-            echo ''
-            echo '### Artifact retention'
-            echo '- Deep-scan retained artifacts use 21-day retention for triage evidence.'
+            cat <<'EOF'
+          ## Scheduled deep security summary
+
+          This workflow is reporting-oriented (no merge gate). It preserves evidence with non-cancelling concurrency and retained artifacts for triage. Merge gating is handled by `audit`, `trivy-fs`, `gitleaks-pr`, and `semgrep-pr` in ci.yml.
+
+          ### Job results
+          EOF
+            printf '%s\n' \
+              "- gitleaks-history: $GITLEAKS_RESULT" \
+              "- semgrep-full: $SEMGREP_RESULT" \
+              "- trivy-full: $TRIVY_RESULT"
+            cat <<'EOF'
+
+          ### Artifact retention
+          - Deep-scan retained artifacts use 21-day retention for triage evidence.
+          EOF
           } >> "$GITHUB_STEP_SUMMARY"
