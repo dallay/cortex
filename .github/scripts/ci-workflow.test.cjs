@@ -748,7 +748,8 @@ it('runs the Rook regression tests and strict Clippy on the native Windows PR ru
       assert.match(tests, onlyOnNativePr);
       assert.match(clippy, onlyOnNativePr);
       assert.match(tests, /cargo test --locked -p rook --test cli_commands --test laravel_providers/);
-      assert.match(clippy, /cargo clippy --locked -p rook --test laravel_providers -- -D warnings/);
+      assert.match(clippy,
+          /cargo clippy --locked -p rook --test laravel_providers --test laravel_gateway -- -D warnings/);
     });
 
 it('filters the C1 job by its own materials, uses cache and cancels stale runs',
