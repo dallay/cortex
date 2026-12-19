@@ -20,10 +20,57 @@ export interface PromotionalCreditOffer {
 const VERIFIED_AT = "2026-12-18";
 const GEMINI_PRICING_URL = "https://ai.google.dev/gemini-api/docs/pricing";
 const OPENROUTER_MODEL_BASE_URL = "https://openrouter.ai/models/";
+type OpenRouterFreeModelDefinition = readonly [
+	modelId: string,
+	modelName: string,
+];
+
+const OPENROUTER_FREE_MODEL_DEFINITIONS: readonly OpenRouterFreeModelDefinition[] =
+	[
+		["scaledown/toolcall-fast:free", "ScaleDown: Toolcall Fast (free)"],
+		["~recursive/flint-latest:free", "Recursive: Flint Latest (free)"],
+		["recursive/flint-v1.1:free", "Recursive: Flint 1.1 (free)"],
+		["scaledown/toolcall:free", "ScaleDown: Toolcall (free)"],
+		["liquid/lfm-3-1.7b:free", "LiquidAI: LFM3-1.7B (free)"],
+		[
+			"nvidia/nemotron-3.5-super-vl:free",
+			"NVIDIA: Nemotron 3.5 Super VL (free)",
+		],
+		["~z-ai/glm-latest:free", "Z.ai: GLM Latest (free)"],
+		["z-ai/glm-5.3:free", "Z.ai: GLM 5.3 (free)"],
+		[
+			"nvidia/nemotron-3.5-lightning:free",
+			"NVIDIA: Nemotron 3.5 Lightning (free)",
+		],
+		[
+			"nvidia/nemotron-3-ultra-550b-a55b:free",
+			"NVIDIA: Nemotron 3 Ultra 550B A55B (free)",
+		],
+		[
+			"nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+			"NVIDIA: Nemotron 3 Nano Omni 30B A3B Reasoning (free)",
+		],
+		["google/gemma-4-26b-a4b-it:free", "Google: Gemma 4 26B A4B (free)"],
+		["google/gemma-4-31b-it:free", "Google: Gemma 4 31B (free)"],
+		["openrouter/free", "Free Models Router"],
+	];
 
 function openRouterModelUrl(modelId: string): string {
 	const encodedModelId = modelId.replace(/:free$/, "%3Afree");
 	return `${OPENROUTER_MODEL_BASE_URL}${encodedModelId}`;
+}
+
+function createOpenRouterFreeModel([
+	modelId,
+	modelName,
+]: OpenRouterFreeModelDefinition): HostedFreeModel {
+	return {
+		providerKind: "openrouter",
+		modelId,
+		modelName,
+		sourceUrl: openRouterModelUrl(modelId),
+		verifiedAt: VERIFIED_AT,
+	};
 }
 
 export const HOSTED_FREE_MODELS: readonly HostedFreeModel[] = [
@@ -43,106 +90,7 @@ export const HOSTED_FREE_MODELS: readonly HostedFreeModel[] = [
 		modelUrl: "https://ai.google.dev/gemini-api/docs/models/gemini-3.6-flash",
 		verifiedAt: VERIFIED_AT,
 	},
-	{
-		providerKind: "openrouter",
-		modelId: "scaledown/toolcall-fast:free",
-		modelName: "ScaleDown: Toolcall Fast (free)",
-		sourceUrl: openRouterModelUrl("scaledown/toolcall-fast:free"),
-		verifiedAt: VERIFIED_AT,
-	},
-	{
-		providerKind: "openrouter",
-		modelId: "~recursive/flint-latest:free",
-		modelName: "Recursive: Flint Latest (free)",
-		sourceUrl: openRouterModelUrl("~recursive/flint-latest:free"),
-		verifiedAt: VERIFIED_AT,
-	},
-	{
-		providerKind: "openrouter",
-		modelId: "recursive/flint-v1.1:free",
-		modelName: "Recursive: Flint 1.1 (free)",
-		sourceUrl: openRouterModelUrl("recursive/flint-v1.1:free"),
-		verifiedAt: VERIFIED_AT,
-	},
-	{
-		providerKind: "openrouter",
-		modelId: "scaledown/toolcall:free",
-		modelName: "ScaleDown: Toolcall (free)",
-		sourceUrl: openRouterModelUrl("scaledown/toolcall:free"),
-		verifiedAt: VERIFIED_AT,
-	},
-	{
-		providerKind: "openrouter",
-		modelId: "liquid/lfm-3-1.7b:free",
-		modelName: "LiquidAI: LFM3-1.7B (free)",
-		sourceUrl: openRouterModelUrl("liquid/lfm-3-1.7b:free"),
-		verifiedAt: VERIFIED_AT,
-	},
-	{
-		providerKind: "openrouter",
-		modelId: "nvidia/nemotron-3.5-super-vl:free",
-		modelName: "NVIDIA: Nemotron 3.5 Super VL (free)",
-		sourceUrl: openRouterModelUrl("nvidia/nemotron-3.5-super-vl:free"),
-		verifiedAt: VERIFIED_AT,
-	},
-	{
-		providerKind: "openrouter",
-		modelId: "~z-ai/glm-latest:free",
-		modelName: "Z.ai: GLM Latest (free)",
-		sourceUrl: openRouterModelUrl("~z-ai/glm-latest:free"),
-		verifiedAt: VERIFIED_AT,
-	},
-	{
-		providerKind: "openrouter",
-		modelId: "z-ai/glm-5.3:free",
-		modelName: "Z.ai: GLM 5.3 (free)",
-		sourceUrl: openRouterModelUrl("z-ai/glm-5.3:free"),
-		verifiedAt: VERIFIED_AT,
-	},
-	{
-		providerKind: "openrouter",
-		modelId: "nvidia/nemotron-3.5-lightning:free",
-		modelName: "NVIDIA: Nemotron 3.5 Lightning (free)",
-		sourceUrl: openRouterModelUrl("nvidia/nemotron-3.5-lightning:free"),
-		verifiedAt: VERIFIED_AT,
-	},
-	{
-		providerKind: "openrouter",
-		modelId: "nvidia/nemotron-3-ultra-550b-a55b:free",
-		modelName: "NVIDIA: Nemotron 3 Ultra 550B A55B (free)",
-		sourceUrl: openRouterModelUrl("nvidia/nemotron-3-ultra-550b-a55b:free"),
-		verifiedAt: VERIFIED_AT,
-	},
-	{
-		providerKind: "openrouter",
-		modelId: "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-		modelName: "NVIDIA: Nemotron 3 Nano Omni 30B A3B Reasoning (free)",
-		sourceUrl: openRouterModelUrl(
-			"nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-		),
-		verifiedAt: VERIFIED_AT,
-	},
-	{
-		providerKind: "openrouter",
-		modelId: "google/gemma-4-26b-a4b-it:free",
-		modelName: "Google: Gemma 4 26B A4B (free)",
-		sourceUrl: openRouterModelUrl("google/gemma-4-26b-a4b-it:free"),
-		verifiedAt: VERIFIED_AT,
-	},
-	{
-		providerKind: "openrouter",
-		modelId: "google/gemma-4-31b-it:free",
-		modelName: "Google: Gemma 4 31B (free)",
-		sourceUrl: openRouterModelUrl("google/gemma-4-31b-it:free"),
-		verifiedAt: VERIFIED_AT,
-	},
-	{
-		providerKind: "openrouter",
-		modelId: "openrouter/free",
-		modelName: "Free Models Router",
-		sourceUrl: openRouterModelUrl("openrouter/free"),
-		verifiedAt: VERIFIED_AT,
-	},
+	...OPENROUTER_FREE_MODEL_DEFINITIONS.map(createOpenRouterFreeModel),
 ];
 
 export const PROMOTIONAL_CREDITS: readonly PromotionalCreditOffer[] = [

@@ -3,6 +3,14 @@ import { createRouter, createWebHistory } from "vue-router";
 import { useProviderDescriptors } from "@/composables/useProviderDescriptors";
 import { useAuthStore } from "@/stores/auth";
 
+function lazyPageRoute<ComponentLoader extends () => Promise<unknown>>(
+	path: string,
+	name: string,
+	component: ComponentLoader,
+) {
+	return { path, name, component };
+}
+
 const routes: RouteRecordRaw[] = [
 	{
 		path: "/login",
@@ -15,26 +23,22 @@ const routes: RouteRecordRaw[] = [
 		component: () => import("@/views/sidebar/index.vue"),
 		meta: { requiresAuth: true },
 		children: [
-			{
-				path: "",
-				name: "Home",
-				component: () => import("@/views/HomeView.vue"),
-			},
-			{
-				path: "endpoints",
-				name: "Endpoints",
-				component: () => import("@/views/EndpointsView.vue"),
-			},
-			{
-				path: "api-keys",
-				name: "API Keys",
-				component: () => import("@/views/ApiKeysView.vue"),
-			},
-			{
-				path: "api-keys/new",
-				name: "API Keys Create",
-				component: () => import("@/views/ApiKeysView.vue"),
-			},
+			lazyPageRoute("", "Home", () => import("@/views/HomeView.vue")),
+			lazyPageRoute(
+				"endpoints",
+				"Endpoints",
+				() => import("@/views/EndpointsView.vue"),
+			),
+			lazyPageRoute(
+				"api-keys",
+				"API Keys",
+				() => import("@/views/ApiKeysView.vue"),
+			),
+			lazyPageRoute(
+				"api-keys/new",
+				"API Keys Create",
+				() => import("@/views/ApiKeysView.vue"),
+			),
 			{
 				// Provider section — nested so `route.matched.length === 3` on
 				// detail/quota pages, which the breadcrumb uses to opt into a
@@ -81,51 +85,39 @@ const routes: RouteRecordRaw[] = [
 					},
 				],
 			},
-			{
-				path: "combos",
-				name: "Combos",
-				component: () => import("@/views/CombosView.vue"),
-			},
-			{
-				path: "model-aliases",
-				name: "Model Aliases",
-				component: () => import("@/views/ModelAliasesView.vue"),
-			},
-			{
-				path: "free-models",
-				name: "Free Models",
-				component: () => import("@/views/FreeModelsView.vue"),
-			},
-			{
-				path: "usage",
-				name: "Usage",
-				component: () => import("@/views/UsageView.vue"),
-			},
-			{
-				path: "rate-limits",
-				name: "Rate Limits",
-				component: () => import("@/views/RateLimitsView.vue"),
-			},
-			{
-				path: "cache",
-				name: "Cache",
-				component: () => import("@/views/CacheView.vue"),
-			},
-			{
-				path: "resilience",
-				name: "Resilience",
-				component: () => import("@/views/ResilienceView.vue"),
-			},
-			{
-				path: "telemetry",
-				name: "Telemetry",
-				component: () => import("@/views/TelemetryView.vue"),
-			},
-			{
-				path: "settings",
-				name: "Settings",
-				component: () => import("@/views/SettingsView.vue"),
-			},
+			lazyPageRoute("combos", "Combos", () => import("@/views/CombosView.vue")),
+			lazyPageRoute(
+				"model-aliases",
+				"Model Aliases",
+				() => import("@/views/ModelAliasesView.vue"),
+			),
+			lazyPageRoute(
+				"free-models",
+				"Free Models",
+				() => import("@/views/FreeModelsView.vue"),
+			),
+			lazyPageRoute("usage", "Usage", () => import("@/views/UsageView.vue")),
+			lazyPageRoute(
+				"rate-limits",
+				"Rate Limits",
+				() => import("@/views/RateLimitsView.vue"),
+			),
+			lazyPageRoute("cache", "Cache", () => import("@/views/CacheView.vue")),
+			lazyPageRoute(
+				"resilience",
+				"Resilience",
+				() => import("@/views/ResilienceView.vue"),
+			),
+			lazyPageRoute(
+				"telemetry",
+				"Telemetry",
+				() => import("@/views/TelemetryView.vue"),
+			),
+			lazyPageRoute(
+				"settings",
+				"Settings",
+				() => import("@/views/SettingsView.vue"),
+			),
 		],
 	},
 ];
