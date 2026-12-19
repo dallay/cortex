@@ -59,6 +59,16 @@ regexes = [
 ]
 
 [[rules.allowlists]]
+description = "Synthetic browser API-key fixtures in the dashboard Laravel provider E2E tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/dashboard/e2e/laravel-providers\.spec\.ts$''']
+regexes = [
+  '''^.*synthetic-browser-key-valid$''',
+  '''^.*synthetic-browser-key-invalid$''',
+]
+
+[[rules.allowlists]]
 description = "Synthetic upstream API-key fixtures in Laravel gateway tests"
 condition = "AND"
 regexTarget = "match"
@@ -254,10 +264,30 @@ regexes = [
 ]
 
 [[rules.allowlists]]
+description = "Synthetic passwords and setup token in the dashboard source auth-store tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/dashboard/src/stores/auth\.spec\.ts$''']
+regexes = [
+  '''(?i)^password\s*:\s*['"]test-fixture-password$''',
+  '''(?i)^token\s*:\s*['"]rk-setup-token-from-logs$''',
+]
+
+[[rules.allowlists]]
 description = "Synthetic password and CSRF token fixtures in the dashboard API tests"
 condition = "AND"
 regexTarget = "match"
 paths = ['''^apps/rook/resources/js/lib/api\.spec\.ts$''']
+regexes = [
+  '''(?i)^password\s*:\s*['"]test-fixture-password$''',
+  '''(?i)^token\s*:\s*['"]csrf-from-login-body$''',
+]
+
+[[rules.allowlists]]
+description = "Synthetic password and CSRF token fixtures in the dashboard source API tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/dashboard/src/lib/api\.spec\.ts$''']
 regexes = [
   '''(?i)^password\s*:\s*['"]test-fixture-password$''',
   '''(?i)^token\s*:\s*['"]csrf-from-login-body$''',
@@ -345,6 +375,13 @@ description = "Synthetic CSRF token fixture in the Laravel S06 dashboard journey
 condition = "AND"
 regexTarget = "match"
 paths = ['''^apps/rook/e2e/laravel-s06\.spec\.ts$''']
+regexes = ['''^.*synthetic-csrf-token$''']
+
+[[rules.allowlists]]
+description = "Synthetic CSRF token fixture in the dashboard Laravel S06 journey"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/dashboard/e2e/laravel-s06\.spec\.ts$''']
 regexes = ['''^.*synthetic-csrf-token$''']
 
 [[rules.allowlists]]

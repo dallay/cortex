@@ -483,81 +483,93 @@ it('Gitleaks has the full history without persisting credentials', () => {
   assert.doesNotMatch(gitleaks, /--all -n 50|fetch-depth: 50/);
 });
 
-it('Gitleaks scans all push history and validates the PR range with redaction',
-    () => {
-      const scan = jobBlock('gitleaks-pr').match(
-          /^      - name: Analyze commit history\n([\s\S]*?)(?=^      - )/m)?.[1];
-      const script = scan?.match(
-          /^        run: \|\n((?:          .*\n)+)/m)?.[1];
-      assert.ok(script);
-      assert.doesNotMatch(script, /\bgit (?:fetch|push|pull)\b|curl|wget/);
+it('Gitleaks scans only the event commit range with redaction', () => {
+  const gitleaks = jobBlock('gitleaks-pr');
+  assert.match(gitleaks,
+      /PUSH_BEFORE_SHA: \$\{\{ github\.event\.before \}\}/);
+  const scan = gitleaks.match(
+      /^      - name: Analyze commit history\n([\s\S]*?)(?=^      - )/m)?.[1];
+  const script = scan?.match(
+      /^        run: \|\n((?:          .*\n)+)/m)?.[1];
+  assert.ok(script);
+  assert.doesNotMatch(script, /\bgit (?:fetch|push|pull)\b|curl|wget/);
+  assert.doesNotMatch(script, /LOG_OPTS="--all"/);
 
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gitleaks-ci-'));
-      try {
-        const git = (...args) => execFileSync('git', args,
-            {cwd: dir, stdio: 'pipe'})
-            .toString().trim();
-        git('init', '-q');
-        // Never inherit the developer's global signing configuration. A test
-        // repository must commit without a passphrase prompt.
-        git('-c', 'commit.gpgsign=false', '-c', 'user.name=CI Test',
-            '-c', 'user.email=ci@example.invalid',
-            'commit', '--allow-empty', '-qm', 'base');
-        const base = git('rev-parse', 'HEAD');
-        git('-c', 'commit.gpgsign=false', '-c', 'user.name=CI Test',
-            '-c', 'user.email=ci@example.invalid',
-            'commit', '--allow-empty', '-qm', 'head');
-        const head = git('rev-parse', 'HEAD');
-        const argsFile = path.join(dir, 'gitleaks-args');
-        fs.writeFileSync(path.join(dir, 'gitleaks'),
-            '#!/bin/sh\nprintf "%s\\n" "$@" > "$GITLEAKS_ARGS_FILE"\n',
-            {mode: 0o755});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gitleaks-ci-'));
+  try {
+    const git = (...args) => execFileSync('git', args,
+        {cwd: dir, stdio: 'pipe'})
+        .toString().trim();
+    git('init', '-q');
+    // Never inherit the developer's global signing configuration. A test
+    // repository must commit without a passphrase prompt.
+    git('-c', 'commit.gpgsign=false', '-c', 'user.name=CI Test',
+        '-c', 'user.email=ci@example.invalid',
+        'commit', '--allow-empty', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD');
+    git('-c', 'commit.gpgsign=false', '-c', 'user.name=CI Test',
+        '-c', 'user.email=ci@example.invalid',
+        'commit', '--allow-empty', '-qm', 'head');
+    const head = git('rev-parse', 'HEAD');
+    const argsFile = path.join(dir, 'gitleaks-args');
+    fs.writeFileSync(path.join(dir, 'gitleaks'),
+        '#!/bin/sh\nprintf "%s\\n" "$@" > "$GITLEAKS_ARGS_FILE"\n',
+        {mode: 0o755});
 
-        const run = (event, before, baseSha = base, headSha = head) => {
-          fs.rmSync(argsFile, {force: true});
-          const result = spawnSync('bash',
-              ['-e', '-o', 'pipefail', '-s'], {
-                cwd: dir,
-                input: script,
-                env: {
-                  ...process.env,
-                  PATH: `${dir}:${process.env.PATH}`,
-                  GITHUB_EVENT_NAME: event,
-                  PUSH_BEFORE_SHA: before,
-                  BASE_SHA: baseSha,
-                  HEAD_SHA: headSha,
-                  GITLEAKS_ARGS_FILE: argsFile
-                },
-                encoding: 'utf8',
-              });
-          return {
-            result, args: fs.existsSync(argsFile) ?
-                fs.readFileSync(argsFile, 'utf8').trim().split('\n') : null
-          };
-        };
-        for (const before of [base, '0'.repeat(40), '']) {
-          const {result, args} = run('push', before);
-          assert.equal(result.status, 0, result.stderr);
-          assert.ok(args.includes('--log-opts=--all'));
-          assert.ok(args.includes('--redact=100'));
-        }
-        const pr = run('pull_request', base);
-        assert.equal(pr.result.status, 0, pr.result.stderr);
-        for (const arg of [`--log-opts=${base}..${head}`, '--redact=100',
-          '--config', '.gitleaks.toml', '--report-format', 'sarif',
-          '--exit-code', '1']) {
-          assert.ok(pr.args.includes(arg), `missing ${arg}`);
-        }
-        for (const [baseSha, headSha] of
-            [['missing', head], [base, 'missing']]) {
-          const invalid = run('pull_request', base, baseSha, headSha);
-          assert.notEqual(invalid.result.status, 0);
-          assert.equal(invalid.args, null);
-        }
-      } finally {
-        fs.rmSync(dir, {recursive: true, force: true});
-      }
-    });
+    const run = (event, before, baseSha = base, headSha = head) => {
+      fs.rmSync(argsFile, {force: true});
+      const result = spawnSync('bash',
+          ['-e', '-o', 'pipefail', '-s'], {
+            cwd: dir,
+            input: script,
+            env: {
+              ...process.env,
+              PATH: `${dir}:${process.env.PATH}`,
+              GITHUB_EVENT_NAME: event,
+              PUSH_BEFORE_SHA: before,
+              BASE_SHA: baseSha,
+              HEAD_SHA: headSha,
+              GITLEAKS_ARGS_FILE: argsFile
+            },
+            encoding: 'utf8',
+          });
+      return {
+        result, args: fs.existsSync(argsFile) ?
+            fs.readFileSync(argsFile, 'utf8').trim().split('\n') : null
+      };
+    };
+    const push = run('push', base);
+    assert.equal(push.result.status, 0, push.result.stderr);
+    assert.ok(push.args.includes(`--log-opts=${base}..${head}`));
+    assert.ok(push.args.includes('--redact=100'));
+    for (const before of ['0'.repeat(40), '']) {
+      const initialPush = run('push', before);
+      assert.equal(initialPush.result.status, 0, initialPush.result.stderr);
+      assert.ok(initialPush.args.includes(`--log-opts=${head}^..${head}`));
+    }
+    const scheduled = run('schedule', '');
+    assert.equal(scheduled.result.status, 0, scheduled.result.stderr);
+    assert.ok(scheduled.args.includes(`--log-opts=${head}^..${head}`));
+    const pr = run('pull_request', base);
+    assert.equal(pr.result.status, 0, pr.result.stderr);
+    for (const arg of [`--log-opts=${base}..${head}`, '--redact=100',
+      '--config', '.gitleaks.toml', '--report-format', 'sarif',
+      '--exit-code', '1']) {
+      assert.ok(pr.args.includes(arg), `missing ${arg}`);
+    }
+    for (const [event, before, baseSha, headSha] of [
+      ['pull_request', base, 'missing', head],
+      ['pull_request', base, base, 'missing'],
+      ['push', 'missing', base, head]
+    ]) {
+      const invalid = run(event, before, baseSha, headSha);
+      assert.notEqual(invalid.result.status, 0);
+      assert.equal(invalid.args, null);
+    }
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
 
 it('fails CI if classifier runner outputs cannot be produced', () => {
   const classifier = namedStep('changes', 'Calculate affected crates');
@@ -838,6 +850,11 @@ it('scopes Laravel migration fixtures to exact files and synthetic values',
         },
         {
           rule: 'generic_api_key',
+          path: String.raw`^apps/rook/dashboard/e2e/laravel-providers\.spec\.ts$`,
+          values: ['synthetic-browser-key-valid', 'synthetic-browser-key-invalid'],
+        },
+        {
+          rule: 'generic_api_key',
           path: String.raw`^apps/rook/tests/laravel_gateway\.rs$`,
           values: ['synthetic-s04-upstream-key', 'synthetic-s06-upstream-key'],
         },
@@ -855,6 +872,27 @@ it('scopes Laravel migration fixtures to exact files and synthetic values',
           rule: 'generic_secret',
           path: String.raw`^apps/rook/e2e/laravel-s06\.spec\.ts$`,
           values: ['synthetic-csrf-token'],
+        },
+        {
+          rule: 'generic_secret',
+          path: String.raw`^apps/rook/dashboard/e2e/laravel-s06\.spec\.ts$`,
+          values: ['synthetic-csrf-token'],
+        },
+        {
+          rule: 'generic_secret',
+          path: String.raw`^apps/rook/dashboard/src/stores/auth\.spec\.ts$`,
+          patterns: [
+            String.raw`(?i)^password\s*:\s*['"]test-fixture-password$`,
+            String.raw`(?i)^token\s*:\s*['"]rk-setup-token-from-logs$`,
+          ],
+        },
+        {
+          rule: 'generic_secret',
+          path: String.raw`^apps/rook/dashboard/src/lib/api\.spec\.ts$`,
+          patterns: [
+            String.raw`(?i)^password\s*:\s*['"]test-fixture-password$`,
+            String.raw`(?i)^token\s*:\s*['"]csrf-from-login-body$`,
+          ],
         },
         {
           rule: 'generic_secret',
@@ -895,12 +933,16 @@ it('scopes Laravel migration fixtures to exact files and synthetic values',
         const [block] = blocks;
         assert.match(block, /condition = "AND"/);
         assert.match(block, /regexTarget = "match"/);
-        const configuredValues = [...block.matchAll(/'''(\^\.\*[^']+\$)'''/g)]
+        const regexes = block.slice(block.indexOf('regexes = ') +
+            'regexes = '.length);
+        const configuredPatterns = [...regexes.matchAll(/'''([\s\S]*?)'''/g)]
             .map((match) => match[1])
             .sort();
+        const expectedPatterns = fixture.patterns ?? fixture.values.map(
+            (value) => `^.*${value}$`);
         assert.deepEqual(
-            configuredValues,
-            fixture.values.map((value) => `^.*${value}$`).sort(),
+            configuredPatterns,
+            expectedPatterns.sort(),
         );
       }
 
