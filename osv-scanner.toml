@@ -37,8 +37,3 @@ effectiveUntil = 2027-02-28
 id = "RUSTSEC-2026-0559"
 reason = "chrono-tz-build 0.2.1 unmaintained warning; temporary exception pending dependency review"
 effectiveUntil = 2027-02-28
-
-[[IgnoredVulns]]
-id = "GHSA-mp7h-j8pr-w35w"
-reason = "vue-i18n 11.4.23 upstream advisory missing fixed event for <9.0.0 range; fix present since 11.4.14 and affected merge/set functions not used in dashboard"
-effectiveUntil = 2027-02-28

@@ -597,7 +597,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: changes
-    # Scan the whole PR range or all available history on pushes.
+    # Scan only commits introduced by the event. The full-history scan runs
+    # separately as a reporting-only job in security-deep.yml.
     permissions:
       contents: read
       security-events: write
@@ -630,14 +631,27 @@ jobs:
       - name: Analyze commit history
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           mkdir -p reports/gitleaks
-          LOG_OPTS="--all"
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             git cat-file -e "$BASE_SHA^{commit}"
             git cat-file -e "$HEAD_SHA^{commit}"
             LOG_OPTS="$BASE_SHA..$HEAD_SHA"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] &&
+              [ -n "$PUSH_BEFORE_SHA" ] &&
+              [ "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            git cat-file -e "$PUSH_BEFORE_SHA^{commit}"
+            git cat-file -e "$HEAD_SHA^{commit}"
+            LOG_OPTS="$PUSH_BEFORE_SHA..$HEAD_SHA"
+          else
+            git cat-file -e "$HEAD_SHA^{commit}"
+            if git rev-parse --verify "$HEAD_SHA^" >/dev/null 2>&1; then
+              LOG_OPTS="$HEAD_SHA^..$HEAD_SHA"
+            else
+              LOG_OPTS="$HEAD_SHA"
+            fi
           fi
           gitleaks git \
             --config .gitleaks.toml \
@@ -1104,7 +1118,7 @@ jobs:
             --volume "$GITHUB_WORKSPACE/dev/test-configs/rook-minimal.toml:/app/config/rook.toml:ro" \
             "$image"
           ready=false
-          for attempt in {1..30}; do
+          for _ in {1..30}; do
             if curl --fail --silent --show-error --header 'Host: localhost' \
               http://127.0.0.1:3773/health; then
               ready=true
