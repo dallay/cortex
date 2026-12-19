@@ -1,0 +1,92 @@
+{
+  "product_commit": "897558da01f73feb791635569fbbb3ee0188f776",
+  "build": "cargo build --locked -p muninn --bin muninn",
+  "binary_sha256": "b5eb2b45b47cb8f939f1c1c94fbdf1dee1f3c5530b008b05c1078c9c8a6c216c",
+  "tck_commit": "b6c72c36bb7486881b87053ee1610f2caf972fb6",
+  "neo4j_version": "5.26.35 Community",
+  "neo4j_image_id": "sha256:11840c0d05d796e092205eea604aec64d447e3f259fb7bde105d0adc14c8dd4f",
+  "transport": "loopback HTTP bridge; Bolt forwarded via Docker exec from an internal Docker network with no published ports",
+  "embedding_provider": "hash",
+  "inference": false,
+  "native": {
+    "decoder": "pinned",
+    "collected": 189,
+    "profiles": {
+      "bronze": {
+        "selected": 93,
+        "passed": 93,
+        "failed": 0,
+        "skipped": 0,
+        "collection_matches": true,
+        "valid": true,
+        "exit_code": 0,
+        "nonpassing_cases": []
+      },
+      "silver-long-term": {
+        "selected": 38,
+        "passed": 38,
+        "failed": 0,
+        "skipped": 0,
+        "collection_matches": true,
+        "valid": true,
+        "exit_code": 0,
+        "nonpassing_cases": []
+      },
+      "silver-reasoning": {
+        "selected": 29,
+        "passed": 29,
+        "failed": 0,
+        "skipped": 0,
+        "collection_matches": true,
+        "valid": true,
+        "exit_code": 0,
+        "nonpassing_cases": []
+      },
+      "gold-cross-memory": {
+        "selected": 18,
+        "passed": 18,
+        "failed": 0,
+        "skipped": 0,
+        "collection_matches": true,
+        "valid": true,
+        "exit_code": 0,
+        "nonpassing_cases": []
+      },
+      "platinum": {
+        "selected": 11,
+        "passed": 10,
+        "failed": 1,
+        "skipped": 0,
+        "collection_matches": true,
+        "valid": false,
+        "exit_code": 1,
+        "nonpassing_cases": [
+          {
+            "nodeid": "v1/test_platinum.py::TestConversationLifecycle::test_create_conversation_returns_uuid",
+            "outcome": "failed"
+          }
+        ]
+      }
+    }
+  },
+  "diagnostic": {
+    "decoder": "preserve_wire_owner",
+    "profiles": {
+      "platinum": {
+        "selected": 11,
+        "passed": 11,
+        "failed": 0,
+        "skipped": 0,
+        "collection_matches": true,
+        "valid": true,
+        "exit_code": 0,
+        "nonpassing_cases": []
+      }
+    },
+    "replaces_native_result": false
+  },
+  "limitations": [
+    "does not exercise NAMS, provider inference, ANN acceptance or untested SDK operations",
+    "does not satisfy the other Bolt parity acceptance gates"
+  ]
+}
