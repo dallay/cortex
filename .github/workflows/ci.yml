@@ -597,8 +597,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: changes
-    # Scan only commits introduced by the event. The full-history scan runs
-    # separately as a reporting-only job in security-deep.yml.
+    # Scan the event range when its prior tip is known. Otherwise, scan all
+    # available history to avoid certifying an incomplete range.
     permissions:
       contents: read
       security-events: write
@@ -647,7 +647,9 @@ jobs:
             LOG_OPTS="$PUSH_BEFORE_SHA..$HEAD_SHA"
           else
             git cat-file -e "$HEAD_SHA^{commit}"
-            if git rev-parse --verify "$HEAD_SHA^" >/dev/null 2>&1; then
+            if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+              LOG_OPTS="--all"
+            elif git rev-parse --verify "$HEAD_SHA^" >/dev/null 2>&1; then
               LOG_OPTS="$HEAD_SHA^..$HEAD_SHA"
             else
               LOG_OPTS="$HEAD_SHA"
@@ -661,7 +663,7 @@ jobs:
             --report-path reports/gitleaks/gitleaks-pr.sarif \
             --exit-code 1
       - name: Upload Gitleaks SARIF
-        if: always() && hashFiles('reports/gitleaks/gitleaks-pr.sarif') != ''
+        if: always() && github.event_name == 'pull_request' && hashFiles('reports/gitleaks/gitleaks-pr.sarif') != ''
         uses: github/codeql-action/upload-sarif@8aad20d150bbac5944a9f9d289da16a4b0d87c1e
         with:
           sarif_file: reports/gitleaks/gitleaks-pr.sarif
@@ -1246,9 +1248,10 @@ jobs:
       # The personal Huginn MVP targets macOS/Linux; keep Rook's Windows gates.
       - name: Run Windows tests
         if: runner.os == 'Windows'
-        run: |
-          cargo test --workspace --all-features --exclude muninn-c1-exporter --exclude muninn-providers --exclude muninn --exclude huginn-core --exclude huginn-application --exclude huginn-runtime --exclude huginn-presentation --exclude huginn
-          cargo test --locked -p muninn-providers -p muninn
+        run: cargo test --workspace --all-features --exclude muninn-c1-exporter --exclude muninn-providers --exclude muninn --exclude huginn-core --exclude huginn-application --exclude huginn-runtime --exclude huginn-presentation --exclude huginn
+      - name: Run Windows Muninn tests
+        if: runner.os == 'Windows'
+        run: cargo test --locked -p muninn-providers -p muninn
       - name: Run clippy
         if: runner.os != 'Windows'
         run: cargo clippy --workspace --all-targets -- -D warnings

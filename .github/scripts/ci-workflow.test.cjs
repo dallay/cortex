@@ -483,7 +483,7 @@ it('Gitleaks has the full history without persisting credentials', () => {
   assert.doesNotMatch(gitleaks, /--all -n 50|fetch-depth: 50/);
 });
 
-it('Gitleaks scans only the event commit range with redaction', () => {
+it('Gitleaks scans the event range or all history when the boundary is unknown', () => {
   const gitleaks = jobBlock('gitleaks-pr');
   assert.match(gitleaks,
       /PUSH_BEFORE_SHA: \$\{\{ github\.event\.before \}\}/);
@@ -493,7 +493,7 @@ it('Gitleaks scans only the event commit range with redaction', () => {
       /^        run: \|\n((?:          .*\n)+)/m)?.[1];
   assert.ok(script);
   assert.doesNotMatch(script, /\bgit (?:fetch|push|pull)\b|curl|wget/);
-  assert.doesNotMatch(script, /LOG_OPTS="--all"/);
+  assert.match(script, /LOG_OPTS="--all"/);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gitleaks-ci-'));
   try {
@@ -507,6 +507,9 @@ it('Gitleaks scans only the event commit range with redaction', () => {
         '-c', 'user.email=ci@example.invalid',
         'commit', '--allow-empty', '-qm', 'base');
     const base = git('rev-parse', 'HEAD');
+    git('-c', 'commit.gpgsign=false', '-c', 'user.name=CI Test',
+        '-c', 'user.email=ci@example.invalid',
+        'commit', '--allow-empty', '-qm', 'middle');
     git('-c', 'commit.gpgsign=false', '-c', 'user.name=CI Test',
         '-c', 'user.email=ci@example.invalid',
         'commit', '--allow-empty', '-qm', 'head');
@@ -545,7 +548,7 @@ it('Gitleaks scans only the event commit range with redaction', () => {
     for (const before of ['0'.repeat(40), '']) {
       const initialPush = run('push', before);
       assert.equal(initialPush.result.status, 0, initialPush.result.stderr);
-      assert.ok(initialPush.args.includes(`--log-opts=${head}^..${head}`));
+      assert.ok(initialPush.args.includes('--log-opts=--all'));
     }
     const scheduled = run('schedule', '');
     assert.equal(scheduled.result.status, 0, scheduled.result.stderr);
@@ -569,6 +572,13 @@ it('Gitleaks scans only the event commit range with redaction', () => {
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }
+});
+
+it('publishes Gitleaks SARIF only for pull request scans', () => {
+  const upload = namedStep('gitleaks-pr', 'Upload Gitleaks SARIF');
+  assert.match(upload,
+      /if: always\(\) && github\.event_name == 'pull_request' && hashFiles\('reports\/gitleaks\/gitleaks-pr\.sarif'\) != ''/);
+  assert.match(upload, /category: gitleaks-pr/);
 });
 
 it('fails CI if classifier runner outputs cannot be produced', () => {
@@ -679,6 +689,15 @@ it('runs Muninn with default features in addition to the opt-in C1 gate',
       assert.match(jobBlock('test'), command);
       assert.match(jobBlock('test-multi'), command);
     });
+
+it('keeps Windows test suites in separate steps to preserve exit status', () => {
+  const rook = namedStep('test-multi', 'Run Windows tests');
+  assert.match(rook, /cargo test --workspace --all-features/);
+  assert.doesNotMatch(rook, /cargo test --locked -p muninn-providers -p muninn/);
+
+  const muninn = namedStep('test-multi', 'Run Windows Muninn tests');
+  assert.match(muninn, /cargo test --locked -p muninn-providers -p muninn/);
+});
 
 it('validates Rook release targets and the amd64 product image on pull requests',
     () => {
