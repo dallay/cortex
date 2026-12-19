@@ -15,14 +15,14 @@ tokio = { version = "1", features = ["rt", "sync", "fs", "time"] }
 serde = { version = "1", features = ["derive"] }
 
 # Database
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 # Time
 chrono = { version = "0.4", features = ["serde"] }
 
 # Logging
 tracing = "0.1"
-metrics = "0.24"
+metrics = "0.25"
 
 # Errors
 thiserror = "2"
