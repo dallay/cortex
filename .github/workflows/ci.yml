@@ -642,9 +642,13 @@ jobs:
           elif [ "$GITHUB_EVENT_NAME" = "push" ] &&
               [ -n "$PUSH_BEFORE_SHA" ] &&
               [ "$PUSH_BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
-            git cat-file -e "$PUSH_BEFORE_SHA^{commit}"
-            git cat-file -e "$HEAD_SHA^{commit}"
-            LOG_OPTS="$PUSH_BEFORE_SHA..$HEAD_SHA"
+            if git cat-file -e "$PUSH_BEFORE_SHA^{commit}" 2>/dev/null; then
+              git cat-file -e "$HEAD_SHA^{commit}"
+              LOG_OPTS="$PUSH_BEFORE_SHA..$HEAD_SHA"
+            else
+              git cat-file -e "$HEAD_SHA^{commit}"
+              LOG_OPTS="--all"
+            fi
           else
             git cat-file -e "$HEAD_SHA^{commit}"
             if [ "$GITHUB_EVENT_NAME" = "push" ]; then

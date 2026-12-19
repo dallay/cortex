@@ -550,6 +550,10 @@ it('Gitleaks scans the event range or all history when the boundary is unknown',
       assert.equal(initialPush.result.status, 0, initialPush.result.stderr);
       assert.ok(initialPush.args.includes('--log-opts=--all'));
     }
+    const unavailablePush = run('push', '1'.repeat(40));
+    assert.equal(unavailablePush.result.status, 0,
+        unavailablePush.result.stderr);
+    assert.ok(unavailablePush.args.includes('--log-opts=--all'));
     const scheduled = run('schedule', '');
     assert.equal(scheduled.result.status, 0, scheduled.result.stderr);
     assert.ok(scheduled.args.includes(`--log-opts=${head}^..${head}`));
@@ -563,7 +567,7 @@ it('Gitleaks scans the event range or all history when the boundary is unknown',
     for (const [event, before, baseSha, headSha] of [
       ['pull_request', base, 'missing', head],
       ['pull_request', base, base, 'missing'],
-      ['push', 'missing', base, head]
+      ['push', '1'.repeat(40), base, 'missing']
     ]) {
       const invalid = run(event, before, baseSha, headSha);
       assert.notEqual(invalid.result.status, 0);
