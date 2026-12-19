@@ -17,92 +17,62 @@ export interface NavItem {
 	icon: string;
 	items?: NavSubItem[];
 	isActive?: boolean;
+	fullPage?: boolean;
 }
 
 export interface NavSection {
 	items: NavItem[];
 }
 
+function navigationItem<
+	const TitleKey extends string,
+	const Url extends string,
+	const Icon extends string,
+>(
+	titleKey: TitleKey,
+	url: Url,
+	icon: Icon,
+	options: Pick<NavItem, "items" | "isActive" | "fullPage"> = {},
+) {
+	return { titleKey, url, icon, ...options };
+}
+
 export const navigationConfig = {
 	main: [
-		{
-			titleKey: "nav.home",
-			url: "/",
-			icon: "Home",
-			isActive: true,
-		},
-		{
-			titleKey: "nav.apiKeys",
-			url: "/api-keys",
-			icon: "Key",
+		navigationItem("nav.home", "/", "Home", { isActive: true }),
+		navigationItem("nav.apiKeys", "/api-keys", "Key", {
 			items: [
 				{ titleKey: "nav.apiKeysList", url: "/api-keys" },
 				{ titleKey: "nav.apiKeysCreate", url: "/api-keys/new" },
 			],
-		},
-		{
-			titleKey: "nav.endpoints",
-			url: "/endpoints",
-			icon: "ListOrdered",
-		},
-		{
-			titleKey: "nav.providers",
-			url: "/providers",
-			icon: "Globe",
+		}),
+		navigationItem("nav.endpoints", "/endpoints", "ListOrdered"),
+		navigationItem("nav.providers", "/providers", "Globe", {
 			items: [
 				{ titleKey: "nav.providersCatalog", url: "/providers" },
 				{ titleKey: "nav.providersQuota", url: "/providers/quota" },
 			],
-		},
-		{
-			titleKey: "nav.combos",
-			url: "/combos",
-			icon: "CircleDot",
-		},
-		{
-			titleKey: "nav.modelAliases",
-			url: "/model-aliases",
-			icon: "Tags",
-		},
-		{
-			titleKey: "nav.usage",
-			url: "/usage",
-			icon: "ChartNoAxesCombined",
-		},
-		{
-			titleKey: "nav.rateLimits",
-			url: "/rate-limits",
-			icon: "Gauge",
-		},
-		{
-			titleKey: "nav.cache",
-			url: "/cache",
-			icon: "Database",
-		},
-		{
-			titleKey: "nav.telemetry",
-			url: "/telemetry",
-			icon: "Activity",
-		},
-		{
-			titleKey: "nav.resilience",
-			url: "/resilience",
-			icon: "ShieldCheck",
-		},
-		{
-			titleKey: "nav.settings",
-			url: "/settings",
-			icon: "Settings",
-		},
+		}),
+		navigationItem("nav.freeModels", "/free-models", "ListOrdered", {
+			fullPage: true,
+		}),
+		navigationItem("nav.combos", "/combos", "CircleDot"),
+		navigationItem("nav.modelAliases", "/model-aliases", "Tags"),
+		navigationItem("nav.usage", "/usage", "ChartNoAxesCombined"),
+		navigationItem("nav.rateLimits", "/rate-limits", "Gauge"),
+		navigationItem("nav.cache", "/cache", "Database"),
+		navigationItem("nav.telemetry", "/telemetry", "Activity"),
+		navigationItem("nav.resilience", "/resilience", "ShieldCheck"),
+		navigationItem("nav.settings", "/settings", "Settings"),
 	] satisfies NavItem[],
 
 	secondary: [
-		{ titleKey: "nav.support", url: "#", icon: "LifeBuoy" },
-		{
-			titleKey: "nav.issues",
-			url: "https://github.com/dallay/cortex/issues",
-			icon: "FileSliders",
-		},
-		{ titleKey: "nav.feedback", url: "#", icon: "Send" },
+		navigationItem("nav.support", "#", "LifeBuoy"),
+		navigationItem(
+			"nav.issues",
+			"https://github.com/dallay/cortex/issues",
+			"FileSliders",
+		),
+		navigationItem("nav.feedback", "#", "Send"),
 	] satisfies NavItem[],
 } as const;

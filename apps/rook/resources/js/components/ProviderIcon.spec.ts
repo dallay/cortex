@@ -19,16 +19,26 @@ describe("ProviderIcon", () => {
 		expect(wrapper.findComponent(Icon).exists()).toBe(false);
 	});
 	// -------------------------------------------------------------------------
-	// Strategy 1: Iconify bundle (openai, anthropic, ollama, gemini)
+	// Strategy 1: Iconify bundle (openai, openai-codex, anthropic, ollama, gemini)
 	// These render as inline <svg> via @iconify/vue — no <img>, no HTTP request.
 	// -------------------------------------------------------------------------
 
-	it.each(["openai", "anthropic", "ollama", "gemini"] as const)(
+	it.each(["openai", "openai-codex", "anthropic", "ollama", "gemini"] as const)(
 		"renders an inline <svg> for %s (Iconify bundle path)",
 		(kind) => {
 			const wrapper = mount(ProviderIcon, { props: { kind } });
 			expect(wrapper.find("svg").exists()).toBe(true);
 			expect(wrapper.find("img").exists()).toBe(false);
+		},
+	);
+
+	it.each(["openai", "openai-codex"] as const)(
+		"uses the OpenAI icon for %s",
+		(kind) => {
+			const wrapper = mount(ProviderIcon, { props: { kind } });
+			const icon = wrapper.findComponent(Icon);
+			expect(icon.exists()).toBe(true);
+			expect(icon.props("icon")).toBe("simple-icons:openai");
 		},
 	);
 

@@ -66,6 +66,7 @@ const LAZY_ROUTES: ReadonlyArray<readonly [string, string]> = [
 	["/providers/quota", "Providers Quota"],
 	["/combos", "Combos"],
 	["/model-aliases", "Model Aliases"],
+	["/free-models", "Free Models"],
 	["/usage", "Usage"],
 	["/rate-limits", "Rate Limits"],
 	["/cache", "Cache"],
@@ -178,6 +179,19 @@ describe("router lazy loaders", { timeout: SUITE_TIMEOUT_MS }, () => {
 			expect(activeRecord().mods.default).toBeDefined();
 		});
 	}
+
+	it("requires authentication to open the free-model catalog", async () => {
+		signOut();
+		await router.push("/free-models");
+
+		expect(router.currentRoute.value.name).toBe("Login");
+	});
+
+	it("uses the translated breadcrumb title for the free-model catalog", () => {
+		const route = router.getRoutes().find(({ name }) => name === "Free Models");
+
+		expect(route?.meta.title).toBe("freeModels.title");
+	});
 });
 
 describe("provider details guard", { timeout: SUITE_TIMEOUT_MS }, () => {

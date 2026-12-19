@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🧠 Cortex
+# 🧠 ✨ Cortex
 
 The AI Infrastructure Stack for Production
 

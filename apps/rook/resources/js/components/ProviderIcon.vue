@@ -4,11 +4,11 @@
  *
  * Icon resolution strategy (in priority order):
  *
- *   1. **Iconify bundle** — for the 4 kinds that have an official mark
+ *   1. **Iconify bundle** — for kinds that have a registered official mark
  *      in Simple Icons. Only those entries are registered for the app.
  *      Icons are bundled at build time — zero runtime CDN requests.
  *
- *      Coverage: openai, anthropic, ollama, gemini (as googlegemini).
+ *      Coverage: openai (including Codex), anthropic, ollama, gemini (as googlegemini).
  *
  *   2. **Local SVG/PNG** — for kinds not yet in Simple Icons (groq).
  *      Static files in `public/providers/<iconFile>`,
@@ -57,6 +57,7 @@ addCollection({
  */
 const ICONIFY_MAP: Partial<Record<ProviderKind, string>> = {
   openai: "simple-icons:openai",
+  "openai-codex": "simple-icons:openai",
   anthropic: "simple-icons:anthropic",
   ollama: "simple-icons:ollama",
   "ollama-cloud": "simple-icons:ollama", // same brand, managed variant

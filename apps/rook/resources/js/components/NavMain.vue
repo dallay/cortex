@@ -27,6 +27,7 @@ const props = withDefaults(defineProps<{
     url: string;
     icon: Component;
     isActive?: boolean;
+    fullPage?: boolean;
     items?: {
       title: string;
       url: string;
@@ -35,7 +36,7 @@ const props = withDefaults(defineProps<{
 }>(), {inertiaPage: false});
 
 const linkComponent = computed(() => props.inertiaPage ? InertiaLink : RouterLink);
-const linkProps = (url: string) => props.inertiaPage
+const linkProps = (url: string, fullPage = false) => props.inertiaPage || fullPage
   ? {href: url === "/" ? "/dashboard/" : `/dashboard${url}`}
   : {to: url};
 </script>
@@ -47,7 +48,10 @@ const linkProps = (url: string) => props.inertiaPage
       <Collapsible v-for="item in items" :key="item.title" :default-open="item.isActive" as-child>
         <SidebarMenuItem>
           <SidebarMenuButton :tooltip="item.title" as-child>
-            <component :is="linkComponent" v-bind="linkProps(item.url)">
+            <component
+              :is="item.fullPage ? 'a' : linkComponent"
+              v-bind="linkProps(item.url, item.fullPage)"
+            >
               <component :is="item.icon"/>
               <span>{{ item.title }}</span>
             </component>

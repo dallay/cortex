@@ -62,6 +62,7 @@ The Rook Dashboard is a **Vue 3 SPA** that provides a visual interface for manag
 | 📊 **Provider Quota**      | Token, cost and rate-limit usage per provider                                     |
 | 🔑 **API Key CRUD**        | Create, view, rotate and revoke API keys with model and provider restrictions     |
 | 🧠 **Model Catalog**       | Inspect the models available from active provider connections                     |
+| 🔎 **Free Model Catalog** | Compare recurring free API tiers, verified promotions and Ollama models with source dates and limits |
 | 🧩 **Combos**              | Build fallback chains of provider/model steps ordered by priority                 |
 | 📡 **Endpoints**           | Reference of client-facing endpoints with copyable base URLs                      |
 | 🌐 **i18n**                | English and Spanish translations                                                  |
@@ -69,8 +70,8 @@ The Rook Dashboard is a **Vue 3 SPA** that provides a visual interface for manag
 ### Current coverage
 
 The dashboard covers authentication, health, providers (CRUD, connection test and OAuth), API
-keys, the model catalog, provider quota, combos, combo aliases, model aliases, cache, rate limits,
-usage and costs, telemetry and circuit-breaker resilience.
+keys, the model catalog, the free-model catalog, provider quota, combos, combo aliases, model
+aliases, cache, rate limits, usage and costs, telemetry and circuit-breaker resilience.
 
 ---
 

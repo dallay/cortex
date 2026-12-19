@@ -209,6 +209,15 @@ vi.mock("@/components/ui/toggle-group", () => ({
 							"button",
 							{
 								type: "button",
+								"data-testid": "mock-togglegroup-set-apikey",
+								onClick: () => emit("update:modelValue", "apikey"),
+							},
+							"set-apikey",
+						),
+						h(
+							"button",
+							{
+								type: "button",
 								"data-testid": "mock-togglegroup-set-oauth",
 								onClick: () => emit("update:modelValue", "oauth"),
 							},
@@ -1293,20 +1302,84 @@ describe("AddProviderDialog — test before save", () => {
 });
 
 describe("AddProviderDialog — auth type gating", () => {
-	it("disables the OAuth toggle when the catalog entry only supports apikey (ollama)", async () => {
+	it("allows an existing OpenAI OAuth connection to switch to API key auth", async () => {
+		const conn = makeConnection({
+			id: "openai-oauth-1",
+			providerKind: "openai",
+			authType: "oauth",
+			oauthClientId: "legacy-openai-client",
+			name: "OpenAI OAuth connection",
+		});
+		mockState.providerById.value = new Map([[conn.id, conn]]);
+		const descriptorSpy = vi
+			.spyOn(useApi(), "getProviderDescriptors")
+			.mockResolvedValueOnce([
+				{
+					id: "openai",
+					label: "OpenAI",
+					category: "api-key",
+					protocol: "openAiChat",
+					authKinds: ["apiKey"],
+					supportsOAuth: false,
+					iconKey: "openai",
+					capabilityCeiling: {
+						tools: "unknown",
+						vision: "unknown",
+						reasoning: "unknown",
+						streaming: "unknown",
+						contextTokens: null,
+					},
+				},
+			]);
+
+		const wrapper = mountDialog({
+			providerKind: "openai",
+			mode: "edit",
+			connectionId: conn.id,
+		});
+		try {
+			await flushPromises();
+
+			expect(wrapper.find('[data-testid="auth-type-toggle"]').exists()).toBe(
+				true,
+			);
+			expect(wrapper.find('[data-testid="input-apiKey"]').exists()).toBe(false);
+			await wrapper
+				.find('[data-testid="mock-togglegroup-set-apikey"]')
+				.trigger("click");
+			await nextTick();
+
+			expect(wrapper.find('[data-testid="input-apiKey"]').exists()).toBe(true);
+			expect(wrapper.find('[data-testid="oauth-client-id"]').exists()).toBe(
+				false,
+			);
+		} finally {
+			wrapper.unmount();
+			descriptorSpy.mockRestore();
+		}
+	});
+
+	it("shows the auth type selector when the provider supports API keys and OAuth", async () => {
+		const wrapper = mountDialog({ providerKind: "gemini" });
+		await flushPromises();
+		expect(wrapper.find('[data-testid="auth-type-toggle"]').exists()).toBe(
+			true,
+		);
+		wrapper.unmount();
+	});
+
+	it("hides the auth type selector when the catalog entry only supports apikey (ollama)", async () => {
 		const wrapper = mountDialog({ providerKind: "ollama" });
 		await flushPromises();
-		const oauthToggle = wrapper.find<HTMLButtonElement>(
-			'[data-testid="auth-type-oauth"]',
+		expect(wrapper.find('[data-testid="auth-type-toggle"]').exists()).toBe(
+			false,
 		);
-		expect(oauthToggle.exists()).toBe(true);
-		expect(oauthToggle.element.disabled).toBe(true);
 		expect(wrapper.find('[data-testid="oauth-coming-soon"]').exists()).toBe(
-			true,
+			false,
 		);
 	});
 
-	it("disables the OAuth toggle when the descriptor does not support OAuth", async () => {
+	it("hides the auth type selector when the descriptor only supports API keys", async () => {
 		const descriptorSpy = vi.spyOn(useApi(), "getProviderDescriptors");
 		descriptorSpy.mockResolvedValueOnce([
 			{
@@ -1328,12 +1401,11 @@ describe("AddProviderDialog — auth type gating", () => {
 		]);
 		const wrapper = mountDialog({ providerKind: "ollama" });
 		await flushPromises();
-		const oauthToggle = wrapper.find<HTMLButtonElement>(
-			'[data-testid="auth-type-oauth"]',
+		expect(wrapper.find('[data-testid="auth-type-toggle"]').exists()).toBe(
+			false,
 		);
-		expect(oauthToggle.element.disabled).toBe(true);
 		expect(wrapper.find('[data-testid="oauth-coming-soon"]').exists()).toBe(
-			true,
+			false,
 		);
 		wrapper.unmount();
 		descriptorSpy.mockRestore();
@@ -1493,16 +1565,14 @@ describe("AddProviderDialog — Ollama Cloud (e2e)", () => {
 		expect(baseUrlInput.element.value).toBe("http://localhost:11434");
 	});
 
-	it("disables the OAuth toggle (ollama-cloud only supports apikey)", async () => {
+	it("hides the auth type selector (ollama-cloud only supports apikey)", async () => {
 		const wrapper = mountDialog({ providerKind: "ollama-cloud" });
 		await flushPromises();
-		const oauthToggle = wrapper.find<HTMLButtonElement>(
-			'[data-testid="auth-type-oauth"]',
+		expect(wrapper.find('[data-testid="auth-type-toggle"]').exists()).toBe(
+			false,
 		);
-		expect(oauthToggle.exists()).toBe(true);
-		expect(oauthToggle.element.disabled).toBe(true);
 		expect(wrapper.find('[data-testid="oauth-coming-soon"]').exists()).toBe(
-			true,
+			false,
 		);
 	});
 
