@@ -115,7 +115,7 @@
 	},
 	"freeModels": {
 		"title": "Modelos gratuitos",
-		"description": "Explora niveles API sin cargo, créditos promocionales y modelos de tus conexiones de Ollama.",
+		"description": "Explora niveles API sin cargo, créditos promocionales y sugerencias del catálogo para tus conexiones de Ollama.",
 		"disclaimer": "Las ofertas y sus límites pueden cambiar. Este catálogo no confirma el acceso, saldo ni elegibilidad de tu cuenta. Revisa las condiciones actuales de cada proveedor antes de enviar datos o solicitudes sensibles.",
 		"filters": "Filtros del catálogo",
 		"search": "Buscar",
@@ -127,7 +127,7 @@
 			"all": "Todos los tipos de acceso",
 			"hosted": "Niveles API recurrentes sin cargo",
 			"promotional": "Créditos promocionales",
-			"local": "Modelos de Ollama"
+			"local": "Sugerencias del catálogo de Ollama"
 		},
 		"providerNotices": {
 			"gemini": "El nivel gratuito de Gemini API tiene límites por proyecto. Google puede usar los datos enviados con el nivel gratuito para mejorar sus productos.",
@@ -139,13 +139,14 @@
 		"source": "Fuente oficial",
 		"modelDetails": "Detalles del modelo",
 		"localDescription": "Ejecutar Ollama en tu propio equipo evita cargos por tokens alojados, pero consume tu hardware y electricidad. Un servidor remoto de Ollama puede tener costos; revisa las condiciones del proveedor y la licencia de cada modelo.",
-		"localProvider": "Disponible en {provider}",
-		"localEmptyTitle": "No hay modelos en conexiones Ollama activas",
-		"localEmptyDescription": "Conecta un servidor Ollama activo con modelos disponibles para mostrarlos aquí.",
+		"localVerificationNotice": "Son sugerencias del catálogo; Rook no verifica qué modelos están instalados en este servidor.",
+		"localProvider": "Sugerido para {provider} — instalación no verificada",
+		"localEmptyTitle": "No hay conexiones activas de Ollama",
+		"localEmptyDescription": "Conecta un servidor de Ollama activo para ver sugerencias del catálogo. No se verifican los modelos instalados.",
 		"configureOllama": "Añadir una conexión de Ollama",
 		"ollamaLibrary": "Explorar la biblioteca de Ollama",
-		"loadingLocal": "Cargando modelos de las conexiones activas de Ollama…",
-		"localError": "No se pudieron cargar los modelos de Ollama. Las ofertas curadas siguen disponibles.",
+		"loadingLocal": "Cargando sugerencias del catálogo de Ollama…",
+		"localError": "No se pudieron cargar las sugerencias de las conexiones Ollama. Las ofertas curadas de proveedores siguen disponibles.",
 		"retry": "Reintentar",
 		"noResults": "Ninguna entrada del catálogo coincide con la búsqueda y los filtros."
 	},

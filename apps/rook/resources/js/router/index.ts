@@ -1,4 +1,8 @@
-import type { RouteLocationNormalized, RouteRecordRaw } from "vue-router";
+import type {
+	RouteLocationNormalized,
+	RouteMeta,
+	RouteRecordRaw,
+} from "vue-router";
 import { createRouter, createWebHistory } from "vue-router";
 import { useProviderDescriptors } from "@/composables/useProviderDescriptors";
 import { useAuthStore } from "@/stores/auth";
@@ -7,8 +11,9 @@ function lazyPageRoute<ComponentLoader extends () => Promise<unknown>>(
 	path: string,
 	name: string,
 	component: ComponentLoader,
+	meta?: RouteMeta,
 ) {
-	return { path, name, component };
+	return { path, name, component, ...(meta ? { meta } : {}) };
 }
 
 const routes: RouteRecordRaw[] = [
@@ -95,6 +100,7 @@ const routes: RouteRecordRaw[] = [
 				"free-models",
 				"Free Models",
 				() => import("@/views/FreeModelsView.vue"),
+				{ title: "freeModels.title" },
 			),
 			lazyPageRoute("usage", "Usage", () => import("@/views/UsageView.vue")),
 			lazyPageRoute(

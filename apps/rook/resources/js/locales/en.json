@@ -624,7 +624,7 @@
 	},
 	"freeModels": {
 		"title": "Free Models",
-		"description": "Browse free API tiers, promotional credits and models from your Ollama connections.",
+		"description": "Browse free API tiers, promotional credits and catalog suggestions for your Ollama connections.",
 		"disclaimer": "Offers and limits can change. This catalog does not confirm your account access, balance or eligibility. Check each provider's current terms before sending sensitive data or requests.",
 		"filters": "Catalog filters",
 		"search": "Search",
@@ -636,7 +636,7 @@
 			"all": "All access types",
 			"hosted": "Recurring free API tiers",
 			"promotional": "Promotional credits",
-			"local": "Ollama models"
+			"local": "Ollama catalog suggestions"
 		},
 		"providerNotices": {
 			"gemini": "Gemini API's free tier has project-specific limits. Google may use data sent on the free tier to improve its products.",
@@ -648,13 +648,14 @@
 		"source": "Official source",
 		"modelDetails": "Model details",
 		"localDescription": "Running Ollama on your own hardware avoids hosted-model token fees, but it uses your hardware and electricity. Remote Ollama hosting may cost money; check provider terms and each model's license.",
-		"localProvider": "Available from {provider}",
-		"localEmptyTitle": "No models from active Ollama connections",
-		"localEmptyDescription": "Connect an active Ollama server with available models to see them here.",
+		"localVerificationNotice": "These are catalog suggestions; Rook does not verify which models are installed on this server.",
+		"localProvider": "Suggested for {provider} — installation not verified",
+		"localEmptyTitle": "No active Ollama connections",
+		"localEmptyDescription": "Connect an active Ollama server to see catalog suggestions. Installed models are not verified.",
 		"configureOllama": "Add an Ollama connection",
 		"ollamaLibrary": "Browse the Ollama library",
-		"loadingLocal": "Loading models from active Ollama connections…",
-		"localError": "Could not load Ollama models. Curated provider offers are still available.",
+		"loadingLocal": "Loading Ollama catalog suggestions…",
+		"localError": "Could not load Ollama connection suggestions. Curated provider offers are still available.",
 		"retry": "Retry",
 		"noResults": "No catalog entries match your search and filters."
 	},

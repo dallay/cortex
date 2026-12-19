@@ -236,6 +236,7 @@ onMounted(() => void fetchLocalModels());
       <div class="space-y-1">
         <h2 class="text-xl font-semibold">{{ t("freeModels.categories.local") }}</h2>
         <p class="text-sm text-muted-foreground">{{ t("freeModels.localDescription") }}</p>
+        <p class="text-sm text-muted-foreground">{{ t("freeModels.localVerificationNotice") }}</p>
       </div>
       <ErrorBanner v-if="localModelsError" :message="t('freeModels.localError')">
         <button class="shrink-0 cursor-pointer text-xs underline" type="button" @click="fetchLocalModels">

@@ -17,6 +17,7 @@ export interface NavItem {
 	icon: string;
 	items?: NavSubItem[];
 	isActive?: boolean;
+	fullPage?: boolean;
 }
 
 export interface NavSection {
@@ -31,7 +32,7 @@ function navigationItem<
 	titleKey: TitleKey,
 	url: Url,
 	icon: Icon,
-	options: Pick<NavItem, "items" | "isActive"> = {},
+	options: Pick<NavItem, "items" | "isActive" | "fullPage"> = {},
 ) {
 	return { titleKey, url, icon, ...options };
 }
@@ -52,7 +53,9 @@ export const navigationConfig = {
 				{ titleKey: "nav.providersQuota", url: "/providers/quota" },
 			],
 		}),
-		navigationItem("nav.freeModels", "/free-models", "ListOrdered"),
+		navigationItem("nav.freeModels", "/free-models", "ListOrdered", {
+			fullPage: true,
+		}),
 		navigationItem("nav.combos", "/combos", "CircleDot"),
 		navigationItem("nav.modelAliases", "/model-aliases", "Tags"),
 		navigationItem("nav.usage", "/usage", "ChartNoAxesCombined"),

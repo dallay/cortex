@@ -149,7 +149,8 @@ const showAuthTypeSelector = computed(
   () =>
     props.authType === undefined &&
     kind.value !== "azure-openai" &&
-    authTypes.value.length > 1,
+    (authTypes.value.length > 1 ||
+      (isEditMode.value && !authTypes.value.includes(selectedAuthType.value))),
 );
 
 function defaultAuthType(): AuthType {
@@ -661,7 +662,7 @@ onUnmounted(stopOAuthPolling);
           </NativeSelect>
         </div>
 
-        <!-- Auth type toggle (shown only when the provider supports multiple options) -->
+        <!-- Auth type toggle (shown for multiple methods or an unsupported saved method) -->
         <div v-if="showAuthTypeSelector" class="space-y-2">
           <span id="provider-auth-type-label" class="text-sm font-medium">
             {{ t('providers.form.authType') }}

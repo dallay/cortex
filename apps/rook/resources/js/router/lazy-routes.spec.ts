@@ -186,6 +186,12 @@ describe("router lazy loaders", { timeout: SUITE_TIMEOUT_MS }, () => {
 
 		expect(router.currentRoute.value.name).toBe("Login");
 	});
+
+	it("uses the translated breadcrumb title for the free-model catalog", () => {
+		const route = router.getRoutes().find(({ name }) => name === "Free Models");
+
+		expect(route?.meta.title).toBe("freeModels.title");
+	});
 });
 
 describe("provider details guard", { timeout: SUITE_TIMEOUT_MS }, () => {

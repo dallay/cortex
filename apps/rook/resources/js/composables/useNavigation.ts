@@ -79,6 +79,7 @@ export interface ResolvedNavItem {
 	url: string;
 	icon: Component;
 	isActive?: boolean;
+	fullPage?: boolean;
 	items?: { title: string; url: string }[];
 }
 
@@ -91,6 +92,7 @@ export function useNavigation() {
 			url: item.url,
 			icon: resolveIcon(item.icon),
 			isActive: item.isActive,
+			fullPage: item.fullPage,
 			items: item.items?.map((sub) => ({
 				title: t(sub.titleKey),
 				url: sub.url,

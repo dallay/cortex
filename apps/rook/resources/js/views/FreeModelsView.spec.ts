@@ -4,6 +4,7 @@ import { ref } from "vue";
 import { createI18n } from "vue-i18n";
 import type { ProviderModelsGroup } from "@/lib/api";
 import en from "@/locales/en.json";
+import es from "@/locales/es.json";
 import FreeModelsView from "./FreeModelsView.vue";
 
 const mockAvailableModels = {
@@ -17,10 +18,10 @@ vi.mock("@/composables/useAvailableModels", () => ({
 	useAvailableModels: () => mockAvailableModels,
 }));
 
-function mountView() {
+function mountView(locale: "en" | "es" = "en") {
 	return mount(FreeModelsView, {
 		global: {
-			plugins: [createI18n({ legacy: false, locale: "en", messages: { en } })],
+			plugins: [createI18n({ legacy: false, locale, messages: { en, es } })],
 			stubs: {
 				RouterLink: { template: "<a><slot /></a>" },
 			},
@@ -55,7 +56,7 @@ describe("FreeModelsView", () => {
 		mockAvailableModels.fetch.mockReset().mockResolvedValue(undefined);
 	});
 
-	it("shows verified hosted offers and local Ollama models, but not cloud or other providers as local", async () => {
+	it("labels Ollama catalog models as unverified suggestions, not installed models", async () => {
 		const wrapper = mountView();
 		await flushPromises();
 
@@ -66,10 +67,32 @@ describe("FreeModelsView", () => {
 		expect(wrapper.text()).not.toContain("gpt-oss:20b");
 
 		const localSection = wrapper.find('[data-testid="free-models-local"]');
+		expect(localSection.text()).toContain("Ollama catalog suggestions");
+		expect(localSection.text()).toContain(
+			"Rook does not verify which models are installed on this server.",
+		);
+		expect(localSection.text()).toContain(
+			"Suggested for Local Ollama — installation not verified",
+		);
+		expect(localSection.text()).not.toContain("Available from Local Ollama");
 		expect(localSection.text()).toContain("qwen3:8b");
 		expect(localSection.text()).not.toContain("gpt-oss:20b");
 		expect(localSection.text()).not.toContain("openrouter/free");
 		expect(mockAvailableModels.fetch).toHaveBeenCalledOnce();
+	});
+
+	it("translates the Ollama catalog guidance into Spanish", async () => {
+		const wrapper = mountView("es");
+		await flushPromises();
+
+		const localSection = wrapper.find('[data-testid="free-models-local"]');
+		expect(localSection.text()).toContain("Sugerencias del catálogo de Ollama");
+		expect(localSection.text()).toContain(
+			"Rook no verifica qué modelos están instalados en este servidor.",
+		);
+		expect(localSection.text()).toContain(
+			"Sugerido para Local Ollama — instalación no verificada",
+		);
 	});
 
 	it("shows one actionable empty state when filtering local models without an active Ollama model", async () => {
@@ -80,9 +103,7 @@ describe("FreeModelsView", () => {
 		await wrapper.find('[data-testid="free-model-category"]').setValue("local");
 		await flushPromises();
 
-		expect(wrapper.text()).toContain(
-			"No models from active Ollama connections",
-		);
+		expect(wrapper.text()).toContain("No active Ollama connections");
 		expect(wrapper.text()).toContain("Add an Ollama connection");
 		expect(wrapper.text()).not.toContain(
 			"No catalog entries match your search and filters.",
@@ -96,12 +117,8 @@ describe("FreeModelsView", () => {
 		await flushPromises();
 
 		expect(wrapper.text()).toContain("gemini-3.8-flash");
-		expect(wrapper.text()).toContain(
-			"Loading models from active Ollama connections…",
-		);
-		expect(wrapper.text()).not.toContain(
-			"No models from active Ollama connections",
-		);
+		expect(wrapper.text()).toContain("Loading Ollama catalog suggestions…");
+		expect(wrapper.text()).not.toContain("No active Ollama connections");
 	});
 
 	it("associates accessible labels with the search and native filters", async () => {
@@ -183,7 +200,7 @@ describe("FreeModelsView", () => {
 
 		expect(wrapper.text()).toContain("gemini-3.8-flash");
 		expect(wrapper.text()).toContain(
-			"Could not load Ollama models. Curated provider offers are still available.",
+			"Could not load Ollama connection suggestions. Curated provider offers are still available.",
 		);
 		expect(wrapper.text()).not.toContain("sensitive value");
 

@@ -51,6 +51,7 @@ describe("dashboard navigation", () => {
 			titleKey: "nav.freeModels",
 			url: "/free-models",
 			icon: "ListOrdered",
+			fullPage: true,
 		});
 	});
 });
