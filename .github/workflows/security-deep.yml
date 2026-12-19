@@ -84,7 +84,7 @@ jobs:
         # the runner image must not decide which Python reaches the CLI.
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.15'
       - name: Install Semgrep CLI
         # setuptools<81 keeps pkg_resources, which the pinned semgrep requires when
         # importing. It must match the pin of the just ci-semgrep recipe.
@@ -142,7 +142,7 @@ jobs:
       - name: Run full Trivy filesystem, dependency, and IaC scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
-          version: v0.76.2
+          version: v0.77.0
           scan-type: fs
           scan-ref: .
           scanners: vuln,misconfig
