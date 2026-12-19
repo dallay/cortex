@@ -73,7 +73,7 @@ fn test_config_with_endpoint_grants(
             .join(", ");
         format!("[provider_endpoint_policy]\ngrants = [{grants}]")
     };
-    let mut config: RookConfig = toml::from_str(&format!(
+    let config: RookConfig = toml::from_str(&format!(
         r#"
 [server]
 host = "127.0.0.1"
@@ -98,7 +98,8 @@ db_path = {:?}
     ))
     .expect("test config parses");
     #[cfg(unix)]
-    {
+    let config = {
+        let mut config = config;
         static NEXT_CODEX_STATE_DIR: AtomicUsize = AtomicUsize::new(0);
         let state_dir = database_path
             .parent()
@@ -116,7 +117,8 @@ db_path = {:?}
             client_id: rook::config::default_codex_client_id(),
             state_dir: Some(state_dir),
         });
-    }
+        config
+    };
     config
 }
 
@@ -616,7 +618,7 @@ async fn laravel_gateway_routes_json_and_sse_and_records_usage() {
         Some((connection_id, &upstream.uri())),
     );
     config.cache.enabled = true;
-    config.cache.ttl_secs = 1;
+    config.cache.ttl_secs = 5;
     let container = build_fixture_container(&config)
         .await
         .expect("container builds with a connection-scoped loopback grant");
@@ -1348,11 +1350,6 @@ async fn laravel_gateway_routes_json_and_sse_and_records_usage() {
         "synthetic answer"
     );
 
-    tokio::time::sleep(Duration::from_millis(1100)).await;
-    let expired = chat_completion(&client, &base_url, &api_key, cache_prompt).await;
-    assert_eq!(expired.status(), StatusCode::OK);
-    assert_eq!(upstream_chat_calls(&upstream, cache_prompt).await, 3);
-
     let second_key = with_session(
         client
             .post(format!("{base_url}/api/api-keys"))
@@ -1376,7 +1373,7 @@ async fn laravel_gateway_routes_json_and_sse_and_records_usage() {
 
     let isolated = chat_completion(&client, &base_url, second_api_key, cache_prompt).await;
     assert_eq!(isolated.status(), StatusCode::OK);
-    assert_eq!(upstream_chat_calls(&upstream, cache_prompt).await, 4);
+    assert_eq!(upstream_chat_calls(&upstream, cache_prompt).await, 3);
 
     let signatures = with_session(
         client
@@ -1390,6 +1387,11 @@ async fn laravel_gateway_routes_json_and_sse_and_records_usage() {
     .expect("cache signature isolation reaches Laravel");
     let signatures: Vec<Value> = signatures.json().await.expect("signatures are JSON");
     assert_eq!(signatures.len(), 2);
+
+    tokio::time::sleep(Duration::from_millis(5100)).await;
+    let expired = chat_completion(&client, &base_url, &api_key, cache_prompt).await;
+    assert_eq!(expired.status(), StatusCode::OK);
+    assert_eq!(upstream_chat_calls(&upstream, cache_prompt).await, 4);
 
     let deleted = with_session(
         client
