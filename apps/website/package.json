@@ -19,8 +19,8 @@
 	"devDependencies": {
 		"@astrojs/check": "0.9.12",
 		"@axe-core/playwright": "4.14.1",
-		"@biomejs/biome": "2.6.8",
-		"@playwright/test": "1.65.1",
+		"@biomejs/biome": "2.6.10",
+		"@playwright/test": "1.65.2",
 		"typescript": "6.0.3"
 	}
 }
