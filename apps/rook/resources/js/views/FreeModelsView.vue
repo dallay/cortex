@@ -94,14 +94,15 @@ const availableLocalModels = computed(() =>
 		),
 );
 
-const localModels = computed(() => {
-	if (providerFilter.value !== "all" && providerFilter.value !== "ollama") {
-		return [];
-	}
-	return availableLocalModels.value.filter((model) =>
-		matchesSearch(model.modelId, model.providerName, providerName(model.providerKind)),
-	);
-});
+const localModels = computed(() =>
+	availableLocalModels.value.filter((model) =>
+		matchesSearch(
+			model.modelId,
+			model.providerName,
+			providerName(model.providerKind),
+		),
+	),
+);
 
 const showHosted = computed(() =>
 	accessCategory.value === "all" || accessCategory.value === "hosted",

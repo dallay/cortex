@@ -157,6 +157,9 @@ describe("FreeModelsView", () => {
 		await wrapper
 			.find('[data-testid="free-model-provider"]')
 			.setValue("openrouter");
+		expect(wrapper.find('[data-testid="free-models-local"]').exists()).toBe(
+			false,
+		);
 		await wrapper
 			.find('[data-testid="free-model-search"]')
 			.setValue("gemma-4-26b");
