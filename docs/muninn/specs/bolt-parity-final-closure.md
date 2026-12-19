@@ -1,6 +1,7 @@
 # Estado de Paridad Funcional Muninn con Agent Memory sobre Bolt
 
-**Última reconciliación:** 2026-11-24 (SDD-1B · Auditoría Funcional Rev. 4)  
+**Latest reconciliation:** 2026-12-19 (TCK rerun on `897558da`)
+
 **Objetivo de Aceptación:** Cumplir simultáneamente las **4 puertas no promediadas**: ≥132/138 operaciones Bolt elegibles (≥95%), ≥88/92 capacidades independientes (≥95%), 27/27 criterios críticos (100%) y 178/178 casos TCK seleccionados (100%).  
 **Estado:** **ABIERTO — PARIDAD EN PROGRESO (no cerrado ni acreditado ≥95%)**.
 
@@ -12,18 +13,33 @@
 
 | Dominio de Verificación                                           | Alcance                                                                                                                                         | Estado Actual                                                                               | Evidencia / Artefacto                                                                        |
 |-------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|
-| **Suite TCK Normativo (`b6c72c36`)**                              | 189 recogidos; 178 seleccionados; 11 Platinum fuera de selección                                                                                | **Histórico:** 178 PASS (`6be52cb0cf4c`, proveedor `hash`); **pendiente** en HEAD candidato | `docs/muninn/specs/evidence/bolt-tck-2026-11-22.json`                                        |
+| **Suite TCK normativo (`b6c72c36`)** | 178 selected Bolt acceptance cases and 11 separate Platinum cases | **178/178 Bolt** on the new baseline; **10/11** native Platinum | [December 19 receipt][tck-2026-12-19] |
 | **Escenarios Live Neo4j obligatorios (`MUNINN_REQUIRE_NEO4J=1`)** | 5 targets ejecutados en CI (`consolidation`, `durability_reconnect`, `multi_tenant_isolation`, `preference_relationships`, `summary_isolation`) | **5 / 5 PASS** en Linux CI                                                                  | `just muninn-bolt-parity`                                                                    |
 | **Escenarios Live Neo4j extendidos**                              | 19 targets en `crates/muninn/neo4j/tests/` marcados `#[ignore]` en CI estándar                                                                  | **Pendiente** de ejecución automatizada por fixture aislado                                 | `just muninn-bolt-parity-target <target>` por cada target                                    |
-| **Superficie de Operaciones Bolt**                                | 161 mapeadas (138 elegibles, 23 excluidas: 4 driver/proxy, 13 NAMS, 6 embedders/extractors)                                                     | **Techo hipotético actual:** 122/138 (88.41%) por brechas conocidas (no paridad medida)     | `docs/muninn/specs/bolt-parity-operation-map.csv`                                            |
+| **Superficie de Operaciones Bolt** | 161 mapeadas (138 elegibles, 23 excluidas: 4 driver/proxy, 13 NAMS, 6 embedders/extractors) | **No current verified count**; mapped TCK tests are not SDK operation acceptance | `docs/muninn/specs/bolt-parity-operation-map.csv` |
 | **Trazabilidad API curada**                                       | 49 entradas curadas (`execution_this_run: not_run`, `parity_claim: false`)                                                                      | **Sincronizada** vía validador automático                                                   | `docs/muninn/specs/api-test-traceability.json`, `docs/muninn/specs/api-test-traceability.md` |
 
 ---
 
+The `897558da01f73feb791635569fbbb3ee0188f776` build passed Bronze 93/93,
+Silver long-term 38/38, Silver reasoning 29/29 and Gold 18/18 on Neo4j 5.26.35
+Community using the deterministic `hash` provider, without inference.
+Native Platinum passed 10/11: the pinned adapter drops `user_id` from the
+conversation response. A separate diagnostic run with the decoder that
+preserves the field passed 11/11; it does not replace the native result.
+This evidence covers only the selected TCK gate for that commit.
+
+An independent opt-in migration check remains open: on both baseline and
+candidate, `schema_migration_contract` observes version 2 before its blocked
+DDL resumes, while the test expects version 0. This does not invalidate the TCK
+receipt or the separate passing graph-adoption regression.
+
+[tck-2026-12-19]: ../../../.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json
+
 ## 2. Brechas Abiertas que Bloquean el Cierre ≥95%
 
 1. **`BOLT-08-04` (Escritura Diferida / Buffered Writer — 11 filas API):** `BufferedWriter`, `flush`, `wait_for_pending`, `write_errors` implementados en `crates/muninn/application/src/buffered.rs` y `crates/muninn/application/src/client.rs`. Restan escenarios extendidos y validación bajo carga de suite GM09 (SDD: `.agents/sdd/changes/muninn-buffered-memory-writer/proposal.md`).
-2. **`BOLT-08-06` (Adopción de Grafo Existente `adopt_existing_graph` — 1 fila API):** Implementado en `crates/muninn/neo4j/src/schema.rs` vía `SchemaAdoptionPort` y expuesto en `crates/muninn/application/src/client.rs`. Pendiente validación de compatibilidad con esquemas heterogéneos en suite extendida (SDD: `.agents/sdd/changes/muninn-existing-graph-adoption/proposal.md`).
+2. **`BOLT-08-06` (Adopción de Grafo Existente `adopt_existing_graph` — 1 fila API):** Implementado en `crates/muninn/neo4j/src/schema.rs` vía `SchemaAdoptionPort` y expuesto en `crates/muninn/application/src/client.rs`. Live coverage now verifies planning and applying overlapping labels with different name properties; broader heterogeneous-schema coverage remains open (SDD: `.agents/sdd/changes/muninn-existing-graph-adoption/proposal.md`).
 3. **`BOLT-08-07` (`EvalMemory` / `client.eval.run` — 2 filas API):** Implementado en `crates/muninn/application/src/eval.rs` y `crates/muninn/application/src/client.rs`. Pendiente integración con resolver configurable y métricas de auditoría completas (SDD: `.agents/sdd/changes/muninn-eval-memory-api/proposal.md`).
 4. **`BOLT-08-03` / `BOLT-08-13` / `BOLT-08-14` (Recuperación Espacial — 2+ filas API):** Implementados `search_locations_near`, `search_locations_in_bounding_box`, `get_location_coordinates`, `get_locations` en `crates/muninn/neo4j/src/spatial.rs` y `crates/muninn/application/src/client.rs`. Pendiente scoping por owner y validación de tipos geográficos (SDD: `.agents/sdd/changes/muninn-spatial-retrieval/proposal.md`).
 5. **Integridad, Consolidación y MCP Productivo:** Atomicidad de ingestión (`F-01`), política formal de aislamiento (`F-04`), endurecimiento de consolidación (`F-05..F-09`), MCP core/extended/HTTP (`F-12`) y pipelines de extracción/enriquecimiento (`F-14`, `F-17`). Ver roadmap completo en `.agents/rpi/plan/tasks/muninn-parity-95-roadmap.md`.

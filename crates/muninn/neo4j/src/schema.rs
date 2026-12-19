@@ -439,15 +439,18 @@ impl<'a> SchemaManager<'a> {
 
         // Stage 2: Plan (counts + pre-flight ID conflict detection).
         let mut planned = Vec::with_capacity(options.label_to_type.len());
-        let mut prior_labels: Vec<String> = Vec::new();
+        let mut prior_mappings = Vec::<(&str, &str)>::new();
         for (label, entity_type) in &options.label_to_type {
             let name_prop = options.name_property_for(label);
-            let not_prior = if prior_labels.is_empty() {
+            let not_prior = if prior_mappings.is_empty() {
                 String::new()
             } else {
-                prior_labels
+                // An earlier label only wins if its name property makes the node eligible.
+                prior_mappings
                     .iter()
-                    .map(|l| format!("NOT n:`{l}`"))
+                    .map(|(label, name_property)| {
+                        format!("NOT (n:`{label}` AND n.`{name_property}` IS NOT NULL)")
+                    })
                     .collect::<Vec<_>>()
                     .join(" AND ")
                     + " AND "
@@ -507,7 +510,7 @@ impl<'a> SchemaManager<'a> {
                 skipped_count,
                 conflict_count,
             });
-            prior_labels.push(label.clone());
+            prior_mappings.push((label, name_prop));
         }
 
         if options.dry_run {

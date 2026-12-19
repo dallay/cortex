@@ -24,9 +24,7 @@ async fn wait_for_blocked_query(client: &Neo4jClient, fragment: &str) {
     .unwrap_or_else(|_| panic!("did not observe a blocked query containing {fragment}"));
 }
 
-#[tokio::test]
-#[ignore = "requires an explicitly authorized empty disposable Neo4j fixture"]
-async fn schema_migration_contract() {
+async fn connect_disposable_schema_fixture() -> (Neo4jClient, Neo4jConfig) {
     assert_eq!(
         std::env::var("MUNINN_SCHEMA_ISOLATED_TEST").as_deref(),
         Ok("1")
@@ -47,6 +45,103 @@ async fn schema_migration_contract() {
         0,
         "fixture must be empty"
     );
+    (client, config)
+}
+
+#[tokio::test]
+#[ignore = "requires an explicitly authorized empty disposable Neo4j fixture"]
+async fn graph_adoption_plan_matches_apply_with_overlapping_labels() {
+    use muninn_core::ports::AdoptGraphOptions;
+
+    let (client, _) = connect_disposable_schema_fixture().await;
+    client
+        .execute(
+            "CREATE (:ImportedContact:ImportedPerson {display_name: 'Ada'}), \
+             (:ImportedContact:ImportedPerson {full_name: 'Grace', display_name: 'Ignored alias'}), \
+             (:ImportedPerson {id: 'legacy-3', display_name: 'Linus'})",
+            vec![],
+        )
+        .await
+        .unwrap();
+
+    let schema = SchemaManager::new(&client, 384);
+    let mut options = AdoptGraphOptions {
+        label_to_type: [
+            ("ImportedContact".into(), "CONTACT".into()),
+            ("ImportedPerson".into(), "PERSON".into()),
+        ]
+        .into(),
+        name_property_per_label: [
+            ("ImportedContact".into(), "full_name".into()),
+            ("ImportedPerson".into(), "display_name".into()),
+        ]
+        .into(),
+        ..AdoptGraphOptions::default()
+    };
+    let plan = schema.adopt_existing_graph(&options).await.unwrap();
+    let rows = client
+        .execute("MATCH (n:Entity) RETURN count(n) AS count", vec![])
+        .await
+        .unwrap();
+    assert_eq!(
+        rows[0].get::<i64>("count").unwrap(),
+        0,
+        "plan must not write"
+    );
+
+    options.dry_run = false;
+    let applied = schema.adopt_existing_graph(&options).await.unwrap();
+    let counts = |report: muninn_core::ports::AdoptionReport| {
+        report
+            .by_label
+            .into_iter()
+            .map(|row| row.migrated_count)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(counts(applied), vec![1, 2]);
+    assert_eq!(
+        counts(plan),
+        vec![1, 2],
+        "plan must match actual eligibility"
+    );
+    let rows = client
+        .execute(
+            "MATCH (n:Entity) RETURN n.name AS name, n.type AS kind ORDER BY name",
+            vec![],
+        )
+        .await
+        .unwrap();
+    let names = rows
+        .iter()
+        .map(|row| {
+            (
+                row.get::<String>("name").unwrap(),
+                row.get::<String>("kind").unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        [
+            ("Ada".into(), "PERSON".into()),
+            ("Grace".into(), "CONTACT".into()),
+            ("Linus".into(), "PERSON".into()),
+        ]
+    );
+    assert_eq!(
+        schema
+            .adopt_existing_graph(&options)
+            .await
+            .unwrap()
+            .total_migrated(),
+        0
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires an explicitly authorized empty disposable Neo4j fixture"]
+async fn schema_migration_contract() {
+    let (client, config) = connect_disposable_schema_fixture().await;
     client
         .execute(
             "CREATE CONSTRAINT muninn_schema_id FOR (s:MuninnSchema) REQUIRE s.id IS UNIQUE",
