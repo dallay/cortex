@@ -195,3 +195,15 @@ The remaining differences are known and reviewed:
 This measures Cargo package/target declaration inventory only. It does not establish feature,
 build-script, platform, artifact, or runtime test parity. `cargo metadata --no-deps` does not
 establish equivalent dependency resolution or execution behavior.
+
+### Release Please candidates
+
+The release workflow runs `dev/bazel/sync_release_candidate.py` for each Rook, Huginn,
+or Muninn PR returned by Release Please. Generation uses the workflow's exact
+`main` checkout with only candidate Cargo versions applied. It validates the
+lockfiles and inventory, then commits only changed generated files to the exact
+candidate head. A concurrent branch update stops the commit; the job never writes
+to `main`, tags, or releases.
+
+For a local repair, run `python3 dev/bazel/sync_release_candidate.py` on the
+candidate branch and review its diff before committing.
