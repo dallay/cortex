@@ -589,6 +589,9 @@ jobs:
     needs: [ release-please, validate-docker, publication-config ]
     if: ${{ needs.release-please.outputs.publish_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
     runs-on: ubuntu-latest
+    concurrency:
+      group: rook-docker-publication-${{ matrix.registry }}
+      queue: max
     permissions:
       contents: read
       packages: write
@@ -665,11 +668,17 @@ jobs:
           fi
           docker image inspect "$ref" --format '{{range .RepoDigests}}{{println .}}{{end}}'
           # Recovery of an older version must not roll floating aliases back.
-          newest="$(git tag --list 'rook@v*' --sort=-version:refname |
-            awk '/^rook@v[0-9]+\.[0-9]+\.[0-9]+$/ && !seen++')"
+          # Read canonical tags inside the registry's publication queue.
+          tags="$(git ls-remote --exit-code --tags --refs --sort=-version:refname origin 'refs/tags/rook@v*')"
           series="${VERSION%.*}"
-          newest_series="$(git tag --list "rook@v$series.*" --sort=-version:refname |
-            awk '/^rook@v[0-9]+\.[0-9]+\.[0-9]+$/ && !seen++')"
+          newest="$(awk '
+            $2 ~ /^refs\/tags\/rook@v[0-9]+\.[0-9]+\.[0-9]+$/ && !seen++ {
+              sub(/^refs\/tags\//, "", $2); print $2
+            }' <<< "$tags")"
+          newest_series="$(awk -v prefix="refs/tags/rook@v$series." '
+            index($2, prefix) == 1 && $2 ~ /^refs\/tags\/rook@v[0-9]+\.[0-9]+\.[0-9]+$/ && !seen++ {
+              sub(/^refs\/tags\//, "", $2); print $2
+            }' <<< "$tags")"
           if [[ "$TAG" == "$newest_series" ]]; then
             docker tag "$ref" "$name:$series"
             docker push "$name:$series"
@@ -703,7 +712,7 @@ jobs:
           {
             echo "# Rook release summary"
             echo ""
-            echo "- Mode: \`\${MODE}\`"
+            echo "- Mode: \`${MODE}\`"
             echo "- Version: \`${VERSION}\`"
             echo "- Tag: \`${TAG}\`"
             echo "- SHA: \`${SHA}\`"

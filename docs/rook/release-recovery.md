@@ -35,7 +35,9 @@ flowchart LR
 5. If only some writes succeed, rerun failed jobs in the same execution so
    the tested artifacts are reused. Existing versions are not overwritten;
    if an integrity check reports different content, stop and investigate.
-   The Docker aliases only advance for the newest applicable canonical tag.
+   Docker publication is serialized per registry. After entering the queue,
+   the publisher reads current canonical tags and advances aliases only for
+   the newest applicable stable tag.
 
 Cargo publication is a separate product decision; see
 [the release contract](../releasing.md#cargo--cargo-install---git).

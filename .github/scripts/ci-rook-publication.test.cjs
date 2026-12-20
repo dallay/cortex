@@ -47,7 +47,7 @@ function fixture(t) {
         env: {...env, PATH: root + path.delimiter + env.PATH,
           FIXTURE_RELEASE: JSON.stringify({...payload, ...overrides})},
       });
-  return {resolve, sha, git, tag};
+  return {resolve, sha, git, tag, root, env};
 }
 
 test('published tag resolves to the exact source SHA without mutating git', (t) => {
@@ -99,6 +99,54 @@ test('publish consumes the exact Docker image validated earlier and separates re
   assert.match(job('publish-docker'), /registry: \[ghcr, dockerhub\]/);
   assert.doesNotMatch(job('publish-docker'), /docker build|build-push-action/);
 });
+test('Docker publication queues all releases per registry without cancelling a waiter', () => {
+  const body = job('publish-docker');
+  assert.match(body, /concurrency:\n      group: rook-docker-publication-\$\{\{ matrix\.registry \}\}\n      queue: max/);
+  assert.doesNotMatch(body, /cancel-in-progress: true/);
+});
+
+test('Docker aliases use fresh remote tags rather than the checkout snapshot', (t) => {
+  const {root, env, git, sha, tag} = fixture(t);
+  const remote = path.join(root, 'remote.git');
+  git('init', '--bare', remote);
+  git('remote', 'add', 'origin', remote);
+  // Add tags on the remote after the checkout without updating its local tags.
+  for (const newer of ['rook@v0.1.1', 'rook@v0.2.0-rc.1']) {
+    execFileSync('git', ['--git-dir=' + remote, 'fetch', root, 'main'], {env, stdio: 'pipe'});
+    execFileSync('git', ['--git-dir=' + remote, 'tag', newer, sha], {env, stdio: 'pipe'});
+  }
+  git('push', 'origin', 'refs/tags/' + tag);
+  assert.equal(git('tag', '--list'), tag);
+  const body = job('publish-docker').split(
+      '# Recovery of an older version must not roll floating aliases back.\n')[1];
+  assert.ok(body);
+  const aliases = (version) => spawnSync('bash', ['-euo', 'pipefail', '-c',
+    'docker() { printf "%s\\n" "$*"; }\n' +
+    'name=example.invalid/rook; ref="$name:$VERSION"\n' + body], {
+    cwd: root, encoding: 'utf8', env: {...env, TAG: 'rook@v' + version, VERSION: version},
+  });
+  const old = aliases('0.1.0');
+  assert.equal(old.status, 0, old.stderr);
+  assert.equal(old.stdout, '');
+  const latest = aliases('0.1.1');
+  assert.equal(latest.status, 0, latest.stderr);
+  assert.match(latest.stdout, /^push example\.invalid\/rook:0\.1$/m);
+  assert.match(latest.stdout, /^push example\.invalid\/rook:latest$/m);
+});
+
+test('release summary renders the selected mode in Markdown', () => {
+  const command = job('release-summary').match(/^\s*(echo "- Mode:.*)$/m)?.[1];
+  assert.ok(command);
+  for (const mode of ['dry-run', 'publish']) {
+    const result = spawnSync('bash', ['-c', command], {
+      encoding: 'utf8', env: {...process.env, MODE: mode},
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, '- Mode: ' + String.fromCharCode(96) + mode +
+      String.fromCharCode(96) + '\n');
+  }
+});
+
 test('npm verifies every package before publication and checks existing integrity', () => {
   assert.match(job('validate-npm'), /prepare-rook-npm-package\.sh/);
   assert.match(job('publish-npm-platform'), /PACKAGE_BUNDLE_DIRECTORY: bundles/);
