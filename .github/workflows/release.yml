@@ -45,6 +45,7 @@ jobs:
     name: Resolve release context
     runs-on: ubuntu-latest
     outputs:
+      prs: ${{ steps.release.outputs.prs }}
       release_pipeline_requested: ${{ steps.context.outputs.release_pipeline_requested }}
       rook_release_created: ${{ steps.context.outputs.rook_release_created }}
       rook_release_version: ${{ steps.context.outputs.rook_release_version }}
@@ -202,6 +203,59 @@ jobs:
           output huginn_release_version ""
           output huginn_release_tag ""
           output huginn_release_sha ""
+
+  sync-release-candidates:
+    name: Synchronize generated release PRs
+    needs: release-please
+    if: github.ref == 'refs/heads/main' && needs.release-please.outputs.prs != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout trusted main snapshot
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@dd44c20b1206a46e25fba8503d5d7c9a33bd355a
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: bazel-contrib/setup-bazel@e1614ab8b64f375e8e1d6885bc7d47f72e8bd0b1 # 0.19.2
+        with:
+          bazelisk-cache: true
+
+      - name: Prepare and validate release candidate artifacts (read-only)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PRS: ${{ needs.release-please.outputs.prs }}
+        run: python3 -B .github/scripts/sync_release_pull_requests.py prepare "$RUNNER_TEMP/release-candidates.json"
+
+      - name: Check if any candidate needs an update
+        id: pending
+        run: |
+          echo "has_changes=$(jq '.candidates | length > 0' "$RUNNER_TEMP/release-candidates.json")" >> "$GITHUB_OUTPUT"
+          echo "has_failures=$(jq '.failures | length > 0' "$RUNNER_TEMP/release-candidates.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Generate scoped GitHub App Token
+        if: steps.pending.outputs.has_changes == 'true'
+        id: sync-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+
+      - name: Commit only generated files to the exact candidate heads
+        if: steps.pending.outputs.has_changes == 'true' || steps.pending.outputs.has_failures == 'true'
+        env:
+          GH_TOKEN: ${{ steps.sync-token.outputs.token }}
+        run: python3 -B .github/scripts/sync_release_pull_requests.py publish "$RUNNER_TEMP/release-candidates.json"
 
   build-binaries:
     name: Build Rook (${{ matrix.target }})

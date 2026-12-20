@@ -85,6 +85,9 @@ jobs:
       - name: Test CI contracts
         run: node --test .github/scripts/ci-*.test.cjs
 
+      - name: Test release PR synchronization contract
+        run: python3 -B -m unittest discover -s .github/scripts -p test_sync_release_pull_requests.py
+
   # === Reusable dashboard build (cached artifact) ===
   build-dashboard:
     name: Build Dashboard
