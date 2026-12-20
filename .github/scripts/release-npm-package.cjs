@@ -56,6 +56,51 @@ function parsePackOutput(stdout, expectedName, expectedVersion, directory) {
   return {integrity: pack.integrity, tarball};
 }
 
+const bundleRecords = new Map([
+  ['@dallay/rook', 'rook.json'],
+  ['@dallay/rook-darwin-arm64', 'rook-darwin-arm64.json'],
+  ['@dallay/rook-darwin-x64', 'rook-darwin-x64.json'],
+  ['@dallay/rook-linux-x64', 'rook-linux-x64.json'],
+  ['@dallay/rook-windows-x64', 'rook-windows-x64.json'],
+]);
+
+function regularBundleFile(directory, wantedName) {
+  // Select an exact regular directory entry, not a path supplied by metadata.
+  const entry = fs.readdirSync(directory, {withFileTypes: true})
+      .find((file) => file.name === wantedName);
+  if (!entry?.isFile()) {
+    throw new Error('npm bundle is not a regular file in the bundle directory');
+  }
+  const file = path.resolve(directory, entry.name);
+  if (!file.startsWith(directory + path.sep)) {
+    throw new Error('npm bundle escapes the bundle directory');
+  }
+  return file;
+}
+
+function readBundle(packageName, packageVersion) {
+  const directory = path.resolve('bundles');
+  if (!fs.lstatSync(directory).isDirectory()) {
+    throw new Error('npm bundle directory must not be a symlink');
+  }
+  const recordName = bundleRecords.get(packageName);
+  if (!recordName) throw new Error('unexpected npm bundle package');
+  const [pack, ...others] = JSON.parse(fs.readFileSync(
+      regularBundleFile(directory, recordName), 'utf8'));
+  const filename = 'dallay-' + recordName.slice(0, -5) + '-' + packageVersion + '.tgz';
+  if (!pack || others.length || pack.name !== packageName ||
+      pack.version !== packageVersion || pack.filename !== filename ||
+      typeof pack.integrity !== 'string' || !pack.integrity.startsWith('sha512-')) {
+    throw new Error('invalid validated npm bundle metadata');
+  }
+  const tarball = regularBundleFile(directory, filename);
+  const integrity = 'sha512-' + createHash('sha512').update(fs.readFileSync(tarball)).digest('base64');
+  if (integrity !== pack.integrity) {
+    throw new Error('validated npm tarball checksum does not match');
+  }
+  return {tarball, integrity};
+}
+
 function registryIntegrity(packageName, version) {
   const result = runNpm([
     'view', `${packageName}@${version}`, 'dist.integrity', '--json',
@@ -108,15 +153,10 @@ function publishPackage() {
     throw new Error('package name or stable release version is invalid');
   }
   if (process.env.PACKAGE_BUNDLE_DIRECTORY) {
-    const directory = path.resolve(process.env.PACKAGE_BUNDLE_DIRECTORY);
-    const bundleName = packageName.split('/')[1];
-    const record = fs.readFileSync(path.join(directory, `${bundleName}.json`), 'utf8');
-    const bundle = parsePackOutput(record, packageName, packageVersion, directory);
-    const actual = 'sha512-' + createHash('sha512').update(fs.readFileSync(bundle.tarball)).digest('base64');
-    if (bundle.integrity !== actual) {
-      throw new Error('validated npm tarball checksum does not match');
+    if (process.env.PACKAGE_BUNDLE_DIRECTORY !== 'bundles') {
+      throw new Error('only the fixed npm bundle directory is supported');
     }
-    publishTarball(packageName, packageVersion, bundle);
+    publishTarball(packageName, packageVersion, readBundle(packageName, packageVersion));
     return;
   }
   const localPackage = JSON.parse(

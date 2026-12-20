@@ -110,16 +110,110 @@ test('npm verifies every package before publication and checks existing integrit
 test('tampered validated npm bundle fails before a registry call', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rook-bundle-'));
   t.after(() => fs.rmSync(root, {recursive: true, force: true}));
-  fs.writeFileSync(path.join(root, 'test.tgz'), 'altered');
-  fs.writeFileSync(path.join(root, 'rook.json'), JSON.stringify([{
-    name: '@dallay/rook', version: '0.1.0', filename: 'test.tgz',
+  const bundles = path.join(root, 'bundles');
+  fs.mkdirSync(bundles);
+  fs.writeFileSync(path.join(bundles, 'dallay-rook-0.1.0.tgz'), 'altered');
+  fs.writeFileSync(path.join(bundles, 'rook.json'), JSON.stringify([{
+    name: '@dallay/rook', version: '0.1.0', filename: 'dallay-rook-0.1.0.tgz',
     integrity: 'sha512-original',
   }]));
   const result = spawnSync(process.execPath, [path.join(dir, 'release-npm-package.cjs')], {
-    encoding: 'utf8',
+    cwd: root, encoding: 'utf8',
     env: {...process.env, PACKAGE_NAME: '@dallay/rook', PACKAGE_VERSION: '0.1.0',
-      PACKAGE_BUNDLE_DIRECTORY: root},
+      PACKAGE_BUNDLE_DIRECTORY: 'bundles'},
   });
   assert.equal(result.status, 1, result.stdout);
   assert.match(result.stderr, /tarball checksum does not match/);
+});
+
+test('release jobs fetch canonical history and detach only a verified main commit without cache', () => {
+  for (const id of ['build-binaries', 'validate-npm', 'validate-docker']) {
+    const body = job(id);
+    assert.match(body, /repository: dallay\/cortex/, id);
+    assert.match(body, /ref: refs\/heads\/main/, id);
+    assert.doesNotMatch(body, /ref: \$\{\{ needs\./, id);
+    assert.match(body, /git merge-base --is-ancestor "\$EXPECTED_SHA" refs\/remotes\/origin\/main/, id);
+    assert.match(body, /git checkout --detach "\$EXPECTED_SHA"/, id);
+    assert.doesNotMatch(body, /cache: pnpm|actions\/cache/, id);
+  }
+  assert.match(job('build-binaries'), /package-manager-cache: false/);
+});
+
+test('npm packaging accepts a valid Windows CRLF checksum but rejects mismatch', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rook-crlf-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const version = '0.1.0';
+  const archives = path.join(root, 'archives');
+  fs.mkdirSync(archives);
+  const platforms = new Map([
+    ['rook-darwin-arm64', 'aarch64-apple-darwin'],
+    ['rook-darwin-x64', 'x86_64-apple-darwin'],
+    ['rook-linux-x64', 'x86_64-unknown-linux-gnu'],
+    ['rook-windows-x64', 'x86_64-pc-windows-msvc'],
+  ]);
+  let windowsChecksum;
+  let windowsContents;
+  for (const [name, target] of [['rook', ''], ...platforms]) {
+    const base = path.join(root, 'apps/rook/npm', name);
+    fs.mkdirSync(path.join(base, 'lib'), {recursive: true});
+    fs.writeFileSync(path.join(base, 'package.json'), JSON.stringify({
+      name: '@dallay/' + name, version,
+      optionalDependencies: name === 'rook' ?
+        Object.fromEntries([...platforms.keys()].map((p) => ['@dallay/' + p, version])) : undefined,
+    }));
+    fs.writeFileSync(path.join(base, 'lib/index.js'), 'module.exports = {};\n');
+    if (!target) continue;
+    const windows = name === 'rook-windows-x64';
+    const stem = 'rook-0.1.0-' + target;
+    const archive = stem + (windows ? '.zip' : '.tar.gz');
+    fs.mkdirSync(path.join(archives, stem));
+    fs.writeFileSync(path.join(archives, stem, windows ? 'rook.exe' : 'rook'), 'fixture\n');
+    const opts = {cwd: archives, stdio: 'pipe'};
+    if (windows) execFileSync('zip', ['-qr', archive, stem], opts);
+    else execFileSync('tar', ['-czf', archive, stem], opts);
+    const digest = require('node:crypto').createHash('sha256')
+        .update(fs.readFileSync(path.join(archives, archive))).digest('hex');
+    const record = digest + '  ' + archive + (windows ? '\r\n' : '\n');
+    fs.writeFileSync(path.join(archives, archive + '.sha256'), record);
+    if (windows) {
+      windowsChecksum = path.join(archives, archive + '.sha256');
+      windowsContents = record;
+    }
+  }
+  const pack = () => spawnSync('bash', [
+    path.join(dir, 'prepare-rook-npm-package.sh'), version, 'archives', 'output',
+  ], {cwd: root, encoding: 'utf8',
+    env: {...process.env, npm_config_cache: path.join(root, 'cache')}});
+  const valid = pack();
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(fs.readdirSync(path.join(root, 'output')).filter((p) => p.endsWith('.tgz')).length, 5);
+  fs.writeFileSync(windowsChecksum, '0'.repeat(64) + windowsContents.slice(64));
+  const corrupted = pack();
+  assert.equal(corrupted.status, 1, corrupted.stdout);
+  assert.match(corrupted.stderr, /Checksum mismatch/);
+  fs.writeFileSync(windowsChecksum, windowsContents.replace('.zip', '-other.zip'));
+  const otherFile = pack();
+  assert.equal(otherFile.status, 1, otherFile.stdout);
+  assert.match(otherFile.stderr, /Invalid checksum record/);
+});
+
+test('npm publisher rejects a redirected validated tarball before registry access', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rook-redirected-bundle-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const bundles = path.join(root, 'bundles');
+  fs.mkdirSync(bundles);
+  const archive = 'dallay-rook-0.1.0.tgz';
+  const external = path.join(root, 'not-a-bundle');
+  fs.writeFileSync(external, 'not a validated archive');
+  fs.symlinkSync(external, path.join(bundles, archive));
+  fs.writeFileSync(path.join(bundles, 'rook.json'), JSON.stringify([{
+    name: '@dallay/rook', version: '0.1.0', filename: archive, integrity: 'sha512-original',
+  }]));
+  const result = spawnSync(process.execPath, [path.join(dir, 'release-npm-package.cjs')], {
+    cwd: root, encoding: 'utf8',
+    env: {...process.env, PACKAGE_NAME: '@dallay/rook', PACKAGE_VERSION: '0.1.0',
+      PACKAGE_BUNDLE_DIRECTORY: 'bundles'},
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /bundle is not a regular file/);
 });

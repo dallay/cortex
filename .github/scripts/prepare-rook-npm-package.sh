@@ -39,7 +39,19 @@ for package in rook rook-darwin-arm64 rook-darwin-x64 rook-linux-x64 rook-window
   else
     stem="rook-$version-$target"
     archive="$stem.$extension"
-    (cd "$archives" && shasum -a 256 --check "$archive.sha256")
+    # Check only the expected archive, accepting either Unix LF or Windows CRLF.
+    record="$(< "$archives/$archive.sha256")"
+    record="${record%$'\r'}"
+    expected="${record%% *}"
+    if [[ ! "$expected" =~ ^[0-9a-f]{64}$ || "$record" != "$expected  $archive" ]]; then
+      printf 'Invalid checksum record for %s\n' "$archive" >&2
+      exit 1
+    fi
+    actual_hash="$(shasum -a 256 "$archives/$archive" | cut -d ' ' -f 1)"
+    if [[ "$actual_hash" != "$expected" ]]; then
+      printf 'Checksum mismatch for %s\n' "$archive" >&2
+      exit 1
+    fi
     mkdir -p "$work/bin"
     if [[ "$extension" == zip ]]; then
       unzip -p "$archives/$archive" "$stem/$binary" > "$work/bin/$binary"
