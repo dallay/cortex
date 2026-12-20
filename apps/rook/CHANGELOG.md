@@ -5,6 +5,13 @@ All notable Rook releases are documented in this file.
 The file is maintained by Release Please. Rook releases use the independent
 `rook@vX.Y.Z` tag and never imply a repository-wide Cortex version.
 
+## [0.1.1](https://github.com/dallay/cortex/compare/rook@v0.1.0...rook@v0.1.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **rook:** prepare Cargo source archives for distribution ([#912](https://github.com/dallay/cortex/issues/912)) ([2fdbb36](https://github.com/dallay/cortex/commit/2fdbb36d745246529b42ae255d7688ce33641cc1))
+
 ## [0.1.0](https://github.com/dallay/cortex/compare/rook@v0.0.1...rook@v0.1.0) (2026-12-20)
 
 
