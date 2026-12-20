@@ -77,15 +77,28 @@ def validate_manifest(old, new):
         raise ValueError("Release candidate changed a Cargo manifest beyond local versions")
 
 
-def run(*args, cwd=ROOT, read_env=None, stdin=None):
-    """Capture checked command output; never interpolate shell input."""
-    return subprocess.run(
-        args, cwd=cwd, env=read_env, input=stdin, check=True, stdout=subprocess.PIPE,
-    ).stdout
+def workflow_repository():
+    repository = os.environ["GITHUB_REPOSITORY"]
+    if re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_.-]{1,100}", repository) is None:
+        raise ValueError("Invalid GitHub workflow repository")
+    if repository.rsplit("/", 1)[1] in (".", ".."):
+        raise ValueError("Invalid GitHub workflow repository")
+    return repository
 
 
 def git_bytes(rev, path):
-    return run("git", "show", f"{rev}:{path}")
+    if not OID.fullmatch(rev):
+        raise ValueError("Expected a complete Git commit OID")
+    return subprocess.check_output(("git", "show", f"{rev}:{path}", "--"), cwd=ROOT)
+
+
+def lookup_pull_request(repository, number):
+    if type(number) is not int or number < 1:
+        raise ValueError("Expected a positive pull request number")
+    return json.loads(subprocess.check_output(
+        ("gh", "pr", "view", str(number), "--repo", repository, "--json",
+         "author,baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository,state"), cwd=ROOT,
+    ))
 
 
 def commit_input(repository, branch, head, changes):
@@ -108,15 +121,20 @@ def commit_input(repository, branch, head, changes):
 
 def prepare_candidate(base, candidate, component, read_env):
     """Run our scripts from trusted main, overlaying only verified Cargo versions."""
-    if run("git", "merge-base", base, candidate).decode().strip() != base:
+    if not OID.fullmatch(base) or not OID.fullmatch(candidate):
+        raise ValueError("Expected complete Git commit OIDs")
+    if subprocess.check_output(("git", "merge-base", base, candidate), cwd=ROOT).decode().strip() != base:
         raise ValueError("The generated candidate does not descend from this workflow's main")
-    changed = run("git", "diff", "--name-only", "-z", base, candidate).decode().strip("\0").split("\0")
+    changed = subprocess.check_output(
+        ("git", "diff", "--name-only", "-z", base, candidate, "--"), cwd=ROOT,
+    ).decode().strip("\0").split("\0")
     manifest = f"apps/{component}/Cargo.toml"
     if manifest not in changed:
         raise ValueError("The component manifest did not change")
     with tempfile.TemporaryDirectory(prefix="cortex-release-") as directory:
         tree = Path(directory) / "workspace"
-        run("git", "worktree", "add", "--quiet", "--detach", str(tree), base, read_env=read_env)
+        subprocess.check_output(("git", "worktree", "add", "--quiet", "--detach", str(tree), base),
+                                cwd=ROOT, env=read_env)
         try:
             for path in changed:
                 if Path(path).name != "Cargo.toml":
@@ -128,8 +146,9 @@ def prepare_candidate(base, candidate, component, read_env):
                 new = git_bytes(candidate, path)
                 validate_manifest(old.decode(), new.decode())
                 target.write_bytes(new)
-            sys.stdout.buffer.write(run(sys.executable, "-B", "dev/bazel/sync_release_candidate.py",
-                                        cwd=tree, read_env=read_env))
+            sys.stdout.buffer.write(subprocess.check_output(
+                (sys.executable, "-B", "dev/bazel/sync_release_candidate.py"), cwd=tree, env=read_env,
+            ))
             changes = []
             for path in sorted(GENERATED):
                 data = (tree / path).read_bytes()
@@ -138,8 +157,8 @@ def prepare_candidate(base, candidate, component, read_env):
             return changes
         finally:
             # This is our disposable tree, modified only by the synchronizer.
-            run("git", "restore", "--worktree", "--", ".", cwd=tree, read_env=read_env)
-            run("git", "worktree", "remove", str(tree), read_env=read_env)
+            subprocess.check_output(("git", "restore", "--worktree", "--", "."), cwd=tree, env=read_env)
+            subprocess.check_output(("git", "worktree", "remove", str(tree)), cwd=ROOT, env=read_env)
 
 
 def candidate_failure(number, branch, stage, error):
@@ -148,8 +167,8 @@ def candidate_failure(number, branch, stage, error):
 
 
 def prepare(args):
-    repository, base = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
-    if not OID.fullmatch(base) or run("git", "rev-parse", "HEAD").decode().strip() != base:
+    repository, base = workflow_repository(), os.environ["GITHUB_SHA"]
+    if not OID.fullmatch(base) or subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=ROOT).decode().strip() != base:
         raise ValueError("Workflow checkout is not the trusted main snapshot")
     # Build tools need public clone/dependency access, not GitHub write credentials.
     compile_env = {name: value for name, value in os.environ.items()
@@ -159,11 +178,12 @@ def prepare(args):
     selected = candidates(json.loads(os.environ["RELEASE_PRS"]))
     for number, branch in selected.items():
         try:
-            pr = json.loads(run("gh", "pr", "view", str(number), "--repo", repository, "--json",
-                                "author,baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository,state"))
+            pr = lookup_pull_request(repository, number)
             head = verified_head(pr, branch, base)
-            run("git", "fetch", "--no-tags", "origin", f"refs/heads/{branch}", read_env=compile_env)
-            if run("git", "rev-parse", "FETCH_HEAD").decode().strip() != head:
+            subprocess.check_output(
+                ("git", "fetch", "--no-tags", "origin", f"refs/heads/{branch}"), cwd=ROOT, env=compile_env,
+            )
+            if subprocess.check_output(("git", "rev-parse", "FETCH_HEAD"), cwd=ROOT).decode().strip() != head:
                 raise ValueError(f"PR #{number} moved while preparing to sync")
             changes = prepare_candidate(base, head, branch.removeprefix(PREFIX), compile_env)
             mutation = commit_input(repository, branch, head, changes)
@@ -186,7 +206,7 @@ def prepare(args):
 
 
 def publish(args):
-    repository = os.environ["GITHUB_REPOSITORY"]
+    repository = workflow_repository()
     publication = json.loads(args.payload.read_text())
     if (not isinstance(publication, dict) or not isinstance(publication.get("candidates"), list)
             or not isinstance(publication.get("failures"), list)):
@@ -213,14 +233,15 @@ def publish(args):
                     or mutation.get("expectedHeadOid") != expected_head):
                 raise ValueError("Unexpected repository or head for release synchronization")
 
-            pr = json.loads(run("gh", "pr", "view", str(number), "--repo", repository, "--json",
-                                "author,baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository,state"))
+            pr = lookup_pull_request(repository, number)
             current_head = verified_head(pr, branch, trusted_base)
             if current_head != expected_head:
                 raise ValueError(f"{branch}: candidate head changed after preparation")
 
-            result = json.loads(run("gh", "api", "graphql", "--input", "-",
-                                    stdin=json.dumps({"query": MUTATION, "variables": {"input": mutation}}).encode()))
+            result = json.loads(subprocess.check_output(
+                ("gh", "api", "graphql", "--input", "-"), cwd=ROOT,
+                input=json.dumps({"query": MUTATION, "variables": {"input": mutation}}).encode(),
+            ))
             print(result["data"]["createCommitOnBranch"]["commit"]["url"])
         except Exception as error:
             failures.append(candidate_failure(number, branch, "publish", error))

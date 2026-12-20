@@ -69,6 +69,19 @@ class ReleasePullRequestTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sync.commit_input("dallay/cortex", branch, oid, [(".github/workflows/release.yml", b"wrong")])
 
+    def test_workflow_repository_accepts_a_normal_owner_and_repo(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "dallay/cortex"}):
+            self.assertEqual(sync.workflow_repository(), "dallay/cortex")
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "cortex"}):
+            with self.assertRaisesRegex(ValueError, "Invalid GitHub workflow repository"):
+                sync.workflow_repository()
+
+    def test_git_bytes_reads_a_manifest_at_the_trusted_commit(self):
+        head = sync.subprocess.check_output(
+            ("git", "rev-parse", "HEAD"), cwd=sync.ROOT,
+        ).decode().strip()
+        self.assertIn(b'[workspace]', sync.git_bytes(head, "Cargo.toml"))
+
     def test_prepare_collects_candidate_failures_and_continues(self):
         base = "1" * 40
         branches = (sync.PREFIX + "rook", sync.PREFIX + "huginn")
@@ -79,7 +92,7 @@ class ReleasePullRequestTests(unittest.TestCase):
             {"number": 752, "headBranchName": branches[1]},
         ]
 
-        def fake_run(*args, **kwargs):
+        def fake_output(args, **kwargs):
             if args[:3] == ("git", "rev-parse", "HEAD"):
                 return base.encode()
             if args[:3] == ("gh", "pr", "view"):
@@ -102,7 +115,7 @@ class ReleasePullRequestTests(unittest.TestCase):
                 "GITHUB_REPOSITORY": "dallay/cortex",
                 "GITHUB_SHA": base,
                 "RELEASE_PRS": json.dumps(prs),
-            }), patch.object(sync, "run", side_effect=fake_run), \
+            }), patch.object(sync.subprocess, "check_output", side_effect=fake_output), \
                     patch.object(sync, "verified_head", side_effect=lambda pr, branch, trusted_base: heads[branch]), \
                     patch.object(sync, "prepare_candidate", side_effect=prepare_candidate):
                 sync.prepare(SimpleNamespace(payload=payload_path))
@@ -132,13 +145,13 @@ class ReleasePullRequestTests(unittest.TestCase):
         viewed = []
         published = []
 
-        def fake_run(*args, **kwargs):
+        def fake_output(args, **kwargs):
             if args[:3] == ("gh", "pr", "view"):
                 number = int(args[3])
                 viewed.append(number)
                 return json.dumps(current_prs[number]).encode()
             if args[:3] == ("gh", "api", "graphql"):
-                mutation = json.loads(kwargs["stdin"])["variables"]["input"]
+                mutation = json.loads(kwargs["input"])["variables"]["input"]
                 published.append(mutation["branch"]["branchName"])
                 return json.dumps({"data": {"createCommitOnBranch": {"commit": {
                     "oid": "4" * 40, "url": "https://github.com/dallay/cortex/commit/" + "4" * 40,
@@ -149,7 +162,7 @@ class ReleasePullRequestTests(unittest.TestCase):
             payload_path = Path(directory) / "payload.json"
             payload_path.write_text(json.dumps({"candidates": candidates, "failures": []}))
             with patch.dict(os.environ, {"GITHUB_REPOSITORY": "dallay/cortex"}), \
-                    patch.object(sync, "run", side_effect=fake_run), \
+                    patch.object(sync.subprocess, "check_output", side_effect=fake_output), \
                     self.assertRaises(RuntimeError):
                 sync.publish(SimpleNamespace(payload=payload_path))
 
@@ -170,13 +183,13 @@ class ReleasePullRequestTests(unittest.TestCase):
                 payload_path.write_text(json.dumps({"candidates": [candidate], "failures": []}))
                 pr = valid_pr | override
 
-                def fake_run(*args, **kwargs):
+                def fake_output(args, **kwargs):
                     if args[:3] == ("gh", "pr", "view"):
                         return json.dumps(pr).encode()
                     raise AssertionError("An ineligible candidate must not be published")
 
                 with patch.dict(os.environ, {"GITHUB_REPOSITORY": "dallay/cortex"}), \
-                        patch.object(sync, "run", side_effect=fake_run), \
+                        patch.object(sync.subprocess, "check_output", side_effect=fake_output), \
                         self.assertRaises(RuntimeError):
                     sync.publish(SimpleNamespace(payload=payload_path))
 
