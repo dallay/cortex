@@ -3,6 +3,19 @@ name = "rook"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.99"
+description = "Rook AI provider gateway and router"
+license-file = "../../LICENSE"
+repository = "https://github.com/dallay/cortex"
+# Release builds embed Vite output. An explicit include list is required to
+# put those gitignored generated files in a source distribution archive.
+include = [
+  "/src/**",
+  "/build.rs",
+  "/resources/views/**",
+  "/public/build/**",
+  "/README.md",
+  "/CHANGELOG.md",
+]
 
 [[bin]]
 name = "rook"
