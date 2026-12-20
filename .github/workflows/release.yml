@@ -3,12 +3,18 @@ name: Release
 on:
   push:
     branches: [ main ]
+  release:
+    types: [ published ]
   workflow_dispatch:
     inputs:
       dry_run:
         description: Validate release configuration without creating or publishing anything
         type: boolean
         default: false
+      release_tag:
+        description: Published Rook or Muninn tag (for example rook@v0.1.0) to build and publish; leave empty to run Release Please
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -36,24 +42,25 @@ jobs:
           node -e 'for (const file of ["release-please-config.json", ".release-please-manifest.json"]) JSON.parse(require("fs").readFileSync(file))'
 
   release-please:
-    name: Release Please
-    if: ${{ github.event_name == 'push' || inputs.dry_run != true }}
+    name: Resolve release context
     runs-on: ubuntu-latest
     outputs:
-      rook_release_created: ${{ steps.release.outputs['apps/rook--release_created'] }}
-      rook_release_version: ${{ steps.release.outputs['apps/rook--version'] }}
-      rook_release_tag: ${{ steps.release.outputs['apps/rook--tag_name'] }}
-      rook_release_sha: ${{ steps.release.outputs['apps/rook--sha'] }}
-      huginn_release_created: ${{ steps.release.outputs['apps/huginn--release_created'] }}
-      huginn_release_version: ${{ steps.release.outputs['apps/huginn--version'] }}
-      huginn_release_tag: ${{ steps.release.outputs['apps/huginn--tag_name'] }}
-      huginn_release_sha: ${{ steps.release.outputs['apps/huginn--sha'] }}
-      muninn_release_created: ${{ steps.release.outputs['apps/muninn--release_created'] }}
-      muninn_release_version: ${{ steps.release.outputs['apps/muninn--version'] }}
-      muninn_release_tag: ${{ steps.release.outputs['apps/muninn--tag_name'] }}
-      muninn_release_sha: ${{ steps.release.outputs['apps/muninn--sha'] }}
+      release_pipeline_requested: ${{ steps.context.outputs.release_pipeline_requested }}
+      rook_release_created: ${{ steps.context.outputs.rook_release_created }}
+      rook_release_version: ${{ steps.context.outputs.rook_release_version }}
+      rook_release_tag: ${{ steps.context.outputs.rook_release_tag }}
+      rook_release_sha: ${{ steps.context.outputs.rook_release_sha }}
+      huginn_release_created: ${{ steps.context.outputs.huginn_release_created }}
+      huginn_release_version: ${{ steps.context.outputs.huginn_release_version }}
+      huginn_release_tag: ${{ steps.context.outputs.huginn_release_tag }}
+      huginn_release_sha: ${{ steps.context.outputs.huginn_release_sha }}
+      muninn_release_created: ${{ steps.context.outputs.muninn_release_created }}
+      muninn_release_version: ${{ steps.context.outputs.muninn_release_version }}
+      muninn_release_tag: ${{ steps.context.outputs.muninn_release_tag }}
+      muninn_release_sha: ${{ steps.context.outputs.muninn_release_sha }}
     steps:
       - name: Generate GitHub App Token
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry_run != true && inputs.release_tag == '') }}
         id: app-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
         with:
@@ -63,11 +70,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
           fetch-depth: 0
-          token: ${{ steps.app-token.outputs.token }}
+          token: ${{ steps.app-token.outputs.token || github.token }}
 
       - name: Release Please
         id: release
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry_run != true && inputs.release_tag == '') }}
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
           token: ${{ steps.app-token.outputs.token }}
@@ -76,10 +85,128 @@ jobs:
           target-branch: main
           fork: false
 
+      - name: Resolve release outputs
+        id: context
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag || '' }}
+          RELEASE_EVENT_TAG: ${{ github.event.release.tag_name || '' }}
+          RELEASE_EVENT_PRERELEASE: ${{ github.event.release.prerelease || false }}
+          RELEASE_EVENT_TARGET: ${{ github.event.release.target_commitish || '' }}
+          GH_TOKEN: ${{ github.token }}
+          ROOK_RELEASE_CREATED: ${{ steps.release.outputs['apps/rook--release_created'] || 'false' }}
+          ROOK_RELEASE_VERSION: ${{ steps.release.outputs['apps/rook--version'] || '' }}
+          ROOK_RELEASE_TAG: ${{ steps.release.outputs['apps/rook--tag_name'] || '' }}
+          ROOK_RELEASE_SHA: ${{ steps.release.outputs['apps/rook--sha'] || '' }}
+          HUGINN_RELEASE_CREATED: ${{ steps.release.outputs['apps/huginn--release_created'] || 'false' }}
+          HUGINN_RELEASE_VERSION: ${{ steps.release.outputs['apps/huginn--version'] || '' }}
+          HUGINN_RELEASE_TAG: ${{ steps.release.outputs['apps/huginn--tag_name'] || '' }}
+          HUGINN_RELEASE_SHA: ${{ steps.release.outputs['apps/huginn--sha'] || '' }}
+          MUNINN_RELEASE_CREATED: ${{ steps.release.outputs['apps/muninn--release_created'] || 'false' }}
+          MUNINN_RELEASE_VERSION: ${{ steps.release.outputs['apps/muninn--version'] || '' }}
+          MUNINN_RELEASE_TAG: ${{ steps.release.outputs['apps/muninn--tag_name'] || '' }}
+          MUNINN_RELEASE_SHA: ${{ steps.release.outputs['apps/muninn--sha'] || '' }}
+        run: |
+          set -euo pipefail
+
+          output() {
+            printf '%s=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"
+          }
+
+          write_action_outputs() {
+            output release_pipeline_requested false
+            output rook_release_created "$ROOK_RELEASE_CREATED"
+            output rook_release_version "$ROOK_RELEASE_VERSION"
+            output rook_release_tag "$ROOK_RELEASE_TAG"
+            output rook_release_sha "$ROOK_RELEASE_SHA"
+            output huginn_release_created "$HUGINN_RELEASE_CREATED"
+            output huginn_release_version "$HUGINN_RELEASE_VERSION"
+            output huginn_release_tag "$HUGINN_RELEASE_TAG"
+            output huginn_release_sha "$HUGINN_RELEASE_SHA"
+            output muninn_release_created "$MUNINN_RELEASE_CREATED"
+            output muninn_release_version "$MUNINN_RELEASE_VERSION"
+            output muninn_release_tag "$MUNINN_RELEASE_TAG"
+            output muninn_release_sha "$MUNINN_RELEASE_SHA"
+          }
+
+          if [[ "$EVENT_NAME" == "push" || "$DRY_RUN" == "true" ]]; then
+            write_action_outputs
+            exit 0
+          fi
+
+          if [[ "$EVENT_NAME" == "release" ]]; then
+            tag="$RELEASE_EVENT_TAG"
+            if [[ "$RELEASE_EVENT_PRERELEASE" == "true" ]]; then
+              echo "Ignoring prerelease event for $tag" >> "$GITHUB_STEP_SUMMARY"
+              write_action_outputs
+              exit 0
+            fi
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" && -n "$INPUT_RELEASE_TAG" ]]; then
+            tag="$INPUT_RELEASE_TAG"
+          else
+            write_action_outputs
+            exit 0
+          fi
+
+          if [[ "$tag" =~ ^(rook|muninn)@v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            product="${BASH_REMATCH[1]}"
+            version="${BASH_REMATCH[2]}"
+          elif [[ "$EVENT_NAME" == "release" ]]; then
+            echo "Ignoring unsupported release tag: $tag" >> "$GITHUB_STEP_SUMMARY"
+            write_action_outputs
+            exit 0
+          else
+            echo "Unsupported recovery tag: $tag (expected rook@vX.Y.Z or muninn@vX.Y.Z)" >&2
+            exit 1
+          fi
+
+          expected_sha="$RELEASE_EVENT_TARGET"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            encoded_tag="$(jq -rn --arg tag "$tag" '$tag | @uri')"
+            release="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${encoded_tag}")"
+            if ! jq -e --arg tag "$tag" '.tag_name == $tag and (.draft | not) and (.prerelease | not)' <<< "$release" >/dev/null; then
+              echo "Recovery requires an existing, published, non-prerelease release: $tag" >&2
+              exit 1
+            fi
+            expected_sha="$(jq -r '.target_commitish // ""' <<< "$release")"
+            git fetch --no-tags origin "refs/tags/${tag}:refs/tags/${tag}"
+            git checkout --detach "$tag"
+          fi
+
+          release_sha="$(git rev-parse "${tag}^{commit}")"
+          if [[ "$expected_sha" =~ ^[0-9a-f]{40}$ && "$release_sha" != "$expected_sha" ]]; then
+            echo "Release tag $tag resolves to $release_sha, not its recorded target $expected_sha" >&2
+            exit 1
+          fi
+
+          output release_pipeline_requested true
+          for release_product in rook muninn; do
+            created=false
+            release_version=""
+            release_tag=""
+            sha=""
+            if [[ "$release_product" == "$product" ]]; then
+              created=true
+              release_version="$version"
+              release_tag="$tag"
+              sha="$release_sha"
+            fi
+            output "${release_product}_release_created" "$created"
+            output "${release_product}_release_version" "$release_version"
+            output "${release_product}_release_tag" "$release_tag"
+            output "${release_product}_release_sha" "$sha"
+          done
+          output huginn_release_created false
+          output huginn_release_version ""
+          output huginn_release_tag ""
+          output huginn_release_sha ""
+
   build-binaries:
     name: Build Rook (${{ matrix.target }})
     needs: release-please
-    if: ${{ needs.release-please.outputs.rook_release_created == 'true' }}
+    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -209,7 +336,7 @@ jobs:
   upload-assets:
     name: Upload Rook release assets
     needs: [ release-please, build-binaries ]
-    if: ${{ needs.release-please.outputs.rook_release_created == 'true' }}
+    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -239,7 +366,7 @@ jobs:
   validate-npm:
     name: Validate Rook npm packages
     needs: [ release-please, build-binaries ]
-    if: ${{ needs.release-please.outputs.rook_release_created == 'true' }}
+    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout exact release SHA
@@ -267,7 +394,7 @@ jobs:
   publish-npm-platform:
     name: Publish Rook npm platform package (${{ matrix.name }})
     needs: [ release-please, build-binaries, validate-npm ]
-    if: ${{ needs.release-please.outputs.rook_release_created == 'true' && vars.RELEASE_PUBLICATION_ENABLED == 'true' }}
+    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' && vars.RELEASE_PUBLICATION_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -349,7 +476,7 @@ jobs:
   publish-npm-base:
     name: Publish Rook npm base package
     needs: [ release-please, publish-npm-platform ]
-    if: ${{ needs.release-please.outputs.rook_release_created == 'true' && vars.RELEASE_PUBLICATION_ENABLED == 'true' && needs.publish-npm-platform.result == 'success' }}
+    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' && vars.RELEASE_PUBLICATION_ENABLED == 'true' && needs.publish-npm-platform.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -384,7 +511,7 @@ jobs:
   publish-docker:
     name: Publish Rook container
     needs: [ release-please, build-binaries ]
-    if: ${{ needs.release-please.outputs.rook_release_created == 'true' && vars.RELEASE_PUBLICATION_ENABLED == 'true' }}
+    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' && vars.RELEASE_PUBLICATION_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -461,7 +588,7 @@ jobs:
   release-summary:
     name: Rook release summary
     needs: [ release-please, build-binaries, upload-assets, validate-npm, publish-npm-platform, publish-npm-base, publish-docker ]
-    if: ${{ always() && needs.release-please.outputs.rook_release_created == 'true' }}
+    if: ${{ always() && needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - name: Generate summary
@@ -498,7 +625,7 @@ jobs:
   build-muninn-release:
     name: Build Muninn release images
     needs: release-please
-    if: ${{ needs.release-please.outputs.muninn_release_created == 'true' }}
+    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.muninn_release_created == 'true' }}
     uses: ./.github/workflows/muninn-image.yml
     with:
       release_tag: ${{ needs.release-please.outputs.muninn_release_tag }}
@@ -508,7 +635,7 @@ jobs:
   publish-muninn-image:
     name: Publish verified Muninn images to GHCR
     needs: [ release-please, build-muninn-release ]
-    if: ${{ needs.release-please.outputs.muninn_release_created == 'true' && vars.MUNINN_RELEASE_PUBLICATION_ENABLED == 'true' }}
+    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.muninn_release_created == 'true' && vars.MUNINN_RELEASE_PUBLICATION_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
