@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -70,13 +71,41 @@ class ReleaseContractTests(unittest.TestCase):
         result = check.analyze(self.metadata(root), self.manifest)
         self.assertEqual(result["blockers"], ["dallay-rook: expected a binary target named rook"])
 
-    def test_requires_the_dashboard_to_be_part_of_the_archive(self):
-        unrelated = ["Cargo.toml", "resources/js/manifest.json", "public/build/assets/app.js"]
-        self.assertTrue(check.dashboard_blockers(unrelated))
-        self.assertTrue(check.dashboard_blockers(["public/build/manifest.json"]))
-        self.assertEqual(
-            check.dashboard_blockers(unrelated + ["public/build/manifest.json"]), [],
-        )
+    def dashboard(self, data):
+        directory = self.root / "public/build"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "manifest.json").write_text(json.dumps(data), encoding="utf-8")
+        return directory
+
+    def test_requires_the_exact_script_and_all_stylesheets_in_the_archive(self):
+        manifest = "public/build/manifest.json"
+        files = [manifest, "public/build/assets/unrelated.js", "public/build/assets/one.css"]
+        directory = self.dashboard({
+            "index.html": {"file": "assets/entry.js", "css": ["assets/one.css", "assets/two.css"]},
+        })
+        self.assertEqual(check.dashboard_blockers(files, directory), [
+            "rook: archive is missing public/build/assets/entry.js",
+            "rook: archive is missing public/build/assets/two.css",
+        ])
+        self.assertEqual(check.dashboard_blockers(files + [
+            "public/build/assets/entry.js", "public/build/assets/two.css",
+        ], directory), [])
+        self.assertTrue(check.dashboard_blockers(files[1:], directory))
+
+    def test_allows_a_script_without_stylesheets(self):
+        directory = self.dashboard({"index.html": {"file": "assets/entry.js"}})
+        self.assertEqual(check.dashboard_blockers([
+            "public/build/manifest.json", "public/build/assets/entry.js",
+        ], directory), [])
+
+    def test_rejects_malformed_manifest_and_unsafe_paths(self):
+        files = ["public/build/manifest.json", "public/build/assets/../entry.js"]
+        directory = self.dashboard({"index.html": {"file": "assets/../entry.js"}})
+        self.assertIn("invalid file", check.dashboard_blockers(files, directory)[0])
+        directory = self.dashboard({"other.html": {"file": "assets/entry.js"}})
+        self.assertIn("invalid file", check.dashboard_blockers(files, directory)[0])
+        (directory / "manifest.json").write_text("{", encoding="utf-8")
+        self.assertIn("invalid JSON", check.dashboard_blockers(files, directory)[0])
 
     def test_refuses_a_dependency_outside_the_workspace(self):
         root = self.package("dallay-rook", "apps/rook", deps=[

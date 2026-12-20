@@ -4,6 +4,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -68,15 +69,39 @@ def analyze(metadata, manifest):
     return {"package_order": order, "blockers": sorted(set(blockers))}
 
 
-def dashboard_blockers(paths):
-    """A source package must build without pnpm or fetching dashboard assets."""
+def dashboard_blockers(paths, dashboard_dir):
+    """Check that the archive contains every dashboard asset the loader links."""
     files = {path.strip().replace("\\", "/").removeprefix("./") for path in paths}
-    manifest = "public/build/manifest.json"
-    if manifest not in files or not any(
-        p.startswith("public/build/assets/") and p.endswith((".js", ".css")) for p in files
-    ):
-        return ["rook: packaged dashboard needs public/build/manifest.json and assets"]
-    return []
+    prefix = "public/build/"
+    if prefix + "manifest.json" not in files:
+        return ["rook: archive is missing public/build/manifest.json"]
+    try:
+        manifest = json.loads((dashboard_dir / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ["rook: packaged dashboard manifest is unreadable or invalid JSON"]
+    entry = manifest.get("index.html") if isinstance(manifest, dict) else None
+    script = entry.get("file") if isinstance(entry, dict) else None
+    css = entry.get("css", []) if isinstance(entry, dict) else []
+    if not isinstance(css, list):
+        return ["rook: dashboard manifest index.html has an invalid css list"]
+
+    blockers = []
+    for field, asset, suffix in [
+        ("file", script, ".js"),
+        *((f"css[{index}]", asset, ".css") for index, asset in enumerate(css)),
+    ]:
+        # Match the runtime loader's accepted asset paths and require the file type.
+        if (
+            not isinstance(asset, str)
+            or not asset.startswith("assets/")
+            or not asset.endswith(suffix)
+            or not re.fullmatch(r"[a-zA-Z0-9/._@-]+", asset)
+            or any(part in {"", ".", ".."} for part in asset.split("/"))
+        ):
+            blockers.append(f"rook: dashboard manifest index.html has an invalid {field} asset")
+        elif prefix + asset not in files:
+            blockers.append(f"rook: archive is missing {prefix}{asset}")
+    return blockers
 
 
 def cargo(root, *args):
@@ -108,7 +133,7 @@ def main():
             root, "package", "--manifest-path", str(manifest),
             "--list", "--allow-dirty", "--locked", "--offline",
         ).splitlines()
-        report["blockers"].extend(dashboard_blockers(package_list))
+        report["blockers"].extend(dashboard_blockers(package_list, manifest.parent / "public/build"))
     except (OSError, ValueError) as error:
         print(f"Rook Cargo preflight could not run: {error}", file=sys.stderr)
         return 2
