@@ -654,3 +654,55 @@ fn canonical_ip(ip: IpAddr) -> IpAddr {
         ip => ip,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn api_key_rule_resets_at_the_utc_minute_boundary() {
+        let store = RateLimitRuleStore::default();
+        assert!(store.insert(RateLimitRule {
+            id: "minute-boundary".to_owned(),
+            scope: RateLimitScope::ApiKey,
+            target: "key".to_owned(),
+            requests_per_minute: 1,
+            requests_per_day: None,
+            burst: None,
+            provider_limits: Default::default(),
+        }));
+        let before_boundary =
+            chrono::DateTime::<chrono::Utc>::from_timestamp(86_459, 0).expect("timestamp is valid");
+
+        let first = store
+            .check_request(Some("key"), None, before_boundary)
+            .await;
+        let next_minute = store
+            .check_request(
+                Some("key"),
+                None,
+                before_boundary + chrono::Duration::seconds(1),
+            )
+            .await;
+        let repeated = store
+            .check_request(
+                Some("key"),
+                None,
+                before_boundary + chrono::Duration::seconds(2),
+            )
+            .await;
+
+        assert!(first.allowed);
+        assert!(next_minute.allowed);
+        assert!(!repeated.allowed);
+        let status = store
+            .status(
+                RateLimitScope::ApiKey,
+                "key",
+                before_boundary + chrono::Duration::seconds(2),
+            )
+            .await
+            .expect("the API-key rule has status");
+        assert_eq!(status.status.current_minute_count, 1);
+    }
+}

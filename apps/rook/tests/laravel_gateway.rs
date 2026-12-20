@@ -2474,6 +2474,21 @@ async fn laravel_rate_limit_rules_preserve_admin_crud_and_status_contract() {
     assert_eq!(updated["requests_per_minute"], 1);
     assert_eq!(updated["requests_per_day"], 120);
 
+    let daily_limit = with_session(
+        client
+            .put(format!("{base_url}/api/rate-limits/{id}"))
+            .header(HOST, "localhost"),
+        &session_token,
+        &csrf_token,
+    )
+    .json(&json!({"requests_per_day": 1}))
+    .send()
+    .await
+    .expect("daily rule limit is updated over Laravel");
+    assert_eq!(daily_limit.status(), StatusCode::OK);
+    let daily_limit: Value = daily_limit.json().await.expect("updated rule is JSON");
+    assert_eq!(daily_limit["requests_per_day"], 1);
+
     let first_request = with_host(client.get(format!("{base_url}/v1/models")))
         .bearer_auth(api_key_secret)
         .send()
@@ -2527,7 +2542,8 @@ async fn laravel_rate_limit_rules_preserve_admin_crud_and_status_contract() {
     let status: Value = status.json().await.expect("rule status is JSON");
     assert_eq!(status["scope"], "api-key");
     assert_eq!(status["active_requests_per_minute"], 1);
-    assert_eq!(status["current_minute_count"], 1);
+    assert_eq!(status["active_requests_per_day"], 1);
+    assert_eq!(status["current_day_count"], 1);
 
     let listed = with_session(
         client
