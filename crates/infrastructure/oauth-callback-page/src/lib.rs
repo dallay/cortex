@@ -8,8 +8,8 @@
 
 use http::{header::ACCEPT_LANGUAGE, HeaderMap};
 
-const TEMPLATE: &str = include_str!("../../transport-axum/src/oauth_callback_template.html");
-const WORDMARK: &str = include_str!("../../transport-axum/src/oauth_callback_wordmark.svg");
+const TEMPLATE: &str = include_str!("oauth_callback_template.html");
+const WORDMARK: &str = include_str!("oauth_callback_wordmark.svg");
 
 const ICON_CHECK: &str = r#"<svg class="glyph" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12.6 10 17.6 20 6.6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
 const ICON_CROSS: &str = r#"<svg class="glyph" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>"#;

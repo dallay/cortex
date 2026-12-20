@@ -10,11 +10,6 @@ load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
 package(default_visibility = ["//visibility:public"])
 
-exports_files([
-    "src/oauth_callback_template.html",
-    "src/oauth_callback_wordmark.svg",
-])
-
 rust_library(
     name = "transport_axum",
     srcs = glob(["src/**/*.rs"]),

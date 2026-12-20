@@ -107,9 +107,11 @@ function createZip(directory, target, mtime) {
 
 function makeAssetFixture(t) {
   const directory = fixture(t);
-  const artifacts = path.join(directory, 'artifacts');
+  const workspace = path.join(directory, 'workspace');
+  const artifacts = path.join(workspace, 'artifacts');
   const remote = path.join(directory, 'remote');
   const downloads = path.join(directory, 'downloads');
+  fs.mkdirSync(workspace);
   fs.mkdirSync(artifacts);
   fs.mkdirSync(remote);
   fs.mkdirSync(downloads);
@@ -117,19 +119,20 @@ function makeAssetFixture(t) {
   const statePath = path.join(directory, 'state.json');
   fs.writeFileSync(statePath, JSON.stringify({remote}));
   const uploadLog = path.join(directory, 'uploads.jsonl');
-  const run = () => spawnSync('python3', [assetScript], {
-    cwd: root,
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
-      FAKE_RELEASE_STATE: statePath,
-      FAKE_RELEASE_UPLOAD_LOG: uploadLog,
-      GITHUB_REPOSITORY: 'dallay/cortex',
-      RELEASE_TAG: 'rook@v1.2.3',
-      ARTIFACT_DIRECTORY: artifacts,
-    },
-  });
+  const run = ({artifactDirectory = artifacts, repository = 'dallay/cortex'} = {}) =>
+    spawnSync('python3', [assetScript], {
+      cwd: workspace,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+        FAKE_RELEASE_STATE: statePath,
+        FAKE_RELEASE_UPLOAD_LOG: uploadLog,
+        GITHUB_REPOSITORY: repository,
+        RELEASE_TAG: 'rook@v1.2.3',
+        ARTIFACT_DIRECTORY: artifactDirectory,
+      },
+    });
   const uploaded = () => fs.existsSync(uploadLog) ?
     fs.readFileSync(uploadLog, 'utf8').trim().split('\n')
         .filter(Boolean).flatMap((line) => JSON.parse(line)) : [];
@@ -148,6 +151,7 @@ const args = process.argv.slice(2);
 if (args[0] === 'pack') {
   const destination = args[args.indexOf('--pack-destination') + 1];
   const packageDir = args[args.length - 1];
+  fs.appendFileSync(process.env.FAKE_NPM_PACK_DIRECTORY_LOG, packageDir + '\\n');
   const pkg = JSON.parse(fs.readFileSync(path.join(packageDir, 'package.json')));
   const filename = pkg.name.replace('@', '').replace('/', '-') + '-' + pkg.version + '.tgz';
   fs.writeFileSync(path.join(destination, filename), 'package tarball');
@@ -185,24 +189,31 @@ if (args[0] === 'pack') {
 function makeNpmFixture(t, registryState) {
   const directory = fixture(t);
   const packageDirectory = path.join(directory, 'package');
+  const injectedDirectory = path.join(directory, 'injected-package');
   fs.mkdirSync(packageDirectory);
-  fs.writeFileSync(path.join(packageDirectory, 'package.json'), JSON.stringify({
+  fs.mkdirSync(injectedDirectory);
+  const packageJson = JSON.stringify({
     name: '@dallay/rook-linux-x64',
     version: '1.2.3',
-  }));
+  });
+  fs.writeFileSync(path.join(packageDirectory, 'package.json'), packageJson);
+  fs.writeFileSync(path.join(injectedDirectory, 'package.json'), packageJson);
   const bin = writeNpmMock(directory);
   const publishLog = path.join(directory, 'published.jsonl');
-  const run = (pkg = '@dallay/rook-linux-x64', version = '1.2.3') =>
+  const packDirectoryLog = path.join(directory, 'pack-directory.txt');
+  const run = (pkg = '@dallay/rook-linux-x64', version = '1.2.3',
+      packageDirectoryOverride = packageDirectory) =>
     spawnSync(process.execPath, [npmScript], {
-      cwd: root,
+      cwd: packageDirectory,
       encoding: 'utf8',
       env: {
         ...process.env,
         PATH: `${bin}${path.delimiter}${process.env.PATH}`,
         FAKE_NPM_REGISTRY_STATE: registryState,
         FAKE_NPM_PACK_INTEGRITY: 'sha512-matching-integrity',
+        FAKE_NPM_PACK_DIRECTORY_LOG: packDirectoryLog,
         FAKE_NPM_PUBLISH_LOG: publishLog,
-        PACKAGE_DIRECTORY: packageDirectory,
+        PACKAGE_DIRECTORY: packageDirectoryOverride,
         PACKAGE_NAME: pkg,
         PACKAGE_VERSION: version,
       },
@@ -210,7 +221,9 @@ function makeNpmFixture(t, registryState) {
   const published = () => fs.existsSync(publishLog) ?
     fs.readFileSync(publishLog, 'utf8').trim().split('\n')
         .filter(Boolean).map((line) => JSON.parse(line)) : [];
-  return {run, published};
+  const packedDirectories = () => fs.existsSync(packDirectoryLog) ?
+    fs.readFileSync(packDirectoryLog, 'utf8').trim().split('\n') : [];
+  return {packageDirectory, packedDirectories, run, published};
 }
 
 test('release runs for a recovery tag share concurrency without dry runs replacing them', () => {
@@ -223,6 +236,11 @@ test('release runs for a recovery tag share concurrency without dry runs replaci
       .length, 2);
   assert.equal((workflow.match(/ref: \$\{\{ github\.workflow_sha \}\}/g) || [])
       .length, 6);
+  assert.doesNotMatch(workflow, /ARTIFACT_DIRECTORY|\bPACKAGE_DIRECTORY/);
+  const assetJob = workflow.split('\n  upload-assets:')[1].split('\n  validate-npm:')[0];
+  assert.match(assetJob, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.match(assetJob, /test "\$\(gh api[^\n]*\)" = "\$RELEASE_SHA"/);
+  assert.doesNotMatch(assetJob, /APP_PRIVATE_KEY/);
 });
 
 test('a release with no existing assets uploads every archive and checksum', (t) => {
@@ -240,6 +258,42 @@ test('a release with no existing assets uploads every archive and checksum', (t)
         windowsRelease.archive, `${windowsRelease.archive}.sha256`,
       ].sort());
   assert.ok(fs.existsSync(path.join(data.remote, release.archive)));
+});
+
+test('release reconciliation ignores an artifact directory outside the workspace', (t) => {
+  const data = makeAssetFixture(t);
+  const expected = createTar(data.artifacts, 'x86_64-unknown-linux-gnu', 1_600_000_000);
+  const injectedDirectory = path.join(data.directory, 'injected-artifacts');
+  fs.mkdirSync(injectedDirectory);
+  const injected = createTar(injectedDirectory, 'aarch64-apple-darwin', 1_600_000_000);
+
+  const result = data.run({artifactDirectory: injectedDirectory});
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(data.uploaded().sort(),
+      [expected.archive, `${expected.archive}.sha256`].sort());
+  assert.ok(!fs.existsSync(path.join(data.remote, injected.archive)));
+});
+
+test('release reconciliation rejects repository names beyond GitHub limits', (t) => {
+  const data = makeAssetFixture(t);
+  const result = data.run({repository: `dallay/${'a'.repeat(101)}`});
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /GITHUB_REPOSITORY is invalid/);
+  assert.deepEqual(data.uploaded(), []);
+});
+
+test('release reconciliation rejects path segments in repository metadata', (t) => {
+  const data = makeAssetFixture(t);
+
+  for (const repository of ['../repo', 'owner/..']) {
+    const result = data.run({repository});
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /GITHUB_REPOSITORY is invalid/);
+  }
+  assert.deepEqual(data.uploaded(), []);
 });
 
 test('a retry reuses verified assets and uploads only the missing target', (t) => {
@@ -315,6 +369,17 @@ test('a conflicting npm integrity fails without publishing', (t) => {
 
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /integrity|conflict/i);
+  assert.deepEqual(data.published(), []);
+});
+
+test('npm publishing ignores a package directory supplied through the environment', (t) => {
+  const data = makeNpmFixture(t, 'matching');
+  const injectedDirectory = path.join(path.dirname(data.packageDirectory), 'injected-package');
+
+  const result = data.run(undefined, undefined, injectedDirectory);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(data.packedDirectories(), [fs.realpathSync(data.packageDirectory)]);
   assert.deepEqual(data.published(), []);
 });
 

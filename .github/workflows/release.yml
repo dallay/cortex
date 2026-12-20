@@ -350,13 +350,6 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Generate GitHub App Token
-        id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
-        with:
-          app-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-
       - name: Download release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -367,11 +360,10 @@ jobs:
       - name: Reconcile assets on the exact Rook release
         shell: bash
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.release-please.outputs.rook_release_tag }}
           RELEASE_SHA: ${{ needs.release-please.outputs.rook_release_sha }}
-          ARTIFACT_DIRECTORY: artifacts
         run: |
           set -euo pipefail
           encoded="$(jq -rn --arg tag "$RELEASE_TAG" '$tag | @uri')"
