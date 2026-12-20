@@ -667,26 +667,12 @@ jobs:
             exit 1
           fi
           docker image inspect "$ref" --format '{{range .RepoDigests}}{{println .}}{{end}}'
-          # Recovery of an older version must not roll floating aliases back.
-          # Read canonical tags inside the registry's publication queue.
-          tags="$(git ls-remote --exit-code --tags --refs --sort=-version:refname origin 'refs/tags/rook@v*')"
-          series="${VERSION%.*}"
-          newest="$(awk '
-            $2 ~ /^refs\/tags\/rook@v[0-9]+\.[0-9]+\.[0-9]+$/ && !seen++ {
-              sub(/^refs\/tags\//, "", $2); print $2
-            }' <<< "$tags")"
-          newest_series="$(awk -v prefix="refs/tags/rook@v$series." '
-            index($2, prefix) == 1 && $2 ~ /^refs\/tags\/rook@v[0-9]+\.[0-9]+\.[0-9]+$/ && !seen++ {
-              sub(/^refs\/tags\//, "", $2); print $2
-            }' <<< "$tags")"
-          if [[ "$TAG" == "$newest_series" ]]; then
-            docker tag "$ref" "$name:$series"
-            docker push "$name:$series"
-          fi
-          if [[ "$TAG" == "$newest" ]]; then
-            docker tag "$ref" "$name:latest"
-            docker push "$name:latest"
-          fi
+          aliases="$(bash .github/scripts/rook-docker-aliases.sh "$TAG" "$VERSION")"
+          while IFS= read -r alias; do
+            [[ -n "$alias" ]] || continue
+            docker tag "$ref" "$name:$alias"
+            docker push "$name:$alias"
+          done <<< "$aliases"
 
   release-summary:
     name: Rook release summary
