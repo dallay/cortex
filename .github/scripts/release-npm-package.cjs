@@ -82,7 +82,7 @@ function registryIntegrity(packageName, version) {
 function publishPackage() {
   const packageName = process.env.PACKAGE_NAME || '';
   const packageVersion = process.env.PACKAGE_VERSION || '';
-  const packageDirectory = path.resolve(process.env.PACKAGE_DIRECTORY || '.');
+  const packageDirectory = process.cwd();
   if (!/^@dallay\/[a-z0-9-]+$/.test(packageName) ||
       !/^\d+\.\d+\.\d+$/.test(packageVersion)) {
     throw new Error('package name or stable release version is invalid');

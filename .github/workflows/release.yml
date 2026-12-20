@@ -367,10 +367,8 @@ jobs:
       - name: Reconcile assets on the exact Rook release
         shell: bash
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.release-please.outputs.rook_release_tag }}
-          ARTIFACT_DIRECTORY: artifacts
         run: python3 workflow-source/.github/scripts/reconcile-release-assets.py
 
   validate-npm:
@@ -492,12 +490,12 @@ jobs:
           npm pack --dry-run "./${PACKAGE_DIR}"
 
       - name: Publish or verify platform package
+        working-directory: apps/rook/npm/${{ matrix.package }}
         env:
           PACKAGE_NAME: '@dallay/${{ matrix.package }}'
           PACKAGE_VERSION: ${{ needs.release-please.outputs.rook_release_version }}
-          PACKAGE_DIRECTORY: apps/rook/npm/${{ matrix.package }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: node workflow-source/.github/scripts/release-npm-package.cjs
+        run: node "$GITHUB_WORKSPACE/workflow-source/.github/scripts/release-npm-package.cjs"
 
   publish-npm-base:
     name: Publish Rook npm base package
@@ -536,14 +534,14 @@ jobs:
           registry-url: https://registry.npmjs.org
 
       - name: Publish or verify base wrapper after platform packages
+        working-directory: apps/rook/npm/rook
         env:
           PACKAGE_NAME: '@dallay/rook'
           PACKAGE_VERSION: ${{ needs.release-please.outputs.rook_release_version }}
-          PACKAGE_DIRECTORY: apps/rook/npm/rook
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          node --check apps/rook/npm/rook/lib/index.js
-          node workflow-source/.github/scripts/release-npm-package.cjs
+          node --check lib/index.js
+          node "$GITHUB_WORKSPACE/workflow-source/.github/scripts/release-npm-package.cjs"
 
   publish-docker:
     name: Publish Rook container
