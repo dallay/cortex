@@ -921,14 +921,30 @@ async fn laravel_oauth_refresh_route_serializes_concurrent_token_rotation() {
 async fn laravel_codex_routes_preserve_auth_no_store_and_ignore_legacy_disable_flag() {
     let data_dir = tempfile::tempdir().expect("temporary data directory");
     let mut config = test_config(&data_dir.path().join("rook.db"));
-    config.server.codex_accounts = Some(rook::config::CodexAccountsConfig {
-        enabled: false,
-        client_id: rook::config::default_codex_client_id(),
-        state_dir: None,
-    });
+    #[cfg(unix)]
+    {
+        config.server.codex_accounts = Some(rook::config::CodexAccountsConfig {
+            enabled: false,
+            client_id: rook::config::default_codex_client_id(),
+            state_dir: None,
+        });
+    }
+    #[cfg(not(unix))]
+    {
+        config.provider_crud.enabled = false;
+        config.server.codex_accounts = None;
+    }
     let container = build_fixture_container(&config)
         .await
         .expect("application container builds");
+    #[cfg(not(unix))]
+    let container = {
+        let mut container = container;
+        Arc::get_mut(&mut container.usecases)
+            .expect("test container owns its use cases")
+            .codex_accounts = Some(Arc::new(FakeCodexAccounts::default()));
+        container
+    };
     let (session_token, csrf_token) = authenticate(&container).await;
     let (base_url, server) = start_server(server::build_application(&container)).await;
     let client = reqwest::Client::new();
