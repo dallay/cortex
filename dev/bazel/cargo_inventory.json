@@ -207,175 +207,175 @@
       "kinds": "test",
       "label": "//apps/rook:alias_routing_e2e",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "alias_routing_e2e"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:banner_tests",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "banner_tests"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:binary_path_resolution",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "binary_path_resolution"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:bootstrap_banner",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "bootstrap_banner"
     },
     {
       "kinds": "custom-build",
       "label": "//apps/rook:build_script",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "build-script-build"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:cache_e2e",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "cache_e2e"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:cli_commands",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "cli_commands"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:config_diagnostics",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "config_diagnostics"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:config_tests",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "config_tests"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:default_combo_config",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "default_combo_config"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:di_tests",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "di_tests"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:dotenv_isolation",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "dotenv_isolation"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:dotenv_startup",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "dotenv_startup"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:init_test",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "init_test"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:laravel_api_keys",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "laravel_api_keys"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:laravel_auth",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "laravel_auth"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:laravel_gateway",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "laravel_gateway"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:laravel_oauth",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "laravel_oauth"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:laravel_providers",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "laravel_providers"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:laravel_streaming",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "laravel_streaming"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:quota_capture_tests",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "quota_capture_tests"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:quota_identity_tests",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "quota_identity_tests"
     },
     {
       "kinds": "bin",
       "label": "//apps/rook:rook_bin",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "rook"
     },
     {
       "kinds": "lib",
       "label": "//apps/rook:rook",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "rook"
     },
     {
       "kinds": "test",
       "label": "//apps/rook:usage_retention_tests",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.0.1",
+      "package_id": "path+file://<workspace>/apps/rook#0.1.0",
       "target": "usage_retention_tests"
     },
     {
