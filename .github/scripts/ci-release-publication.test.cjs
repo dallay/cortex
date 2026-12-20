@@ -227,21 +227,20 @@ function makeNpmFixture(t, registryState) {
 }
 
 test('release runs for a recovery tag share concurrency without dry runs replacing them', () => {
-  const npmHelperInvocation =
-    /node "\$GITHUB_WORKSPACE\/workflow-source\/\.github\/scripts\/release-npm-package\.cjs"/g;
   assert.match(workflow,
       /group: release-\$\{\{[^\n]*inputs\.release_tag[^\n]*inputs\.dry_run/s);
   assert.match(workflow,
       /python3 workflow-source\/\.github\/scripts\/reconcile-release-assets\.py/);
   assert.doesNotMatch(workflow, /softprops\/action-gh-release/);
-  assert.equal((workflow.match(npmHelperInvocation) || []).length, 2);
+  assert.equal((workflow.match(/node \.github\/scripts\/release-npm-package\.cjs/g) || [])
+      .length, 2);
   assert.equal((workflow.match(/ref: \$\{\{ github\.workflow_sha \}\}/g) || [])
-      .length, 3);
-  assert.match(workflow,
-      /working-directory: apps\/rook\/npm\/\$\{\{ matrix\.package \}\}/);
-  assert.match(workflow, /working-directory: apps\/rook\/npm\/rook/);
-  assert.match(workflow, /node --check lib\/index\.js/);
-  assert.doesNotMatch(workflow, /ARTIFACT_DIRECTORY|PACKAGE_DIRECTORY/);
+      .length, 6);
+  assert.doesNotMatch(workflow, /ARTIFACT_DIRECTORY|\bPACKAGE_DIRECTORY/);
+  const assetJob = workflow.split('\n  upload-assets:')[1].split('\n  validate-npm:')[0];
+  assert.match(assetJob, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.match(assetJob, /test "\$\(gh api[^\n]*\)" = "\$RELEASE_SHA"/);
+  assert.doesNotMatch(assetJob, /APP_PRIVATE_KEY/);
 });
 
 test('a release with no existing assets uploads every archive and checksum', (t) => {

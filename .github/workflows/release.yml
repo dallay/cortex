@@ -8,11 +8,11 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Validate release configuration without creating or publishing anything
+        description: Build and verify the specified tag without publishing (syntax check if no tag)
         type: boolean
-        default: false
+        default: true
       release_tag:
-        description: Published Rook or Muninn tag (for example rook@v0.1.0) to build and publish; leave empty to run Release Please
+        description: Published Rook or Muninn tag (for example rook@v0.1.0) to verify or publish; leave empty for syntax validation or Release Please
         type: string
         required: false
 
@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.release_tag != '' && inputs.dry_run != true && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+  group: release-${{ github.event.release.tag_name && format('refs/tags/{0}', github.event.release.tag_name) || (inputs.release_tag != '' && inputs.dry_run != true && format('refs/tags/{0}', inputs.release_tag)) || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -30,7 +30,7 @@ env:
 jobs:
   validate-release-config:
     name: Validate release configuration syntax (read-only)
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == true && inputs.release_tag == '' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -47,6 +47,7 @@ jobs:
     outputs:
       prs: ${{ steps.release.outputs.prs }}
       release_pipeline_requested: ${{ steps.context.outputs.release_pipeline_requested }}
+      publish_requested: ${{ steps.context.outputs.publish_requested }}
       rook_release_created: ${{ steps.context.outputs.rook_release_created }}
       rook_release_version: ${{ steps.context.outputs.rook_release_version }}
       rook_release_tag: ${{ steps.context.outputs.rook_release_tag }}
@@ -61,7 +62,7 @@ jobs:
       muninn_release_sha: ${{ steps.context.outputs.muninn_release_sha }}
     steps:
       - name: Generate GitHub App Token
-        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry_run != true && inputs.release_tag == '') }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.dry_run != true && inputs.release_tag == '') }}
         id: app-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
         with:
@@ -71,13 +72,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.release.tag_name || github.ref }}
+          ref: ${{ github.workflow_sha }}
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token || github.token }}
+          persist-credentials: false
 
       - name: Release Please
         id: release
-        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.dry_run != true && inputs.release_tag == '') }}
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.dry_run != true && inputs.release_tag == '') }}
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
           token: ${{ steps.app-token.outputs.token }}
@@ -95,7 +97,6 @@ jobs:
           INPUT_RELEASE_TAG: ${{ inputs.release_tag || '' }}
           RELEASE_EVENT_TAG: ${{ github.event.release.tag_name || '' }}
           RELEASE_EVENT_PRERELEASE: ${{ github.event.release.prerelease || false }}
-          RELEASE_EVENT_TARGET: ${{ github.event.release.target_commitish || '' }}
           GH_TOKEN: ${{ github.token }}
           ROOK_RELEASE_CREATED: ${{ steps.release.outputs['apps/rook--release_created'] || 'false' }}
           ROOK_RELEASE_VERSION: ${{ steps.release.outputs['apps/rook--version'] || '' }}
@@ -118,6 +119,7 @@ jobs:
 
           write_action_outputs() {
             output release_pipeline_requested false
+            output publish_requested false
             output rook_release_created "$ROOK_RELEASE_CREATED"
             output rook_release_version "$ROOK_RELEASE_VERSION"
             output rook_release_tag "$ROOK_RELEASE_TAG"
@@ -132,7 +134,7 @@ jobs:
             output muninn_release_sha "$MUNINN_RELEASE_SHA"
           }
 
-          if [[ "$EVENT_NAME" == "push" || "$DRY_RUN" == "true" ]]; then
+          if [[ "$EVENT_NAME" == "push" ]]; then
             write_action_outputs
             exit 0
           fi
@@ -151,38 +153,31 @@ jobs:
             exit 0
           fi
 
-          if [[ "$tag" =~ ^(rook|muninn)@v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-            product="${BASH_REMATCH[1]}"
-            version="${BASH_REMATCH[2]}"
-          elif [[ "$EVENT_NAME" == "release" ]]; then
-            echo "Ignoring unsupported release tag: $tag" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$EVENT_NAME" == "release" && ! "$tag" =~ ^(rook|muninn)@v ]]; then
             write_action_outputs
             exit 0
-          else
-            echo "Unsupported recovery tag: $tag (expected rook@vX.Y.Z or muninn@vX.Y.Z)" >&2
-            exit 1
           fi
-
-          expected_sha="$RELEASE_EVENT_TARGET"
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            encoded_tag="$(jq -rn --arg tag "$tag" '$tag | @uri')"
-            release="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${encoded_tag}")"
-            if ! jq -e --arg tag "$tag" '.tag_name == $tag and (.draft | not) and (.prerelease | not)' <<< "$release" >/dev/null; then
-              echo "Recovery requires an existing, published, non-prerelease release: $tag" >&2
+          publish_requested=false
+          if [[ "$DRY_RUN" != "true" ]]; then
+            if [[ "$GITHUB_REPOSITORY" != "dallay/cortex" ||
+                  ( "$EVENT_NAME" == "workflow_dispatch" && "$GITHUB_REF" != "refs/heads/main" ) ]]; then
+              echo "Publication is restricted to the canonical repository and main for manual recovery." >&2
               exit 1
             fi
-            expected_sha="$(jq -r '.target_commitish // ""' <<< "$release")"
-            git fetch --no-tags origin "refs/tags/${tag}:refs/tags/${tag}"
-            git checkout --detach "$tag"
+            publish_requested=true
           fi
 
-          release_sha="$(git rev-parse "${tag}^{commit}")"
-          if [[ "$expected_sha" =~ ^[0-9a-f]{40}$ && "$release_sha" != "$expected_sha" ]]; then
-            echo "Release tag $tag resolves to $release_sha, not its recorded target $expected_sha" >&2
+          verified="$(bash .github/scripts/resolve-published-release.sh "$tag")"
+          product="$(jq -r .product <<< "$verified")"
+          version="$(jq -r .version <<< "$verified")"
+          release_sha="$(jq -r .sha <<< "$verified")"
+          if [[ "$EVENT_NAME" == "release" && "$release_sha" != "$GITHUB_SHA" ]]; then
+            echo "Release tag no longer matches the original event SHA." >&2
             exit 1
           fi
 
           output release_pipeline_requested true
+          output publish_requested "$publish_requested"
           for release_product in rook muninn; do
             created=false
             release_version=""
@@ -273,7 +268,7 @@ jobs:
             os: ubuntu-22.04
             archive: tar.gz
           - target: x86_64-apple-darwin
-            os: macos-latest
+            os: macos-15-intel
             archive: tar.gz
           - target: aarch64-apple-darwin
             os: macos-latest
@@ -283,20 +278,24 @@ jobs:
             archive: zip
 
     steps:
-      - name: Checkout exact release SHA
+      - name: Checkout canonical main history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.release-please.outputs.rook_release_tag }}
+          repository: dallay/cortex
+          ref: refs/heads/main
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Verify immutable release checkout
+      - name: Select the verified main commit for this release
         shell: bash
         env:
           EXPECTED_SHA: ${{ needs.release-please.outputs.rook_release_sha }}
         run: |
           set -euo pipefail
-          actual_sha="$(git rev-parse HEAD)"
-          test "${actual_sha}" = "${EXPECTED_SHA}"
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$EXPECTED_SHA" refs/remotes/origin/main
+          git checkout --detach "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@dd44c20b1206a46e25fba8503d5d7c9a33bd355a
@@ -309,7 +308,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          cache: pnpm
+          package-manager-cache: false
 
       - name: Install dashboard build dependencies
         run: pnpm install --filter @dallay/rook-dashboard --frozen-lockfile
@@ -353,7 +352,8 @@ jobs:
           Copy-Item ../../../README.md -Destination "$archive/" -ErrorAction SilentlyContinue
           Copy-Item ../../../LICENSE -Destination "$archive/" -ErrorAction SilentlyContinue
           Compress-Archive -Path $archive -DestinationPath "$archive.zip"
-          (Get-FileHash "$archive.zip" -Algorithm SHA256).Hash.ToLower() + "  $archive.zip" | Out-File "$archive.zip.sha256" -Encoding ascii
+          $checksum = (Get-FileHash "$archive.zip" -Algorithm SHA256).Hash.ToLower()
+          [System.IO.File]::WriteAllText("$PWD/$archive.zip.sha256", "$checksum  $archive.zip`n", [System.Text.Encoding]::ASCII)
           Move-Item -Path "$archive.zip" -Destination ../../..
           Move-Item -Path "$archive.zip.sha256" -Destination ../../..
 
@@ -390,7 +390,7 @@ jobs:
   upload-assets:
     name: Upload Rook release assets
     needs: [ release-please, build-binaries ]
-    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
+    if: ${{ needs.release-please.outputs.publish_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -404,13 +404,6 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Generate GitHub App Token
-        id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
-        with:
-          app-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-
       - name: Download release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -421,9 +414,15 @@ jobs:
       - name: Reconcile assets on the exact Rook release
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.release-please.outputs.rook_release_tag }}
-        run: python3 workflow-source/.github/scripts/reconcile-release-assets.py
+          RELEASE_SHA: ${{ needs.release-please.outputs.rook_release_sha }}
+        run: |
+          set -euo pipefail
+          encoded="$(jq -rn --arg tag "$RELEASE_TAG" '$tag | @uri')"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$encoded" --jq .sha)" = "$RELEASE_SHA"
+          python3 workflow-source/.github/scripts/reconcile-release-assets.py
 
   validate-npm:
     name: Validate Rook npm packages
@@ -431,192 +430,87 @@ jobs:
     if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout exact release SHA
+      - name: Checkout canonical main history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.release-please.outputs.rook_release_tag }}
+          repository: dallay/cortex
+          ref: refs/heads/main
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Verify immutable release checkout
+      - name: Select the verified main commit for this release
         shell: bash
         env:
           EXPECTED_SHA: ${{ needs.release-please.outputs.rook_release_sha }}
-        run: test "$(git rev-parse HEAD)" = "${EXPECTED_SHA}"
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$EXPECTED_SHA" refs/remotes/origin/main
+          git checkout --detach "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "26.13"
 
-      - name: Validate base wrapper and package tarball
-        run: |
-          node --check apps/rook/npm/rook/lib/index.js
-          npm pack --dry-run ./apps/rook/npm/rook
-
-  publish-npm-platform:
-    name: Publish Rook npm platform package (${{ matrix.name }})
-    needs: [ release-please, build-binaries, validate-npm ]
-    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' && vars.RELEASE_PUBLICATION_ENABLED == 'true' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: darwin-arm64
-            target: aarch64-apple-darwin
-            package: rook-darwin-arm64
-            binary: rook
-            archive: tar.gz
-          - name: darwin-x64
-            target: x86_64-apple-darwin
-            package: rook-darwin-x64
-            binary: rook
-            archive: tar.gz
-          - name: linux-x64
-            target: x86_64-unknown-linux-gnu
-            package: rook-linux-x64
-            binary: rook
-            archive: tar.gz
-          - name: windows-x64
-            target: x86_64-pc-windows-msvc
-            package: rook-windows-x64
-            binary: rook.exe
-            archive: zip
-    steps:
-      - name: Checkout exact release SHA
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Download verified Rook archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          ref: ${{ needs.release-please.outputs.rook_release_tag }}
-          fetch-depth: 0
+          path: artifacts
+          pattern: rook-*
+          merge-multiple: true
 
-      - name: Checkout release publication helper
+      - name: Checkout the workflow packaging helper
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.workflow_sha }}
           path: workflow-source
-          sparse-checkout: .github/scripts/release-npm-package.cjs
+          sparse-checkout: .github/scripts/prepare-rook-npm-package.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Verify immutable release checkout
-        shell: bash
-        env:
-          EXPECTED_SHA: ${{ needs.release-please.outputs.rook_release_sha }}
-        run: test "$(git rev-parse HEAD)" = "${EXPECTED_SHA}"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "26.13"
-          registry-url: https://registry.npmjs.org
-
-      - name: Download exact binary artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: rook-${{ matrix.target }}
-          path: artifacts
-
-      - name: Assemble platform package
+      - name: Validate and npm pack the wrapper and all native packages
         shell: bash
         env:
           VERSION: ${{ needs.release-please.outputs.rook_release_version }}
-          PACKAGE_DIR: apps/rook/npm/${{ matrix.package }}
-          BINARY: ${{ matrix.binary }}
-          ARCHIVE: ${{ matrix.archive }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          mkdir -p "${PACKAGE_DIR}/bin"
-          if [[ "${ARCHIVE}" == "zip" ]]; then
-            unzip -q "artifacts/rook-"*.zip -d artifacts/extracted
-          else
-            mkdir -p artifacts/extracted
-            tar -xzf "artifacts/rook-"*.tar.gz -C artifacts/extracted
-          fi
-          binary_path="$(find artifacts/extracted -type f -name "${BINARY}" -print -quit)"
-          test -n "${binary_path}"
-          cp "${binary_path}" "${PACKAGE_DIR}/bin/${BINARY}"
-          chmod +x "${PACKAGE_DIR}/bin/${BINARY}"
-          node -e 'const fs=require("fs"); const p=process.env.PACKAGE_DIR+"/package.json"; const j=JSON.parse(fs.readFileSync(p)); j.version=process.env.VERSION; fs.writeFileSync(p, JSON.stringify(j,null,2)+"\n")'
-          npm pack --dry-run "./${PACKAGE_DIR}"
+          bash workflow-source/.github/scripts/prepare-rook-npm-package.sh "$VERSION" artifacts npm-bundles
 
-      - name: Publish or verify platform package
-        working-directory: apps/rook/npm/${{ matrix.package }}
-        env:
-          PACKAGE_NAME: '@dallay/${{ matrix.package }}'
-          PACKAGE_VERSION: ${{ needs.release-please.outputs.rook_release_version }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: node "$GITHUB_WORKSPACE/workflow-source/.github/scripts/release-npm-package.cjs"
+      - name: Preserve the validated npm tarballs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-rook-bundles
+          path: npm-bundles/*
+          if-no-files-found: error
+          retention-days: 7
 
-  publish-npm-base:
-    name: Publish Rook npm base package
-    needs: [ release-please, publish-npm-platform ]
-    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' && vars.RELEASE_PUBLICATION_ENABLED == 'true' && needs.publish-npm-platform.result == 'success' }}
+
+  validate-docker:
+    name: Verify the Rook container without publishing
+    needs: [ release-please, build-binaries ]
+    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     steps:
-      - name: Checkout exact release SHA
+      - name: Checkout canonical main history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.release-please.outputs.rook_release_tag }}
+          repository: dallay/cortex
+          ref: refs/heads/main
           fetch-depth: 0
-
-      - name: Checkout release publication helper
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.workflow_sha }}
-          path: workflow-source
-          sparse-checkout: .github/scripts/release-npm-package.cjs
-          sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Verify immutable release checkout
+      - name: Select the verified main commit for this release
         shell: bash
         env:
           EXPECTED_SHA: ${{ needs.release-please.outputs.rook_release_sha }}
-        run: test "$(git rev-parse HEAD)" = "${EXPECTED_SHA}"
-
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "26.13"
-          registry-url: https://registry.npmjs.org
-
-      - name: Publish or verify base wrapper after platform packages
-        working-directory: apps/rook/npm/rook
-        env:
-          PACKAGE_NAME: '@dallay/rook'
-          PACKAGE_VERSION: ${{ needs.release-please.outputs.rook_release_version }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          node --check lib/index.js
-          node "$GITHUB_WORKSPACE/workflow-source/.github/scripts/release-npm-package.cjs"
-
-  publish-docker:
-    name: Publish Rook container
-    needs: [ release-please, build-binaries ]
-    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' && vars.RELEASE_PUBLICATION_ENABLED == 'true' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Checkout exact release SHA
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ needs.release-please.outputs.rook_release_tag }}
-          fetch-depth: 0
-
-      - name: Verify immutable release checkout
-        shell: bash
-        env:
-          EXPECTED_SHA: ${{ needs.release-please.outputs.rook_release_sha }}
-        run: test "$(git rev-parse HEAD)" = "${EXPECTED_SHA}"
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$EXPECTED_SHA" refs/remotes/origin/main
+          git checkout --detach "$EXPECTED_SHA"
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Download Linux x64 artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -624,59 +518,219 @@ jobs:
           name: rook-x86_64-unknown-linux-gnu
           path: artifacts
 
-      - name: Prepare Docker context
+      - name: Build and smoke-test the container
         shell: bash
+        env:
+          VERSION: ${{ needs.release-please.outputs.rook_release_version }}
+          SHA: ${{ needs.release-please.outputs.rook_release_sha }}
         run: |
           set -euo pipefail
-          mkdir -p docker-context
-          tar -xzf artifacts/rook-*.tar.gz -C docker-context --strip-components=1
+          test "$(git rev-parse HEAD)" = "$SHA"
+          archive="rook-$VERSION-x86_64-unknown-linux-gnu.tar.gz"
+          (cd artifacts && sha256sum --check "$archive.sha256")
+          mkdir docker-context
+          tar -xzf "artifacts/$archive" -C docker-context --strip-components=1
           mv docker-context/rook docker-context/rook-amd64
-          chmod +x docker-context/rook-amd64
           cp apps/rook/Dockerfile docker-context/Dockerfile
+          IMAGE=rook:release-validation
+          docker build --platform linux/amd64 --tag "$IMAGE" \
+            --label "org.opencontainers.image.source=https://github.com/dallay/cortex" \
+            --label "org.opencontainers.image.revision=$SHA" \
+            --label "org.opencontainers.image.version=$VERSION" docker-context
+          test "$(docker run --rm --network none "$IMAGE" --version | awk '{print $NF}')" = "$VERSION"
+          docker save --output rook-image.tar "$IMAGE"
 
-      - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Preserve the tested image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-rook-amd64
+          path: rook-image.tar
+          if-no-files-found: error
+          retention-days: 7
+
+
+  publication-config:
+    name: Confirm Rook registry publishing is enabled
+    needs: release-please
+    if: ${{ needs.release-please.outputs.publish_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require opt-in to publish Rook
+        env:
+          ENABLED: ${{ vars.RELEASE_PUBLICATION_ENABLED }}
+        run: |
+          if [ "$ENABLED" != true ]; then
+            echo "::error::Set RELEASE_PUBLICATION_ENABLED=true to publish Rook to Docker and npm. Use dry_run for verification only."
+            exit 1
+          fi
+
+  publish-npm-platform:
+    name: Publish Rook npm platform package (${{ matrix.package }})
+    needs: [ release-please, validate-npm, publication-config ]
+    if: ${{ needs.release-please.outputs.publish_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [ rook-darwin-arm64, rook-darwin-x64, rook-linux-x64, rook-windows-x64 ]
+    steps:
+      - name: Checkout the workflow tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.13"
+          registry-url: https://registry.npmjs.org
+
+      - name: Download tested npm bundles
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-rook-bundles
+          path: bundles
+
+      - name: Publish or verify the exact native tarball
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ needs.release-please.outputs.rook_release_version }}
+          PACKAGE_NAME: "@dallay/${{ matrix.package }}"
+          PACKAGE_BUNDLE_DIRECTORY: bundles
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: node .github/scripts/release-npm-package.cjs
+
+  publish-npm-base:
+    name: Publish Rook npm base package
+    needs: [ release-please, publish-npm-platform ]
+    if: ${{ needs.release-please.outputs.publish_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' && needs.publish-npm-platform.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout the workflow tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.13"
+          registry-url: https://registry.npmjs.org
+
+      - name: Download tested npm bundles
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-rook-bundles
+          path: bundles
+
+      - name: Publish or verify the wrapper after all native packages
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ needs.release-please.outputs.rook_release_version }}
+          PACKAGE_NAME: "@dallay/rook"
+          PACKAGE_BUNDLE_DIRECTORY: bundles
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: node .github/scripts/release-npm-package.cjs
+
+  publish-docker:
+    name: Publish Rook container (${{ matrix.registry }})
+    needs: [ release-please, validate-docker, publication-config ]
+    if: ${{ needs.release-please.outputs.publish_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: rook-docker-publication-${{ matrix.registry }}
+      queue: max
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        registry: [ghcr, dockerhub]
+    steps:
+      - name: Checkout workflow source and tags
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download verified image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: container-rook-amd64
+          path: image
 
       - name: Login to Docker Hub
+        if: matrix.registry == 'dockerhub'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Login to GHCR
+        if: matrix.registry == 'ghcr'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          password: ${{ github.token }}
 
-      - name: Extract product-scoped image metadata
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/rook
-            ghcr.io/${{ github.repository_owner }}/rook
-          tags: |
-            type=semver,pattern={{version}},value=${{ needs.release-please.outputs.rook_release_version }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ needs.release-please.outputs.rook_release_version }}
-            type=raw,value=latest
-
-      - name: Build and push validated Rook image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: docker-context
-          file: docker-context/Dockerfile
-          push: true
-          platforms: linux/amd64
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Push only the image that passed the smoke test
+        shell: bash
+        env:
+          REGISTRY: ${{ matrix.registry }}
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          VERSION: ${{ needs.release-please.outputs.rook_release_version }}
+          TAG: ${{ needs.release-please.outputs.rook_release_tag }}
+          SHA: ${{ needs.release-please.outputs.rook_release_sha }}
+        run: |
+          set -euo pipefail
+          case "$REGISTRY" in
+            ghcr) name=ghcr.io/dallay/rook ;;
+            dockerhub)
+              [[ "$DOCKERHUB_USER" =~ ^[a-z0-9][a-z0-9_-]*$ ]]
+              name="docker.io/$DOCKERHUB_USER/rook"
+              ;;
+            *) exit 2 ;;
+          esac
+          image=rook:release-validation
+          docker load --input image/rook-image.tar
+          config="$(docker image inspect "$image" --format '{{.Id}}')"
+          test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$SHA"
+          test "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "$VERSION"
+          test "$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          ref="$name:$VERSION"
+          if result="$(docker pull "$ref" 2>&1)"; then
+            test "$(docker image inspect "$ref" --format '{{.Id}}')" = "$config" ||
+              { echo "Existing version has different image contents." >&2; exit 1; }
+          elif grep -Eiq 'manifest unknown|name unknown|not found' <<< "$result" &&
+               ! grep -Eiq 'denied|unauthorized|forbidden|rate limit' <<< "$result"; then
+            docker tag "$image" "$ref"
+            docker push "$ref"
+            docker pull "$ref"
+            test "$(docker image inspect "$ref" --format '{{.Id}}')" = "$config"
+          else
+            printf '%s\n' "$result" >&2
+            exit 1
+          fi
+          docker image inspect "$ref" --format '{{range .RepoDigests}}{{println .}}{{end}}'
+          aliases="$(bash .github/scripts/rook-docker-aliases.sh "$TAG" "$VERSION")"
+          while IFS= read -r alias; do
+            [[ -n "$alias" ]] || continue
+            docker tag "$ref" "$name:$alias"
+            docker push "$name:$alias"
+          done <<< "$aliases"
 
   release-summary:
     name: Rook release summary
-    needs: [ release-please, build-binaries, upload-assets, validate-npm, publish-npm-platform, publish-npm-base, publish-docker ]
+    needs: [ release-please, build-binaries, upload-assets, validate-npm, validate-docker, publication-config, publish-npm-platform, publish-npm-base, publish-docker ]
     if: ${{ always() && needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
     runs-on: ubuntu-latest
     steps:
@@ -690,11 +744,15 @@ jobs:
           NPM_VALIDATION_RESULT: ${{ needs.validate-npm.result }}
           NPM_PLATFORM_RESULT: ${{ needs.publish-npm-platform.result }}
           NPM_BASE_RESULT: ${{ needs.publish-npm-base.result }}
+          MODE: ${{ needs.release-please.outputs.publish_requested == 'true' && 'publish' || 'dry-run' }}
+          DOCKER_VALIDATION_RESULT: ${{ needs.validate-docker.result }}
+          CONFIG_RESULT: ${{ needs.publication-config.result }}
           DOCKER_RESULT: ${{ needs.publish-docker.result }}
         run: |
           {
             echo "# Rook release summary"
             echo ""
+            echo "- Mode: \`${MODE}\`"
             echo "- Version: \`${VERSION}\`"
             echo "- Tag: \`${TAG}\`"
             echo "- SHA: \`${SHA}\`"
@@ -706,6 +764,8 @@ jobs:
             echo "| npm validation | ${NPM_VALIDATION_RESULT} |"
             echo "| npm platform publication | ${NPM_PLATFORM_RESULT} |"
             echo "| npm base publication | ${NPM_BASE_RESULT} |"
+            echo "| Docker verification | ${DOCKER_VALIDATION_RESULT} |"
+            echo "| Registry opt-in | ${CONFIG_RESULT} |"
             echo "| Docker publication | ${DOCKER_RESULT} |"
             echo ""
             echo "Huginn is not part of this release and has no active publication job."
@@ -724,7 +784,7 @@ jobs:
   publish-muninn-image:
     name: Publish verified Muninn images to GHCR
     needs: [ release-please, build-muninn-release ]
-    if: ${{ needs.release-please.outputs.release_pipeline_requested == 'true' && needs.release-please.outputs.muninn_release_created == 'true' && vars.MUNINN_RELEASE_PUBLICATION_ENABLED == 'true' }}
+    if: ${{ needs.release-please.outputs.publish_requested == 'true' && needs.release-please.outputs.muninn_release_created == 'true' && vars.MUNINN_RELEASE_PUBLICATION_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

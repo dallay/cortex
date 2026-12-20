@@ -77,7 +77,7 @@ inferred from one another.
 
 A Rook release contains its archives and separate `.sha256` checksum sidecars.
 Asset names include the product and target, for example
-`rook-v1.2.3-x86_64-unknown-linux-gnu.tar.gz`. Each sidecar contains the SHA-256
+`rook-1.2.3-x86_64-unknown-linux-gnu.tar.gz`. Each sidecar contains the SHA-256
 checksum for its corresponding `.tar.gz` or `.zip` archive; use that sidecar to
 verify the downloaded archive. The archives do not contain `SHA256SUMS`. A
 release summary records the version, tag, SHA, and distribution job results.
@@ -88,6 +88,10 @@ Rook GA supports installation directly from the Git repository. This does not
 publish internal crates to crates.io. A crates.io release is deferred until
 there is a separate product and ownership decision for every crate intended for
 publication.
+
+For an already-created release with missing artifacts, follow the
+[Rook publication recovery runbook](rook/release-recovery.md). A tag-based
+dry run builds real artifacts without writing to public registries.
 
 ### npm — required for Rook
 
