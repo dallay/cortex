@@ -2,6 +2,9 @@
 name = "oauth-callback-page"
 version = "0.0.1"
 edition = "2021"
+description = "Standalone branded OAuth callback page for Rook"
+license = "MIT"
+repository = "https://github.com/dallay/cortex"
 
 [dependencies]
 http = { workspace = true }
