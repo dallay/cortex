@@ -1,0 +1,342 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {execFileSync, spawnSync} = require('node:child_process');
+const {test} = require('node:test');
+
+const root = path.resolve(__dirname, '../..');
+const workflow = fs.readFileSync(
+    path.join(root, '.github/workflows/release.yml'), 'utf8');
+const assetScript = path.join(__dirname, 'reconcile-release-assets.py');
+const npmScript = path.join(__dirname, 'release-npm-package.cjs');
+
+function fixture(t) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'release-test-'));
+  t.after(() => fs.rmSync(directory, {recursive: true, force: true}));
+  return directory;
+}
+
+function writeGhMock(directory) {
+  const bin = path.join(directory, 'bin');
+  fs.mkdirSync(bin);
+  const gh = path.join(bin, 'gh');
+  fs.writeFileSync(gh, `#!/usr/bin/env node
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+const state = JSON.parse(fs.readFileSync(process.env.FAKE_RELEASE_STATE, 'utf8'));
+const remote = state.remote;
+const flag = (name) => args[args.indexOf(name) + 1];
+if (args[0] === 'api') {
+  process.stdout.write(JSON.stringify({assets: fs.readdirSync(remote)}));
+} else if (args[0] === 'release' && args[1] === 'download') {
+  const destination = flag('--dir');
+  const pattern = flag('--pattern');
+  const source = path.join(remote, pattern);
+  if (!fs.existsSync(source)) process.exit(1);
+  fs.copyFileSync(source, path.join(destination, pattern));
+} else if (args[0] === 'release' && args[1] === 'upload') {
+  const files = args.slice(3, args.indexOf('--repo'));
+  const uploaded = [];
+  for (const file of files) {
+    const name = path.basename(file);
+    if (fs.existsSync(path.join(remote, name))) {
+      console.error('asset already exists: ' + name);
+      process.exit(1);
+    }
+    fs.copyFileSync(file, path.join(remote, name));
+    uploaded.push(name);
+  }
+  fs.appendFileSync(process.env.FAKE_RELEASE_UPLOAD_LOG,
+      JSON.stringify(uploaded) + '\\n');
+} else {
+  console.error('unexpected gh invocation: ' + args.join(' '));
+  process.exit(2);
+}
+`);
+  fs.chmodSync(gh, 0o755);
+  return bin;
+}
+
+function createTar(directory, target, mtime) {
+  const base = `rook-1.2.3-${target}`;
+  const content = path.join(directory, base);
+  fs.mkdirSync(content, {recursive: true});
+  fs.writeFileSync(path.join(content, 'rook'), 'release binary');
+  fs.writeFileSync(path.join(content, 'README.md'), 'release readme');
+  fs.utimesSync(path.join(content, 'rook'), mtime, mtime);
+  fs.utimesSync(path.join(content, 'README.md'), mtime, mtime);
+  fs.utimesSync(content, mtime, mtime);
+  const archive = `${base}.tar.gz`;
+  const archivePath = path.join(directory, archive);
+  execFileSync('tar', ['-czf', archivePath, '-C', directory, base]);
+  const digest = crypto.createHash('sha256')
+      .update(fs.readFileSync(archivePath)).digest('hex');
+  fs.writeFileSync(`${archivePath}.sha256`, `${digest}  ${archive}\n`);
+  return {archive, archivePath, checksumPath: `${archivePath}.sha256`};
+}
+
+function createZip(directory, target, mtime) {
+  const base = `rook-1.2.3-${target}`;
+  const content = path.join(directory, base);
+  fs.mkdirSync(content, {recursive: true});
+  fs.writeFileSync(path.join(content, 'rook.exe'), 'release binary');
+  fs.writeFileSync(path.join(content, 'README.md'), 'release readme');
+  fs.utimesSync(path.join(content, 'rook.exe'), mtime, mtime);
+  fs.utimesSync(path.join(content, 'README.md'), mtime, mtime);
+  const archive = `${base}.zip`;
+  const archivePath = path.join(directory, archive);
+  execFileSync('python3', ['-c', [
+    'import json, os, sys, zipfile',
+    'options = json.loads(sys.argv[1])',
+    'directory, base, output = options["directory"], options["base"], options["output"]',
+    'with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:',
+    '  for name in ("rook.exe", "README.md"):',
+    '    archive.write(os.path.join(directory, base, name), base + "/" + name)',
+  ].join('\n'), JSON.stringify({directory, base, output: archivePath})]);
+  const digest = crypto.createHash('sha256')
+      .update(fs.readFileSync(archivePath)).digest('hex');
+  fs.writeFileSync(`${archivePath}.sha256`, `${digest}  ${archive}\n`);
+  return {archive, archivePath, checksumPath: `${archivePath}.sha256`};
+}
+
+function makeAssetFixture(t) {
+  const directory = fixture(t);
+  const artifacts = path.join(directory, 'artifacts');
+  const remote = path.join(directory, 'remote');
+  const downloads = path.join(directory, 'downloads');
+  fs.mkdirSync(artifacts);
+  fs.mkdirSync(remote);
+  fs.mkdirSync(downloads);
+  const bin = writeGhMock(directory);
+  const statePath = path.join(directory, 'state.json');
+  fs.writeFileSync(statePath, JSON.stringify({remote}));
+  const uploadLog = path.join(directory, 'uploads.jsonl');
+  const run = () => spawnSync('python3', [assetScript], {
+    cwd: root,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+      FAKE_RELEASE_STATE: statePath,
+      FAKE_RELEASE_UPLOAD_LOG: uploadLog,
+      GITHUB_REPOSITORY: 'dallay/cortex',
+      RELEASE_TAG: 'rook@v1.2.3',
+      ARTIFACT_DIRECTORY: artifacts,
+    },
+  });
+  const uploaded = () => fs.existsSync(uploadLog) ?
+    fs.readFileSync(uploadLog, 'utf8').trim().split('\n')
+        .filter(Boolean).flatMap((line) => JSON.parse(line)) : [];
+  return {artifacts, directory, downloads, remote, run, uploaded};
+}
+
+function writeNpmMock(directory) {
+  const bin = path.join(directory, 'bin');
+  fs.mkdirSync(bin);
+  const npm = path.join(bin, 'npm');
+  fs.writeFileSync(npm, `#!/usr/bin/env node
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+if (args[0] === 'pack') {
+  const destination = args[args.indexOf('--pack-destination') + 1];
+  const packageDir = args[args.length - 1];
+  const pkg = JSON.parse(fs.readFileSync(path.join(packageDir, 'package.json')));
+  const filename = pkg.name.replace('@', '').replace('/', '-') + '-' + pkg.version + '.tgz';
+  fs.writeFileSync(path.join(destination, filename), 'package tarball');
+  process.stdout.write(JSON.stringify([{
+    name: pkg.name,
+    version: pkg.version,
+    filename,
+    integrity: process.env.FAKE_NPM_PACK_INTEGRITY,
+  }]));
+} else if (args[0] === 'view') {
+  const state = process.env.FAKE_NPM_REGISTRY_STATE;
+  if (state === 'missing') {
+    console.error('npm error code E404');
+    process.exit(1);
+  }
+  if (state === 'unavailable') {
+    console.error('npm error code ECONNRESET');
+    process.exit(1);
+  }
+  const integrity = state === 'conflict' ? 'sha512-conflicting' :
+    process.env.FAKE_NPM_PACK_INTEGRITY;
+  process.stdout.write(JSON.stringify(integrity));
+} else if (args[0] === 'publish') {
+  fs.appendFileSync(process.env.FAKE_NPM_PUBLISH_LOG,
+      JSON.stringify(args) + '\\n');
+} else {
+  console.error('unexpected npm invocation: ' + args.join(' '));
+  process.exit(2);
+}
+`);
+  fs.chmodSync(npm, 0o755);
+  return bin;
+}
+
+function makeNpmFixture(t, registryState) {
+  const directory = fixture(t);
+  const packageDirectory = path.join(directory, 'package');
+  fs.mkdirSync(packageDirectory);
+  fs.writeFileSync(path.join(packageDirectory, 'package.json'), JSON.stringify({
+    name: '@dallay/rook-linux-x64',
+    version: '1.2.3',
+  }));
+  const bin = writeNpmMock(directory);
+  const publishLog = path.join(directory, 'published.jsonl');
+  const run = (pkg = '@dallay/rook-linux-x64', version = '1.2.3') =>
+    spawnSync(process.execPath, [npmScript], {
+      cwd: root,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+        FAKE_NPM_REGISTRY_STATE: registryState,
+        FAKE_NPM_PACK_INTEGRITY: 'sha512-matching-integrity',
+        FAKE_NPM_PUBLISH_LOG: publishLog,
+        PACKAGE_DIRECTORY: packageDirectory,
+        PACKAGE_NAME: pkg,
+        PACKAGE_VERSION: version,
+      },
+    });
+  const published = () => fs.existsSync(publishLog) ?
+    fs.readFileSync(publishLog, 'utf8').trim().split('\n')
+        .filter(Boolean).map((line) => JSON.parse(line)) : [];
+  return {run, published};
+}
+
+test('release runs for a recovery tag share concurrency without dry runs replacing them', () => {
+  assert.match(workflow,
+      /group: release-\$\{\{[^\n]*inputs\.release_tag[^\n]*inputs\.dry_run/s);
+  assert.match(workflow,
+      /python3 workflow-source\/\.github\/scripts\/reconcile-release-assets\.py/);
+  assert.doesNotMatch(workflow, /softprops\/action-gh-release/);
+  assert.equal((workflow.match(/node workflow-source\/\.github\/scripts\/release-npm-package\.cjs/g) || [])
+      .length, 2);
+  assert.equal((workflow.match(/ref: \$\{\{ github\.workflow_sha \}\}/g) || [])
+      .length, 3);
+});
+
+test('a release with no existing assets uploads every archive and checksum', (t) => {
+  const data = makeAssetFixture(t);
+  const release = createTar(data.artifacts, 'x86_64-unknown-linux-gnu', 1_600_000_000);
+  const windowsRelease = createZip(
+      data.artifacts, 'x86_64-pc-windows-msvc', 1_600_000_000);
+
+  const result = data.run();
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(data.uploaded().sort(),
+      [
+        release.archive, `${release.archive}.sha256`,
+        windowsRelease.archive, `${windowsRelease.archive}.sha256`,
+      ].sort());
+  assert.ok(fs.existsSync(path.join(data.remote, release.archive)));
+});
+
+test('a retry reuses verified assets and uploads only the missing target', (t) => {
+  const data = makeAssetFixture(t);
+  const existing = createTar(data.artifacts, 'x86_64-unknown-linux-gnu', 1_600_000_000);
+  const remoteDirectory = path.join(data.downloads, 'verified');
+  fs.mkdirSync(remoteDirectory);
+  const rebuilt = createTar(remoteDirectory, 'x86_64-unknown-linux-gnu', 1_700_000_000);
+  assert.notDeepEqual(fs.readFileSync(existing.archivePath),
+      fs.readFileSync(rebuilt.archivePath));
+  fs.copyFileSync(rebuilt.archivePath, path.join(data.remote, rebuilt.archive));
+  fs.copyFileSync(rebuilt.checksumPath,
+      path.join(data.remote, `${rebuilt.archive}.sha256`));
+  const missing = createTar(data.artifacts, 'aarch64-apple-darwin', 1_600_000_000);
+
+  const result = data.run();
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(data.uploaded().sort(),
+      [missing.archive, `${missing.archive}.sha256`].sort());
+});
+
+test('a conflicting existing asset fails without uploading other assets', (t) => {
+  const data = makeAssetFixture(t);
+  const expected = createTar(data.artifacts, 'x86_64-unknown-linux-gnu', 1_600_000_000);
+  fs.writeFileSync(path.join(data.remote, expected.archive), 'not the expected archive');
+  const digest = crypto.createHash('sha256')
+      .update(fs.readFileSync(path.join(data.remote, expected.archive))).digest('hex');
+  fs.writeFileSync(path.join(data.remote, `${expected.archive}.sha256`),
+      `${digest}  ${expected.archive}\n`);
+  const missing = createTar(data.artifacts, 'aarch64-apple-darwin', 1_600_000_000);
+  const result = data.run();
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /conflict|match/i);
+  assert.deepEqual(data.uploaded(), []);
+  assert.ok(!fs.existsSync(path.join(data.remote, missing.archive)));
+});
+
+test('a matching Windows ZIP is reused and its missing checksum is repaired', (t) => {
+  const data = makeAssetFixture(t);
+  const windowsRelease = createZip(
+      data.artifacts, 'x86_64-pc-windows-msvc', 1_600_000_000);
+  const rebuilt = createZip(
+      data.downloads, 'x86_64-pc-windows-msvc', 1_700_000_000);
+  assert.notDeepEqual(fs.readFileSync(windowsRelease.archivePath),
+      fs.readFileSync(rebuilt.archivePath));
+  fs.copyFileSync(rebuilt.archivePath,
+      path.join(data.remote, rebuilt.archive));
+
+  const result = data.run();
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(data.uploaded(), [`${windowsRelease.archive}.sha256`]);
+  assert.equal(fs.readFileSync(path.join(data.remote,
+      `${windowsRelease.archive}.sha256`), 'utf8'),
+  fs.readFileSync(rebuilt.checksumPath, 'utf8'));
+});
+
+test('an existing matching npm package version is reused without republishing', (t) => {
+  const data = makeNpmFixture(t, 'matching');
+
+  const result = data.run();
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(data.published(), []);
+});
+
+test('a conflicting npm integrity fails without publishing', (t) => {
+  const data = makeNpmFixture(t, 'conflict');
+
+  const result = data.run();
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /integrity|conflict/i);
+  assert.deepEqual(data.published(), []);
+});
+
+test('a missing npm version is published from the validated package tarball', (t) => {
+  const data = makeNpmFixture(t, 'missing');
+
+  const result = data.run();
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(data.published().length, 1);
+  assert.ok(data.published()[0][1].endsWith('.tgz'));
+  assert.ok(data.published()[0].includes('--provenance'));
+  assert.ok(data.published()[0].includes('--access'));
+  assert.ok(data.published()[0].includes('--ignore-scripts'));
+});
+
+test('an npm registry error other than not found fails closed', (t) => {
+  const data = makeNpmFixture(t, 'unavailable');
+
+  const result = data.run();
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /ECONNRESET|registry.*fail/i);
+  assert.deepEqual(data.published(), []);
+});

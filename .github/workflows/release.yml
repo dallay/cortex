@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.release_tag != '' && inputs.dry_run != true && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -341,6 +341,15 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout release asset helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: workflow-source
+          sparse-checkout: .github/scripts/reconcile-release-assets.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Generate GitHub App Token
         id: app-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
@@ -355,13 +364,14 @@ jobs:
           pattern: rook-*
           merge-multiple: true
 
-      - name: Upload assets to the exact Rook release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          tag_name: ${{ needs.release-please.outputs.rook_release_tag }}
-          files: artifacts/*
+      - name: Reconcile assets on the exact Rook release
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.release-please.outputs.rook_release_tag }}
+          ARTIFACT_DIRECTORY: artifacts
+        run: python3 workflow-source/.github/scripts/reconcile-release-assets.py
 
   validate-npm:
     name: Validate Rook npm packages
@@ -430,6 +440,15 @@ jobs:
           ref: ${{ needs.release-please.outputs.rook_release_tag }}
           fetch-depth: 0
 
+      - name: Checkout release publication helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: workflow-source
+          sparse-checkout: .github/scripts/release-npm-package.cjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Verify immutable release checkout
         shell: bash
         env:
@@ -448,7 +467,7 @@ jobs:
           name: rook-${{ matrix.target }}
           path: artifacts
 
-      - name: Assemble and publish platform package
+      - name: Assemble platform package
         shell: bash
         env:
           VERSION: ${{ needs.release-please.outputs.rook_release_version }}
@@ -471,7 +490,14 @@ jobs:
           chmod +x "${PACKAGE_DIR}/bin/${BINARY}"
           node -e 'const fs=require("fs"); const p=process.env.PACKAGE_DIR+"/package.json"; const j=JSON.parse(fs.readFileSync(p)); j.version=process.env.VERSION; fs.writeFileSync(p, JSON.stringify(j,null,2)+"\n")'
           npm pack --dry-run "./${PACKAGE_DIR}"
-          npm publish "./${PACKAGE_DIR}" --provenance --access public --ignore-scripts
+
+      - name: Publish or verify platform package
+        env:
+          PACKAGE_NAME: '@dallay/${{ matrix.package }}'
+          PACKAGE_VERSION: ${{ needs.release-please.outputs.rook_release_version }}
+          PACKAGE_DIRECTORY: apps/rook/npm/${{ matrix.package }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: node workflow-source/.github/scripts/release-npm-package.cjs
 
   publish-npm-base:
     name: Publish Rook npm base package
@@ -488,6 +514,15 @@ jobs:
           ref: ${{ needs.release-please.outputs.rook_release_tag }}
           fetch-depth: 0
 
+      - name: Checkout release publication helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: workflow-source
+          sparse-checkout: .github/scripts/release-npm-package.cjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Verify immutable release checkout
         shell: bash
         env:
@@ -500,13 +535,15 @@ jobs:
           node-version: "26.13"
           registry-url: https://registry.npmjs.org
 
-      - name: Publish base wrapper after platform packages
+      - name: Publish or verify base wrapper after platform packages
         env:
+          PACKAGE_NAME: '@dallay/rook'
+          PACKAGE_VERSION: ${{ needs.release-please.outputs.rook_release_version }}
+          PACKAGE_DIRECTORY: apps/rook/npm/rook
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          set -euo pipefail
           node --check apps/rook/npm/rook/lib/index.js
-          npm publish ./apps/rook/npm/rook --provenance --access public --ignore-scripts
+          node workflow-source/.github/scripts/release-npm-package.cjs
 
   publish-docker:
     name: Publish Rook container
