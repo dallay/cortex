@@ -219,10 +219,10 @@ test('release runs for a recovery tag share concurrency without dry runs replaci
   assert.match(workflow,
       /python3 workflow-source\/\.github\/scripts\/reconcile-release-assets\.py/);
   assert.doesNotMatch(workflow, /softprops\/action-gh-release/);
-  assert.equal((workflow.match(/node workflow-source\/\.github\/scripts\/release-npm-package\.cjs/g) || [])
+  assert.equal((workflow.match(/node \.github\/scripts\/release-npm-package\.cjs/g) || [])
       .length, 2);
   assert.equal((workflow.match(/ref: \$\{\{ github\.workflow_sha \}\}/g) || [])
-      .length, 3);
+      .length, 6);
 });
 
 test('a release with no existing assets uploads every archive and checksum', (t) => {

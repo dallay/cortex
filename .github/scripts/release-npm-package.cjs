@@ -2,6 +2,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const {createHash} = require('node:crypto');
 const os = require('node:os');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
@@ -79,6 +80,25 @@ function registryIntegrity(packageName, version) {
   return integrity;
 }
 
+function publishTarball(packageName, packageVersion, {integrity, tarball}) {
+  const existing = registryIntegrity(packageName, packageVersion);
+  if (existing !== null) {
+    if (existing !== integrity) {
+      throw new Error(`published npm version has conflicting integrity: ${packageName}@${packageVersion}`);
+    }
+    console.log(`Reusing matching npm package ${packageName}@${packageVersion}`);
+    return;
+  }
+  const published = runNpm([
+    'publish', tarball, '--provenance', '--access', 'public', '--ignore-scripts',
+  ]);
+  requireSuccess(published, 'publish');
+  if (process.env.PACKAGE_BUNDLE_DIRECTORY &&
+      registryIntegrity(packageName, packageVersion) !== integrity) {
+    throw new Error('npm registry did not return the published tarball integrity');
+  }
+}
+
 function publishPackage() {
   const packageName = process.env.PACKAGE_NAME || '';
   const packageVersion = process.env.PACKAGE_VERSION || '';
@@ -86,6 +106,18 @@ function publishPackage() {
   if (!/^@dallay\/[a-z0-9-]+$/.test(packageName) ||
       !/^\d+\.\d+\.\d+$/.test(packageVersion)) {
     throw new Error('package name or stable release version is invalid');
+  }
+  if (process.env.PACKAGE_BUNDLE_DIRECTORY) {
+    const directory = path.resolve(process.env.PACKAGE_BUNDLE_DIRECTORY);
+    const bundleName = packageName.split('/')[1];
+    const record = fs.readFileSync(path.join(directory, `${bundleName}.json`), 'utf8');
+    const bundle = parsePackOutput(record, packageName, packageVersion, directory);
+    const actual = 'sha512-' + createHash('sha512').update(fs.readFileSync(bundle.tarball)).digest('base64');
+    if (bundle.integrity !== actual) {
+      throw new Error('validated npm tarball checksum does not match');
+    }
+    publishTarball(packageName, packageVersion, bundle);
+    return;
   }
   const localPackage = JSON.parse(
       fs.readFileSync(path.join(packageDirectory, 'package.json'), 'utf8'));
@@ -99,21 +131,8 @@ function publishPackage() {
       'pack', '--json', '--pack-destination', temporaryDirectory, packageDirectory,
     ]);
     requireSuccess(packed, 'pack');
-    const {integrity, tarball} = parsePackOutput(
-        packed.stdout, packageName, packageVersion, temporaryDirectory);
-    const existingIntegrity = registryIntegrity(packageName, packageVersion);
-    if (existingIntegrity !== null) {
-      if (existingIntegrity !== integrity) {
-        throw new Error(`published npm version has conflicting integrity: ${packageName}@${packageVersion}`);
-      }
-      console.log(`Reusing matching npm package ${packageName}@${packageVersion}`);
-      return;
-    }
-
-    const published = runNpm([
-      'publish', tarball, '--provenance', '--access', 'public', '--ignore-scripts',
-    ]);
-    requireSuccess(published, 'publish');
+    publishTarball(packageName, packageVersion,
+        parsePackOutput(packed.stdout, packageName, packageVersion, temporaryDirectory));
   } finally {
     fs.rmSync(temporaryDirectory, {recursive: true, force: true});
   }
