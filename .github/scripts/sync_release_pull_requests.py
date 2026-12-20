@@ -142,6 +142,11 @@ def prepare_candidate(base, candidate, component, read_env):
             run("git", "worktree", "remove", str(tree), read_env=read_env)
 
 
+def candidate_failure(number, branch, stage, error):
+    message = " ".join(str(error).split())[:500]
+    return {"number": number, "branch": branch, "stage": stage, "message": message}
+
+
 def prepare(args):
     repository, base = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
     if not OID.fullmatch(base) or run("git", "rev-parse", "HEAD").decode().strip() != base:
@@ -150,29 +155,83 @@ def prepare(args):
     compile_env = {name: value for name, value in os.environ.items()
                    if name not in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN")}
     payloads = []
-    for number, branch in candidates(json.loads(os.environ["RELEASE_PRS"])).items():
-        pr = json.loads(run("gh", "pr", "view", str(number), "--repo", repository, "--json",
-                            "author,baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository,state"))
-        head = verified_head(pr, branch, base)
-        run("git", "fetch", "--no-tags", "origin", f"refs/heads/{branch}", read_env=compile_env)
-        if run("git", "rev-parse", "FETCH_HEAD").decode().strip() != head:
-            raise ValueError(f"PR #{number} moved while preparing to sync")
-        changes = prepare_candidate(base, head, branch.removeprefix(PREFIX), compile_env)
-        payload = commit_input(repository, branch, head, changes)
-        if payload:
+    failures = []
+    selected = candidates(json.loads(os.environ["RELEASE_PRS"]))
+    for number, branch in selected.items():
+        try:
+            pr = json.loads(run("gh", "pr", "view", str(number), "--repo", repository, "--json",
+                                "author,baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository,state"))
+            head = verified_head(pr, branch, base)
+            run("git", "fetch", "--no-tags", "origin", f"refs/heads/{branch}", read_env=compile_env)
+            if run("git", "rev-parse", "FETCH_HEAD").decode().strip() != head:
+                raise ValueError(f"PR #{number} moved while preparing to sync")
+            changes = prepare_candidate(base, head, branch.removeprefix(PREFIX), compile_env)
+            mutation = commit_input(repository, branch, head, changes)
+        except Exception as error:
+            failures.append(candidate_failure(number, branch, "prepare", error))
+            continue
+
+        if mutation:
+            payload = {
+                "number": number,
+                "branchName": branch,
+                "trustedBaseOid": base,
+                "expectedHeadOid": head,
+                "mutation": mutation,
+            }
             payloads.append(payload)
         else:
             print(f"PR #{number}: workspace artifacts already current")
-    args.payload.write_text(json.dumps(payloads))
+    args.payload.write_text(json.dumps({"candidates": payloads, "failures": failures}))
 
 
 def publish(args):
-    for payload in json.loads(args.payload.read_text()):
-        if payload["branch"]["repositoryNameWithOwner"] != os.environ["GITHUB_REPOSITORY"]:
-            raise ValueError("Unexpected repository for release synchronization")
-        result = json.loads(run("gh", "api", "graphql", "--input", "-",
-                                stdin=json.dumps({"query": MUTATION, "variables": {"input": payload}}).encode()))
-        print(result["data"]["createCommitOnBranch"]["commit"]["url"])
+    repository = os.environ["GITHUB_REPOSITORY"]
+    publication = json.loads(args.payload.read_text())
+    if (not isinstance(publication, dict) or not isinstance(publication.get("candidates"), list)
+            or not isinstance(publication.get("failures"), list)):
+        raise ValueError("Invalid release candidate publication payload")
+
+    failures = list(publication["failures"])
+    for candidate in publication["candidates"]:
+        number = candidate.get("number") if isinstance(candidate, dict) else None
+        branch = candidate.get("branchName") if isinstance(candidate, dict) else None
+        try:
+            if type(number) is not int or number < 1 or branch not in BRANCHES:
+                raise ValueError("Invalid release candidate identity")
+            trusted_base = candidate.get("trustedBaseOid")
+            expected_head = candidate.get("expectedHeadOid")
+            mutation = candidate.get("mutation")
+            if (not isinstance(trusted_base, str) or not OID.fullmatch(trusted_base)
+                    or not isinstance(expected_head, str) or not OID.fullmatch(expected_head)
+                    or not isinstance(mutation, dict)):
+                raise ValueError("Invalid release candidate publication data")
+            target = mutation.get("branch")
+            if (not isinstance(target, dict)
+                    or target.get("repositoryNameWithOwner") != repository
+                    or target.get("branchName") != branch
+                    or mutation.get("expectedHeadOid") != expected_head):
+                raise ValueError("Unexpected repository or head for release synchronization")
+
+            pr = json.loads(run("gh", "pr", "view", str(number), "--repo", repository, "--json",
+                                "author,baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository,state"))
+            current_head = verified_head(pr, branch, trusted_base)
+            if current_head != expected_head:
+                raise ValueError(f"{branch}: candidate head changed after preparation")
+
+            result = json.loads(run("gh", "api", "graphql", "--input", "-",
+                                    stdin=json.dumps({"query": MUTATION, "variables": {"input": mutation}}).encode()))
+            print(result["data"]["createCommitOnBranch"]["commit"]["url"])
+        except Exception as error:
+            failures.append(candidate_failure(number, branch, "publish", error))
+
+    if failures:
+        details = "; ".join(
+            f"PR #{failure.get('number', '?')} {failure.get('branch', '?')} "
+            f"({failure.get('stage', 'unknown')}): {failure.get('message', 'unknown failure')}"
+            for failure in failures
+        )
+        raise RuntimeError(f"Release candidate synchronization failed: {details}")
 
 
 if __name__ == "__main__":

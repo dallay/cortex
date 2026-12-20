@@ -2,8 +2,13 @@
 
 import base64
 import importlib.util
+import json
+import os
 from pathlib import Path
+import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location(
     "sync_release_pull_requests", Path(__file__).with_name("sync_release_pull_requests.py")
@@ -13,6 +18,18 @@ SPEC.loader.exec_module(sync)
 
 
 class ReleasePullRequestTests(unittest.TestCase):
+    @staticmethod
+    def candidate_payload(number, branch, base, head):
+        return {
+            "number": number,
+            "branchName": branch,
+            "trustedBaseOid": base,
+            "expectedHeadOid": head,
+            "mutation": sync.commit_input(
+                "dallay/cortex", branch, head, [("Cargo.lock", b"updated")]
+            ),
+        }
+
     def test_selects_separate_candidates_but_rejects_unknown_branch(self):
         rook = sync.PREFIX + "rook"
         self.assertEqual(sync.candidates([{"number": 751, "headBranchName": rook}]), {751: rook})
@@ -51,3 +68,122 @@ class ReleasePullRequestTests(unittest.TestCase):
         self.assertEqual(base64.b64decode(payload["fileChanges"]["additions"][0]["contents"]), b"updated")
         with self.assertRaises(ValueError):
             sync.commit_input("dallay/cortex", branch, oid, [(".github/workflows/release.yml", b"wrong")])
+
+    def test_prepare_collects_candidate_failures_and_continues(self):
+        base = "1" * 40
+        branches = (sync.PREFIX + "rook", sync.PREFIX + "huginn")
+        heads = {branches[0]: "2" * 40, branches[1]: "3" * 40}
+        current_branch = [None]
+        prs = [
+            {"number": 751, "headBranchName": branches[0]},
+            {"number": 752, "headBranchName": branches[1]},
+        ]
+
+        def fake_run(*args, **kwargs):
+            if args[:3] == ("git", "rev-parse", "HEAD"):
+                return base.encode()
+            if args[:3] == ("gh", "pr", "view"):
+                return b"{}"
+            if args[:2] == ("git", "fetch"):
+                current_branch[0] = args[-1].removeprefix("refs/heads/")
+                return b""
+            if args[:3] == ("git", "rev-parse", "FETCH_HEAD"):
+                return heads[current_branch[0]].encode()
+            raise AssertionError(args)
+
+        def prepare_candidate(trusted_base, head, component, read_env):
+            if component == "rook":
+                raise ValueError("candidate is no longer eligible")
+            return [("Cargo.lock", b"updated")]
+
+        with tempfile.TemporaryDirectory() as directory:
+            payload_path = Path(directory) / "payload.json"
+            with patch.dict(os.environ, {
+                "GITHUB_REPOSITORY": "dallay/cortex",
+                "GITHUB_SHA": base,
+                "RELEASE_PRS": json.dumps(prs),
+            }), patch.object(sync, "run", side_effect=fake_run), \
+                    patch.object(sync, "verified_head", side_effect=lambda pr, branch, trusted_base: heads[branch]), \
+                    patch.object(sync, "prepare_candidate", side_effect=prepare_candidate):
+                sync.prepare(SimpleNamespace(payload=payload_path))
+
+            result = json.loads(payload_path.read_text())
+
+        self.assertEqual([item["number"] for item in result["candidates"]], [752])
+        self.assertEqual([item["number"] for item in result["failures"]], [751])
+        self.assertEqual(result["failures"][0]["stage"], "prepare")
+
+    def test_publish_revalidates_each_candidate_and_continues_after_failure(self):
+        base = "1" * 40
+        closed_branch = sync.PREFIX + "rook"
+        open_branch = sync.PREFIX + "huginn"
+        candidates = [
+            self.candidate_payload(751, closed_branch, base, "2" * 40),
+            self.candidate_payload(752, open_branch, base, "3" * 40),
+        ]
+        current_prs = {
+            751: {"state": "CLOSED", "headRefName": closed_branch, "baseRefName": "main",
+                  "baseRefOid": base, "headRefOid": "2" * 40, "isCrossRepository": False,
+                  "author": {"login": "app/dallay-bot", "is_bot": True}},
+            752: {"state": "OPEN", "headRefName": open_branch, "baseRefName": "main",
+                  "baseRefOid": base, "headRefOid": "3" * 40, "isCrossRepository": False,
+                  "author": {"login": "app/dallay-bot", "is_bot": True}},
+        }
+        viewed = []
+        published = []
+
+        def fake_run(*args, **kwargs):
+            if args[:3] == ("gh", "pr", "view"):
+                number = int(args[3])
+                viewed.append(number)
+                return json.dumps(current_prs[number]).encode()
+            if args[:3] == ("gh", "api", "graphql"):
+                mutation = json.loads(kwargs["stdin"])["variables"]["input"]
+                published.append(mutation["branch"]["branchName"])
+                return json.dumps({"data": {"createCommitOnBranch": {"commit": {
+                    "oid": "4" * 40, "url": "https://github.com/dallay/cortex/commit/" + "4" * 40,
+                }}}}).encode()
+            raise AssertionError(args)
+
+        with tempfile.TemporaryDirectory() as directory:
+            payload_path = Path(directory) / "payload.json"
+            payload_path.write_text(json.dumps({"candidates": candidates, "failures": []}))
+            with patch.dict(os.environ, {"GITHUB_REPOSITORY": "dallay/cortex"}), \
+                    patch.object(sync, "run", side_effect=fake_run), \
+                    self.assertRaises(RuntimeError):
+                sync.publish(SimpleNamespace(payload=payload_path))
+
+        self.assertEqual(viewed, [751, 752])
+        self.assertEqual(published, [open_branch])
+
+    def test_publish_rejects_a_moved_head_or_main_base(self):
+        branch = sync.PREFIX + "rook"
+        base = "1" * 40
+        candidate = self.candidate_payload(751, branch, base, "2" * 40)
+        valid_pr = {"state": "OPEN", "headRefName": branch, "baseRefName": "main",
+                    "baseRefOid": base, "headRefOid": "2" * 40, "isCrossRepository": False,
+                    "author": {"login": "app/dallay-bot", "is_bot": True}}
+
+        for override in ({"headRefOid": "3" * 40}, {"baseRefOid": "4" * 40}):
+            with self.subTest(override=override), tempfile.TemporaryDirectory() as directory:
+                payload_path = Path(directory) / "payload.json"
+                payload_path.write_text(json.dumps({"candidates": [candidate], "failures": []}))
+                pr = valid_pr | override
+
+                def fake_run(*args, **kwargs):
+                    if args[:3] == ("gh", "pr", "view"):
+                        return json.dumps(pr).encode()
+                    raise AssertionError("An ineligible candidate must not be published")
+
+                with patch.dict(os.environ, {"GITHUB_REPOSITORY": "dallay/cortex"}), \
+                        patch.object(sync, "run", side_effect=fake_run), \
+                        self.assertRaises(RuntimeError):
+                    sync.publish(SimpleNamespace(payload=payload_path))
+
+    def test_workflow_publishes_successes_and_reports_prepare_failures(self):
+        workflow = (Path(__file__).resolve().parents[1] / "workflows" / "release.yml").read_text()
+
+        self.assertIn("has_changes=$(jq '.candidates | length > 0'", workflow)
+        self.assertIn("has_failures=$(jq '.failures | length > 0'", workflow)
+        self.assertIn("permission-pull-requests: read", workflow)
+        self.assertIn("steps.pending.outputs.has_failures == 'true'", workflow)
