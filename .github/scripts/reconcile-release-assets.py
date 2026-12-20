@@ -119,6 +119,19 @@ def verify_payload(expected, existing):
         fail(f"release asset conflict: existing {expected.name} has different contents")
 
 
+def valid_github_repository(repository):
+    owner, separator, name = repository.partition("/")
+    if (not separator or not owner or not name or owner in {".", ".."}
+            or name in {".", ".."} or "/" in name
+            or len(owner) > 39 or len(name) > 100):
+        return False
+    return all(
+        character.isascii() and (character.isalnum() or character in "_.-")
+        for component in (owner, name)
+        for character in component
+    )
+
+
 def release_asset_names(repository, tag):
     endpoint = f"repos/{repository}/releases/tags/{quote(tag, safe='')}"
     release = json.loads(run(["gh", "api", endpoint]))
@@ -205,8 +218,8 @@ def reconcile(repository, tag, artifact_directory):
 def main():
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     tag = os.environ.get("RELEASE_TAG", "")
-    artifact_directory = Path(os.environ.get("ARTIFACT_DIRECTORY", "artifacts"))
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+    artifact_directory = Path("artifacts")
+    if not valid_github_repository(repository):
         fail("GITHUB_REPOSITORY is invalid")
     if not re.fullmatch(r"rook@v\d+\.\d+\.\d+", tag):
         fail("RELEASE_TAG is not a stable Rook release tag")
