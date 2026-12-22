@@ -22,7 +22,7 @@ import sys
 if Path(sys.argv[2]).resolve().is_relative_to(Path(sys.argv[1]).resolve()):
     raise SystemExit('Staging directory cannot be in the source checkout')
 PY
-mkdir "$staging"
+mkdir -m 700 "$staging"
 export CARGO_TARGET_DIR="$staging/target"
 export CARGO_INCREMENTAL=0
 export CARGO_PROFILE_DEV_DEBUG=0
@@ -47,5 +47,5 @@ archive_root="$staging/extract/dallay-rook-$version"
 (
     cd "$staging"
     cargo install --locked --offline --path "$archive_root" --root "$staging/install"
-    python3 "$root/dev/ci/smoke_rook_source_package.py" --staging "$staging"
+    python3 "$root/dev/ci/smoke_rook_source_package.py"
 )

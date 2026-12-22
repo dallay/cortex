@@ -20,7 +20,10 @@ from urllib.request import build_opener, ProxyHandler, Request
 def installed_inputs(staging):
     """Select only the archive and Rook installed by the verification helper."""
     staging = staging.resolve(strict=True)
-    source_manifest = tomllib.loads((staging / 'source/Cargo.toml').read_text())['package']
+    source_path = staging / 'source/Cargo.toml'
+    if source_path.resolve(strict=True) != source_path or not source_path.is_file():
+        raise ValueError('expected a regular source manifest')
+    source_manifest = tomllib.loads(source_path.read_text())['package']
     version = source_manifest['version']
     if source_manifest['name'] != 'dallay-rook' or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?', version):
         raise ValueError('unexpected source package identity')
@@ -31,18 +34,37 @@ def installed_inputs(staging):
     archive_root = staging / 'extract' / f'dallay-rook-{version}'
     if not archive_root.is_dir() or archive_root.resolve() != archive_root:
         raise ValueError('expected a real extracted Rook archive in staging/extract')
-    manifest = tomllib.loads((archive_root / 'Cargo.toml').read_text())['package']
+    manifest_path = archive_root / 'Cargo.toml'
+    if manifest_path.resolve(strict=True) != manifest_path or not manifest_path.is_file():
+        raise ValueError('expected a regular archive manifest')
+    manifest = tomllib.loads(manifest_path.read_text())['package']
     if manifest['name'] != 'dallay-rook' or manifest['version'] != version:
         raise ValueError('archive identity does not match the source manifest')
     return binary, archive_root
+
+
+def dashboard_assets(dashboard, names):
+    """Match manifest names against actual contained files, never open a supplied path."""
+    if dashboard.resolve(strict=True) != dashboard or not dashboard.is_dir():
+        raise ValueError('expected a real packaged dashboard directory')
+    present = {path.relative_to(dashboard).as_posix(): path
+               for path in dashboard.rglob('*')
+               if path.is_file() and path.resolve() == path}
+    selected = []
+    for name in names:
+        if name not in present:
+            raise ValueError(f'unsafe or absent packaged dashboard asset: {name}')
+        selected.append(present[name])
+    return selected
 
 
 def smoke(staging):
     binary, archive_root = installed_inputs(staging)
     version = tomllib.loads((archive_root / 'Cargo.toml').read_text())['package']['version']
     dashboard = archive_root / 'public/build'
-    manifest = json.loads((dashboard / 'manifest.json').read_text())['index.html']
-    assets = ['index.html', manifest['file'], *manifest.get('css', [])]
+    manifest_path, = dashboard_assets(dashboard, ['manifest.json'])
+    manifest = json.loads(manifest_path.read_text())['index.html']
+    assets = dashboard_assets(dashboard, ['index.html', manifest['file'], *manifest.get('css', [])])
     migrations = list((archive_root / 'crates/infrastructure/db-migration/src/migrations').glob('*.sql'))
     if not migrations:
         raise ValueError('no migrations in the source archive')
@@ -93,10 +115,8 @@ def smoke(staging):
                         raise ValueError('isolated health response is not a fresh provider-free Rook instance')
                     if health.get('version') != version:
                         raise ValueError(f'health version mismatch: expected {version}, got {health.get("version")}')
-                    for asset in assets:
-                        path = dashboard / asset
-                        if not path.resolve().is_relative_to(dashboard.resolve()) or not path.is_file():
-                            raise ValueError(f'unsafe or absent packaged dashboard asset: {asset}')
+                    for path in assets:
+                        asset = path.relative_to(dashboard).as_posix()
                         route = '/' if asset == 'index.html' else '/dashboard/' + asset
                         with request(route, 5) as response:
                             if response.read() != path.read_bytes():
@@ -118,9 +138,10 @@ def smoke(staging):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--staging', type=Path, required=True)
-    args = parser.parse_args()
-    smoke(args.staging)
+    parser.parse_args()
+    # The helper enters its newly created private staging directory before
+    # invoking this script. No command-line path or executable is accepted.
+    smoke(Path.cwd())
 
 
 if __name__ == '__main__':
