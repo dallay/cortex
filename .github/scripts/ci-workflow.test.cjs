@@ -241,6 +241,12 @@ const routeCases = [
   ['dev/muninn/c1_attempt_plan.json', ['backend', 'muninn_c1']],
   ['dev/muninn/api_inventory.py', ['backend']],
   ['dev/muninn/tests/test_api_baseline_profiles.py', ['backend', 'muninn_c1']],
+  ['dev/muninn/tests/test_minilm_security_v2_requirements.py', ['backend', 'muninn_c1']],
+  ['dev/muninn/security-v2/provenance.json', ['backend', 'muninn_c1']],
+  ['dev/muninn/requirements-minilm-cpu.txt', ['backend', 'muninn_c1']],
+  ['dev/muninn/requirements-minilm-linux-cpu.txt', ['backend', 'muninn_c1']],
+  ['dev/muninn/requirements-minilm-tokenizer.txt', ['backend', 'muninn_c1']],
+  ['dev/muninn/requirements-minilm-tokenizer-linux.txt', ['backend', 'muninn_c1']],
   ['crates/muninn/c1-exporter/src/lib.rs', ['backend', 'muninn_c1']],
   ['crates/muninn/application/tests/short_term_flows.rs',
     ['backend', 'muninn_c1']],
@@ -771,6 +777,9 @@ it('filters the C1 job by its own materials, uses cache and cancels stale runs',
       assert.match(c1,
           /cargo test --locked -p muninn-providers -p muninn --features minilm-cpu --target aarch64-apple-darwin/);
       assert.match(c1, /permissions:\n      contents: read/);
+      assert.match(c1, /actions\/checkout@[^\n]+\n\s+with:\n\s+fetch-depth: 0(?:[^\n]*)\n\s+persist-credentials: false/);
+      assert.match(c1, /python3 -m unittest discover -s dev\/muninn\/tests -p 'test_minilm_security_v2_requirements\.py'/);
+      assert.doesNotMatch(c1, /-p 'test_minilm_c0_fixture\.py'/);
       assert.match(jobBlock('changes'),
           /muninn_c1: \$\{\{ steps\.filter\.outputs\.muninn_c1 \}\}/);
     });

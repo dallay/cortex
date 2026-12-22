@@ -8,6 +8,7 @@ import ast
 import hashlib
 from pathlib import Path
 import re
+import subprocess
 import tomllib
 import unittest
 from urllib.parse import unquote, urlsplit
@@ -119,7 +120,11 @@ class CpuRequirementsTests(unittest.TestCase):
         lock_bytes = LOCK.read_bytes()
         self.assertEqual(hashlib.sha256(lock_bytes).hexdigest(), LOCK_SHA256)
         packages = selected_packages(tomllib.loads(lock_bytes.decode()))
-        text = REQUIREMENTS.read_text()
+        # The exact upstream closure belongs to v1; verify the original immutable bytes.
+        # Active v2 is a separately resolved security delta covered by its own test.
+        text = subprocess.check_output(["git", "-C", str(ROOT), "show",
+            "7c6421b23ea90988cf5d86d8c9a9c6d19d3208af:dev/muninn/requirements-minilm-cpu.txt"],
+            timeout=10).decode()
         self.assertIn(LOCK_SHA256, text)
         pins = {}
         for line in text.splitlines():

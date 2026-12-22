@@ -41,25 +41,14 @@ def generate(bundle, corpus_path, labels_path):
     os.environ.update(HF_HUB_OFFLINE='1', TRANSFORMERS_OFFLINE='1',
                       HF_HUB_DISABLE_TELEMETRY='1', USE_TORCH='0', USE_TF='0', USE_FLAX='0')
     from minilm_cpu_oracle import load_pinned_lock
-    from minilm_tokenizer_reference import _checked_files
+    from minilm_tokenizer_reference import _checked_files, active_reference_packages
     from export_minilm_c1 import read_corpus
     from c1_corpus_draft import validate_labels
 
     lock = load_pinned_lock((ROOT / 'dev/muninn/fixtures/artifact-lock.json').read_bytes())
     model = next(item for item in lock['models']
                  if item['id'] == 'sentence-transformers/all-MiniLM-L6-v2')
-    actual_versions = {name: importlib.metadata.version(name) for name in
-                       ('transformers', 'tokenizers', 'huggingface-hub', 'safetensors')}
-    if any(version != lock['framework_packages'][name]
-           for name, version in actual_versions.items()):
-        raise ValueError('Reference package version mismatch')
-    requirements = (ROOT / 'dev/muninn/requirements-minilm-tokenizer.txt').read_text()
-    for line in requirements.splitlines():
-        if not line or line.startswith('#'):
-            continue
-        name, version = line.split(' --hash=sha256:', 1)[0].split('==', 1)
-        if importlib.metadata.version(name) != version:
-            raise ValueError('Reference dependency lock mismatch')
+    actual_versions, _ = active_reference_packages('tokenizer')
     with corpus_path.open('rb') as stream:
         corpus, corpus_sha256 = read_corpus(stream)
     # Bound the sidecar read before JSON decoding.

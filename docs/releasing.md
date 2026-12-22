@@ -84,10 +84,12 @@ release summary records the version, tag, SHA, and distribution job results.
 
 ### Cargo — `cargo install --git`
 
-Rook GA supports installation directly from the Git repository. This does not
-publish internal crates to crates.io. A crates.io release is deferred until
-there is a separate product and ownership decision for every crate intended for
-publication.
+Rook supports installation directly from the Git repository. The approved
+crates.io distribution is the single source package `dallay-rook`, which installs
+`rook`. Internal workspace crates remain separate for development and are not
+published individually. See [Rook source-distribution readiness](rook/cargo-publication.md)
+for the source projection, required packaging/install smoke and registry
+ownership gate. CI verification of the archive does not publish to crates.io.
 
 For an already-created release with missing artifacts, follow the
 [Rook publication recovery runbook](rook/release-recovery.md). A tag-based

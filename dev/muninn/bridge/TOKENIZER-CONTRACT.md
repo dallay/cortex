@@ -45,8 +45,12 @@ execution. These checks are snapshots, not an immutable file lease or a substitu
 for the Rust production verified-buffer boundary.
 
 The selected wheel hashes in `requirements-minilm-tokenizer.txt` reproduce the
-macOS ARM64/Python 3.13 reference environment; they are not a portable wheel set
-for every platform. The pip report records their provenance. `pip check` is a
+active secure macOS ARM64/Python 3.13 reference environment; the separate Linux
+lock selects the Linux wheels. The v2 profile contains a documented security
+override rather than claiming exact upstream dependency provenance. Historical
+v1 lock and golden bytes remain in Git commit
+`7c6421b23ea90988cf5d86d8c9a9c6d19d3208af`; see
+[security v2 provenance](../security-v2/README.md). The pip report records their provenance. `pip check` is a
 dependency-consistency check, not a Python vulnerability audit.
 
 Golden JSON contains complete inputs, IDs, types and masks for ten batches and

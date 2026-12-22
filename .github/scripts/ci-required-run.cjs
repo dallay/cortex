@@ -19,6 +19,7 @@ const resultKeys = {
   'build-targets': 'BUILD_TARGETS',
   'build-windows': 'BUILD_WINDOWS',
   'rook-image-amd64': 'ROOK_IMAGE_AMD64',
+  'rook-source-package': 'ROOK_SOURCE_PACKAGE',
   doc: 'DOC',
   audit: 'AUDIT',
   'trivy-fs': 'TRIVY_FS',
