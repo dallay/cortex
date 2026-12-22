@@ -26,6 +26,7 @@ const EXPECTED = [
     job: 'rook-image-amd64',
     when: (c) => c.backend || c.docker || c.github
   },
+  {job: 'rook-source-package', when: (c) => c.backend || c.frontend || c.github},
   {job: 'doc', when: (c) => c.backend || c.github},
   {job: 'audit', when: (c) => c.backend || c.github},
   {
