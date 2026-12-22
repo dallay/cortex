@@ -5,6 +5,8 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -15,9 +17,28 @@ from urllib.error import URLError
 from urllib.request import build_opener, ProxyHandler, Request
 
 
-def smoke(binary, archive_root):
-    binary = binary.resolve(strict=True)
-    archive_root = archive_root.resolve(strict=True)
+def installed_inputs(staging):
+    """Select only the archive and Rook installed by the verification helper."""
+    staging = staging.resolve(strict=True)
+    source_manifest = tomllib.loads((staging / 'source/Cargo.toml').read_text())['package']
+    version = source_manifest['version']
+    if source_manifest['name'] != 'dallay-rook' or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?', version):
+        raise ValueError('unexpected source package identity')
+    binary = staging / 'install/bin/rook'
+    if (binary.is_symlink() or not binary.is_file() or not os.access(binary, os.X_OK)
+            or binary.resolve() != binary):
+        raise ValueError('expected a regular installed Rook executable in staging/install/bin')
+    archive_root = staging / 'extract' / f'dallay-rook-{version}'
+    if not archive_root.is_dir() or archive_root.resolve() != archive_root:
+        raise ValueError('expected a real extracted Rook archive in staging/extract')
+    manifest = tomllib.loads((archive_root / 'Cargo.toml').read_text())['package']
+    if manifest['name'] != 'dallay-rook' or manifest['version'] != version:
+        raise ValueError('archive identity does not match the source manifest')
+    return binary, archive_root
+
+
+def smoke(staging):
+    binary, archive_root = installed_inputs(staging)
     version = tomllib.loads((archive_root / 'Cargo.toml').read_text())['package']['version']
     dashboard = archive_root / 'public/build'
     manifest = json.loads((dashboard / 'manifest.json').read_text())['index.html']
@@ -27,15 +48,18 @@ def smoke(binary, archive_root):
         raise ValueError('no migrations in the source archive')
     with tempfile.TemporaryDirectory(prefix='rook-source-smoke-') as tmp:
         work = Path(tmp)
+        # Execute a fixed relative binary name from a private temporary directory.
+        # The input cannot supply a command or arguments; no shell is invoked.
+        shutil.copy2(binary, work / 'rook')
         # Do not inherit any provider API key, credential, config or proxy.
         env = {'PATH': os.defpath, 'HOME': tmp, 'USERPROFILE': tmp, 'TMPDIR': tmp}
         config_dir = work / 'config'
         config_path = config_dir / 'config.toml'
         env['ROOK_CONFIG'] = str(config_path)
-        actual = subprocess.check_output([str(binary), '--version'], cwd=work, env=env, text=True).strip()
+        actual = subprocess.check_output(['./rook', '--version'], cwd=work, env=env, text=True).strip()
         if actual != f'rook {version}':
             raise ValueError(f'CLI version mismatch: {actual}')
-        subprocess.run([str(binary), 'init', '--dir', str(config_dir)], cwd=work, env=env, check=True, stdout=subprocess.DEVNULL, timeout=30)
+        subprocess.run(['./rook', 'init', '--dir', 'config'], cwd=work, env=env, check=True, stdout=subprocess.DEVNULL, timeout=30)
         with socket.socket() as reservation:
             reservation.bind(('127.0.0.1', 0))
             port = reservation.getsockname()[1]
@@ -49,7 +73,7 @@ def smoke(binary, archive_root):
         def request(route, timeout):
             return opener.open(Request(base + route, headers={'Host': 'localhost'}), timeout=timeout)
         with (work / 'server.log').open('wb') as log:
-            with subprocess.Popen([str(binary)], cwd=work, env=env, stdout=log, stderr=log) as process:
+            with subprocess.Popen(['./rook'], cwd=work, env=env, stdout=log, stderr=log) as process:
                 try:
                     deadline = time.monotonic() + 30
                     last_error = None
@@ -94,10 +118,9 @@ def smoke(binary, archive_root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--binary', type=Path, required=True)
-    parser.add_argument('--archive-root', type=Path, required=True)
+    parser.add_argument('--staging', type=Path, required=True)
     args = parser.parse_args()
-    smoke(args.binary, args.archive_root)
+    smoke(args.staging)
 
 
 if __name__ == '__main__':

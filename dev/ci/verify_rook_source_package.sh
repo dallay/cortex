@@ -7,6 +7,10 @@ if [[ $# -lt 1 || $# -gt 2 || ( $# -eq 2 && "$2" != --fetch-registry ) ]]; then
     exit 2
 fi
 root=$(git rev-parse --show-toplevel)
+# Cargo commands run outside the checkout: pin the same toolchain explicitly
+# rather than inheriting the runner's older default Rust installation.
+toolchain=$(python3 -c 'import sys,tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["toolchain"]["channel"])' "$root/rust-toolchain.toml")
+export RUSTUP_TOOLCHAIN="$toolchain"
 staging=$1
 if [[ "$staging" != /* || -e "$staging" || -L "$staging" ]]; then
     echo 'Staging directory must be a new absolute path outside the source checkout.' >&2
@@ -41,5 +45,5 @@ archive_root="$staging/extract/dallay-rook-$version"
 (
     cd "$staging"
     cargo install --locked --offline --path "$archive_root" --root "$staging/install"
-    python3 "$root/dev/ci/smoke_rook_source_package.py" --binary "$staging/install/bin/rook" --archive-root "$archive_root"
+    python3 "$root/dev/ci/smoke_rook_source_package.py" --staging "$staging"
 )
