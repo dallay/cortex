@@ -11,6 +11,7 @@ const {test} = require('node:test');
 const release = fs.readFileSync(path.join(__dirname, '../workflows/release.yml'), 'utf8');
 const ci = fs.readFileSync(path.join(__dirname, '../workflows/ci.yml'), 'utf8');
 const publisher = path.join(__dirname, 'publish-rook-docker-images.sh');
+const smoke = fs.readFileSync(path.join(__dirname, 'smoke-rook-container.sh'), 'utf8');
 function job(workflow, id) {
   return workflow.match(new RegExp(
       '^  ' + id + ':\\n([\\s\\S]*?)(?=^  [a-z0-9-]+:|(?![\\s\\S]))', 'm'))?.[1] || '';
@@ -54,17 +55,21 @@ function fixture(t) {
   const state = {images: {}, refs: {}, manifests: {}, archive: {}, failures: {}, writes: []};
   for (const a of arch) {
     state.archive[a] = {Id: config[a], Os: 'linux', Architecture: a,
+      RootFS: {Type:'layers', Layers:['sha256:'+'d'.repeat(64),'sha256:'+'e'.repeat(64)]},
       Config: {User: 'rook', Labels: {'org.opencontainers.image.revision': sha,
         'org.opencontainers.image.version': version,
         'org.opencontainers.image.source': 'https://github.com/dallay/cortex'}}};
   }
   const manifest = (a) => ({schemaVersion: 2, mediaType: 'application/vnd.oci.image.manifest.v1+json',
-    config: {digest: config[a]}, layers: []});
+    config: {digest: config[a]}, layers: [{digest:'sha256:'+'f'.repeat(64)},{digest:'sha256:'+'0'.repeat(64)}]});
   const index = (digests = child) => ({schemaVersion: 2, mediaType: 'application/vnd.oci.image.index.v1+json',
     manifests: arch.map((a) => ({mediaType: 'application/vnd.oci.image.manifest.v1+json',
       digest: digests[a], platform: {os: 'linux', architecture: a}}))});
   const existing = () => {
-    for (const a of arch) state.manifests[child[a]] = manifest(a);
+    for (const a of arch) {
+      state.manifests[child[a]] = manifest(a);
+      state.refs[name + ':' + version + '-' + a] = child[a];
+    }
     state.manifests[indexDigest] = index();
     state.refs[name + ':' + version] = indexDigest;
   };
@@ -89,7 +94,7 @@ if(a[0]==='load'){
 }else if(a[0]==='push'){
   const image=s.images[a[1]];
   const d=image.Architecture==='amd64'?'sha256:'+'3'.repeat(64):'sha256:'+'4'.repeat(64);
-  s.manifests[d]={schemaVersion:2,mediaType:'application/vnd.oci.image.manifest.v1+json',config:{digest:image.Id},layers:[]};
+  s.manifests[d]={schemaVersion:2,mediaType:'application/vnd.oci.image.manifest.v1+json',config:{digest:image.Id},layers:[{digest:'sha256:'+'f'.repeat(64)},{digest:'sha256:'+'0'.repeat(64)}]};
   if(s.provenance) {
     const n=image.Architecture==='amd64'?0:1;
     const i='sha256:'+String(n+6).repeat(64), ad='sha256:'+String(n+8).repeat(64);
@@ -291,6 +296,35 @@ test('rejects a newly created index that has lost verified stage attestations be
   const f=fixture(t);f.state.provenance=true;f.state.dropAttestation=true;
   const out=f.run();assert.notEqual(out.status,0);assert.match(out.stderr,/attestation|digest|index/i);
   assert.ok(!f.writes().some(w=>w.includes(name+':latest')||w.includes(name+':9.8')));
+  Object.assign(f.state,f.result());
+  const before=f.writes();
+  const retry=f.run();assert.notEqual(retry.status,0);assert.match(retry.stderr,/attestation|digest|index/i);
+  assert.deepEqual(f.writes(),before);
+});
+
+test('rejects existing canonical index if a staging source is missing', (t) => {
+  const f=fixture(t);f.existing();
+  delete f.state.refs[name+':'+version+'-arm64'];
+  const out=f.run();assert.notEqual(out.status,0);assert.match(out.stderr,/stage|index/i);
+  assert.deepEqual(f.writes(),[]);
+});
+
+test('rejects a matching config digest with empty or truncated runnable layers', (t) => {
+  for (const count of [0,1]) {
+    const f=fixture(t);f.existing();
+    f.state.manifests[child.arm64].layers.length=count;
+    const out=f.run();assert.notEqual(out.status,0);assert.match(out.stderr,/layer|contents/i);
+    assert.deepEqual(f.writes(),[]);
+  }
+});
+
+test('all smoke HTTP checks have bounded connect and total request timeouts', () => {
+  const requests=[...smoke.matchAll(/docker exec "[^"]+" curl[\s\S]*?http:\/\/127\.0\.0\.1:3773\/[^)]+/g)];
+  assert.equal(requests.length,3);
+  for(const [request] of requests){
+    assert.match(request,/--connect-timeout [1-9]\d*/);
+    assert.match(request,/--max-time [1-9]\d*/);
+  }
 });
 
 test('reuses an existing immutable two-platform index with legacy and OCI-artifact attestations', (t) => {
@@ -305,6 +339,9 @@ test('reuses an existing immutable two-platform index with legacy and OCI-artifa
     }
     f.state.manifests[d.digest]=m;
     f.state.manifests[indexDigest].manifests.push(d);
+    f.state.manifests[stageIndex[a]]={schemaVersion:2,mediaType:'application/vnd.oci.image.index.v1+json',
+      manifests:[f.state.manifests[indexDigest].manifests.find(m=>m.digest===child[a]),d]};
+    f.state.refs[name+':'+version+'-'+a]=stageIndex[a];
   }
   const out=f.run();assert.equal(out.status,0,out.stderr);
   assert.ok(!f.writes().some(w=>w.includes(name+':'+version)||w[0]==='push'));

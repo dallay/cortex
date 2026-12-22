@@ -21,6 +21,7 @@ architectures=(amd64 arm64)
 # Verify BOTH checksum-bound artifacts, image config identities and labels
 # before contacting the registry or writing any architecture staging tag.
 configs=()
+layer_counts=()
 for arch in "${architectures[@]}"; do
   archive="images/container-rook-$arch/rook-$arch.tar"
   sidecar="$archive.sha256"
@@ -41,6 +42,9 @@ for arch in "${architectures[@]}"; do
     | .Id' <<< "$metadata")" || fail "Tested $arch image metadata mismatch"
   valid_digest "$config" || fail "Invalid $arch image config digest"
   configs+=("$config")
+  layer_count="$(jq -er '.RootFS.Layers | select(type == "array" and length > 0) | length' <<< "$metadata")" ||
+    fail "Missing tested $arch root filesystem layers"
+  layer_counts+=("$layer_count")
 done
 # Ensure the second load has not replaced the first image tag.
 for i in 0 1; do
@@ -71,13 +75,13 @@ manifest_digest() {
   printf '%s\n' "$result"
 }
 verify_child() {
-  local raw="$1" expected="$2"
-  jq -e --arg config "$expected" '
+  local raw="$1" expected="$2" layer_count="$3"
+  jq -e --arg config "$expected" --argjson layer_count "$layer_count" '
     .schemaVersion == 2 and
     (.mediaType == "application/vnd.oci.image.manifest.v1+json" or
      .mediaType == "application/vnd.docker.distribution.manifest.v2+json") and
-    .config.digest == $config and (.layers | type == "array")' <<< "$raw" >/dev/null ||
-    fail 'Existing architecture manifest has different contents (config digest mismatch)'
+    .config.digest == $config and (.layers | type == "array" and length == $layer_count)' <<< "$raw" >/dev/null ||
+    fail 'Existing architecture manifest has different contents (config digest or layer count mismatch)'
 }
 # BuildKit may put provenance in separate non-runnable unknown/unknown
 # manifests. Accept only the documented attestation descriptors linked to a
@@ -149,7 +153,7 @@ index_entries() {
 # index as an immutable source; selecting only its runtime child would
 # discard the original provenance.
 verified_stage() {
-  local ref="$1" arch="$2" expected="$3" digest raw platform child child_raw entries
+  local ref="$1" arch="$2" expected="$3" layer_count="$4" digest raw platform child child_raw entries
   digest="$(manifest_digest "$ref")" || fail "Cannot resolve architecture manifest digest: $ref"
   raw="$(inspect_manifest "$name@$digest")" || fail "Cannot read immutable architecture manifest: $digest"
   if jq -e '.manifests | type == "array"' <<< "$raw" >/dev/null; then
@@ -157,11 +161,11 @@ verified_stage() {
     verify_index_shape "$raw" "$platform"
     child="$(jq -er --arg arch "$arch" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest' <<< "$raw")"
     child_raw="$(inspect_manifest "$name@$child")" || fail "Cannot read architecture child manifest: $child"
-    verify_child "$child_raw" "$expected"
+    verify_child "$child_raw" "$expected" "$layer_count"
     verify_attestations "$raw"
     entries="$(index_entries "$raw")"
   else
-    verify_child "$raw" "$expected"
+    verify_child "$raw" "$expected" "$layer_count"
     entries="image|$arch|$digest"
   fi
   test "$(manifest_digest "$ref")" = "$digest" || fail 'Architecture tag changed during verification'
@@ -169,10 +173,10 @@ verified_stage() {
 }
 
 # Existing version tags are immutable. Verify both runnable children against
-# the tested configs and every linked attestation. When creating a version,
-# also require the exact verified union of both staging descriptor sets.
+# the tested configs and every linked attestation. On both creation and
+# retry, require the exact verified union of both staging descriptor sets.
 verify_index() {
-  local ref="$1" expected_entries="${2:-}" raw i child child_raw actual_entries
+  local ref="$1" expected_entries="${2:?verified staging union required}" raw i child child_raw actual_entries
   index_digest="$(manifest_digest "$ref")" || fail 'Cannot resolve Rook version index digest'
   raw="$(inspect_manifest "$name@$index_digest")" || fail 'Cannot read immutable Rook version index'
   verify_index_shape "$raw" '["amd64","arm64"]'
@@ -180,21 +184,30 @@ verify_index() {
   for i in 0 1; do
     child="$(jq -er --arg arch "${architectures[i]}" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest' <<< "$raw")"
     child_raw="$(inspect_manifest "$name@$child")" || fail "Cannot read index child manifest: $child"
-    verify_child "$child_raw" "${configs[i]}"
+    verify_child "$child_raw" "${configs[i]}" "${layer_counts[i]}"
     index_children+=("$child")
   done
   verify_attestations "$raw"
   actual_entries="$(index_entries "$raw")"
-  if [[ -n "$expected_entries" ]]; then
-    test "$actual_entries" = "$expected_entries" ||
-      fail 'Published index digests or attestation links do not match both verified staging sources'
-  fi
+  test "$actual_entries" = "$expected_entries" ||
+    fail 'Published index digests or attestation links do not match both verified staging sources'
   test "$(manifest_digest "$ref")" = "$index_digest" || fail 'Version reference changed during verification'
 }
 
 version_image="$name:$VERSION"
 if inspect_manifest "$version_image" >/dev/null; then
-  verify_index "$version_image"
+  # A retry cannot accept a partially composed index: both original stages
+  # must still exist, and their full descriptor union must match exactly.
+  stages=()
+  for i in 0 1; do
+    arch="${architectures[i]}"
+    arch_image="$name:$VERSION-$arch"
+    stage="$(verified_stage "$arch_image" "$arch" "${configs[i]}" "${layer_counts[i]}")" ||
+      fail "Cannot verify $arch staging source for existing version index"
+    stages+=("$stage")
+  done
+  expected_entries="$({ jq -er .entries <<< "${stages[0]}"; jq -er .entries <<< "${stages[1]}"; } | sort)"
+  verify_index "$version_image" "$expected_entries"
 else
   [[ "$?" == 3 ]] || fail 'Could not establish that the version is absent'
   # Preflight BOTH existing immutable architecture tags before any push.
@@ -205,7 +218,7 @@ else
     arch="${architectures[i]}"
     arch_image="$name:$VERSION-$arch"
     if inspect_manifest "$arch_image" >/dev/null; then
-      stages+=("$(verified_stage "$arch_image" "$arch" "${configs[i]}")")
+      stages+=("$(verified_stage "$arch_image" "$arch" "${configs[i]}" "${layer_counts[i]}")")
       missing+=(false)
     else
       [[ "$?" == 3 ]] || fail "Could not establish that $arch architecture tag is absent"
@@ -220,14 +233,14 @@ else
       # Recheck absence immediately before a write; do not overwrite a tag
       # that appeared since preflight.
       if inspect_manifest "$arch_image" >/dev/null; then
-        stages[i]="$(verified_stage "$arch_image" "$arch" "${configs[i]}")"
+        stages[i]="$(verified_stage "$arch_image" "$arch" "${configs[i]}" "${layer_counts[i]}")"
         continue
       else
         [[ "$?" == 3 ]] || fail "Could not establish that $arch architecture tag is absent"
         docker tag "rook:release-validation-$arch" "$arch_image"
         docker push "$arch_image"
       fi
-      stages[i]="$(verified_stage "$arch_image" "$arch" "${configs[i]}")"
+      stages[i]="$(verified_stage "$arch_image" "$arch" "${configs[i]}" "${layer_counts[i]}")"
     fi
   done
   source_amd64="$(jq -er .source <<< "${stages[0]}")"

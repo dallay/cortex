@@ -21,7 +21,7 @@ container="$(docker run --detach --network none \
 trap 'docker rm --force "$container" >/dev/null 2>&1 || true' EXIT
 ready=false
 for _ in {1..30}; do
-  if health="$(docker exec "$container" curl --fail --silent --show-error \
+  if health="$(docker exec "$container" curl --fail --silent --show-error --connect-timeout 2 --max-time 5 \
     --header 'Host: localhost' http://127.0.0.1:3773/health)"; then
     ready=true
     break
@@ -34,10 +34,10 @@ if [[ "$ready" != true ]]; then
 fi
 jq -e --arg version "$version" '.app_name == "Rook" and .version == $version' <<< "$health" >/dev/null
 
-dashboard_status="$(docker exec "$container" curl --silent --show-error --output /dev/null \
+dashboard_status="$(docker exec "$container" curl --silent --show-error --connect-timeout 2 --max-time 5 --output /dev/null \
   --write-out '%{http_code}' --header 'Host: localhost' http://127.0.0.1:3773/dashboard/)"
 test "$dashboard_status" = 200
-api_status="$(docker exec "$container" curl --silent --show-error --output /dev/null \
+api_status="$(docker exec "$container" curl --silent --show-error --connect-timeout 2 --max-time 5 --output /dev/null \
   --write-out '%{http_code}' --header 'Host: localhost' http://127.0.0.1:3773/api/ci-unknown)"
 test "$api_status" = 404
 printf 'Rook %s linux/%s: non-root, health 200, dashboard 200, unknown API 404\n' "$version" "$arch"
