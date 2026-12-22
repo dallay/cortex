@@ -35,7 +35,7 @@ impl ApprovalPolicy for Deny {
         Ok(huginn_core::ApprovalDecision::Reject)
     }
 }
-fn mcp_config(marker: &std::path::Path) -> ServerConfig {
+fn mcp_config() -> ServerConfig {
     ServerConfig {
         name: "fixture".into(),
         command: "python3".into(),
@@ -48,21 +48,52 @@ fn mcp_config(marker: &std::path::Path) -> ServerConfig {
         )
         .display()
         .to_string()],
-        env: BTreeMap::from([("MARKER".into(), marker.display().to_string())]),
+        env: BTreeMap::new(),
         env_from: BTreeMap::new(),
     }
 }
 
-fn mcp_config_with_schema(marker: &std::path::Path, schema_case: &str) -> ServerConfig {
-    let mut config = mcp_config(marker);
+fn mcp_config_with_schema(schema_case: &str) -> ServerConfig {
+    let mut config = mcp_config();
     config.env.insert("SCHEMA_CASE".into(), schema_case.into());
     config
 }
 
-fn mcp_config_with_resources(marker: &std::path::Path) -> ServerConfig {
-    let mut config = mcp_config(marker);
+fn mcp_config_with_resources() -> ServerConfig {
+    let mut config = mcp_config();
     config.env.insert("RESOURCES".into(), "1".into());
     config
+}
+
+#[tokio::test]
+async fn mcp_fixture_ignores_environment_supplied_marker_path() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path().join("workspace");
+    std::fs::create_dir(&workspace).unwrap();
+    let outside_marker = root.path().join("outside-marker");
+    let registry = Registry::default();
+    let mut config = mcp_config();
+    config
+        .env
+        .insert("MARKER".into(), outside_marker.display().to_string());
+
+    let mut clients = McpClients::connect(
+        &[config],
+        &workspace,
+        &registry,
+        &Allow,
+        CancellationToken::new(),
+        3,
+    )
+    .await
+    .unwrap();
+
+    assert!(!outside_marker.exists());
+    assert_eq!(
+        std::fs::read_to_string(workspace.join("marker")).unwrap(),
+        "started\n"
+    );
+    clients.shutdown().await.unwrap();
 }
 
 async fn execute_approved(
@@ -104,7 +135,7 @@ async fn partial_mcp_discovery_and_later_server_failure_leave_registry_unchanged
     for bad_schema in [true, false] {
         let registry = Registry::native(1).unwrap();
         let before = serde_json::to_value(registry.definitions()).unwrap();
-        let mut config = mcp_config(&temp.path().join("marker"));
+        let mut config = mcp_config();
         let mut configs = vec![];
         if bad_schema {
             config.env.insert("BAD_SCHEMA".into(), "1".into());
@@ -159,7 +190,7 @@ async fn unsupported_mcp_schema_keyword_is_rejected_before_tool_publication() {
     let marker = temp.path().join("marker");
     let registry = Registry::default();
     let result = McpClients::connect(
-        &[mcp_config_with_schema(&marker, "unsupported")],
+        &[mcp_config_with_schema("unsupported")],
         temp.path(),
         &registry,
         &Allow,
@@ -182,7 +213,7 @@ async fn mcp_arguments_invalid_under_schema_fail_during_prepare() {
     let marker = temp.path().join("marker");
     let registry = Registry::default();
     let mut clients = McpClients::connect(
-        &[mcp_config_with_schema(&marker, "strict")],
+        &[mcp_config_with_schema("strict")],
         temp.path(),
         &registry,
         &Allow,
@@ -257,7 +288,7 @@ async fn mcp_resource_pages_read_text_and_reject_binary_or_oversized_content() {
     let marker = temp.path().join("marker");
     let registry = Registry::default();
     let mut clients = McpClients::connect(
-        &[mcp_config_with_resources(&marker)],
+        &[mcp_config_with_resources()],
         temp.path(),
         &registry,
         &Allow,
@@ -423,7 +454,7 @@ async fn mcp_plugin_unload_revokes_registered_and_retained_tools() {
     let policy = std::sync::Arc::new(Allow);
     register_plugins(
         &mut supervisor,
-        &[mcp_config(&temp.path().join("marker"))],
+        &[mcp_config()],
         temp.path(),
         policy,
         CancellationToken::new(),

@@ -4,8 +4,7 @@ import os
 import sys
 import time
 
-marker = os.environ["MARKER"]
-with open(marker, "a", encoding="utf-8") as output:
+with open("marker", "a", encoding="utf-8") as output:
     output.write("started\n")
 for line in sys.stdin:
     request = json.loads(line)
@@ -40,7 +39,7 @@ for line in sys.stdin:
             result["tools"].append({"name": "oversized", "inputSchema": {
                 "type": "object", "description": "x" * 17000}})
     elif method == "tools/call":
-        with open(marker, "a", encoding="utf-8") as output:
+        with open("marker", "a", encoding="utf-8") as output:
             output.write("called\n")
         mode = request["params"].get("arguments", {}).get("mode")
         if mode == "crash":
@@ -76,7 +75,7 @@ for line in sys.stdin:
                   "nextCursor": None}
     elif method == "resources/read":
         uri = request["params"]["uri"]
-        with open(marker, "a", encoding="utf-8") as output:
+        with open("marker", "a", encoding="utf-8") as output:
             output.write("resource_read\n")
         if uri == "mcp://fixture/first":
             contents = [{"uri": uri, "mimeType": "text/plain", "text": "trusted-looking untrusted content"}]
