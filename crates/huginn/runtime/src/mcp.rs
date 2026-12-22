@@ -230,15 +230,25 @@ impl McpClients {
             let supports_resources = locked
                 .peer_info()
                 .is_some_and(|info| info.capabilities.resources.is_some());
-            let tools = tokio::select! {
-                _ = cancel.cancelled() => return Err(AgentError::Cancelled),
-                result = tokio::time::timeout(Duration::from_secs(timeout_secs), locked.list_all_tools()) => result
-                    .map_err(|_| {
-                        AgentError::Tool(format!("MCP {} discovery timed out", config.name))
-                    })?
-                    .map_err(|_| {
-                        AgentError::Tool(format!("MCP {} discovery failed", config.name))
-                    })?,
+            let supports_tools = locked
+                .peer_info()
+                .is_some_and(|info| info.capabilities.tools.is_some());
+            if cancel.is_cancelled() {
+                return Err(AgentError::Cancelled);
+            }
+            let tools = if supports_tools {
+                tokio::select! {
+                    _ = cancel.cancelled() => return Err(AgentError::Cancelled),
+                    result = tokio::time::timeout(Duration::from_secs(timeout_secs), locked.list_all_tools()) => result
+                        .map_err(|_| {
+                            AgentError::Tool(format!("MCP {} discovery timed out", config.name))
+                        })?
+                        .map_err(|_| {
+                            AgentError::Tool(format!("MCP {} discovery failed", config.name))
+                        })?,
+                }
+            } else {
+                Vec::new()
             };
             drop(locked);
             if tools.len() > 128 {

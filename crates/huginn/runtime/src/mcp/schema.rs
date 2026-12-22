@@ -36,13 +36,13 @@ struct RawInputSchema {
         rename = "additionalProperties"
     )]
     additional_properties: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_value")]
     description: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_value")]
     title: Option<String>,
-    #[serde(default, rename = "$schema")]
+    #[serde(default, rename = "$schema", deserialize_with = "present_value")]
     schema_dialect: Option<String>,
-    #[serde(default, rename = "$id")]
+    #[serde(default, rename = "$id", deserialize_with = "present_value")]
     schema_id: Option<String>,
 }
 
@@ -51,18 +51,27 @@ struct RawInputSchema {
 struct RawPropertySchema {
     #[serde(rename = "type")]
     property_type: PropertyType,
-    #[serde(default, rename = "minLength")]
+    #[serde(default, rename = "minLength", deserialize_with = "present_value")]
     min_length: Option<usize>,
-    #[serde(default, rename = "maxLength")]
+    #[serde(default, rename = "maxLength", deserialize_with = "present_value")]
     max_length: Option<usize>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_value")]
     minimum: Option<Number>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_value")]
     maximum: Option<Number>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_value")]
     description: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_value")]
     title: Option<String>,
+}
+
+// Missing fields use Option's default; present fields must deserialize as T.
+fn present_value<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone)]

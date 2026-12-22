@@ -89,11 +89,17 @@ where
     R: AsyncBufRead + Unpin,
 {
     let mut last_request_id = 0;
+    let mut record_bytes = Vec::new();
+    let failure_cancel = context.output_channel.failure_token();
     loop {
-        if context.output_channel.failed() {
-            anyhow::bail!("RPC output failed or exceeded its backpressure limit");
-        }
-        let line = match read_record(reader).await {
+        let record = tokio::select! {
+            biased;
+            _ = failure_cancel.cancelled() => {
+                anyhow::bail!("RPC output failed or exceeded its backpressure limit");
+            }
+            record = read_record(reader, &mut record_bytes) => record,
+        };
+        let line = match record {
             Ok(Some(line)) => line,
             Ok(None) => return Ok(()),
             Err(error) => {
@@ -193,6 +199,7 @@ where
                 }
                 let close = run_operation(
                     reader,
+                    &mut record_bytes,
                     &mut context,
                     request.id,
                     prompt,
@@ -248,6 +255,7 @@ where
 
 async fn run_operation<R>(
     reader: &mut R,
+    record_bytes: &mut Vec<u8>,
     context: &mut RpcContext<'_>,
     operation_id: u64,
     prompt: String,
@@ -286,7 +294,7 @@ where
             tokio::select! {
                 biased;
                 result = &mut operation => break result,
-                request_line = read_record(reader) => {
+                request_line = read_record(reader, record_bytes) => {
                     match request_line {
                         Ok(Some(line)) => {
                             let request = match parse_request(&line) {
@@ -398,11 +406,19 @@ where
         } else {
             "failed"
         };
-        context.output_channel.send_frame(serde_json::json!({
+        let mut finished = serde_json::json!({
             "type": "operation_finished",
             "operation_id": current_operation_id,
             "status": status,
-        }))?;
+        });
+        if current_operation_id != operation_id
+            && result
+                .as_ref()
+                .is_err_and(|error| error.is::<super::PromptExpansionFailed>())
+        {
+            finished["reason"] = Value::from("prompt_expansion_failed");
+        }
+        context.output_channel.send_frame(finished)?;
         report_steering_results(
             context.steering.finish_turn(),
             &mut pending_steering,
@@ -431,24 +447,6 @@ where
             if queued_text != next_follow_up {
                 anyhow::bail!("follow-up queue changed its request ordering");
             }
-            let expanded = match super::prompts::expand(context.session, next_follow_up) {
-                Ok(expanded) => expanded,
-                Err(_) => {
-                    context.output_channel.send_frame(serde_json::json!({
-                        "type": "operation_finished",
-                        "operation_id": next_id,
-                        "status": "failed",
-                        "reason": "prompt_expansion_failed",
-                    }))?;
-                    report_undelivered_follow_ups(
-                        &context.follow_ups,
-                        &mut pending_follow_ups,
-                        &context.output_channel,
-                        "not_run",
-                    )?;
-                    return Ok(close_after);
-                }
-            };
             if context.steering.begin_turn().is_err() {
                 context.output_channel.send_frame(serde_json::json!({
                     "type": "operation_finished",
@@ -465,7 +463,7 @@ where
                 return Ok(close_after);
             }
             current_operation_id = next_id;
-            current_prompt = expanded;
+            current_prompt = next_follow_up;
             continue;
         }
         if !pending_follow_ups.is_empty() {
@@ -563,11 +561,11 @@ fn read_error(error: &RpcReadError) -> (&'static str, &'static str) {
     }
 }
 
-async fn read_record<R>(reader: &mut R) -> Result<Option<String>, RpcReadError>
+async fn read_record<R>(reader: &mut R, bytes: &mut Vec<u8>) -> Result<Option<String>, RpcReadError>
 where
     R: AsyncBufRead + Unpin,
 {
-    let mut bytes = Vec::new();
+    // The caller owns consumed bytes across cancellations of this future.
     loop {
         let available = reader.fill_buf().await.map_err(|_| RpcReadError::Io)?;
         if available.is_empty() {
@@ -590,7 +588,7 @@ where
     if bytes.last() == Some(&b'\r') {
         bytes.pop();
     }
-    String::from_utf8(bytes)
+    String::from_utf8(std::mem::take(bytes))
         .map(Some)
         .map_err(|_| RpcReadError::InvalidUtf8)
 }
@@ -1024,26 +1022,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn request_reader_resumes_a_record_after_its_future_is_dropped() {
+        use tokio::io::AsyncWriteExt;
+
+        let (mut input, stream) = tokio::io::duplex(64);
+        let mut reader = BufReader::new(stream);
+        let mut bytes = Vec::new();
+        input.write_all(b"{\"id\":").await.unwrap();
+        tokio::select! {
+            biased;
+            _ = read_record(&mut reader, &mut bytes) => panic!("record is incomplete"),
+            () = std::future::ready(()) => {}
+        }
+        input.write_all(b"1}\n").await.unwrap();
+        assert_eq!(
+            read_record(&mut reader, &mut bytes)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("{\"id\":1}")
+        );
+    }
+
+    #[tokio::test]
     async fn request_reader_accepts_final_line_without_lf_and_rejects_large_input() {
         let mut reader = BufReader::new(&b"{\"id\":1}"[..]);
         assert_eq!(
-            read_record(&mut reader).await.unwrap().as_deref(),
+            read_record(&mut reader, &mut Vec::new())
+                .await
+                .unwrap()
+                .as_deref(),
             Some("{\"id\":1}")
         );
         let large_record = vec![b'x'; super::MAX_RPC_REQUEST_BYTES + 1];
         let mut reader = BufReader::new(large_record.as_slice());
         assert!(matches!(
-            read_record(&mut reader).await,
+            read_record(&mut reader, &mut Vec::new()).await,
             Err(RpcReadError::TooLarge)
         ));
         let mut reader = BufReader::new(&b"\xff"[..]);
         assert!(matches!(
-            read_record(&mut reader).await,
+            read_record(&mut reader, &mut Vec::new()).await,
             Err(RpcReadError::InvalidUtf8)
         ));
         let mut reader = BufReader::new(FailingReader);
         assert!(matches!(
-            read_record(&mut reader).await,
+            read_record(&mut reader, &mut Vec::new()).await,
             Err(RpcReadError::Io)
         ));
     }

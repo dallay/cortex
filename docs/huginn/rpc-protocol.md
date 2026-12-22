@@ -10,9 +10,18 @@ el RPC de Pi.
   puede terminar el último registro sin LF.
 - `id` debe ser un entero positivo y estrictamente creciente durante el proceso.
   Las solicitudes con IDs repetidos o fuera de orden se rechazan.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:52d41568ed240851e4276d9be944bd52f7961af2fbfd7c685d2520f6bdca345d -->
+
 - Cada línea de solicitud tiene un máximo de 2 MiB. Un prompt tiene un máximo
-  de 1 MiB. Una línea inválida o demasiado grande genera un error y cierra el
-  canal sin iniciar una inferencia nueva.
+  de 1 MiB.
+- Una línea demasiado grande, UTF-8 inválido o un fallo de lectura genera un
+  error y cierra el canal. El JSON malformado y las solicitudes con una
+  estructura o campos inválidos generan un error, pero el canal sigue abierto
+  para solicitudes posteriores.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - El RPC permite una operación `prompt` activa. El cliente puede enviar
   `steer`, `follow_up`, `cancel` y `close` mientras esa operación está activa.
 - Las colas existentes limitan steering y follow-ups a 8 mensajes de hasta

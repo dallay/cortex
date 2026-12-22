@@ -6,19 +6,22 @@ import time
 
 with open("marker", "a", encoding="utf-8") as output:
     output.write("started\n")
+reject_cursor = os.environ.get("REJECT_CURSOR_ONCE") == "1"
 for line in sys.stdin:
     request = json.loads(line)
     if "id" not in request:
         continue
     method = request["method"]
     if method == "initialize":
-        capabilities = {"tools": {}}
-        if os.environ.get("RESOURCES") == "1":
+        capabilities = {} if os.environ.get("RESOURCES") == "only" else {"tools": {}}
+        if os.environ.get("RESOURCES") in ("1", "only"):
             capabilities["resources"] = {}
         result = {"protocolVersion": request["params"]["protocolVersion"],
                   "capabilities": capabilities,
                   "serverInfo": {"name": "fixture", "version": "1"}}
     elif method == "tools/list":
+        if os.environ.get("RESOURCES") == "only":
+            sys.exit("tools/list called without tools capability")
         schema = {"type": "object", "properties": {}}
         schema_case = os.environ.get("SCHEMA_CASE")
         if schema_case == "strict":
@@ -33,6 +36,10 @@ for line in sys.stdin:
                       "properties": {"query": {"type": "string", "pattern": ".*"}},
                       "required": ["query"],
                       "additionalProperties": False}
+        elif schema_case == "null_min_length":
+            schema["properties"]["query"] = {"type": "string", "minLength": None}
+        elif schema_case == "null_title":
+            schema["title"] = None
         result = {"tools": [{"name": "echo", "description": "Echo fixture",
                              "inputSchema": schema}]}
         if os.environ.get("BAD_SCHEMA"):
@@ -60,6 +67,12 @@ for line in sys.stdin:
                                      "description": "first text resource"}],
                       "nextCursor": "page-2"}
         elif cursor == "page-2":
+            if reject_cursor:
+                reject_cursor = False
+                print(json.dumps({"jsonrpc": "2.0", "id": request["id"],
+                                  "error": {"code": -32602, "message": "cursor rejected"}}),
+                      flush=True)
+                continue
             result = {"resources": [
                 {"uri": "mcp://fixture/second", "name": "second", "mimeType": "text/plain"},
                 {"uri": "mcp://fixture/image", "name": "image", "mimeType": "image/png"},

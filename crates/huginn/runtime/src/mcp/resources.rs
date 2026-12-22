@@ -102,6 +102,22 @@ impl ResourceCatalog {
         Ok(())
     }
 
+    fn restore_cursor(&mut self, kind: PageKind, cursor: &str) {
+        let (available, used) = match kind {
+            PageKind::Resources => (
+                &mut self.available_resource_cursors,
+                &mut self.used_resource_cursors,
+            ),
+            PageKind::Templates => (
+                &mut self.available_template_cursors,
+                &mut self.used_template_cursors,
+            ),
+        };
+        if let Some(cursor) = used.take(cursor) {
+            available.insert(cursor);
+        }
+    }
+
     fn cursor_was_issued(&self, kind: PageKind, cursor: &str) -> bool {
         match kind {
             PageKind::Resources => {
@@ -270,21 +286,16 @@ impl McpResourceTool {
         request: ResourceRequest,
         context: &ToolContext,
     ) -> Result<String> {
-        if matches!(
-            request.operation,
-            Operation::ListResources | Operation::ListTemplates
-        ) {
+        let page_kind = match request.operation {
+            Operation::ListResources => Some(PageKind::Resources),
+            Operation::ListTemplates => Some(PageKind::Templates),
+            Operation::Read => None,
+        };
+        if let Some(kind) = page_kind {
             self.catalog
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .reserve_page(
-                    match request.operation {
-                        Operation::ListResources => PageKind::Resources,
-                        Operation::ListTemplates => PageKind::Templates,
-                        Operation::Read => unreachable!(),
-                    },
-                    request.cursor.as_deref(),
-                )?;
+                .reserve_page(kind, request.cursor.as_deref())?;
         }
         if let (Operation::Read, Some(uri)) = (request.operation, request.uri.as_deref()) {
             if !self
@@ -334,6 +345,13 @@ impl McpResourceTool {
                 }
                 Ok(Err(rmcp::service::ServiceError::McpError(_))) => {
                     cancel_call.0 = None;
+                    // A rejection frees the cursor, but the attempt still counts toward the limit.
+                    if let (Some(kind), Some(cursor)) = (page_kind, request.cursor.as_deref()) {
+                        self.catalog
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .restore_cursor(kind, cursor);
+                    }
                     return Err(resource_error("MCP server rejected the resource request"));
                 }
                 Ok(Err(_)) => {

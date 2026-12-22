@@ -185,26 +185,28 @@ async fn partial_mcp_discovery_and_later_server_failure_leave_registry_unchanged
 }
 
 #[tokio::test]
-async fn unsupported_mcp_schema_keyword_is_rejected_before_tool_publication() {
-    let temp = tempfile::tempdir().unwrap();
-    let marker = temp.path().join("marker");
-    let registry = Registry::default();
-    let result = McpClients::connect(
-        &[mcp_config_with_schema("unsupported")],
-        temp.path(),
-        &registry,
-        &Allow,
-        CancellationToken::new(),
-        3,
-    )
-    .await;
+async fn invalid_mcp_schema_keyword_is_rejected_before_tool_publication() {
+    for schema_case in ["unsupported", "null_min_length", "null_title"] {
+        let temp = tempfile::tempdir().unwrap();
+        let marker = temp.path().join("marker");
+        let registry = Registry::default();
+        let result = McpClients::connect(
+            &[mcp_config_with_schema(schema_case)],
+            temp.path(),
+            &registry,
+            &Allow,
+            CancellationToken::new(),
+            3,
+        )
+        .await;
 
-    if let Ok(mut clients) = result {
-        clients.shutdown().await.unwrap();
-        panic!("unsupported schema keyword was accepted");
+        if let Ok(mut clients) = result {
+            clients.shutdown().await.unwrap();
+            panic!("invalid schema was accepted: {schema_case}");
+        }
+        assert!(registry.definitions().is_empty());
+        assert_eq!(std::fs::read_to_string(marker).unwrap(), "started\n");
     }
-    assert!(registry.definitions().is_empty());
-    assert_eq!(std::fs::read_to_string(marker).unwrap(), "started\n");
 }
 
 #[tokio::test]
@@ -287,8 +289,11 @@ async fn mcp_resource_pages_read_text_and_reject_binary_or_oversized_content() {
     let temp = tempfile::tempdir().unwrap();
     let marker = temp.path().join("marker");
     let registry = Registry::default();
+    let mut config = mcp_config_with_resources();
+    config.env.insert("RESOURCES".into(), "only".into());
+    config.env.insert("REJECT_CURSOR_ONCE".into(), "1".into());
     let mut clients = McpClients::connect(
-        &[mcp_config_with_resources()],
+        &[config],
         temp.path(),
         &registry,
         &Allow,
@@ -297,6 +302,7 @@ async fn mcp_resource_pages_read_text_and_reject_binary_or_oversized_content() {
     )
     .await
     .unwrap();
+    assert!(registry.get("mcp_fixture_0").is_none());
     let Some(tool) = registry.get("mcp_fixture_resources") else {
         clients.shutdown().await.unwrap();
         panic!("MCP resources capability was not registered");
@@ -344,6 +350,16 @@ async fn mcp_resource_pages_read_text_and_reject_binary_or_oversized_content() {
     .unwrap();
     assert_eq!(first_page["resources"][0]["uri"], "mcp://fixture/first");
     assert_eq!(first_page["next_cursor"], "page-2");
+
+    let error = execute_approved(
+        tool.as_ref(),
+        &context,
+        "list-second-rejected",
+        json!({"operation": "list_resources", "cursor": "page-2"}),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains("server rejected"));
 
     let second_page: serde_json::Value = serde_json::from_str(
         &execute_approved(

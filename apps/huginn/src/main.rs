@@ -535,9 +535,22 @@ async fn enable_connection_management(
     })
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    let is_rpc = matches!(&cli.command, Some(Commands::Rpc));
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(run_cli(cli));
+    if is_rpc {
+        // RPC finishes its cleanup in run_cli. A blocking stdin read can still
+        // be pending when the client leaves stdin open after an output failure.
+        runtime.shutdown_background();
+    }
+    result
+}
+
+async fn run_cli(cli: Cli) -> anyhow::Result<()> {
     validate_no_session_command(&cli)?;
     #[cfg(feature = "experimental-wasm")]
     let selected_wasm_provider = if let Some(path) = &cli.experimental_wasm_provider {
@@ -947,6 +960,15 @@ async fn main() -> anyhow::Result<()> {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+struct PromptExpansionFailed;
+
+impl std::fmt::Display for PromptExpansionFailed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("prompt expansion failed")
+    }
+}
+
 async fn run_prompt_loop(
     prompt: Option<String>,
     session: &mut Session,
@@ -965,7 +987,13 @@ async fn run_prompt_loop(
                 "No model configured. Set HUGINN_BASE_URL and HUGINN_MODEL to enable inference."
             );
         }
-        let prompt = prompts::expand(session, prompt)?;
+        let prompt = prompts::expand(session, prompt).map_err(|error| {
+            if operation_cancel.is_some() {
+                error.context(PromptExpansionFailed)
+            } else {
+                error
+            }
+        })?;
         prompt_adapter.reset_turn();
         let cancel = operation_cancel.unwrap_or_default();
         let result = interruptible(

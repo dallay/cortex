@@ -505,6 +505,40 @@ async fn rpc_close_acknowledges_without_starting_a_turn() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn rpc_exits_on_output_failure_while_stdin_remains_open() {
+    use tokio::io::AsyncWriteExt;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let db = data.path().join("sessions.db");
+    make_db_parent_private(&db);
+    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_huginn"))
+        .args(["--provider", "mock", "--workspace"])
+        .arg(workspace.path())
+        .arg("--db")
+        .arg(&db)
+        .arg("rpc")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+
+    let mut stdin = child.stdin.take().unwrap();
+    drop(child.stdout.take());
+    stdin.write_all(b"malformed json\n").await.unwrap();
+    let output = tokio::time::timeout(std::time::Duration::from_secs(8), child.wait_with_output())
+        .await
+        .expect("RPC should exit even while stdin is open")
+        .unwrap();
+    drop(stdin);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("RPC output"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn rpc_rejects_malformed_unknown_and_permission_fields_without_turns() {
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
@@ -921,6 +955,14 @@ async fn rpc_runs_queued_follow_up_after_the_current_turn_succeeds() {
     let root = tempfile::tempdir().unwrap();
     let workspace = root.path().join("workspace");
     std::fs::create_dir(&workspace).unwrap();
+    let templates = workspace.join(".huginn/prompts");
+    std::fs::create_dir_all(&templates).unwrap();
+    std::fs::write(templates.join("first.md"), "/prompts:second").unwrap();
+    std::fs::write(
+        templates.join("second.md"),
+        "unexpected recursive expansion",
+    )
+    .unwrap();
     let data = tempfile::tempdir().unwrap();
     let db = data.path().join("sessions.db");
     make_db_parent_private(&db);
@@ -1032,7 +1074,7 @@ async fn rpc_runs_queued_follow_up_after_the_current_turn_succeeds() {
         "id": 2,
         "command": "follow_up",
         "operation_id": 1,
-        "text": "  run the follow-up turn  "
+        "text": "  /prompts:first  "
     });
     input
         .write_all(format!("{follow_up}\n").as_bytes())
@@ -1105,7 +1147,11 @@ async fn rpc_runs_queued_follow_up_after_the_current_turn_succeeds() {
     }));
     let requests = captured.lock().unwrap();
     assert_eq!(requests.len(), 2);
-    assert!(requests[1].to_string().contains("run the follow-up turn"));
+    assert!(requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|message| message["role"] == "user" && message["content"] == "/prompts:second"));
 }
 
 #[cfg(unix)]
