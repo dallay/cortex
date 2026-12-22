@@ -811,6 +811,7 @@ jobs:
     needs: [ release-please, validate-docker, publication-config ]
     if: ${{ needs.release-please.outputs.publish_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' }}
     runs-on: ubuntu-26.04
+    environment: ${{ format('release-rook-{0}', matrix.registry) }}
     concurrency:
       group: rook-docker-publication-${{ matrix.registry }}
       queue: max
@@ -854,7 +855,7 @@ jobs:
         shell: bash
         env:
           REGISTRY: ${{ matrix.registry }}
-          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_USER: ${{ matrix.registry == 'dockerhub' && secrets.DOCKERHUB_USERNAME || '' }}
           VERSION: ${{ needs.release-please.outputs.rook_release_version }}
           TAG: ${{ needs.release-please.outputs.rook_release_tag }}
           SHA: ${{ needs.release-please.outputs.rook_release_sha }}
@@ -923,6 +924,7 @@ jobs:
     needs: [ release-please, build-muninn-release ]
     if: ${{ needs.release-please.outputs.publish_requested == 'true' && needs.release-please.outputs.muninn_release_created == 'true' && vars.MUNINN_RELEASE_PUBLICATION_ENABLED == 'true' }}
     runs-on: ubuntu-latest
+    environment: release-muninn-ghcr
     timeout-minutes: 15
     permissions:
       contents: read

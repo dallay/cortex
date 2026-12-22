@@ -105,6 +105,17 @@ test('publish consumes the exact Docker image validated earlier and separates re
   assert.match(job('publish-docker'), /registry: \[ghcr, dockerhub\]/);
   assert.doesNotMatch(job('publish-docker'), /docker build|build-push-action/);
 });
+test('only external container publication enters the protected registry environment', () => {
+  const docker = job('publish-docker');
+  assert.match(docker, /registry: \[ghcr, dockerhub\]/);
+  assert.match(docker, /environment: \$\{\{ format\('release-rook-\{0\}', matrix\.registry\) \}\}/);
+  assert.match(docker, /DOCKERHUB_USER: \$\{\{ matrix\.registry == 'dockerhub' && secrets\.DOCKERHUB_USERNAME \|\| '' \}\}/);
+  assert.match(job('publish-muninn-image'), /environment: release-muninn-ghcr/);
+  for (const id of ['build-binaries', 'build-docker-arm64', 'validate-docker', 'build-muninn-release']) {
+    assert.doesNotMatch(job(id), /^    environment:/m, id);
+  }
+});
+
 test('Docker publication queues all releases per registry without cancelling a waiter', () => {
   const body = job('publish-docker');
   assert.match(body, /concurrency:\n      group: rook-docker-publication-\$\{\{ matrix\.registry \}\}\n      queue: max/);
