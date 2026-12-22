@@ -4,7 +4,7 @@ const EXPECTED = [
   {job: 'doctor', when: (c) => c.doctor || c.github},
   {
     job: 'build-dashboard',
-    when: (c) => c.sonar
+    when: (c) => c.sonar || c.docker
   },
   {job: 'fmt', when: (c) => c.backend || c.github},
   {job: 'markdown', when: (c) => c.docs || c.github},
@@ -23,7 +23,7 @@ const EXPECTED = [
   {job: 'build-targets', when: (c) => c.backend || c.github},
   {job: 'build-windows', when: (c) => c.backend || c.github},
   {
-    job: 'rook-image-amd64',
+    job: 'rook-image',
     when: (c) => c.backend || c.docker || c.github
   },
   {job: 'rook-source-package', when: (c) => c.backend || c.frontend || c.github},

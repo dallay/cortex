@@ -110,11 +110,27 @@ version with different contents.
 
 ### Docker — required for Rook
 
-The Rook image uses a prepared Linux/amd64 binary at
-`docker-context/rook-amd64`. It runs as a non-root user, exposes port 8080,
-and uses port 8080 for its health check. Multi-architecture publication
-remains disabled until every target has product-specific build and smoke-test
-evidence.
+For future release tags containing the multi-architecture smoke contract,
+Rook builds Linux/amd64 and Linux/arm64 on native runners using the older
+glibc baseline required by the digest-pinned Debian Bookworm runtime. The
+prepared binary is placed at `docker-context/rook-amd64` or
+`docker-context/rook-arm64` respectively. The image runs as a non-root user,
+exposes port 3773 and checks `/health`. Each architecture must pass the
+same exact-version, health, dashboard and unknown-API smoke tests on a native
+modern Docker engine before its checksum-bound image archive is retained.
+Release builds retain BuildKit minimum provenance. The Linux ARM64 build is
+Docker-only: npm and native binary release assets keep their four targets.
+
+GHCR and Docker Hub each publish a versioned index with exactly the two
+verified runnable architecture manifest digests, retaining only their explicitly
+linked, verified non-runnable attestations. Both archives and image metadata are
+verified before registry writes. Architecture staging tags and canonical
+version tags are immutable; existing conflicting images or manifests fail the
+release. Floating series and latest aliases copy only the verified complete
+index. Historical single-architecture release tags are not rewritten.
+The Ubuntu 22.04 build runners provide the current older glibc baseline;
+replace that build environment with an equivalent pinned ABI-compatible
+builder before the hosted image ends support on 2027-04-17.
 
 ### Muninn — GHCR
 

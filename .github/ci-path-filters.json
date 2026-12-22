@@ -114,6 +114,8 @@
     ".semgrepignore",
     ".github/scripts/ci-*.cjs",
     ".github/scripts/ci-*.test.cjs",
+    ".github/scripts/smoke-rook-container.sh",
+    ".github/scripts/publish-rook-docker-images.sh",
     ".github/scripts/check-semgrep-path-exceptions.py",
     ".github/scripts/test-semgrep-path-exceptions.py",
     ".github/scripts/filter-semgrep-sarif.jq",

@@ -709,11 +709,11 @@ it('keeps Windows test suites in separate steps to preserve exit status', () => 
   assert.match(muninn, /cargo test --locked -p muninn-providers -p muninn/);
 });
 
-it('validates Rook release targets and the amd64 product image on pull requests',
+it('validates Rook release targets and both native Linux product images on pull requests',
     () => {
       const linux = jobBlock('build-targets');
       const windows = jobBlock('build-windows');
-      const container = jobBlock('rook-image-amd64');
+      const container = jobBlock('rook-image');
 
       for (const block of [linux, windows, container]) {
         assert.match(block, /github\.event_name == 'pull_request'/);
@@ -727,21 +727,23 @@ it('validates Rook release targets and the amd64 product image on pull requests'
           /cargo build --locked -p rook --release --target \$\{\{ matrix\.target \}\}/);
       assert.match(windows, /Verify x86_64 Windows binary starts/);
 
-      assert.match(container, /name: Build and smoke-test Rook container \(Linux AMD64\)/);
-      assert.match(container, /^    runs-on: ubuntu-22\.04$/m);
+      assert.match(container, /name: Build and smoke-test Rook container/);
+      assert.match(container, /os: ubuntu-22\.04\s+target: x86_64-unknown-linux-gnu/);
+      assert.match(container, /os: ubuntu-22\.04-arm\s+target: aarch64-unknown-linux-gnu/);
       assert.match(container, /apps\/rook\/Dockerfile/);
-      assert.match(container, /platforms: linux\/amd64/);
-      assert.match(container, /docker image inspect --format '\{\{\.Os\}\}\/\{\{\.Architecture\}\}'/);
-      assert.match(container, /http:\/\/127\.0\.0\.1:3773\/health/);
-      assert.match(container, /http:\/\/127\.0\.0\.1:3773\/dashboard\//);
-      assert.match(container, /http:\/\/127\.0\.0\.1:3773\/api\/ci-unknown/);
+      assert.match(container, /smoke-rook-container\.sh/);
+      const smoke = fs.readFileSync(path.join(__dirname, 'smoke-rook-container.sh'), 'utf8');
+      assert.match(smoke, /linux\/\$arch/);
+      assert.match(smoke, /http:\/\/127\.0\.0\.1:3773\/health/);
+      assert.match(smoke, /http:\/\/127\.0\.0\.1:3773\/dashboard\//);
+      assert.match(smoke, /http:\/\/127\.0\.0\.1:3773\/api\/ci-unknown/);
 
       const linuxRelease = yamlBlock(releaseWorkflow,
           /^          - target: x86_64-unknown-linux-gnu$/m);
       assert.match(linuxRelease, /os: ubuntu-22\.04/);
 
       const required = jobBlock('required');
-      for (const id of ['build-targets', 'build-windows', 'rook-image-amd64']) {
+      for (const id of ['build-targets', 'build-windows', 'rook-image']) {
         assert.match(required, new RegExp(`^      - ${id}$`, 'm'));
         assert.match(required,
             new RegExp(`RESULT_${id.replaceAll('-', '_').toUpperCase()}: \\$\\{\\{ needs\\.${id}\\.result \\}\\}`));

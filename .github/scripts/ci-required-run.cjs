@@ -18,7 +18,7 @@ const resultKeys = {
   'test-e2e': 'TEST_E2E',
   'build-targets': 'BUILD_TARGETS',
   'build-windows': 'BUILD_WINDOWS',
-  'rook-image-amd64': 'ROOK_IMAGE_AMD64',
+  'rook-image': 'ROOK_IMAGE',
   'rook-source-package': 'ROOK_SOURCE_PACKAGE',
   doc: 'DOC',
   audit: 'AUDIT',

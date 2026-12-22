@@ -24,7 +24,7 @@ const successResults = {
   'test-e2e': 'success',
   'build-targets': 'success',
   'build-windows': 'success',
-  'rook-image-amd64': 'success',
+  'rook-image': 'success',
   'rook-source-package': 'success',
   doc: 'success',
   audit: 'success',
@@ -93,13 +93,13 @@ describe('required coverage checks', () => {
 });
 
 describe('required product platform checks', () => {
-  it('requires Linux AMD64, Windows MSVC, and the Linux AMD64 container on backend PRs',
+  it('requires Linux AMD64, Windows MSVC, and both native Linux container smoke tests on backend PRs',
       () => {
         const result = evaluateRequiredChecks(input({backend: 'true'}, {
           ...successResults,
           'build-targets': 'failure',
           'build-windows': 'skipped',
-          'rook-image-amd64': 'missing',
+          'rook-image': 'missing',
         }));
         assert.equal(result.ok, false);
         assert.ok(result.errors.includes(
@@ -107,7 +107,19 @@ describe('required product platform checks', () => {
         assert.ok(result.errors.includes(
             'build-windows: expected success, got skipped'));
         assert.ok(result.errors.includes(
-            'rook-image-amd64: expected success, got missing'));
+            'rook-image: expected success, got missing'));
+      });
+
+  it('requires the complete native image matrix and dashboard for Docker-only pushes',
+      () => {
+        for (const job of ['rook-image', 'build-dashboard']) {
+          const result = evaluateRequiredChecks({
+            ...input({docker: 'true'}, {...successResults, [job]: 'skipped'}),
+            eventName: 'push',
+          });
+          assert.equal(result.ok, false);
+          assert.ok(result.errors.includes(job + ': expected success, got skipped'));
+        }
       });
 
   it('accepts platform checks as skipped only when no relevant code changed',
@@ -116,7 +128,7 @@ describe('required product platform checks', () => {
           ...successResults,
           'build-targets': 'skipped',
           'build-windows': 'skipped',
-          'rook-image-amd64': 'skipped',
+          'rook-image': 'skipped',
         };
         assert.equal(evaluateRequiredChecks(input({}, results)).ok, true);
       });
