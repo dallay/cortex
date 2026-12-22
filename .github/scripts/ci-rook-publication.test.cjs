@@ -109,10 +109,13 @@ test('only external container publication enters the protected registry environm
   const docker = job('publish-docker');
   assert.match(docker, /registry: \[ghcr, dockerhub\]/);
   assert.match(docker, /environment: \$\{\{ format\('release-rook-\{0\}', matrix\.registry\) \}\}/);
-  assert.match(docker, /DOCKERHUB_USER: \$\{\{ matrix\.registry == 'dockerhub' && secrets\.DOCKERHUB_USERNAME \|\| '' \}\}/);
+  assert.match(docker, /username: \$\{\{ secrets\.DOCKERHUB_USERNAME \}\}/);
+  assert.doesNotMatch(docker, /^          DOCKERHUB_USER:/m);
   assert.match(job('publish-muninn-image'), /environment: release-muninn-ghcr/);
   for (const id of ['build-binaries', 'build-docker-arm64', 'validate-docker', 'build-muninn-release']) {
-    assert.doesNotMatch(job(id), /^    environment:/m, id);
+    const body = job(id);
+    assert.ok(body, `job ${id} not found in release.yml`);
+    assert.doesNotMatch(body, /^    environment:/m, id);
   }
 });
 

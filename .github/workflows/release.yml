@@ -855,7 +855,6 @@ jobs:
         shell: bash
         env:
           REGISTRY: ${{ matrix.registry }}
-          DOCKERHUB_USER: ${{ matrix.registry == 'dockerhub' && secrets.DOCKERHUB_USERNAME || '' }}
           VERSION: ${{ needs.release-please.outputs.rook_release_version }}
           TAG: ${{ needs.release-please.outputs.rook_release_tag }}
           SHA: ${{ needs.release-please.outputs.rook_release_sha }}

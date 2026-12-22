@@ -77,6 +77,8 @@ Container publication jobs use protected GitHub environments independently:
 
 - Rook Docker Hub: `release-rook-dockerhub` (environment secrets
   `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` take precedence over shared copies).
+  The login can be a dedicated collaborator; the image destination remains
+  fixed to `docker.io/dallay/rook`.
 - Rook GHCR: `release-rook-ghcr` (the job-scoped `GITHUB_TOKEN` only).
 - Muninn GHCR: `release-muninn-ghcr` (the job-scoped `GITHUB_TOKEN` only).
 
