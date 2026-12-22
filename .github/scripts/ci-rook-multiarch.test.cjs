@@ -13,7 +13,7 @@ const ci = fs.readFileSync(path.join(__dirname, '../workflows/ci.yml'), 'utf8');
 const publisher = path.join(__dirname, 'publish-rook-docker-images.sh');
 function job(workflow, id) {
   return workflow.match(new RegExp(
-      '^  ' + id + ':\\n([\\s\\S]*?)(?=^  [a-z-]+:|(?![\\s\\S]))', 'm'))?.[1] || '';
+      '^  ' + id + ':\\n([\\s\\S]*?)(?=^  [a-z0-9-]+:|(?![\\s\\S]))', 'm'))?.[1] || '';
 }
 const sha = 'a'.repeat(40);
 const version = '9.8.7';
@@ -22,6 +22,21 @@ const arch = ['amd64', 'arm64'];
 const config = Object.fromEntries(arch.map((a, i) => [a, 'sha256:' + String(i + 1).repeat(64)]));
 const child = Object.fromEntries(arch.map((a, i) => [a, 'sha256:' + String(i + 3).repeat(64)]));
 const indexDigest = 'sha256:' + '5'.repeat(64);
+const stageIndex = Object.fromEntries(arch.map((a, i) => [a, 'sha256:' + String(i + 6).repeat(64)]));
+const attestation = Object.fromEntries(arch.map((a, i) => [a, 'sha256:' + String(i + 8).repeat(64)]));
+function attestedDescriptor(a) {
+  return {mediaType: 'application/vnd.oci.image.manifest.v1+json',
+    digest: attestation[a], platform: {os: 'unknown', architecture: 'unknown'},
+    annotations: {'vnd.docker.reference.type': 'attestation-manifest',
+      'vnd.docker.reference.digest': child[a]}};
+}
+function attestedManifest() {
+  return {schemaVersion:2, mediaType:'application/vnd.oci.image.manifest.v1+json',
+    config:{mediaType:'application/vnd.oci.image.config.v1+json',
+      digest:'sha256:'+'b'.repeat(64),size:167},
+    layers:[{mediaType:'application/vnd.in-toto+json',digest:'sha256:'+'c'.repeat(64),size:12,
+      annotations:{'in-toto.io/predicate-type':'https://slsa.dev/provenance/v1'}}]};
+}
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rook-index-test-'));
   t.after(() => fs.rmSync(root, {recursive: true, force: true}));
@@ -75,7 +90,17 @@ if(a[0]==='load'){
   const image=s.images[a[1]];
   const d=image.Architecture==='amd64'?'sha256:'+'3'.repeat(64):'sha256:'+'4'.repeat(64);
   s.manifests[d]={schemaVersion:2,mediaType:'application/vnd.oci.image.manifest.v1+json',config:{digest:image.Id},layers:[]};
-  s.refs[a[1]]=d; save(); write(a);
+  if(s.provenance) {
+    const n=image.Architecture==='amd64'?0:1;
+    const i='sha256:'+String(n+6).repeat(64), ad='sha256:'+String(n+8).repeat(64);
+    s.manifests[ad]=${JSON.stringify(attestedManifest())};
+    s.manifests[i]={schemaVersion:2,mediaType:'application/vnd.oci.image.index.v1+json',manifests:[
+      {mediaType:'application/vnd.oci.image.manifest.v1+json',digest:d,platform:{os:'linux',architecture:image.Architecture}},
+      {mediaType:'application/vnd.oci.image.manifest.v1+json',digest:ad,platform:{os:'unknown',architecture:'unknown'},
+        annotations:{'vnd.docker.reference.type':'attestation-manifest','vnd.docker.reference.digest':d}}]};
+    s.refs[a[1]]=i;
+  } else s.refs[a[1]]=d;
+  save(); write(a);
 }else if(a[0]==='buildx'&&a[1]==='imagetools'&&a[2]==='inspect'){
   const ref=a.find(x=>x.startsWith('ghcr.io/')||x.startsWith('docker.io/'));
   if(s.failures[ref])fail(s.failures[ref]);
@@ -87,11 +112,14 @@ if(a[0]==='load'){
   const dest=flag('--tag');const refs=a.slice(a.indexOf('--tag')+2);
   if(refs.length===1){s.refs[dest]=digest(refs[0]);}
   else{
-    const manifests=refs.map(ref=>{const d=digest(ref); const c=s.manifests[d].config.digest;
-      return {mediaType:'application/vnd.oci.image.manifest.v1+json', digest:d,
-        platform:{os:'linux',architecture:c==='sha256:'+'1'.repeat(64)?'amd64':'arm64'}};});
+    let manifests=refs.flatMap(ref=>{const d=digest(ref); const m=s.manifests[d];
+      if(m.manifests)return m.manifests;
+      const c=m.config.digest;
+      return [{mediaType:'application/vnd.oci.image.manifest.v1+json', digest:d,
+        platform:{os:'linux',architecture:c==='sha256:'+'1'.repeat(64)?'amd64':'arm64'}}];});
     const d='sha256:'+'5'.repeat(64);
     if(s.corruptIndex)manifests[1].platform.architecture='amd64';
+    if(s.dropAttestation)manifests=manifests.filter(m=>m.platform.os!=='unknown');
     s.manifests[d]={schemaVersion:2,mediaType:'application/vnd.oci.image.index.v1+json',manifests};
     s.refs[dest]=d;
   }
@@ -114,8 +142,18 @@ if(a[0]==='load'){
 }
 
 test('PR and release test native amd64 + arm64 and publication waits for both smoke tests', () => {
-  for (const body of [job(ci,'rook-image'),job(release,'validate-docker')]) {
-    assert.match(body,/arch: amd64[\s\S]*?os: ubuntu-22\.04[\s\S]*?arch: arm64[\s\S]*?os: ubuntu-22\.04-arm/);
+  const ciImage=job(ci,'rook-image');
+  assert.match(ciImage,/arch: amd64[\s\S]*?os: ubuntu-22\.04[\s\S]*?arch: arm64[\s\S]*?os: ubuntu-22\.04-arm/);
+  const validation=job(release,'validate-docker');
+  assert.match(validation,/arch: amd64[\s\S]*?os: ubuntu-26\.04[\s\S]*?arch: arm64[\s\S]*?os: ubuntu-26\.04-arm/);
+  assert.match(validation,/needs: \[ release-please, build-binaries, build-docker-arm64 \]/);
+  assert.match(validation,/--provenance=mode=min/);
+  assert.match(validation,/name: docker-rook-linux-arm64/);
+  const arm=job(release,'build-docker-arm64');
+  assert.match(arm,/runs-on: ubuntu-22\.04-arm/);
+  assert.match(arm,/cargo build --locked --release --target aarch64-unknown-linux-gnu -p rook/);
+  assert.match(arm,/name: docker-rook-linux-arm64/);
+  for (const body of [ciImage,validation]) {
     assert.match(body,/smoke-rook-container\.sh/);
     assert.doesNotMatch(body,/continue-on-error: true/);
   }
@@ -217,4 +255,58 @@ test('Docker Hub uses the same validated two-platform index and immutable refere
   assert.deepEqual(writes.filter(w=>w[0]==='push').map(w=>w[1]).sort(),
     [repository+':'+version+'-amd64',repository+':'+version+'-arm64']);
   assert.equal(f.result().refs[repository+':latest'],indexDigest);
+});
+
+test('preserves both BuildKit provenance-bearing staging indexes and their exact attestation links', (t) => {
+  const f=fixture(t);f.state.provenance=true;
+  const out=f.run();assert.equal(out.status,0,out.stderr);
+  const created=f.writes().find(w=>w.includes(name+':'+version)&&w.includes('create'));
+  assert.deepEqual(created.slice(-2).sort(),arch.map(a=>name+'@'+stageIndex[a]).sort());
+  const manifests=f.result().manifests[indexDigest].manifests;
+  assert.equal(manifests.length,4);
+  for(const a of arch){
+    assert.ok(manifests.some(m=>m.digest===child[a]&&m.platform.architecture===a));
+    assert.deepEqual(manifests.find(m=>m.digest===attestation[a]),attestedDescriptor(a));
+  }
+  assert.equal(f.result().refs[name+':latest'],indexDigest);
+});
+
+test('rejects unknown, unassociated, or executable attestation descriptors before any write', (t) => {
+  for(const corruption of ['unknown','unassociated','image-layer','subject']){
+    const f=fixture(t);f.existing();
+    const d=attestedDescriptor('amd64');
+    const manifest=attestedManifest();
+    if(corruption==='unknown')delete d.annotations;
+    if(corruption==='unassociated')d.annotations['vnd.docker.reference.digest']='sha256:'+'d'.repeat(64);
+    if(corruption==='image-layer')manifest.layers[0].mediaType='application/vnd.oci.image.layer.v1.tar+gzip';
+    if(corruption==='subject')manifest.subject={digest:'sha256:'+'d'.repeat(64)};
+    f.state.manifests[indexDigest].manifests.push(d);
+    f.state.manifests[d.digest]=manifest;
+    const out=f.run();assert.notEqual(out.status,0);assert.match(out.stderr,/index|attestation|platform/i);
+    assert.deepEqual(f.writes(),[]);
+  }
+});
+
+test('rejects a newly created index that has lost verified stage attestations before aliases', (t) => {
+  const f=fixture(t);f.state.provenance=true;f.state.dropAttestation=true;
+  const out=f.run();assert.notEqual(out.status,0);assert.match(out.stderr,/attestation|digest|index/i);
+  assert.ok(!f.writes().some(w=>w.includes(name+':latest')||w.includes(name+':9.8')));
+});
+
+test('reuses an existing immutable two-platform index with legacy and OCI-artifact attestations', (t) => {
+  const f=fixture(t);f.existing();
+  for(const a of arch){
+    const d=attestedDescriptor(a);
+    const m=attestedManifest();
+    if(a==='arm64'){
+      m.artifactType='application/vnd.docker.attestation.manifest.v1+json';
+      m.config.mediaType='application/vnd.oci.empty.v1+json';
+      m.subject={digest:child[a]};
+    }
+    f.state.manifests[d.digest]=m;
+    f.state.manifests[indexDigest].manifests.push(d);
+  }
+  const out=f.run();assert.equal(out.status,0,out.stderr);
+  assert.ok(!f.writes().some(w=>w.includes(name+':'+version)||w[0]==='push'));
+  assert.equal(f.result().refs[name+':latest'],indexDigest);
 });

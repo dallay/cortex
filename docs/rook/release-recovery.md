@@ -31,7 +31,8 @@ flowchart LR
 4. Dispatch the same workflow on `main` with the same tag and
    `dry_run=false`. Confirm the individual publishing jobs ran, not merely
    that the workflow finished. Verify the four public npm platform packages
-   and wrapper, Docker Hub and GHCR index and both child manifest digests,
+   and wrapper, Docker Hub and GHCR index and both child manifest digests
+   (including their associated attestation links),
    and GitHub assets and checksums.
 5. If only some writes succeed, rerun failed jobs in the same execution so
    the tested artifacts are reused. Existing versions are not overwritten;

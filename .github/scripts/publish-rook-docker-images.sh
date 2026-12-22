@@ -32,7 +32,7 @@ for arch in "${architectures[@]}"; do
     fail "Tested $arch image archive checksum mismatch"
   image="rook:release-validation-$arch"
   docker load --input "$archive"
-  metadata="$(docker image inspect --format '{{json .}}' "$image")"
+  metadata="$(docker image inspect --platform "linux/$arch" --format '{{json .}}' "$image")"
   config="$(jq -er --arg arch "$arch" --arg sha "$SHA" --arg version "$VERSION" '
     select(.Os == "linux" and .Architecture == $arch and .Config.User == "rook" and
       .Config.Labels["org.opencontainers.image.revision"] == $sha and
@@ -45,7 +45,7 @@ done
 # Ensure the second load has not replaced the first image tag.
 for i in 0 1; do
   image="rook:release-validation-${architectures[i]}"
-  test "$(docker image inspect --format '{{json .}}' "$image" | jq -er .Id)" = "${configs[i]}" ||
+  test "$(docker image inspect --platform "linux/${architectures[i]}" --format '{{json .}}' "$image" | jq -er .Id)" = "${configs[i]}" ||
     fail "Tested ${architectures[i]} image was replaced during load"
 done
 test "${configs[0]}" != "${configs[1]}" || fail 'Both platforms have an identical image config digest'
@@ -79,47 +79,115 @@ verify_child() {
     .config.digest == $config and (.layers | type == "array")' <<< "$raw" >/dev/null ||
     fail 'Existing architecture manifest has different contents (config digest mismatch)'
 }
-verified_child_digest() {
-  local reference="$1" expected="$2" digest raw
-  digest="$(manifest_digest "$reference")" || fail "Cannot resolve architecture manifest digest: $reference"
-  raw="$(inspect_manifest "$name@$digest")" || fail "Cannot read immutable child manifest: $digest"
-  verify_child "$raw" "$expected"
-  printf '%s\n' "$digest"
-}
-
-# Existing version tags are immutable. Verify the index itself and both
-# digest-pinned child manifests against the tested configs, never tag a
-# platform child as the version, and never permit extra/unknown platforms.
-verify_index() {
-  local ref="$1" expected_amd64="${2:-}" expected_arm64="${3:-}" raw i child child_raw
-  index_digest="$(manifest_digest "$ref")" || fail 'Cannot resolve Rook version index digest'
-  raw="$(inspect_manifest "$name@$index_digest")" || fail 'Cannot read immutable Rook version index'
-  jq -e '
-    .schemaVersion == 2 and
-    (.mediaType == "application/vnd.oci.image.index.v1+json" or
-     .mediaType == "application/vnd.docker.distribution.manifest.list.v2+json") and
-    (.manifests | type == "array" and length == 2) and
-    ([.manifests[].platform.architecture] | sort == ["amd64","arm64"]) and
-    all(.manifests[]; .platform.os == "linux" and
+# BuildKit may put provenance in separate non-runnable unknown/unknown
+# manifests. Accept only the documented attestation descriptors linked to a
+# runnable child of this same index. Reject every other platform or descriptor.
+verify_index_shape() {
+  local raw="$1" platforms="$2"
+  jq -e --argjson platforms "$platforms" '
+    def digest: type == "string" and test("^sha256:[0-9a-f]{64}$");
+    def image: .platform.os == "linux" and
       ((.platform.architecture == "arm64" and
         ((.platform.variant // "") == "" or .platform.variant == "v8")) or
        (.platform.architecture == "amd64" and
         ((.platform.variant // "") == "" or .platform.variant == "v1"))) and
       (.mediaType == "application/vnd.oci.image.manifest.v1+json" or
-       .mediaType == "application/vnd.docker.distribution.manifest.v2+json") and
-      (.digest | type == "string" and test("^sha256:[0-9a-f]{64}$"))) and
-    (([.manifests[].digest] | unique | length) == 2)' <<< "$raw" >/dev/null ||
-    fail 'Existing version is not an exact linux/amd64 + linux/arm64 index'
+       .mediaType == "application/vnd.docker.distribution.manifest.v2+json");
+    .schemaVersion == 2 and
+    (.mediaType == "application/vnd.oci.image.index.v1+json" or
+     .mediaType == "application/vnd.docker.distribution.manifest.list.v2+json") and
+    (.manifests | type == "array") and
+    ([.manifests[] | select(image) | .platform.architecture] | sort == $platforms) and
+    (([.manifests[].digest] | unique | length) == (.manifests | length)) and
+    ([.manifests[] | select(image) | .digest] as $images |
+      all(.manifests[]; . as $m | (.digest | digest) and
+        (image or
+         (.platform.os == "unknown" and .platform.architecture == "unknown" and
+          (.platform.variant // "") == "" and
+          .mediaType == "application/vnd.oci.image.manifest.v1+json" and
+          .annotations["vnd.docker.reference.type"] == "attestation-manifest" and
+          ($images | index($m.annotations["vnd.docker.reference.digest"]) != null)))))' \
+    <<< "$raw" >/dev/null || fail 'Image index has unexpected platforms or unassociated attestation descriptors'
+}
+
+# Check the actual digest-pinned attestation manifests too: association,
+# documented artifact/legacy schema, and non-executable in-toto JSON layers.
+verify_attestations() {
+  local raw="$1" rows digest association manifest
+  rows="$(jq -r '.manifests[] | select(.platform.os == "unknown") |
+    [.digest, .annotations["vnd.docker.reference.digest"]] | @tsv' <<< "$raw")"
+  while IFS=$'\t' read -r digest association; do
+    [[ -n "$digest" ]] || continue
+    manifest="$(inspect_manifest "$name@$digest")" || fail "Cannot read attestation manifest: $digest"
+    jq -e --arg association "$association" '
+      def digest: type == "string" and test("^sha256:[0-9a-f]{64}$");
+      .schemaVersion == 2 and
+      .mediaType == "application/vnd.oci.image.manifest.v1+json" and
+      (.config.digest | digest) and
+      (if .artifactType == "application/vnd.docker.attestation.manifest.v1+json" then
+         .config.mediaType == "application/vnd.oci.empty.v1+json" and .subject.digest == $association
+       else
+         .artifactType == null and .config.mediaType == "application/vnd.oci.image.config.v1+json" and
+         (.subject == null or .subject.digest == $association)
+       end) and
+      (.layers | type == "array" and length > 0) and
+      all(.layers[]; .mediaType == "application/vnd.in-toto+json" and
+        (.digest | digest) and (.size | type == "number" and . > 0) and
+        (.annotations["in-toto.io/predicate-type"] | type == "string" and length > 0))' \
+      <<< "$manifest" >/dev/null || fail "Invalid non-runnable attestation manifest: $digest"
+  done <<< "$rows"
+}
+index_entries() {
+  jq -r '.manifests[] | if .platform.os == "linux" then
+    "image|\(.platform.architecture)|\(.digest)"
+    else "attestation|\(.annotations["vnd.docker.reference.digest"])|\(.digest)" end' \
+    <<< "$1" | sort
+}
+
+# A staging tag may be a single platform manifest or an index with that
+# platform and its verified BuildKit provenance. Retain the whole staging
+# index as an immutable source; selecting only its runtime child would
+# discard the original provenance.
+verified_stage() {
+  local ref="$1" arch="$2" expected="$3" digest raw platform child child_raw entries
+  digest="$(manifest_digest "$ref")" || fail "Cannot resolve architecture manifest digest: $ref"
+  raw="$(inspect_manifest "$name@$digest")" || fail "Cannot read immutable architecture manifest: $digest"
+  if jq -e '.manifests | type == "array"' <<< "$raw" >/dev/null; then
+    platform="$(jq -cn --arg arch "$arch" '[$arch]')"
+    verify_index_shape "$raw" "$platform"
+    child="$(jq -er --arg arch "$arch" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest' <<< "$raw")"
+    child_raw="$(inspect_manifest "$name@$child")" || fail "Cannot read architecture child manifest: $child"
+    verify_child "$child_raw" "$expected"
+    verify_attestations "$raw"
+    entries="$(index_entries "$raw")"
+  else
+    verify_child "$raw" "$expected"
+    entries="image|$arch|$digest"
+  fi
+  test "$(manifest_digest "$ref")" = "$digest" || fail 'Architecture tag changed during verification'
+  jq -cn --arg source "$digest" --arg entries "$entries" '{source:$source, entries:$entries}'
+}
+
+# Existing version tags are immutable. Verify both runnable children against
+# the tested configs and every linked attestation. When creating a version,
+# also require the exact verified union of both staging descriptor sets.
+verify_index() {
+  local ref="$1" expected_entries="${2:-}" raw i child child_raw actual_entries
+  index_digest="$(manifest_digest "$ref")" || fail 'Cannot resolve Rook version index digest'
+  raw="$(inspect_manifest "$name@$index_digest")" || fail 'Cannot read immutable Rook version index'
+  verify_index_shape "$raw" '["amd64","arm64"]'
   index_children=()
   for i in 0 1; do
-    child="$(jq -er --arg arch "${architectures[i]}" '.manifests[] | select(.platform.architecture == $arch) | .digest' <<< "$raw")"
+    child="$(jq -er --arg arch "${architectures[i]}" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest' <<< "$raw")"
     child_raw="$(inspect_manifest "$name@$child")" || fail "Cannot read index child manifest: $child"
     verify_child "$child_raw" "${configs[i]}"
     index_children+=("$child")
   done
-  if [[ -n "$expected_amd64" || -n "$expected_arm64" ]]; then
-    [[ "${index_children[0]}" == "$expected_amd64" && "${index_children[1]}" == "$expected_arm64" ]] ||
-      fail 'Published index children do not match the two verified digest references'
+  verify_attestations "$raw"
+  actual_entries="$(index_entries "$raw")"
+  if [[ -n "$expected_entries" ]]; then
+    test "$actual_entries" = "$expected_entries" ||
+      fail 'Published index digests or attestation links do not match both verified staging sources'
   fi
   test "$(manifest_digest "$ref")" = "$index_digest" || fail 'Version reference changed during verification'
 }
@@ -130,19 +198,18 @@ if inspect_manifest "$version_image" >/dev/null; then
 else
   [[ "$?" == 3 ]] || fail 'Could not establish that the version is absent'
   # Preflight BOTH existing immutable architecture tags before any push.
-  # A retry reuses any verified child manifest already uploaded.
+  # A retry reuses any verified child manifest/index already uploaded.
   missing=()
-  child_digests=()
+  stages=()
   for i in 0 1; do
     arch="${architectures[i]}"
     arch_image="$name:$VERSION-$arch"
-    if raw="$(inspect_manifest "$arch_image")"; then
-      verify_child "$raw" "${configs[i]}"
-      child_digests+=("$(verified_child_digest "$arch_image" "${configs[i]}")")
+    if inspect_manifest "$arch_image" >/dev/null; then
+      stages+=("$(verified_stage "$arch_image" "$arch" "${configs[i]}")")
       missing+=(false)
     else
       [[ "$?" == 3 ]] || fail "Could not establish that $arch architecture tag is absent"
-      child_digests+=("")
+      stages+=("")
       missing+=(true)
     fi
   done
@@ -152,26 +219,30 @@ else
     if [[ "${missing[i]}" == true ]]; then
       # Recheck absence immediately before a write; do not overwrite a tag
       # that appeared since preflight.
-      if raw="$(inspect_manifest "$arch_image")"; then
-        verify_child "$raw" "${configs[i]}"
+      if inspect_manifest "$arch_image" >/dev/null; then
+        stages[i]="$(verified_stage "$arch_image" "$arch" "${configs[i]}")"
+        continue
       else
         [[ "$?" == 3 ]] || fail "Could not establish that $arch architecture tag is absent"
         docker tag "rook:release-validation-$arch" "$arch_image"
         docker push "$arch_image"
       fi
-      child_digests[i]="$(verified_child_digest "$arch_image" "${configs[i]}")"
+      stages[i]="$(verified_stage "$arch_image" "$arch" "${configs[i]}")"
     fi
   done
+  source_amd64="$(jq -er .source <<< "${stages[0]}")"
+  source_arm64="$(jq -er .source <<< "${stages[1]}")"
+  expected_entries="$({ jq -er .entries <<< "${stages[0]}"; jq -er .entries <<< "${stages[1]}"; } | sort)"
   # The canonical tag is created only after both pushed/staged manifests
-  # have been read back and checked against the exact local image configs.
-  # Do not recreate an existing canonical tag, even on a retry.
+  # and their attestations have been read back. Never replace an existing
+  # version. Compose from digest-pinned sources including their provenance.
   if inspect_manifest "$version_image" >/dev/null; then
-    verify_index "$version_image" "${child_digests[0]}" "${child_digests[1]}"
+    verify_index "$version_image" "$expected_entries"
   else
     [[ "$?" == 3 ]] || fail 'Could not establish that the version is absent'
     docker buildx imagetools create --tag "$version_image" \
-      "$name@${child_digests[0]}" "$name@${child_digests[1]}"
-    verify_index "$version_image" "${child_digests[0]}" "${child_digests[1]}"
+      "$name@$source_amd64" "$name@$source_arm64"
+    verify_index "$version_image" "$expected_entries"
   fi
 fi
 

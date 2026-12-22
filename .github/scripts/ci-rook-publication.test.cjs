@@ -13,7 +13,7 @@ const resolver = path.join(dir, 'resolve-published-release.sh');
 
 function job(id) {
   return workflow.match(new RegExp(
-      '^  ' + id + ':\\n([\\s\\S]*?)(?=^  [a-z-]+:|(?![\\s\\S]))', 'm'))?.[1] || '';
+      '^  ' + id + ':\\n([\\s\\S]*?)(?=^  [a-z0-9-]+:|(?![\\s\\S]))', 'm'))?.[1] || '';
 }
 
 function fixture(t) {
@@ -169,7 +169,7 @@ test('tampered validated npm bundle fails before a registry call', (t) => {
 });
 
 test('release jobs fetch canonical history and detach only a verified main commit without cache', () => {
-  for (const id of ['build-binaries', 'validate-npm', 'validate-docker']) {
+  for (const id of ['build-binaries', 'build-docker-arm64', 'validate-npm', 'validate-docker']) {
     const body = job(id);
     assert.match(body, /repository: dallay\/cortex/, id);
     assert.match(body, /ref: refs\/heads\/main/, id);
