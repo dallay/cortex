@@ -147,6 +147,14 @@ export default defineConfig({
 			"/login": {
 				target: API_TARGET,
 				changeOrigin: false,
+				bypass: (request) => {
+					const accept = Array.isArray(request.headers.accept)
+						? request.headers.accept.join(",")
+						: (request.headers.accept ?? "");
+					if (request.method === "GET" && accept.includes("text/html")) {
+						return `${BASE_PATH}index.html`;
+					}
+				},
 			},
 			"/providers": {
 				target: API_TARGET,

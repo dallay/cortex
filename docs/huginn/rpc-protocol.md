@@ -11,8 +11,9 @@ el RPC de Pi.
 - `id` debe ser un entero positivo y estrictamente creciente durante el proceso.
   Las solicitudes con IDs repetidos o fuera de orden se rechazan.
 - Cada línea de solicitud tiene un máximo de 2 MiB. Un prompt tiene un máximo
-  de 1 MiB. Una línea inválida o demasiado grande genera un error y cierra el
-  canal sin iniciar una inferencia nueva.
+  de 1 MiB. UTF-8 inválido o una línea demasiado grande genera un error y cierra
+  el canal sin iniciar una inferencia nueva. JSON sintácticamente inválido
+  genera una respuesta de error y permite continuar con la siguiente línea.
 - El RPC permite una operación `prompt` activa. El cliente puede enviar
   `steer`, `follow_up`, `cancel` y `close` mientras esa operación está activa.
 - Las colas existentes limitan steering y follow-ups a 8 mensajes de hasta
@@ -35,9 +36,11 @@ Todos los comandos incluyen `id` y `command`.
 {"id":1,"command":"prompt","prompt":"Explica el módulo actual"}
 ```
 
-Huginn responde cuando acepta la operación. El `operation_id` es igual al ID de
-la solicitud; `session_id` identifica la sesión persistida para usar después con
-`resume` o `branch`:
+Huginn responde cuando acepta la operación. Antes de responder, persiste la
+sesión; si el almacén no puede crearla, Huginn no devuelve un `session_id` ni
+inicia el turno. El `operation_id` es igual al ID de la solicitud;
+`session_id` identifica la sesión persistida para usar después con `resume` o
+`branch`:
 
 ```json
 {"type":"response","id":1,"ok":true,"operation_id":1,"session_id":"<uuid>"}
@@ -55,6 +58,11 @@ La operación termina con `operation_finished` y estado `completed`, `failed` o
 ```json
 {"type":"operation_finished","operation_id":1,"status":"completed"}
 ```
+
+Si una plantilla del prompt no se puede expandir, la operación termina con
+`status: "failed"` y `reason: "prompt_expansion_failed"`. El follow-up no se
+envía al proveedor y Huginn informa que los follow-ups restantes no se
+ejecutaron.
 
 ### `steer`
 
@@ -113,6 +121,14 @@ puede leer un ID válido. El protocolo rechaza campos desconocidos; no acepta
 `allow`, `approved` ni comandos de aprobación. Los permisos se fijan en el
 host al iniciar el proceso y `HostPolicy` sigue siendo la única autoridad para
 efectos. Una solicitud RPC no puede conceder permisos.
+
+Los errores `invalid_json`, `invalid_request`, `request_id_order`,
+`unknown_command`, `prompt_too_large`, `operation_not_active`,
+`steering_rejected` y `follow_up_rejected` se limitan a la solicitud indicada;
+el cliente puede corregirla y enviar un ID mayor al último aceptado. Los errores
+`invalid_utf8`, `line_too_large` e `input_error` cierran el canal después de
+informar el problema. Un fallo de stdout o de persistencia también termina el
+proceso sin descartar eventos silenciosamente ni aceptar una sesión no guardada.
 
 stdout contiene solo frames JSONL del protocolo; los diagnósticos van a stderr.
 El proceso usa la persistencia de sesiones configurada. `--no-session` no está

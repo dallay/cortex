@@ -2324,7 +2324,7 @@ impl<'a> LoopExecution<'a> {
                 _ = self.lifecycle.cancelled() => return Err(AgentError::Cancelled),
                 notes = hooks.after(&call, outcome, &ctx) => notes,
             };
-            const NOTE_BUDGET: usize = crate::output::MAX_OUTPUT_BYTES / 4;
+            const NOTE_BUDGET: usize = crate::output::TOOL_HOOK_ANNOTATION_BUDGET_BYTES;
             let mut annotations = String::new();
             for note in notes {
                 annotations.push_str(&format!("\n\n[hook {}] {}", note.hook, note.text));
@@ -2932,7 +2932,7 @@ impl<'a> LoopExecution<'a> {
         if notes.is_empty() {
             return Ok(response);
         }
-        let budget = crate::output::MAX_OUTPUT_BYTES / 4;
+        let budget = crate::output::TOOL_HOOK_ANNOTATION_BUDGET_BYTES;
         let mut annotations = String::new();
         for note in notes {
             annotations.push_str(&format!("\n\n[hook {}] {}", note.hook, note.text));

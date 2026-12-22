@@ -1,6 +1,12 @@
 mod auth;
 mod prompts;
 mod rpc;
+mod rpc_correlation;
+mod rpc_input;
+mod rpc_protocol;
+#[cfg(test)]
+#[path = "../tests/support/rpc_unit.rs"]
+mod rpc_unit_tests;
 mod terminal;
 
 use anyhow::Context;
@@ -872,27 +878,24 @@ async fn main() -> anyhow::Result<()> {
     let implementation = supervisor.resolve::<LoopService>(&composition::loop_id())?;
     if is_rpc {
         let rpc_output = rpc_output.expect("RPC mode creates an RPC output channel");
-        let mut reader = tokio::io::BufReader::new(tokio::io::stdin());
-        let result = rpc::serve(
-            &mut reader,
-            rpc::RpcContext {
-                session: &mut session,
-                implementation: implementation.0.as_ref(),
-                prompt_adapter: &prompt_adapter,
-                policy: policy.as_ref(),
-                output: &output,
-                model_readiness: &model_readiness,
-                output_channel: rpc_output.clone(),
-                steering: steering
-                    .as_ref()
-                    .expect("RPC mode initializes steering")
-                    .clone(),
-                follow_ups: follow_ups
-                    .as_ref()
-                    .expect("RPC mode initializes follow-ups")
-                    .clone(),
-            },
-        )
+        let result = rpc::serve(rpc::RpcContext {
+            session: &mut session,
+            sessions: sessions.as_ref(),
+            implementation: implementation.0.as_ref(),
+            prompt_adapter: &prompt_adapter,
+            policy: policy.as_ref(),
+            output: &output,
+            model_readiness: &model_readiness,
+            output_channel: rpc_output.clone(),
+            steering: steering
+                .as_ref()
+                .expect("RPC mode initializes steering")
+                .clone(),
+            follow_ups: follow_ups
+                .as_ref()
+                .expect("RPC mode initializes follow-ups")
+                .clone(),
+        })
         .await;
         drop(implementation);
         supervisor.shutdown().await;
@@ -930,15 +933,17 @@ async fn main() -> anyhow::Result<()> {
     }
     let result = run_prompt_loop(
         prompt,
-        &mut session,
-        implementation.0.as_ref(),
-        input.as_deref(),
-        &prompt_adapter,
-        policy.as_ref(),
-        &output,
-        &model_readiness,
-        cli.no_session,
-        None,
+        PromptLoopContext {
+            session: &mut session,
+            implementation: implementation.0.as_ref(),
+            input: input.as_deref(),
+            prompt_adapter: &prompt_adapter,
+            policy: policy.as_ref(),
+            output: &output,
+            model_readiness: &model_readiness,
+            ephemeral_session: cli.no_session,
+            operation_cancel: None,
+        },
     )
     .await;
     drop(implementation);
@@ -946,26 +951,58 @@ async fn main() -> anyhow::Result<()> {
     result
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn run_prompt_loop(
-    prompt: Option<String>,
-    session: &mut Session,
-    implementation: &dyn huginn_core::AgentLoop,
-    input: Option<&Input>,
-    prompt_adapter: &LinePrompt,
-    policy: &dyn ApprovalPolicy,
-    output: &Output,
-    model_readiness: &ServiceSlotHandle<ModelService>,
+#[derive(Debug)]
+pub(crate) struct PromptExpansionFailure;
+
+impl std::fmt::Display for PromptExpansionFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("prompt template expansion failed")
+    }
+}
+
+impl std::error::Error for PromptExpansionFailure {}
+
+struct PromptLoopContext<'a> {
+    session: &'a mut Session,
+    implementation: &'a dyn huginn_core::AgentLoop,
+    input: Option<&'a Input>,
+    prompt_adapter: &'a LinePrompt,
+    policy: &'a dyn ApprovalPolicy,
+    output: &'a Output,
+    model_readiness: &'a ServiceSlotHandle<ModelService>,
     ephemeral_session: bool,
     operation_cancel: Option<CancellationToken>,
+}
+
+async fn run_prompt_loop(
+    prompt: Option<String>,
+    context: PromptLoopContext<'_>,
 ) -> anyhow::Result<()> {
+    let PromptLoopContext {
+        session,
+        implementation,
+        input,
+        prompt_adapter,
+        policy,
+        output,
+        model_readiness,
+        ephemeral_session,
+        operation_cancel,
+    } = context;
     if let Some(prompt) = prompt {
         if !current_model_ready(model_readiness) {
             anyhow::bail!(
                 "No model configured. Set HUGINN_BASE_URL and HUGINN_MODEL to enable inference."
             );
         }
-        let prompt = prompts::expand(session, prompt)?;
+        let rpc_operation = operation_cancel.is_some();
+        let prompt = prompts::expand(session, prompt).map_err(|error| {
+            if rpc_operation {
+                anyhow::Error::new(PromptExpansionFailure).context(error)
+            } else {
+                error
+            }
+        })?;
         prompt_adapter.reset_turn();
         let cancel = operation_cancel.unwrap_or_default();
         let result = interruptible(
@@ -1606,15 +1643,17 @@ mod readiness_tests {
 
         run_prompt_loop(
             None,
-            &mut session,
-            &implementation,
-            Some(&input),
-            &prompt_adapter,
-            &TestPolicy,
-            &Output::new(true),
-            &readiness,
-            false,
-            None,
+            PromptLoopContext {
+                session: &mut session,
+                implementation: &implementation,
+                input: Some(&input),
+                prompt_adapter: &prompt_adapter,
+                policy: &TestPolicy,
+                output: &Output::new(true),
+                model_readiness: &readiness,
+                ephemeral_session: false,
+                operation_cancel: None,
+            },
         )
         .await
         .unwrap();
@@ -1647,15 +1686,17 @@ mod readiness_tests {
 
         run_prompt_loop(
             None,
-            &mut session,
-            &implementation,
-            Some(&input),
-            &prompt_adapter,
-            &TestPolicy,
-            &Output::new(true),
-            &readiness,
-            false,
-            None,
+            PromptLoopContext {
+                session: &mut session,
+                implementation: &implementation,
+                input: Some(&input),
+                prompt_adapter: &prompt_adapter,
+                policy: &TestPolicy,
+                output: &Output::new(true),
+                model_readiness: &readiness,
+                ephemeral_session: false,
+                operation_cancel: None,
+            },
         )
         .await
         .unwrap();
@@ -1682,15 +1723,17 @@ mod readiness_tests {
 
         let error = run_prompt_loop(
             Some("headless prompt".into()),
-            &mut session,
-            &implementation,
-            None,
-            &LinePrompt::new(None),
-            &TestPolicy,
-            &Output::new(true),
-            &readiness,
-            false,
-            None,
+            PromptLoopContext {
+                session: &mut session,
+                implementation: &implementation,
+                input: None,
+                prompt_adapter: &LinePrompt::new(None),
+                policy: &TestPolicy,
+                output: &Output::new(true),
+                model_readiness: &readiness,
+                ephemeral_session: false,
+                operation_cancel: None,
+            },
         )
         .await
         .unwrap_err();
@@ -1714,15 +1757,17 @@ mod readiness_tests {
 
         let result = run_prompt_loop(
             Some("interrupt this ephemeral run".into()),
-            &mut session,
-            &implementation,
-            None,
-            &LinePrompt::new(None),
-            &TestPolicy,
-            &Output::new(true),
-            &readiness,
-            true,
-            Some(CancellationToken::new()),
+            PromptLoopContext {
+                session: &mut session,
+                implementation: &implementation,
+                input: None,
+                prompt_adapter: &LinePrompt::new(None),
+                policy: &TestPolicy,
+                output: &Output::new(true),
+                model_readiness: &readiness,
+                ephemeral_session: true,
+                operation_cancel: Some(CancellationToken::new()),
+            },
         )
         .await;
 
@@ -1751,15 +1796,17 @@ mod readiness_tests {
 
         run_prompt_loop(
             None,
-            &mut session,
-            &implementation,
-            Some(&input),
-            &prompt_adapter,
-            &TestPolicy,
-            &Output::new(true),
-            &readiness,
-            false,
-            None,
+            PromptLoopContext {
+                session: &mut session,
+                implementation: &implementation,
+                input: Some(&input),
+                prompt_adapter: &prompt_adapter,
+                policy: &TestPolicy,
+                output: &Output::new(true),
+                model_readiness: &readiness,
+                ephemeral_session: false,
+                operation_cancel: None,
+            },
         )
         .await
         .unwrap();
@@ -1788,15 +1835,17 @@ mod readiness_tests {
 
         run_prompt_loop(
             None,
-            &mut session,
-            &implementation,
-            Some(&input),
-            &prompt_adapter,
-            &TestPolicy,
-            &Output::new(true),
-            &readiness,
-            true,
-            None,
+            PromptLoopContext {
+                session: &mut session,
+                implementation: &implementation,
+                input: Some(&input),
+                prompt_adapter: &prompt_adapter,
+                policy: &TestPolicy,
+                output: &Output::new(true),
+                model_readiness: &readiness,
+                ephemeral_session: true,
+                operation_cancel: None,
+            },
         )
         .await
         .unwrap();

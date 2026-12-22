@@ -505,6 +505,49 @@ async fn rpc_close_acknowledges_without_starting_a_turn() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn rpc_reports_prompt_template_expansion_failure_without_sending_to_provider() {
+    let workspace = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let db = data.path().join("sessions.db");
+    make_db_parent_private(&db);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));
+    command
+        .args(["--provider", "mock", "--workspace"])
+        .arg(workspace.path())
+        .args(["--db"])
+        .arg(&db)
+        .arg("rpc");
+    let input = format!(
+        "{}\n{}\n",
+        serde_json::json!({"id": 1, "command": "prompt", "prompt": "/prompts:missing"}),
+        serde_json::json!({"id": 2, "command": "close"})
+    );
+
+    let output = run_command_with_input(command, input.as_bytes()).await;
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let frames: Vec<serde_json::Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(frames.iter().any(|frame| {
+        frame["type"] == "operation_finished"
+            && frame["operation_id"] == 1
+            && frame["status"] == "failed"
+            && frame["reason"] == "prompt_expansion_failed"
+    }));
+    assert!(frames.iter().any(|frame| {
+        frame["type"] == "response" && frame["id"] == 2 && frame["closed"] == true
+    }));
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn rpc_rejects_malformed_unknown_and_permission_fields_without_turns() {
     let workspace = tempfile::tempdir().unwrap();
     let data = tempfile::tempdir().unwrap();
@@ -750,8 +793,9 @@ async fn rpc_cancel_stops_an_active_model_request_without_replaying_it() {
         serde_json::json!({"id": 9, "command": "close", "text": "extra"}),
         serde_json::json!({"id": 10, "command": "unknown"}),
         serde_json::json!({"id": 11, "command": "steer", "operation_id": 1, "text": "  stop after this step  "}),
-        serde_json::json!({"id": 12, "command": "follow_up", "operation_id": 1, "text": "  continue after completion  "}),
-        serde_json::json!({"id": 13, "command": "cancel", "operation_id": 1}),
+        serde_json::json!({"id": 12, "command": "steer", "operation_id": 1, "text": "stop after this step"}),
+        serde_json::json!({"id": 13, "command": "follow_up", "operation_id": 1, "text": "  continue after completion  "}),
+        serde_json::json!({"id": 14, "command": "cancel", "operation_id": 1}),
     ];
     let mut control_index = 0;
     let mut malformed_json_sent = false;
@@ -792,13 +836,16 @@ async fn rpc_cancel_stops_an_active_model_request_without_replaying_it() {
         let root_finished = frames
             .iter()
             .any(|frame| frame["type"] == "operation_finished" && frame["operation_id"] == 1);
-        let steering_reported = frames
+        let steering_reports = frames
             .iter()
-            .any(|frame| frame["type"] == "steering_result" && frame["id"] == 11);
+            .filter(|frame| {
+                frame["type"] == "steering_result" && (frame["id"] == 11 || frame["id"] == 12)
+            })
+            .count();
         let follow_up_finished = frames
             .iter()
-            .any(|frame| frame["type"] == "operation_finished" && frame["operation_id"] == 12);
-        if root_finished && steering_reported && follow_up_finished {
+            .any(|frame| frame["type"] == "operation_finished" && frame["operation_id"] == 13);
+        if root_finished && steering_reports == 2 && follow_up_finished {
             break;
         }
         if turn_started && !controls_sent {
@@ -849,28 +896,33 @@ async fn rpc_cancel_stops_an_active_model_request_without_replaying_it() {
         }),
         "RPC did not queue steering: {frames:#?}"
     );
-    assert!(
-        frames.iter().any(|frame| {
+    for id in [11, 12] {
+        assert!(frames.iter().any(|frame| {
+            frame["type"] == "response"
+                && frame["id"] == id
+                && frame["operation_id"] == 1
+                && frame["queued"] == true
+        }));
+        assert!(frames.iter().any(|frame| {
             frame["type"] == "steering_result"
-                && frame["id"] == 11
+                && frame["id"] == id
                 && frame["status"] == "undelivered"
-        }),
-        "steering result frames: {frames:#?}"
-    );
+        }));
+    }
     assert!(frames.iter().any(|frame| {
         frame["type"] == "response"
-            && frame["id"] == 12
-            && frame["operation_id"] == 12
+            && frame["id"] == 13
+            && frame["operation_id"] == 13
             && frame["queued"] == true
     }));
     assert!(frames.iter().any(|frame| {
         frame["type"] == "operation_finished"
-            && frame["operation_id"] == 12
+            && frame["operation_id"] == 13
             && frame["status"] == "cancelled"
     }));
     assert!(
         frames.iter().any(|frame| {
-            frame["type"] == "response" && frame["id"] == 13 && frame["ok"] == true
+            frame["type"] == "response" && frame["id"] == 14 && frame["ok"] == true
         }),
         "RPC did not acknowledge cancellation: {frames:#?}"
     );
@@ -921,6 +973,9 @@ async fn rpc_runs_queued_follow_up_after_the_current_turn_succeeds() {
     let root = tempfile::tempdir().unwrap();
     let workspace = root.path().join("workspace");
     std::fs::create_dir(&workspace).unwrap();
+    let prompt_directory = workspace.join(".huginn/prompts");
+    std::fs::create_dir_all(&prompt_directory).unwrap();
+    std::fs::write(prompt_directory.join("echo.md"), "$1").unwrap();
     let data = tempfile::tempdir().unwrap();
     let db = data.path().join("sessions.db");
     make_db_parent_private(&db);
@@ -1005,6 +1060,8 @@ async fn rpc_runs_queued_follow_up_after_the_current_turn_succeeds() {
 
     let mut frames = Vec::new();
     let mut close_acknowledged = false;
+    let mut partial_close_sent = false;
+    let mut close_suffix_sent = false;
     loop {
         let mut line = String::new();
         let read = tokio::time::timeout(
@@ -1032,7 +1089,7 @@ async fn rpc_runs_queued_follow_up_after_the_current_turn_succeeds() {
         "id": 2,
         "command": "follow_up",
         "operation_id": 1,
-        "text": "  run the follow-up turn  "
+        "text": "  /prompts:echo '/prompts:missing'  "
     });
     input
         .write_all(format!("{follow_up}\n").as_bytes())
@@ -1051,12 +1108,8 @@ async fn rpc_runs_queued_follow_up_after_the_current_turn_succeeds() {
         assert_ne!(read, 0, "RPC closed before the follow-up completed");
         let frame: Value = serde_json::from_str(line.trim_end()).unwrap();
         let accepted = frame["type"] == "response" && frame["id"] == 2 && frame["ok"] == true;
-        let root_finished = frame["type"] == "operation_finished" && frame["operation_id"] == 1;
-        let follow_up_finished =
-            frame["type"] == "operation_finished" && frame["operation_id"] == 2;
         if frame["type"] == "response" && frame["id"] == 3 && frame["closed"] == true {
             close_acknowledged = true;
-            release_follow_up.notify_one();
         }
         frames.push(frame);
         if accepted {
@@ -1067,12 +1120,11 @@ async fn rpc_runs_queued_follow_up_after_the_current_turn_succeeds() {
             )
             .await
             .expect("the follow-up model request should reach the local server");
-            let close = serde_json::json!({"id": 3, "command": "close"});
-            input
-                .write_all(format!("{close}\n").as_bytes())
-                .await
-                .unwrap();
+            input.write_all(b"{\"id\":3,").await.unwrap();
             input.flush().await.unwrap();
+            partial_close_sent = true;
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            release_follow_up.notify_one();
         }
         let root_done = frames.iter().any(|frame| {
             frame["type"] == "operation_finished"
@@ -1084,10 +1136,14 @@ async fn rpc_runs_queued_follow_up_after_the_current_turn_succeeds() {
                 && frame["operation_id"] == 2
                 && frame["status"] == "completed"
         });
+        if follow_up_done && partial_close_sent && !close_suffix_sent {
+            input.write_all(b"\"command\":\"close\"}\n").await.unwrap();
+            input.flush().await.unwrap();
+            close_suffix_sent = true;
+        }
         if root_done && follow_up_done && close_acknowledged {
             break;
         }
-        let _ = (root_finished, follow_up_finished);
     }
 
     drop(input);
@@ -1105,7 +1161,7 @@ async fn rpc_runs_queued_follow_up_after_the_current_turn_succeeds() {
     }));
     let requests = captured.lock().unwrap();
     assert_eq!(requests.len(), 2);
-    assert!(requests[1].to_string().contains("run the follow-up turn"));
+    assert!(requests[1].to_string().contains("/prompts:missing"));
 }
 
 #[cfg(unix)]

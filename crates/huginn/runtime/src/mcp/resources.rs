@@ -1,14 +1,16 @@
-use super::{schema::InputSchema, CancelCall, SharedClient};
+use super::{schema::InputSchema, send_cancellable_request, McpRequestError, SharedClient};
 use async_trait::async_trait;
 use huginn_core::{
     AgentError, ApprovalRequest, PreparedAction, Result, Tool, ToolCall, ToolContext,
     ToolDefinition,
 };
 use rmcp::model::{
-    ListResourceTemplatesResult, ListResourcesResult, PaginatedRequestParams,
-    ReadResourceRequestParams, ReadResourceResult, ResourceContents,
+    ClientRequest, ListResourceTemplatesRequest, ListResourceTemplatesResult, ListResourcesRequest,
+    ListResourcesResult, PaginatedRequestParams, ReadResourceRequest, ReadResourceRequestParams,
+    ReadResourceResult, ResourceContents, ServerResult,
 };
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     sync::{Arc, Mutex},
@@ -20,7 +22,8 @@ const MAX_PAGES: usize = 64;
 const MAX_CACHED_URIS: usize = 1024;
 const MAX_CURSOR_BYTES: usize = 1024;
 const MAX_URI_BYTES: usize = 2048;
-const MAX_OUTPUT_BYTES: usize = 65_536;
+const MAX_OUTPUT_BYTES: usize =
+    crate::tools::MAX_OUTPUT_BYTES - huginn_application::output::MAX_TOOL_HOOK_ANNOTATION_BYTES;
 const MAX_NAME_BYTES: usize = 128;
 const MAX_DESCRIPTION_BYTES: usize = 1024;
 const MAX_MIME_TYPE_BYTES: usize = 128;
@@ -94,12 +97,33 @@ impl ResourceCatalog {
                 &mut self.used_template_cursors,
             ),
         };
+        if cursor.is_none() {
+            available.clear();
+            used.clear();
+        }
         *pages += 1;
         if let Some(cursor) = cursor {
             available.remove(cursor);
             used.insert(cursor.to_owned());
         }
         Ok(())
+    }
+
+    fn restore_rejected_page(&mut self, kind: PageKind, cursor: Option<&str>) {
+        let (available, used) = match kind {
+            PageKind::Resources => (
+                &mut self.available_resource_cursors,
+                &mut self.used_resource_cursors,
+            ),
+            PageKind::Templates => (
+                &mut self.available_template_cursors,
+                &mut self.used_template_cursors,
+            ),
+        };
+        if let Some(cursor) = cursor {
+            used.remove(cursor);
+            available.insert(cursor.to_owned());
+        }
     }
 
     fn cursor_was_issued(&self, kind: PageKind, cursor: &str) -> bool {
@@ -162,18 +186,13 @@ impl ResourceCatalog {
     }
 }
 
-enum ResourceResponse {
-    Resources(ListResourcesResult),
-    Templates(ListResourceTemplatesResult),
-    Read(ReadResourceResult),
-}
-
 pub(super) struct McpResourceTool {
     server: String,
     client: SharedClient,
     definition: ToolDefinition,
     input_schema: InputSchema,
     catalog: Arc<Mutex<ResourceCatalog>>,
+    listing: tokio::sync::Mutex<()>,
     timeout_secs: u64,
 }
 
@@ -202,6 +221,7 @@ impl McpResourceTool {
             client,
             input_schema: compiled_schema,
             catalog: Arc::new(Mutex::new(ResourceCatalog::default())),
+            listing: tokio::sync::Mutex::new(()),
             timeout_secs,
         })
     }
@@ -270,21 +290,24 @@ impl McpResourceTool {
         request: ResourceRequest,
         context: &ToolContext,
     ) -> Result<String> {
-        if matches!(
-            request.operation,
-            Operation::ListResources | Operation::ListTemplates
-        ) {
+        let page_kind = match request.operation {
+            Operation::ListResources => Some(PageKind::Resources),
+            Operation::ListTemplates => Some(PageKind::Templates),
+            Operation::Read => None,
+        };
+        let _listing = if page_kind.is_some() {
+            Some(tokio::select! {
+                _ = context.cancellation.cancelled() => return Err(AgentError::Cancelled),
+                guard = self.listing.lock() => guard,
+            })
+        } else {
+            None
+        };
+        if let Some(kind) = page_kind {
             self.catalog
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .reserve_page(
-                    match request.operation {
-                        Operation::ListResources => PageKind::Resources,
-                        Operation::ListTemplates => PageKind::Templates,
-                        Operation::Read => unreachable!(),
-                    },
-                    request.cursor.as_deref(),
-                )?;
+                .reserve_page(kind, request.cursor.as_deref())?;
         }
         if let (Operation::Read, Some(uri)) = (request.operation, request.uri.as_deref()) {
             if !self
@@ -299,61 +322,76 @@ impl McpResourceTool {
             }
         }
 
-        let client = self.client.lock().await;
-        let mut cancel_call = CancelCall(Some(client.cancellation_token()));
-        let response = tokio::select! {
-            _ = context.cancellation.cancelled() => {
-                return Err(AgentError::Cancelled);
+        let rpc_request = match request.operation {
+            Operation::ListResources => {
+                ClientRequest::ListResourcesRequest(ListResourcesRequest::with_param(
+                    PaginatedRequestParams::default().with_cursor(request.cursor.clone()),
+                ))
             }
-            response = tokio::time::timeout(Duration::from_secs(self.timeout_secs), async {
-                match request.operation {
-                    Operation::ListResources => client
-                        .list_resources(Some(
-                            PaginatedRequestParams::default().with_cursor(request.cursor.clone()),
-                        ))
-                        .await
-                        .map(ResourceResponse::Resources),
-                    Operation::ListTemplates => client
-                        .list_resource_templates(Some(
-                            PaginatedRequestParams::default().with_cursor(request.cursor.clone()),
-                        ))
-                        .await
-                        .map(ResourceResponse::Templates),
-                    Operation::Read => client
-                        .read_resource(ReadResourceRequestParams::new(
-                            request.uri.clone().unwrap_or_default(),
-                        ))
-                        .await
-                        .map(ResourceResponse::Read),
+            Operation::ListTemplates => ClientRequest::ListResourceTemplatesRequest(
+                ListResourceTemplatesRequest::with_param(
+                    PaginatedRequestParams::default().with_cursor(request.cursor.clone()),
+                ),
+            ),
+            Operation::Read => ClientRequest::ReadResourceRequest(ReadResourceRequest::new(
+                ReadResourceRequestParams::new(request.uri.clone().unwrap_or_default()),
+            )),
+        };
+        let client = self.client.lock().await;
+        let response = match send_cancellable_request(
+            &client,
+            rpc_request,
+            &context.cancellation,
+            Duration::from_secs(self.timeout_secs),
+        )
+        .await
+        {
+            Ok(response) => response,
+            Err(error) => {
+                if let Some(kind) = page_kind {
+                    self.restore_page(kind, request.cursor.as_deref());
                 }
-            }) => match response {
-                Err(_) => {
-                    return Err(resource_error(
-                        "MCP resource request timed out; completion may be unknown",
-                    ));
-                }
-                Ok(Err(rmcp::service::ServiceError::McpError(_))) => {
-                    cancel_call.0 = None;
-                    return Err(resource_error("MCP server rejected the resource request"));
-                }
-                Ok(Err(_)) => {
-                    return Err(resource_error(
-                        "MCP resource request failed; completion may be unknown",
-                    ));
-                }
-                Ok(Ok(response)) => response,
+                return Err(match error {
+                    McpRequestError::Cancelled => AgentError::Cancelled,
+                    McpRequestError::Timeout => {
+                        resource_error("MCP resource request timed out; completion may be unknown")
+                    }
+                    McpRequestError::Service(rmcp::service::ServiceError::McpError(_)) => {
+                        resource_error("MCP server rejected the resource request")
+                    }
+                    McpRequestError::Service(_) => {
+                        resource_error("MCP resource request failed; completion may be unknown")
+                    }
+                });
             }
         };
-        cancel_call.0 = None;
         drop(client);
 
-        match response {
-            ResourceResponse::Resources(page) => self.resources_page(page),
-            ResourceResponse::Templates(page) => self.templates_page(page),
-            ResourceResponse::Read(result) => {
+        let result = match (request.operation, response) {
+            (Operation::ListResources, ServerResult::ListResourcesResult(page)) => {
+                self.resources_page(page)
+            }
+            (Operation::ListTemplates, ServerResult::ListResourceTemplatesResult(page)) => {
+                self.templates_page(page)
+            }
+            (Operation::Read, ServerResult::ReadResourceResult(result)) => {
                 self.read_text_resource(request.uri.as_deref().unwrap_or_default(), result)
             }
+            _ => Err(resource_error("MCP server returned an unexpected response")),
+        };
+        if result.is_err() {
+            if let Some(kind) = page_kind {
+                self.restore_page(kind, request.cursor.as_deref());
+            }
         }
+        result
+    }
+
+    fn restore_page(&self, kind: PageKind, cursor: Option<&str>) {
+        self.catalog
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .restore_rejected_page(kind, cursor);
     }
 
     fn resources_page(&self, page: ListResourcesResult) -> Result<String> {
@@ -594,7 +632,12 @@ fn safe_uri_preview(uri: &str) -> String {
         .split_once(':')
         .map(|(scheme, _)| scheme)
         .unwrap_or("resource");
-    format!("{scheme}:<redacted>")
+    let fingerprint = Sha256::digest(uri.as_bytes());
+    let fingerprint = fingerprint[..4]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    format!("{scheme}:<redacted:{fingerprint}>")
 }
 
 fn bounded_json(value: Value) -> Result<String> {

@@ -77,7 +77,7 @@ pub struct RpcEventOutput {
 }
 
 impl RpcEventOutput {
-    fn new(sender: tokio::sync::mpsc::Sender<RpcWriterMessage>) -> Self {
+    pub(crate) fn new(sender: tokio::sync::mpsc::Sender<RpcWriterMessage>) -> Self {
         Self {
             sender,
             active_operation: AtomicU64::new(0),

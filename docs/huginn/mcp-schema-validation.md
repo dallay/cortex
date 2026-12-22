@@ -3,8 +3,9 @@
 Huginn valida el `inputSchema` de cada herramienta MCP durante discovery y
 valida sus argumentos antes de preparar una solicitud de aprobación. La
 validación también se repite en `execute`. Un schema malformado o no soportado
-impide publicar la herramienta; argumentos inválidos no generan aprobación ni
-llamada al servidor.
+impide publicar la herramienta afectada, pero no bloquea el discovery del resto
+de las herramientas o recursos del servidor. Argumentos inválidos no generan
+aprobación ni llamada al servidor.
 
 Este contrato es un subconjunto deliberado de JSON Schema, no una implementación
 completa de Draft 7 ni Draft 2020-12. Huginn no coerciona valores, no elimina
@@ -33,6 +34,14 @@ coma flotante. Tipos y keywords no listados, como `pattern`, `enum`, `array`,
 `object` anidado, `anyOf`, `oneOf`, `allOf` y `$ref`, se rechazan durante
 discovery.
 
+## Migración
+
+Si una herramienta no aparece después de actualizar Huginn, revisa su
+`inputSchema` en los logs y elimina keywords que no estén admitidas o valores
+explícitos `null` en campos opcionales. Omite esos campos cuando no tengan
+valor. Huginn deja fuera solo la herramienta inválida y continúa con las demás
+herramientas y recursos anunciados por el servidor.
+
 Ejemplo válido:
 
 ```json
@@ -56,8 +65,9 @@ requiere `HostPolicy`; el schema nunca concede permisos. Huginn vuelve a validar
 los argumentos al ejecutar la acción para proteger el límite de runtime.
 
 Los errores de schema y argumentos no incluyen el contenido completo del
-servidor ni de la solicitud. Una keyword no soportada falla cerrada; no se
-ignora en silencio.
+servidor ni de la solicitud. Una keyword no soportada falla cerrada para la
+herramienta afectada; no se ignora en silencio, no bloquea herramientas válidas
+y no concede permisos.
 
 ## Recursos MCP de texto
 
@@ -70,7 +80,9 @@ como rutas locales.
 Cada respuesta de listado contiene una página de hasta 64 elementos. Huginn
 acepta como cursor siguiente solo un cursor que el servidor haya devuelto; el
 proceso limita cada catálogo a 64 páginas y 1.024 URI. Los cursores miden hasta
-1 KiB, las URI hasta 2 KiB y la salida textual hasta 64 KiB. Huginn rechaza
-imágenes, blobs y otros bloques binarios sin escribirlos en disco. El texto
-aprobado se incorpora al historial normal como resultado de herramienta no
-confiable; no puede cambiar instrucciones ni conceder permisos.
+1 KiB, las URI hasta 2 KiB y el JSON de cada respuesta hasta 48 KiB. Una página
+que supera ese límite produce un error en lugar de una respuesta truncada;
+Huginn deja disponible el cursor de entrada para volver a intentar la página.
+Huginn rechaza imágenes, blobs y otros bloques binarios sin escribirlos en
+disco. El texto aprobado se incorpora al historial normal como resultado de
+herramienta no confiable; no puede cambiar instrucciones ni conceder permisos.

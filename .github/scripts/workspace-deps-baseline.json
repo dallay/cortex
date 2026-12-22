@@ -51,9 +51,6 @@
       "thiserror",
       "uuid"
     ],
-    "crates/huginn/runtime::dependencies": [
-      "sha2"
-    ],
     "crates/infrastructure/alias-sqlite::dev-dependencies": [
       "tempfile"
     ],

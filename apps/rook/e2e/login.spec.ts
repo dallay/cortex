@@ -14,6 +14,14 @@ import { expect, test } from "@playwright/test";
 const skipBackend = !!process.env.SKIP_BACKEND;
 
 test.describe("Login page — proxy bypass", () => {
+	test("root /login path serves the Vue SPA", async ({ page }) => {
+		const response = await page.goto("/login");
+
+		expect(response?.status()).toBe(200);
+		expect(response?.headers()["content-type"]).toContain("text/html");
+		await expect(page.locator("#app")).toBeAttached({ timeout: 10_000 });
+	});
+
 	test("navigating to /login serves the Vue SPA (not raw JSON)", async ({
 		page,
 	}) => {

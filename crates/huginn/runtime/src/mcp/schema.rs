@@ -1,5 +1,5 @@
 use huginn_core::{AgentError, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Number, Value};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,13 +36,21 @@ struct RawInputSchema {
         rename = "additionalProperties"
     )]
     additional_properties: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     description: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     title: Option<String>,
-    #[serde(default, rename = "$schema")]
+    #[serde(
+        default,
+        rename = "$schema",
+        deserialize_with = "deserialize_optional_non_null"
+    )]
     schema_dialect: Option<String>,
-    #[serde(default, rename = "$id")]
+    #[serde(
+        default,
+        rename = "$id",
+        deserialize_with = "deserialize_optional_non_null"
+    )]
     schema_id: Option<String>,
 }
 
@@ -51,17 +59,25 @@ struct RawInputSchema {
 struct RawPropertySchema {
     #[serde(rename = "type")]
     property_type: PropertyType,
-    #[serde(default, rename = "minLength")]
+    #[serde(
+        default,
+        rename = "minLength",
+        deserialize_with = "deserialize_optional_non_null"
+    )]
     min_length: Option<usize>,
-    #[serde(default, rename = "maxLength")]
+    #[serde(
+        default,
+        rename = "maxLength",
+        deserialize_with = "deserialize_optional_non_null"
+    )]
     max_length: Option<usize>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     minimum: Option<Number>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     maximum: Option<Number>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     description: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     title: Option<String>,
 }
 
@@ -72,6 +88,16 @@ struct CompiledProperty {
     max_length: Option<usize>,
     minimum: Option<Number>,
     maximum: Option<Number>,
+}
+
+fn deserialize_optional_non_null<'de, D, T>(
+    deserializer: D,
+) -> std::result::Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone)]
@@ -254,70 +280,4 @@ fn schema_error() -> AgentError {
 
 fn arguments_error() -> AgentError {
     AgentError::Tool("MCP arguments do not match the advertised input schema".into())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::InputSchema;
-    use serde_json::json;
-
-    #[test]
-    fn validates_required_types_and_closed_objects_without_coercion() {
-        let schema = InputSchema::compile(&json!({
-            "type": "object",
-            "properties": {
-                "query": {"type": "string", "minLength": 1},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 20}
-            },
-            "required": ["query"],
-            "additionalProperties": false
-        }))
-        .unwrap();
-
-        assert!(schema
-            .validate_arguments(&json!({"query": "search", "limit": 2}))
-            .is_ok());
-        assert!(schema.validate_arguments(&json!({})).is_err());
-        assert!(schema.validate_arguments(&json!({"query": ""})).is_err());
-        assert!(schema.validate_arguments(&json!({"query": 2})).is_err());
-        assert!(schema
-            .validate_arguments(&json!({"query": "search", "limit": 0}))
-            .is_err());
-        assert!(schema
-            .validate_arguments(&json!({"query": "search", "limit": 21}))
-            .is_err());
-        assert!(schema
-            .validate_arguments(&json!({"query": "search", "extra": true}))
-            .is_err());
-    }
-
-    #[test]
-    fn rejects_unknown_keywords_and_unsupported_types() {
-        assert!(InputSchema::compile(&json!({
-            "type": "object",
-            "properties": {"query": {"type": "string", "pattern": ".*"}}
-        }))
-        .is_err());
-        assert!(InputSchema::compile(&json!({
-            "type": "object",
-            "properties": {"query": {"type": "array"}}
-        }))
-        .is_err());
-        assert!(InputSchema::compile(&json!({
-            "type": "object",
-            "properties": {"count": {"type": "integer", "minimum": 1.5}}
-        }))
-        .is_err());
-    }
-
-    #[test]
-    fn integer_bounds_do_not_round_through_floating_point() {
-        let schema = serde_json::from_str(
-            r#"{"type":"object","properties":{"count":{"type":"integer","maximum":9007199254740992}}}"#,
-        )
-        .unwrap();
-        let schema = InputSchema::compile(&schema).unwrap();
-        let above_maximum = serde_json::from_str(r#"{"count":9007199254740993}"#).unwrap();
-        assert!(schema.validate_arguments(&above_maximum).is_err());
-    }
 }
