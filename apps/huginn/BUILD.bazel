@@ -32,7 +32,7 @@ rust_test(
 
 rust_binary(
     name = "huginn_bin",
-    srcs = ["src/auth.rs", "src/main.rs", "src/prompts.rs", "src/terminal.rs"],
+    srcs = ["src/auth.rs", "src/main.rs", "src/prompts.rs", "src/rpc.rs", "src/terminal.rs"],
     crate_name = "huginn",
     crate_features = ["reference-extension"],
     edition = crate_edition(),
@@ -42,7 +42,7 @@ rust_binary(
 
 rust_test(
     name = "huginn_bin_test",
-    srcs = ["src/auth.rs", "src/main.rs", "src/prompts.rs", "src/terminal.rs"],
+    srcs = ["src/auth.rs", "src/main.rs", "src/prompts.rs", "src/rpc.rs", "src/terminal.rs"],
     crate_name = "huginn_test",
     crate_root = "src/main.rs",
     crate_features = ["reference-extension"],
