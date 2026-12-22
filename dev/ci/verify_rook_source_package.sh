@@ -27,9 +27,11 @@ export CARGO_TARGET_DIR="$staging/target"
 export CARGO_INCREMENTAL=0
 export CARGO_PROFILE_DEV_DEBUG=0
 export RUSTFLAGS="${RUSTFLAGS:-} -D warnings"
-args=()
-if [[ $# == 2 ]]; then args=(--fetch-registry); fi
-python3 "$root/dev/ci/package_rook_source.py" --output "$staging/source" "${args[@]}"
+if [[ $# == 2 ]]; then
+    python3 "$root/dev/ci/package_rook_source.py" --output "$staging/source" --fetch-registry
+else
+    python3 "$root/dev/ci/package_rook_source.py" --output "$staging/source"
+fi
 (
     cd "$staging/source"
     cargo package --locked --offline 2>&1 | tee "$staging/package.log"
