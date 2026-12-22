@@ -255,28 +255,34 @@ async fn resource_only_mcp_server_registers_resources_without_tool_discovery() {
     .await
     .unwrap();
 
+    assert!(registry.get("mcp_fixture_0").is_none());
     assert!(registry.get("mcp_fixture_resources").is_some());
     clients.shutdown().await.unwrap();
 }
 
 #[tokio::test]
 async fn explicit_null_schema_keywords_are_rejected_before_publication() {
-    let temp = tempfile::tempdir().unwrap();
-    let registry = Registry::default();
+    for schema_case in ["null-minimum", "null-title"] {
+        let temp = tempfile::tempdir().unwrap();
+        let registry = Registry::default();
 
-    let mut clients = McpClients::connect(
-        &[mcp_config_with_schema("null-minimum")],
-        temp.path(),
-        &registry,
-        &Allow,
-        CancellationToken::new(),
-        FIXTURE_TIMEOUT_SECS,
-    )
-    .await
-    .unwrap();
+        let mut clients = McpClients::connect(
+            &[mcp_config_with_schema(schema_case)],
+            temp.path(),
+            &registry,
+            &Allow,
+            CancellationToken::new(),
+            FIXTURE_TIMEOUT_SECS,
+        )
+        .await
+        .unwrap();
 
-    assert!(registry.definitions().is_empty());
-    clients.shutdown().await.unwrap();
+        assert!(
+            registry.definitions().is_empty(),
+            "schema case: {schema_case}"
+        );
+        clients.shutdown().await.unwrap();
+    }
 }
 
 #[tokio::test]

@@ -57,6 +57,8 @@ for line in sys.stdin:
         elif schema_case == "null-minimum":
             schema = {"type": "object",
                       "properties": {"limit": {"type": "integer", "minimum": None}}}
+        elif schema_case == "null-title":
+            schema = {"type": "object", "title": None, "properties": {}}
         elif schema_case == "integer-large":
             schema = {"type": "object",
                       "properties": {"count": {"type": "integer",

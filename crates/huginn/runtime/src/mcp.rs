@@ -241,6 +241,9 @@ impl McpClients {
                     )
                 })
                 .unwrap_or_default();
+            if cancel.is_cancelled() {
+                return Err(AgentError::Cancelled);
+            }
             let tools = if supports_tools {
                 tokio::select! {
                     _ = cancel.cancelled() => return Err(AgentError::Cancelled),
