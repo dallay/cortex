@@ -82,7 +82,10 @@ test('resolver does not take the version from a tag alone', (t) => {
 test('existing tag preview builds artifacts, but every external write needs live mode', () => {
   assert.match(job('release-please'), /resolve-published-release\.sh/);
   assert.match(job('build-binaries'), /release_pipeline_requested/);
-  assert.match(job('validate-docker'), /docker run --rm --network none/);
+  assert.match(job('validate-docker'), /smoke-rook-container\.sh/);
+  const smoke = fs.readFileSync(path.join(dir, 'smoke-rook-container.sh'), 'utf8');
+  assert.match(smoke, /docker run --rm --network none/);
+  assert.match(smoke, /docker run --detach --network none/);
   assert.match(job('validate-npm'), /npm pack/);
   for (const id of ['upload-assets', 'publish-npm-platform', 'publish-npm-base',
     'publish-docker', 'publish-muninn-image']) {
@@ -95,7 +98,10 @@ test('existing tag preview builds artifacts, but every external write needs live
 
 test('publish consumes the exact Docker image validated earlier and separates registries', () => {
   assert.match(job('validate-docker'), /docker save/);
-  assert.match(job('publish-docker'), /docker load/);
+  assert.match(job('publish-docker'), /publish-rook-docker-images\.sh/);
+  const publish = fs.readFileSync(path.join(dir, 'publish-rook-docker-images.sh'), 'utf8');
+  assert.match(publish, /docker load/);
+  assert.doesNotMatch(publish, /docker build(?!x imagetools)/);
   assert.match(job('publish-docker'), /registry: \[ghcr, dockerhub\]/);
   assert.doesNotMatch(job('publish-docker'), /docker build|build-push-action/);
 });
@@ -126,7 +132,7 @@ test('Docker aliases use fresh remote tags rather than the checkout snapshot', (
   const latest = aliases('0.1.1');
   assert.equal(latest.status, 0, latest.stderr);
   assert.deepEqual(latest.stdout.trim().split('\n').sort(), ['0.1', 'latest']);
-  assert.match(job('publish-docker'), /bash \.github\/scripts\/rook-docker-aliases\.sh/);
+  assert.match(fs.readFileSync(path.join(dir, 'publish-rook-docker-images.sh'), 'utf8'), /rook-docker-aliases\.sh/);
 });
 
 test('release summary expands the selected mode in Markdown', () => {

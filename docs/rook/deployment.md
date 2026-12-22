@@ -72,18 +72,22 @@ architecture-specific context path:
 
 ```bash
 # Build on a Linux/amd64 host, or cross-compile this target with the required
-# Linux linker/toolchain installed. This Dockerfile consumes an amd64 Linux binary.
+# Linux linker/toolchain installed. Example: linux/amd64.
 cargo build --locked --release --target x86_64-unknown-linux-gnu -p rook
 mkdir -p docker-context
 cp target/x86_64-unknown-linux-gnu/release/rook docker-context/rook-amd64
 cp apps/rook/Dockerfile docker-context/Dockerfile
 docker build --platform linux/amd64 -f docker-context/Dockerfile -t rook:local docker-context
 
-# Multi-architecture publishing is enabled only when the corresponding target
-# has product-specific build and smoke-test evidence. See docs/releasing.md.
+# Alternatively, on a separate native Linux/arm64 host with Bookworm-compatible glibc:
+cargo build --locked --release --target aarch64-unknown-linux-gnu -p rook
+mkdir -p docker-context
+cp apps/rook/Dockerfile docker-context/Dockerfile
+cp target/aarch64-unknown-linux-gnu/release/rook docker-context/rook-arm64
+docker build --platform linux/arm64 -f docker-context/Dockerfile -t rook:local docker-context
 ```
 
-The runtime image selects `rook-amd64` or `rook-arm64` from `TARGETARCH`. Provide a Linux binary for the selected architecture. The image starts the binary with no subcommand, sets `ROOK_CONFIG=/app/config/rook.toml`, and exposes port `3773`. Mount persistent database data at `/app/data`; the health check sends `Host: localhost` to satisfy the local host policy.
+The runtime image selects `rook-amd64` or `rook-arm64` from `TARGETARCH`. Provide a Linux binary for the selected architecture. Future multi-architecture registry releases contain both verified platforms under the same versioned index; historical single-architecture versions remain unchanged. The image starts the binary with no subcommand, sets `ROOK_CONFIG=/app/config/rook.toml`, and exposes port `3773`. Mount persistent database data at `/app/data`; the health check sends `Host: localhost` to satisfy the local host policy.
 
 <!-- coderabbit-ai-generated:v1 -->
 
