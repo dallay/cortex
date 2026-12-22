@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 import unicodedata
 import unittest
 
@@ -91,9 +92,18 @@ class C0FixtureTests(unittest.TestCase):
         self.assertEqual(self.refs["repeat/0"], self.refs["repeat/2"])
 
     def test_frozen_hashes_and_sources(self):
-        for record in self.manifest["frozen_files"]:
-            path = ROOT / record["path"]
-            self.assertEqual(digest(path), record["sha256"], str(path))
+        # Historical bytes must be checked against their actual freeze commit,
+        # not whatever toolchain or security profile the active checkout uses.
+        freeze = "7c6421b23ea90988cf5d86d8c9a9c6d19d3208af"
+        def frozen(path):
+            return subprocess.check_output(["git", "-C", str(ROOT), "show", f"{freeze}:{path}"], timeout=10)
+        original = json.loads(frozen("dev/muninn/fixtures/minilm-c0-v1-runtime.json"))
+        # The only change to the historical manifest was a path relocation.
+        relocated = {"docs/muninn/evidence/artifact-lock.json": "dev/muninn/fixtures/artifact-lock.json"}
+        for record in original["frozen_files"]:
+            self.assertEqual(hashlib.sha256(frozen(record["path"])).hexdigest(), record["sha256"], record["path"])
+            record["path"] = relocated.get(record["path"], record["path"])
+        self.assertEqual(original, self.manifest)
         self.assertEqual(self.manifest["status"], "preparation_config_not_runtime_evidence")
         lock = json.loads((ROOT / "dev/muninn/fixtures/artifact-lock.json").read_text())
         model = next(m for m in lock["models"] if m["id"] == "sentence-transformers/all-MiniLM-L6-v2")
@@ -109,7 +119,7 @@ class C0FixtureTests(unittest.TestCase):
             self.assertIn(digest(FIX / name), doc)
         # Las versiones declaradas deben proceder de los archivos fuente congelados.
         for record in self.manifest["versions"]:
-            self.assertIn(record["source_fragment"], (ROOT / record["source"]).read_text())
+            self.assertIn(record["source_fragment"], frozen(record["source"]).decode())
             self.assertIn(record["version"], record["source_fragment"])
 
 

@@ -349,6 +349,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # Historical MiniLM lock bytes are validated from Git.
           persist-credentials: false
       - name: Assert standard ARM64 host
         run: test "$(uname -m)" = arm64
@@ -367,6 +368,8 @@ jobs:
           cargo clippy --locked -p muninn-providers -p muninn --features minilm-cpu --all-targets --target aarch64-apple-darwin -- -D warnings
       - name: Test C1 and product harness contracts (no inference or database)
         run: PYTHONPATH=dev/muninn python3 -m unittest discover -s dev/muninn/tests -p 'test_c1*.py'
+      - name: Test active MiniLM security delta against historical lock bytes
+        run: PYTHONPATH=dev/muninn python3 -m unittest discover -s dev/muninn/tests -p 'test_minilm_security_v2_requirements.py'
       - name: Test TCK result validation
         run: PYTHONPATH=dev/muninn python3 -m unittest discover -s dev/muninn/tests -p 'test_product_tck.py'
       - name: Test fixture cleanup paths

@@ -22,6 +22,9 @@ def construct_cpu_reference(bundle_path, verification_status, verification_outpu
             or not path.is_dir()):
         raise ValueError("Expected existing absolute pinned bundle without symlinks")
 
+    from minilm_tokenizer_reference import active_reference_packages
+
+    active_reference_packages("cpu")
     import torch
     from sentence_transformers import SentenceTransformer
 

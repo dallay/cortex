@@ -63,22 +63,57 @@ def _cases() -> list:
     ]
 
 
+def active_reference_packages(profile: str) -> tuple[dict, bytes]:
+    """Verify the active security profile, not historical upstream package metadata."""
+    from urllib.parse import unquote, urlsplit
+    import re
+
+    def canonical_name(name):
+        return re.sub(r"[-_.]+", "-", name).lower()
+
+    if profile not in {"cpu", "tokenizer"} or sys.platform not in {"darwin", "linux"}:
+        raise ValueError("Unsupported reference profile")
+    if sys.platform == "linux":
+        suffix = "linux-cpu" if profile == "cpu" else "tokenizer-linux"
+    else:
+        suffix = profile
+    requirements = Path(__file__).with_name(f"requirements-minilm-{suffix}.txt").read_bytes()
+    versions = {}
+    for line in requirements.decode().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        pin = line.split(" --hash=sha256:", 1)[0]
+        if " @ " in pin:
+            name, url = pin.split(" @ ", 1)
+            filename = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
+            if not filename.endswith(".whl"):
+                raise ValueError("Invalid reference wheel")
+            wheel_name, expected, *_build = filename.removesuffix(".whl").rsplit("-", 3)[0].split("-", 2)
+            if canonical_name(name) != canonical_name(wheel_name):
+                raise ValueError("Reference wheel name mismatch")
+        else:
+            name, expected = pin.split("==", 1)
+        key = canonical_name(name)
+        actual = importlib.metadata.version(name)
+        if key in versions or actual != expected:
+            raise ValueError("Reference dependency lock mismatch")
+        versions[key] = actual
+    version = versions.get("transformers", "")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version) or tuple(map(int, version.split("."))) < (5, 25, 0):
+        raise ValueError("Vulnerable Transformers runtime")
+    if not {"huggingface-hub", "kernels", "tomlkit", "tokenizers", "safetensors"} <= versions.keys():
+        raise ValueError("Incomplete security profile")
+    names = ("transformers", "tokenizers", "huggingface-hub", "safetensors", "kernels", "tomlkit")
+    return {name: versions[name] for name in names}, requirements
+
+
 def generate(bundle: Path) -> dict:
     project = Path(__file__).resolve().parents[2]
     lock_path = project / "dev/muninn/fixtures/artifact-lock.json"
     lock_bytes = lock_path.read_bytes()
     lock = json.loads(lock_bytes)
     model = next(item for item in lock["models"] if item["id"] == "sentence-transformers/all-MiniLM-L6-v2")
-    packages = {name:importlib.metadata.version(name) for name in ("transformers", "tokenizers", "huggingface-hub", "safetensors")}
-    if any(version != lock["framework_packages"][name] for name, version in packages.items()):
-        raise ValueError("Reference package version mismatch")
-    requirements = (project / "dev/muninn/requirements-minilm-tokenizer.txt").read_bytes()
-    for line in requirements.decode().splitlines():
-        if not line or line.startswith("#"):
-            continue
-        name, version = line.split(" --hash=sha256:", 1)[0].split("==", 1)
-        if importlib.metadata.version(name) != version:
-            raise ValueError("Reference dependency lock mismatch")
+    packages, requirements = active_reference_packages("tokenizer")
     artifacts = _checked_files(bundle, model)
     if any(os.environ.get(name) != "1" for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")) or os.environ.get("USE_TORCH") != "0":
         raise ValueError("Offline tokenizer-only environment is required")
@@ -98,7 +133,8 @@ def generate(bundle: Path) -> dict:
     if _checked_files(bundle, model) != artifacts:
         raise ValueError("Reference artifacts changed during generation")
     return {"schema_version":1, "scope":"Pinned fast-tokenizer differential only; no sentence model or inference",
-        "reference_commit":lock["reference_commit"], "model_id":model["id"], "revision":model["revision"],
+        "reference_commit":lock["reference_commit"], "runtime_profile":"minilm-security-v2",
+        "upstream_lock_sha256":lock["upstream_lock_sha256"], "model_id":model["id"], "revision":model["revision"],
         "artifact_lock_sha256":hashlib.sha256(lock_bytes).hexdigest(), "artifacts":artifacts,
         "reference_requirements_sha256":hashlib.sha256(requirements).hexdigest(),
         "packages":packages, "python_version":sys.version.split()[0], "tokenizer_class":type(tokenizer).__name__,
