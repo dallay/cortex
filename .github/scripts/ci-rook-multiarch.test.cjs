@@ -138,7 +138,7 @@ if(a[0]==='load'){
     return spawnSync('bash', [publisher], {cwd: root, encoding:'utf8',
       env:{...process.env,PATH:bin+path.delimiter+process.env.PATH,
         TEST_STATE:statePath,TEST_WRITES:log,REGISTRY:registry,
-        DOCKERHUB_USER:'dallay',VERSION:version,TAG:'rook@v'+version,SHA:sha,
+        DOCKERHUB_USER:'different-ci-login',VERSION:version,TAG:'rook@v'+version,SHA:sha,
         GITHUB_STEP_SUMMARY:path.join(root,'summary')}});
   };
   return {root,state,run,existing,index,manifest,

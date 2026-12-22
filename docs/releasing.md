@@ -73,6 +73,22 @@ must be complete before that merge. GitHub Release asset upload, npm, Docker
 Hub, GHCR, and crates.io are distinct distribution actions and must not be
 inferred from one another.
 
+Container publication jobs use protected GitHub environments independently:
+
+- Rook Docker Hub: `release-rook-dockerhub` (environment secrets
+  `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` take precedence over shared copies).
+  The login can be a dedicated collaborator; the image destination remains
+  fixed to `docker.io/dallay/rook`.
+- Rook GHCR: `release-rook-ghcr` (the job-scoped `GITHUB_TOKEN` only).
+- Muninn GHCR: `release-muninn-ghcr` (the job-scoped `GITHUB_TOKEN` only).
+
+Configure each environment with required reviewers, prevention of self-review,
+no administrator bypass, and only `main` or the corresponding protected release
+tag pattern (`rook@v*` or `muninn@v*`). Artifact construction and verification
+do not use registry publication credentials or enter these environments. Provision and verify
+new environment credentials before removing shared copies during a staged
+rotation; creating an environment alone does not isolate a repository secret.
+
 ### GitHub Releases — required
 
 A Rook release contains its archives and separate `.sha256` checksum sidecars.

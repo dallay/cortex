@@ -10,10 +10,8 @@ valid_digest() { [[ "$1" =~ ^sha256:[0-9a-f]{64}$ ]]; }
    "${SHA:-}" =~ ^[0-9a-f]{40}$ ]] || fail 'Invalid verified Rook release context'
 case "${REGISTRY:-}" in
   ghcr) name=ghcr.io/dallay/rook ;;
-  dockerhub)
-    [[ "${DOCKERHUB_USER:-}" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || fail 'Invalid Docker Hub owner'
-    name="docker.io/$DOCKERHUB_USER/rook"
-    ;;
+  # Authentication may use a dedicated collaborator, not the namespace owner.
+  dockerhub) name=docker.io/dallay/rook ;;
   *) fail 'Unsupported Rook registry' ;;
 esac
 architectures=(amd64 arm64)
