@@ -88,6 +88,15 @@ connection-scoped catalog (Custom OpenAI-compatible, Ollama local, and Ollama
 Cloud), `/model` discovers models from the saved connection under host authority (`ConnectionManagement::discover_models`) without asking for credentials again
 or exposing secrets to presentation.
 
+El selector `/model` omite los modelos cuyo catálogo marca explícitamente como
+incompatibles con tool calling. Mantiene los modelos con capacidad desconocida
+porque el adaptador no puede afirmar su incompatibilidad; si el proveedor falla,
+el error aparece al usar el modelo. Si no queda ningún modelo compatible, la
+selección actual no cambia y la UI informa que no hay modelos con tools.
+El adaptador `chatgpt-siwc` declara sus modelos incompatibles con tools porque su
+implementación de Responses API solo admite texto. `/login` y `/logout` siguen
+disponibles, pero `/model` no selecciona SIWC para el loop del agente.
+
 The `/model` searchable picker supports catalogs larger than the 256-option
 limit of ordinary choice fields, up to `MAX_DISCOVERED_MODELS` (16,384) models
 within the bounded 4 MiB catalog budget, using incremental case-insensitive

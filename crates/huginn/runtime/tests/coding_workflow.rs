@@ -2600,31 +2600,50 @@ async fn interruption_during_approved_shell_records_unknown_completion_without_r
     let mut session = Session::new(workspace.path().canonicalize().unwrap());
     let token = CancellationToken::new();
     let trigger = token.clone();
+    let cancel_if_not_started = token.clone();
     let marker = workspace.path().join("marker");
     let check = marker.clone();
-    let cancel_task = tokio::spawn(async move {
-        for _ in 0..200 {
+    let policy = Policy(true);
+    let events = Events::default();
+    let mut cancel_task = tokio::spawn(async move {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
             if check.exists() {
                 trigger.cancel();
-                return;
+                return true;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return false;
             }
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        panic!("shell never started");
     });
-    assert!(matches!(
-        engine
-            .run(
-                &mut session,
-                "run command".into(),
-                &Policy(true),
-                &Events::default(),
-                token
-            )
-            .await,
-        Err(AgentError::Cancelled)
-    ));
-    cancel_task.await.unwrap();
+    let (started, result) = {
+        let run = engine.run(&mut session, "run command".into(), &policy, &events, token);
+        tokio::pin!(run);
+        tokio::select! {
+            result = &mut run => {
+                let started = marker.exists();
+                cancel_task.abort();
+                (started, result)
+            }
+            started = &mut cancel_task => {
+                let started = started.unwrap();
+                if !started {
+                    cancel_if_not_started.cancel();
+                }
+                (started, run.await)
+            }
+        }
+    };
+    assert!(
+        started,
+        "shell never started; agent loop returned {result:?}"
+    );
+    assert!(
+        matches!(result, Err(AgentError::Cancelled)),
+        "agent loop should stop after cancellation, got {result:?}"
+    );
     let mut restored = store.load(&session.id).await.unwrap();
     assert!(restored.interrupted);
     recover(&mut restored);

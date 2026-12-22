@@ -78,6 +78,7 @@ fn command(root: &std::path::Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_huginn"));
     command
         .kill_on_drop(true)
+        .stdin(Stdio::null())
         .arg("--config")
         .arg(root.join("config.toml"))
         .arg("--workspace")

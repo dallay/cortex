@@ -1739,6 +1739,10 @@ async fn model_command_covers_dynamic_discovery_outcomes_and_manual_entry_bounda
             tools: ToolSupport::Unknown,
         },
         DiscoveredModel {
+            id: "text-only".into(),
+            tools: ToolSupport::Unsupported,
+        },
+        DiscoveredModel {
             id: "beta".into(),
             tools: ToolSupport::Unknown,
         },
@@ -1749,6 +1753,19 @@ async fn model_command_covers_dynamic_discovery_outcomes_and_manual_entry_bounda
         ui.lock().workflow_mut().unwrap().choice(true);
     }
     submit(&ui).await;
+    let options = ui
+        .lock()
+        .workflow()
+        .unwrap()
+        .workflow
+        .fields()
+        .iter()
+        .find_map(|field| match &field.kind {
+            FieldKind::Choice(options) => Some(options.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(options, ["alpha", "beta"]);
     ui.lock().workflow_mut().unwrap().insert("beta");
     manager.fail.store(true, Ordering::SeqCst);
     submit(&ui).await;
@@ -1759,6 +1776,93 @@ async fn model_command_covers_dynamic_discovery_outcomes_and_manual_entry_bounda
         *manager.selected.lock().unwrap(),
         Some((custom_id, "beta".into()))
     );
+
+    // A catalog containing only incompatible models keeps the previous selection.
+    let previous_selection = manager.selected.lock().unwrap().clone();
+    *manager.discovery.lock().unwrap() = Some(Ok(ModelCatalog::Available(vec![DiscoveredModel {
+        id: "text-only".into(),
+        tools: ToolSupport::Unsupported,
+    }])));
+    let idx = open_connection(&ui, index_of(custom_id));
+    settle(&ui).await;
+    for _ in 0..idx {
+        ui.lock().workflow_mut().unwrap().choice(true);
+    }
+    submit(&ui).await;
+    {
+        let state = ui.lock();
+        let form = state.workflow().unwrap();
+        assert_eq!(form.workflow.title(), "Providers");
+        assert!(form
+            .error_message()
+            .unwrap()
+            .contains("No models compatible with tool calling"));
+    }
+    assert_eq!(*manager.selected.lock().unwrap(), previous_selection);
+    ui.cancel_workflow();
+}
+
+#[tokio::test]
+async fn model_picker_excludes_static_models_without_tool_support() {
+    let registration = ProviderRegistration::new("mixed-static".into(), 1);
+    let (_supervisor, ui, manager) = setup_with_catalog(
+        vec![AuthenticationMethod::ApiKey],
+        vec![(
+            registration,
+            ProviderDescriptor {
+                id: "mixed-static".into(),
+                display_name: "Mixed static".into(),
+                models: vec![
+                    ModelDescriptor {
+                        id: "agent-model".into(),
+                        supports_tools: true,
+                    },
+                    ModelDescriptor {
+                        id: "text-only".into(),
+                        supports_tools: false,
+                    },
+                ],
+                authentication: vec![AuthenticationMethod::ApiKey],
+            },
+        )],
+    )
+    .await;
+    let id = uuid::Uuid::new_v4();
+    manager.records.lock().unwrap().insert(
+        id,
+        ConnectionRecord {
+            id,
+            revision: uuid::Uuid::new_v4(),
+            settings: ConnectionSettings {
+                provider: "mixed-static".into(),
+                endpoint: Some(FIXED_ENDPOINT.into()),
+                model: "agent-model".into(),
+                requires_secret: false,
+                allow_loopback_http: false,
+                reasoning_effort: None,
+            },
+            secret: None,
+            mode: SecretMode::Secure,
+        },
+    );
+
+    ui.dispatch_command("/model");
+    settle(&ui).await;
+    submit(&ui).await;
+
+    let options = ui
+        .lock()
+        .workflow()
+        .unwrap()
+        .workflow
+        .fields()
+        .iter()
+        .find_map(|field| match &field.kind {
+            FieldKind::Choice(options) => Some(options.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(options, ["agent-model"]);
 }
 
 #[tokio::test]

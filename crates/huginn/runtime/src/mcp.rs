@@ -13,6 +13,9 @@ use serde::Deserialize;
 use std::future::Future;
 use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
 
+mod resources;
+mod schema;
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServerConfig {
@@ -224,6 +227,9 @@ impl McpClients {
             let client = Arc::new(tokio::sync::Mutex::new(connection));
             self.clients.push(client.clone());
             let locked = client.lock().await;
+            let supports_resources = locked
+                .peer_info()
+                .is_some_and(|info| info.capabilities.resources.is_some());
             let tools = tokio::select! {
                 _ = cancel.cancelled() => return Err(AgentError::Cancelled),
                 result = tokio::time::timeout(Duration::from_secs(timeout_secs), locked.list_all_tools()) => result
@@ -244,12 +250,11 @@ impl McpClients {
                 // Stable within a connection; native tool names cannot collide with this namespace.
                 let public_name = format!("mcp_{}_{index}", config.name);
                 let schema = serde_json::to_value(&*tool.input_schema)?;
-                if serde_json::to_vec(&schema)?.len() > 16_384 {
-                    return Err(AgentError::Tool("MCP schema exceeds 16 KiB".into()));
-                }
+                let validated_schema = schema::InputSchema::compile(&schema)?;
                 self.tools.push(Arc::new(McpTool {
                     client: client.clone(),
                     remote_name: tool.name.to_string(),
+                    input_schema: validated_schema,
                     definition: ToolDefinition {
                         name: public_name,
                         description: format!(
@@ -263,6 +268,13 @@ impl McpClients {
                     action: format!("mcp.{}.{}", config.name, tool.name),
                     timeout_secs,
                 }));
+            }
+            if supports_resources {
+                self.tools.push(Arc::new(resources::McpResourceTool::new(
+                    config.name.clone(),
+                    client.clone(),
+                    timeout_secs,
+                )?));
             }
         }
         Ok(())
@@ -307,6 +319,7 @@ impl Drop for McpClients {
 struct McpTool {
     client: SharedClient,
     remote_name: String,
+    input_schema: schema::InputSchema,
     definition: ToolDefinition,
     action: String,
     timeout_secs: u64,
@@ -325,9 +338,7 @@ impl Tool for McpTool {
         self.definition.clone()
     }
     async fn prepare(&self, call: &ToolCall, _: &ToolContext) -> Result<PreparedAction> {
-        if !call.arguments.is_object() {
-            return Err(AgentError::Tool("MCP arguments must be an object".into()));
-        }
+        self.input_schema.validate_arguments(&call.arguments)?;
         Ok(PreparedAction {
             approval: Some(ApprovalRequest {
                 id: call.id.clone(),
@@ -346,6 +357,7 @@ impl Tool for McpTool {
         })
     }
     async fn execute(&self, action: PreparedAction, ctx: &ToolContext) -> Result<String> {
+        self.input_schema.validate_arguments(&action.payload)?;
         let arguments = action
             .payload
             .as_object()

@@ -1,0 +1,119 @@
+# Protocolo RPC de Huginn
+
+`huginn rpc` abre un canal local y persistente por stdin/stdout. Cada mensaje
+usa JSON Lines (JSONL); el protocolo no implementa ni promete compatibilidad con
+el RPC de Pi.
+
+## Framing y límites
+
+- Cada solicitud es un objeto JSON UTF-8 por línea. Se aceptan LF y CRLF. EOF
+  puede terminar el último registro sin LF.
+- `id` debe ser un entero positivo y estrictamente creciente durante el proceso.
+  Las solicitudes con IDs repetidos o fuera de orden se rechazan.
+- Cada línea de solicitud tiene un máximo de 2 MiB. Un prompt tiene un máximo
+  de 1 MiB. Una línea inválida o demasiado grande genera un error y cierra el
+  canal sin iniciar una inferencia nueva.
+- El RPC permite una operación `prompt` activa. El cliente puede enviar
+  `steer`, `follow_up`, `cancel` y `close` mientras esa operación está activa.
+- Las colas existentes limitan steering y follow-ups a 8 mensajes de hasta
+  4 KiB cada una. Huginn informa si un steering queda sin entregar y si un
+  follow-up no se ejecuta.
+- Cada frame de salida tiene un máximo de 1 MiB. Huginn usa una cola de salida
+  acotada de 8 frames. Si la cola se llena o stdout falla, Huginn cancela la
+  operación activa y termina con un diagnóstico en stderr; el cliente debe
+  consumir stdout continuamente. La salida puede quedar incompleta, pero Huginn
+  no descarta eventos silenciosamente ni permite crecimiento ilimitado de la
+  cola.
+
+## Solicitudes
+
+Todos los comandos incluyen `id` y `command`.
+
+### `prompt`
+
+```json
+{"id":1,"command":"prompt","prompt":"Explica el módulo actual"}
+```
+
+Huginn responde cuando acepta la operación. El `operation_id` es igual al ID de
+la solicitud; `session_id` identifica la sesión persistida para usar después con
+`resume` o `branch`:
+
+```json
+{"type":"response","id":1,"ok":true,"operation_id":1,"session_id":"<uuid>"}
+```
+
+Después, Huginn envía eventos correlacionados con `operation_id`:
+
+```json
+{"type":"event","operation_id":1,"event":{"type":"turn_started"}}
+```
+
+La operación termina con `operation_finished` y estado `completed`, `failed` o
+`cancelled`:
+
+```json
+{"type":"operation_finished","operation_id":1,"status":"completed"}
+```
+
+### `steer`
+
+```json
+{"id":2,"command":"steer","operation_id":1,"text":"Revisa primero los tests"}
+```
+
+Huginn recorta los espacios iniciales y finales y agrega el texto normalizado a
+la cola de steering del turno activo. La respuesta
+indica si lo agregó; luego envía `steering_result` con estado `delivered` o
+`undelivered` y el mismo ID de solicitud.
+
+### `follow_up`
+
+```json
+{"id":3,"command":"follow_up","operation_id":1,"text":"Después resume el diff"}
+```
+
+Huginn recorta los espacios iniciales y finales y pone el texto normalizado en
+la cola de follow-ups. La respuesta indica que está
+encolado. Si el turno actual termina con éxito, Huginn ejecuta el follow-up como
+una operación nueva cuyo `operation_id` es el ID de la solicitud. Si el turno
+actual falla o se cancela, Huginn emite un resultado terminal `cancelled` o
+`not_run`; no repite automáticamente ningún efecto.
+
+### `cancel`
+
+```json
+{"id":4,"command":"cancel","operation_id":1}
+```
+
+Huginn cancela solo la operación activa cuyo ID coincide. La cancelación no
+revierte un efecto que ya comenzó; si su resultado es incierto, el historial y
+el evento terminal reflejan la interrupción. Huginn no repite el efecto.
+
+### `close`
+
+```json
+{"id":5,"command":"close"}
+```
+
+Huginn deja de aceptar comandos. Si hay una operación activa, la deja terminar
+y procesa los follow-ups que ya aceptó; usa `cancel` para interrumpirla. EOF
+tiene el mismo comportamiento de cierre ordenado.
+
+## Errores y autorización
+
+Los errores de protocolo usan una respuesta con `ok: false` y un código estable:
+
+```json
+{"type":"response","id":6,"ok":false,"error":{"code":"unknown_command","message":"The RPC command is not supported."}}
+```
+
+Un JSON inválido o UTF-8 inválido puede producir `id: null` porque Huginn no
+puede leer un ID válido. El protocolo rechaza campos desconocidos; no acepta
+`allow`, `approved` ni comandos de aprobación. Los permisos se fijan en el
+host al iniciar el proceso y `HostPolicy` sigue siendo la única autoridad para
+efectos. Una solicitud RPC no puede conceder permisos.
+
+stdout contiene solo frames JSONL del protocolo; los diagnósticos van a stderr.
+El proceso usa la persistencia de sesiones configurada. `--no-session` no está
+disponible con `rpc`; `resume`, `branch` y `sessions` tampoco son comandos RPC.
