@@ -243,6 +243,18 @@ test('release runs for a recovery tag share concurrency without dry runs replaci
   assert.doesNotMatch(assetJob, /APP_PRIVATE_KEY/);
 });
 
+test('Cargo source verification selects the exact release and does not publish', () => {
+  const job = workflow.split('\n  validate-cargo-source:')[1].split('\n  publication-config:')[0];
+  assert.match(job, /EXPECTED_SHA: \$\{\{ needs\.release-please\.outputs\.rook_release_sha \}\}/);
+  assert.match(job, /git merge-base --is-ancestor/);
+  assert.match(job, /git checkout --detach "\$EXPECTED_SHA"/);
+  assert.match(job, /pnpm install --filter @dallay\/rook-dashboard --frozen-lockfile/);
+  assert.match(job, /verify_rook_source_package\.sh/);
+  assert.match(job, /if-no-files-found: error/);
+  assert.doesNotMatch(job, /cargo publish|CARGO_REGISTRY_TOKEN|id-token: write/);
+  assert.match(workflow, /CARGO_SOURCE_RESULT: \$\{\{ needs\.validate-cargo-source\.result \}\}/);
+});
+
 test('a release with no existing assets uploads every archive and checksum', (t) => {
   const data = makeAssetFixture(t);
   const release = createTar(data.artifacts, 'x86_64-unknown-linux-gnu', 1_600_000_000);

@@ -241,7 +241,7 @@ async fn health_returns_documented_snapshot_without_authentication() {
         json!({
             "status": "no_providers_configured",
             "app_name": "Rook",
-            "version": "0.0.1",
+            "version": env!("CARGO_PKG_VERSION"),
             "providers": [],
             "cache_stats": {
                 "entries": 0,

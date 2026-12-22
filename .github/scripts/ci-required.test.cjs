@@ -25,6 +25,7 @@ const successResults = {
   'build-targets': 'success',
   'build-windows': 'success',
   'rook-image-amd64': 'success',
+  'rook-source-package': 'success',
   doc: 'success',
   audit: 'success',
   'trivy-fs': 'success',
@@ -147,6 +148,23 @@ describe('required Muninn C1 check', () => {
         {muninn_c1: 'false'},
         {...successResults, 'test-muninn-c1': 'skipped'},
     ));
+    assert.equal(result.ok, true);
+  });
+});
+
+describe('required source distribution', () => {
+  it('blocks a failed source package on Rook-affecting changes', () => {
+    for (const change of ['backend', 'frontend', 'github']) {
+      const result = evaluateRequiredChecks(input({[change]: 'true'},
+          {...successResults, 'rook-source-package': 'failure'}));
+      assert.equal(result.ok, false);
+      assert.ok(result.errors.includes('rook-source-package: expected success, got failure'));
+    }
+  });
+
+  it('allows the source smoke to skip for confirmed documentation-only work', () => {
+    const result = evaluateRequiredChecks(input({docs: 'true', docs_only: 'true'},
+        {...successResults, 'rook-source-package': 'skipped'}));
     assert.equal(result.ok, true);
   });
 });

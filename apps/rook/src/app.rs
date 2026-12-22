@@ -1285,7 +1285,7 @@ async fn health_response(usecases: Arc<rook_usecases::RookUsecases>) -> Response
     Json(json!({
         "status": status,
         "app_name": "Rook",
-        "version": "0.0.1",
+        "version": env!("CARGO_PKG_VERSION"),
         "providers": statuses.iter().map(|provider_status| {
             let provider_id = provider_status.provider_id();
             let circuit_state = circuit_map.get(provider_id);

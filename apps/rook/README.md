@@ -67,6 +67,14 @@ cargo build --release -p rook
 cargo build --release -p rook
 ```
 
+### Cargo source distribution
+
+The single-product crates.io package is being prepared as `dallay-rook`, which
+installs the `rook` executable. Until publication is confirmed, use the
+existing Git-based installation or the verified binary releases. See the
+[source-distribution contract](../../docs/rook/cargo-publication.md) for the
+package build, verification and registry ownership requirements.
+
 ### Run
 
 ```bash
