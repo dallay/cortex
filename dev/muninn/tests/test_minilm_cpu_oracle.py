@@ -64,6 +64,15 @@ class ConstructionTests(unittest.TestCase):
                         minilm_cpu_oracle.construct_cpu_reference(path, status, output)
                     constructor.assert_not_called()
 
+    def test_historical_vulnerable_runtime_rejected_before_model_import(self):
+        import importlib.metadata
+        real = importlib.metadata.version
+        with patch.object(importlib.metadata, "version", side_effect=lambda name: "5.20.2" if name.lower().replace("_", "-") == "transformers" else real(name)):
+            with patch("sentence_transformers.SentenceTransformer") as constructor:
+                with self.assertRaises(ValueError):
+                    minilm_cpu_oracle.construct_cpu_reference(str(self.bundle), 0, self.output)
+                constructor.assert_not_called()
+
     def test_constructor_and_configuration_errors_propagate(self):
         failure = RuntimeError("constructor failed")
         with patch("sentence_transformers.SentenceTransformer", side_effect=failure) as constructor:

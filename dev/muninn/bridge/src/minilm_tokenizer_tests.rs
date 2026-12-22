@@ -217,7 +217,13 @@ fn actual_cache_matches_pinned_python_ids_types_and_masks_exactly() {
         assert_eq!(reference[key], format!("{:x}", Sha256::digest(bytes)));
     }
     assert_eq!(reference["packages"]["tokenizers"], "0.23.3");
-    assert_eq!(reference["packages"]["transformers"], "5.20.2");
+    assert_eq!(reference["packages"]["transformers"], "5.25.0");
+    assert_eq!(reference["packages"]["huggingface-hub"], "2.4.0");
+    assert_eq!(reference["runtime_profile"], "minilm-security-v2");
+    assert_eq!(
+        reference["upstream_lock_sha256"],
+        "30a0c40d5bba6ceecf9cfd6a280a066ad055bb091bbb2d6ac540c845ec943553"
+    );
     assert_eq!(
         reference["reference_commit"],
         "9d45af5529ecb5f2fe352013468a11087f3163d4"

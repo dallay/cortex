@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "status": "active_security_profile_pending_parity_acceptance",
+  "advisory": "https://nvd.nist.gov/vuln/detail/CVE-2026-145808",
+  "historical_cortex_commit": "4981bfe73cedf697e5daabb44fdbce1470a633ab",
+  "historical_upstream": "9d45af5529ecb5f2fe352013468a11087f3163d4",
+  "historical_upstream_lock_sha256": "30a0c40d5bba6ceecf9cfd6a280a066ad055bb091bbb2d6ac540c845ec943553",
+  "security_delta": {
+    "transformers": {
+      "version": "5.25.0",
+      "metadata_url": "https://pypi.org/pypi/transformers/5.25.0/json",
+      "macos": {
+        "filename": "transformers-5.25.0-py3-none-any.whl",
+        "url": "https://files.pythonhosted.org/packages/dd/e3/4dcdf5799f37a81fc147cf12ff520321132abb4aa7b682d75151fcbe6e47/transformers-5.25.0-py3-none-any.whl",
+        "sha256": "8ca7a96cc329e5a053c9e770711e73d7bd9d77240ff62049fca6d253965cda52"
+      },
+      "linux": {
+        "filename": "transformers-5.25.0-py3-none-any.whl",
+        "url": "https://files.pythonhosted.org/packages/dd/e3/4dcdf5799f37a81fc147cf12ff520321132abb4aa7b682d75151fcbe6e47/transformers-5.25.0-py3-none-any.whl",
+        "sha256": "8ca7a96cc329e5a053c9e770711e73d7bd9d77240ff62049fca6d253965cda52"
+      }
+    },
+    "huggingface-hub": {
+      "version": "2.4.0",
+      "metadata_url": "https://pypi.org/pypi/huggingface-hub/2.4.0/json",
+      "macos": {
+        "filename": "huggingface_hub-2.4.0-py3-none-any.whl",
+        "url": "https://files.pythonhosted.org/packages/d4/55/ff47f1b082ecf5f43f4bc1e3b932d68eead171dabbbd1a92666c686301d7/huggingface_hub-2.4.0-py3-none-any.whl",
+        "sha256": "42ecfd93ede47bdd333daebbf66a32d7bfe2e18752754fe4d2d4f98a0179d801"
+      },
+      "linux": {
+        "filename": "huggingface_hub-2.4.0-py3-none-any.whl",
+        "url": "https://files.pythonhosted.org/packages/d4/55/ff47f1b082ecf5f43f4bc1e3b932d68eead171dabbbd1a92666c686301d7/huggingface_hub-2.4.0-py3-none-any.whl",
+        "sha256": "42ecfd93ede47bdd333daebbf66a32d7bfe2e18752754fe4d2d4f98a0179d801"
+      }
+    },
+    "kernels": {
+      "version": "0.19.1",
+      "metadata_url": "https://pypi.org/pypi/kernels/0.19.1/json",
+      "macos": {
+        "filename": "kernels-0.19.1-cp310-abi3-macosx_11_0_arm64.whl",
+        "url": "https://files.pythonhosted.org/packages/c7/8e/f75c442209140c8a2bb7615697b98dc3315a131b5a23196ff0357b989b1d/kernels-0.19.1-cp310-abi3-macosx_11_0_arm64.whl",
+        "sha256": "a57a93e16cd04bc3c74f36713ad869e71c61fa47b7a246913171a3394419ce54"
+      },
+      "linux": {
+        "filename": "kernels-0.19.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "url": "https://files.pythonhosted.org/packages/91/be/55a5ac9c9307bbeeb66cd864e33fad90799198677a063c677cdeece98413/kernels-0.19.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "sha256": "e17104ea57199cac5fa61623c2dbc0a643a902e3c0acdefc574c332a57e0266c"
+      }
+    },
+    "tomlkit": {
+      "version": "0.13.3",
+      "metadata_url": "https://pypi.org/pypi/tomlkit/0.13.3/json",
+      "macos": {
+        "filename": "tomlkit-0.13.3-py3-none-any.whl",
+        "url": "https://files.pythonhosted.org/packages/bd/75/8539d011f6be8e29f339c42e633aae3cb73bffa95dd0f9adec09b9c58e85/tomlkit-0.13.3-py3-none-any.whl",
+        "sha256": "c89c649d79ee40629a9fda55f8ace8c6a1b42deb912b2a8fd8d942ddadb606b0"
+      },
+      "linux": {
+        "filename": "tomlkit-0.13.3-py3-none-any.whl",
+        "url": "https://files.pythonhosted.org/packages/bd/75/8539d011f6be8e29f339c42e633aae3cb73bffa95dd0f9adec09b9c58e85/tomlkit-0.13.3-py3-none-any.whl",
+        "sha256": "c89c649d79ee40629a9fda55f8ace8c6a1b42deb912b2a8fd8d942ddadb606b0"
+      }
+    }
+  },
+  "profiles": {
+    "cpu": {
+      "v1_sha256": "841eb679f44f45a7788deaf091ac8af2c23bd3daf0699e8a3fb6936489002cc8",
+      "v2_sha256": "a56aae3238aebe4ecf1f5c2d447f16b462ee3ccb34028c931d5ef4b068441329",
+      "target": "CPython 3.13.18, macOS ARM64 (macOS >= 14)",
+      "package_count": 43
+    },
+    "linux-cpu": {
+      "v1_sha256": "4061eb26e10ed03c901ef60f5ec6e7cb5a366647a37b9bdc07ff256e1b7d02ad",
+      "v2_sha256": "de8cf06a0fd1b288b1442942c2a073fa74cacc823a745bea28972171a4c60c27",
+      "target": "CPython 3.12.3, Linux x86_64 (glibc >= 2.28)",
+      "package_count": 43
+    },
+    "tokenizer": {
+      "v1_sha256": "ef00db46e0a251eb4a47702c5a9b19b7f14f3016e9a5b5c8eef472077ff02f18",
+      "v2_sha256": "20b3682f505e2a39c197587f7ab9b118cfef782f6379030d2bbf4de06a7673d1",
+      "target": "CPython 3.13.18, macOS ARM64 (macOS >= 14)",
+      "package_count": 29
+    },
+    "tokenizer-linux": {
+      "v1_sha256": "9dd4a19c8042625d935415c916c001ac29630ad35d0d18087d68ced97971b35a",
+      "v2_sha256": "1b1d6d81cfd1c34687939bc390ea0bfd0a2d098743deec33cf16e1f2a68ea7d5",
+      "target": "CPython 3.12.3, Linux x86_64 (glibc >= 2.28)",
+      "package_count": 29
+    }
+  },
+  "frozen_c0_commit": "7c6421b23ea90988cf5d86d8c9a9c6d19d3208af"
+}

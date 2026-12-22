@@ -89,7 +89,7 @@ class ProbeTests(unittest.TestCase):
 
         corpus = ROOT / 'dev/muninn/fixtures/minilm-c1-v1-draft.json'
         labels = ROOT / 'dev/muninn/fixtures/minilm-c1-v1-draft-labels.json'
-        with patch.dict(os.environ), patch.dict(sys.modules, {
+        with patch.object(probe.sys, "platform", "darwin"), patch.dict(os.environ), patch.dict(sys.modules, {
                 'transformers': SimpleNamespace(AutoTokenizer=SimpleNamespace(from_pretrained=load_draft))}), \
                 patch.object(probe.importlib.metadata, 'version', side_effect=lambda p: versions[p.replace('-', '_')] if p.replace('-', '_') in versions else versions[p]), \
                 patch('minilm_tokenizer_reference._checked_files', return_value={'checked': 'fake'}) as checked:

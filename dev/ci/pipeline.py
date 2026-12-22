@@ -254,6 +254,16 @@ STEPS: tuple[Step, ...] = (
                     "-s",
                     "dev/muninn/tests",
                     "-p",
+                    "test_minilm_security_v2_requirements.py",
+                ),
+                (
+                    "python3",
+                    "-m",
+                    "unittest",
+                    "discover",
+                    "-s",
+                    "dev/muninn/tests",
+                    "-p",
                     "test_product_tck.py",
                 ),
                 (
@@ -288,7 +298,7 @@ STEPS: tuple[Step, ...] = (
                 ),
             )
         ),
-        requires=("cargo", "python3"),
+        requires=("cargo", "python3", "git"),
     ),
     Step(
         "ci-test-vitest",
