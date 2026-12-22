@@ -93,6 +93,13 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/huginn:rpc",
+      "manifest": "apps/huginn/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "target": "rpc"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/huginn:session_ownership",
       "manifest": "apps/huginn/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
