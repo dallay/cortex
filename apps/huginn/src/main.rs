@@ -701,15 +701,19 @@ async fn main() -> anyhow::Result<()> {
             .with_effective_policy(policy_context.effective.clone())
             .for_session(session.id.clone()),
     );
-    let (output, rpc_output, rpc_writer_task) = if is_rpc {
+    let (output, rpc_output, rpc_writer_completion) = if is_rpc {
         let (output, rpc_output, receiver) = Output::rpc();
+        let (completion_sender, completion) = tokio::sync::oneshot::channel();
+        let writer_output = rpc_output.clone();
+        std::thread::Builder::new()
+            .name("huginn-rpc-stdout".into())
+            .spawn(move || {
+                let result = rpc::write_frames(receiver, writer_output, std::io::stdout());
+                let _ = completion_sender.send(result);
+            })
+            .context("could not start RPC stdout writer")?;
         let output = Arc::new(output);
-        let writer = tokio::spawn(rpc::write_frames(
-            receiver,
-            rpc_output.clone(),
-            tokio::io::stdout(),
-        ));
-        (output, Some(rpc_output), Some(writer))
+        (output, Some(rpc_output), Some(completion))
     } else {
         (Arc::new(Output::new(cli.json)), None, None)
     };
@@ -899,16 +903,12 @@ async fn main() -> anyhow::Result<()> {
         .await;
         drop(implementation);
         supervisor.shutdown().await;
-        if rpc_output.shutdown().is_err() || rpc_output.failed() {
-            if let Some(writer) = rpc_writer_task {
-                writer.abort();
-                let _ = writer.await;
-            }
-            anyhow::bail!("could not flush or close RPC output");
-        }
-        if let Some(writer) = rpc_writer_task {
-            writer.await.context("RPC output task panicked")??;
-        }
+        rpc::finish_writer(
+            &rpc_output,
+            rpc_writer_completion.expect("RPC mode creates a writer completion channel"),
+            rpc::RPC_WRITER_SHUTDOWN_TIMEOUT,
+        )
+        .await?;
         result?;
         return Ok(());
     }

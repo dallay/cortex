@@ -20,11 +20,14 @@ el RPC de Pi.
   4 KiB cada una. Huginn informa si un steering queda sin entregar y si un
   follow-up no se ejecuta.
 - Cada frame de salida tiene un máximo de 1 MiB. Huginn usa una cola de salida
-  acotada de 8 frames. Si la cola se llena o stdout falla, Huginn cancela la
-  operación activa y termina con un diagnóstico en stderr; el cliente debe
-  consumir stdout continuamente. La salida puede quedar incompleta, pero Huginn
-  no descarta eventos silenciosamente ni permite crecimiento ilimitado de la
-  cola.
+  acotada de 8 frames. Si un evento o una respuesta no terminal no cabe en la
+  cola, Huginn cancela la operación activa y termina con un diagnóstico en
+  stderr; el cliente debe consumir stdout continuamente. Los resultados
+  terminales esperan espacio por un máximo de 5 segundos. Después, el escritor
+  tiene 1 segundo para completar el cierre. Si stdout no progresa dentro de esos
+  plazos, Huginn termina con error. La salida puede quedar incompleta, pero
+  Huginn no descarta eventos silenciosamente ni permite crecimiento ilimitado
+  de la cola.
 
 ## Solicitudes
 
@@ -37,8 +40,8 @@ Todos los comandos incluyen `id` y `command`.
 ```
 
 Huginn responde cuando acepta la operación. Antes de responder, persiste la
-sesión; si el almacén no puede crearla, Huginn no devuelve un `session_id` ni
-inicia el turno. El `operation_id` es igual al ID de la solicitud;
+sesión; si falla su creación inicial, Huginn no devuelve un `session_id`, no
+inicia el turno y termina el proceso. El `operation_id` es igual al ID de la solicitud;
 `session_id` identifica la sesión persistida para usar después con `resume` o
 `branch`:
 
@@ -58,6 +61,10 @@ La operación termina con `operation_finished` y estado `completed`, `failed` o
 ```json
 {"type":"operation_finished","operation_id":1,"status":"completed"}
 ```
+
+Si falla el guardado de un turno posterior, Huginn emite
+`operation_finished` con `status: "failed"` y vuelve al bucle de solicitudes.
+El turno que falló puede no quedar persistido.
 
 Si una plantilla del prompt no se puede expandir, la operación termina con
 `status: "failed"` y `reason: "prompt_expansion_failed"`. El follow-up no se
@@ -127,8 +134,10 @@ Los errores `invalid_json`, `invalid_request`, `request_id_order`,
 `steering_rejected` y `follow_up_rejected` se limitan a la solicitud indicada;
 el cliente puede corregirla y enviar un ID mayor al último aceptado. Los errores
 `invalid_utf8`, `line_too_large` e `input_error` cierran el canal después de
-informar el problema. Un fallo de stdout o de persistencia también termina el
-proceso sin descartar eventos silenciosamente ni aceptar una sesión no guardada.
+informar el problema. Un fallo de stdout termina el proceso. Una falla al crear
+la sesión inicial también termina el proceso, sin devolver un `session_id` ni
+iniciar el turno; una falla al guardar un turno posterior se informa con estado
+`failed` y el proceso vuelve al bucle de solicitudes.
 
 stdout contiene solo frames JSONL del protocolo; los diagnósticos van a stderr.
 El proceso usa la persistencia de sesiones configurada. `--no-session` no está
