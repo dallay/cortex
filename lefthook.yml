@@ -61,6 +61,12 @@ pre-commit:
       glob: "{Cargo.toml,crates/**/Cargo.toml,apps/**/Cargo.toml}"
       run: python3 .github/scripts/check-rook-architecture.py
 
+    # Convention: .agents/contexts/huginn.md · rule: huginn-architecture.
+    # The guard reads workspace metadata and the core/application source trees.
+    huginn-architecture:
+      glob: "{Cargo.toml,crates/huginn/**/Cargo.toml,crates/huginn/core/src/**,crates/huginn/application/src/**,.github/scripts/check-huginn-architecture.py,.github/scripts/ci-huginn-architecture.test.cjs,.agents/contexts/huginn.md}"
+      run: python3 .github/scripts/check-huginn-architecture.py
+
 pre-push:
   parallel: false
   commands:
