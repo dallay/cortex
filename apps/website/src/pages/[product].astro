@@ -3,6 +3,7 @@ import Arrow from "../components/Arrow.astro";
 import ProductDemo from "../components/ProductDemo.astro";
 import RookTrace from "../components/RookTrace.astro";
 import Base from "../layouts/Base.astro";
+import {productMarks} from "../product-marks";
 import {type Product, products, repository, sitePath} from "../products";
 import {rookFallback} from "../rook-fallback";
 
@@ -38,11 +39,11 @@ const isRook = p.slug === "rook";
       </div>
     </div>
     {isRook ?
-        <RookTrace mark={p.mark}/> :
+        <RookTrace mark={productMarks[p.slug]}/> :
         <div class={`plate product-plate ${p.slug}`}>
           <div class="plate-top">
             <span>CORTEX / {p.verb.toUpperCase()}</span><span>FIG. {p.id}</span></div>
-          <div class="stamp"><img src={p.mark} alt="" width="220" height="180"/></div>
+          <div class="stamp"><img src={productMarks[p.slug]} alt="" width="220" height="180"/></div>
           <div class="plate-bottom" aria-hidden="true"><span>+</span><span>+</span></div>
         </div>
     }

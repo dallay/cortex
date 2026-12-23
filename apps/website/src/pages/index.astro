@@ -1,6 +1,7 @@
 ---
 import Arrow from "../components/Arrow.astro";
 import Base from "../layouts/Base.astro";
+import {productMarks} from "../product-marks";
 import {products, repository, sitePath} from "../products";
 ---
 <Base title="Open-source AI infrastructure"
@@ -26,7 +27,7 @@ import {products, repository, sitePath} from "../products";
         {products.map((p) => (
             <a class={`specimen ${p.slug}`} href={sitePath(`${p.slug}/`)}>
               <span class="specimen-index" aria-hidden="true">{p.id} / {p.verb}</span>
-              <img src={p.mark} alt="" width="100" height="70"/>
+              <img src={productMarks[p.slug]} alt="" width="100" height="70"/>
               <strong>{p.name}</strong>
               <span class="specimen-arrow"><Arrow/></span>
             </a>
