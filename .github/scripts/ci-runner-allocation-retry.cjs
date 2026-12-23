@@ -1,6 +1,5 @@
 'use strict';
 
-const SEATBELT_JOB_NAME = 'Test Huginn Seatbelt (macOS)';
 const RUNNER_ALLOCATION_ANNOTATION =
     'The job was not acquired by Runner of type hosted even after multiple attempts';
 const API_BASE = 'https://api.github.com';
@@ -28,6 +27,7 @@ async function requestJson(url, token, fetchImpl) {
 
 async function hasRunnerAllocationAbandonment({
   initialResult,
+  jobName,
   repository,
   runId,
   runAttempt,
@@ -39,6 +39,7 @@ async function hasRunnerAllocationAbandonment({
   }
 
   requireValue(token, 'GitHub token');
+  requireValue(jobName, 'workflow job name');
   if (!/^[\w.-]+\/[\w.-]+$/.test(requireValue(repository, 'repository'))
       || !/^\d+$/.test(requireValue(runId, 'workflow run ID'))
       || !/^\d+$/.test(requireValue(runAttempt, 'workflow run attempt'))) {
@@ -54,7 +55,7 @@ async function hasRunnerAllocationAbandonment({
   }
 
   const job = jobsResponse.jobs.find((candidate) =>
-    candidate.name === SEATBELT_JOB_NAME
+    candidate.name === jobName
       && Number(candidate.run_attempt) === Number(runAttempt));
   if (!job || !['cancelled', 'abandoned'].includes(job.conclusion)
       || job.runner_id !== 0 || job.runner_name) {
@@ -74,8 +75,10 @@ async function hasRunnerAllocationAbandonment({
 }
 
 async function main() {
+  const jobName = process.env.RUNNER_JOB_NAME;
   const retry = await hasRunnerAllocationAbandonment({
-    initialResult: process.env.SEATBELT_RESULT,
+    initialResult: process.env.RUNNER_RESULT,
+    jobName,
     repository: process.env.GITHUB_REPOSITORY,
     runId: process.env.GITHUB_RUN_ID,
     runAttempt: process.env.GITHUB_RUN_ATTEMPT,
@@ -83,8 +86,8 @@ async function main() {
   });
   process.stdout.write(`retry=${retry}\n`);
   console.error(retry
-      ? 'Seatbelt retry required: hosted runner allocation was abandoned.'
-      : 'Seatbelt retry not required.');
+      ? `${jobName} retry required: hosted runner allocation was abandoned.`
+      : `${jobName} retry not required.`);
 }
 
 if (require.main === module) {

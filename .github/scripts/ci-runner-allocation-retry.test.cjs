@@ -5,9 +5,10 @@ const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const {hasRunnerAllocationAbandonment} = require('./ci-seatbelt-retry.cjs');
+const {hasRunnerAllocationAbandonment} =
+    require('./ci-runner-allocation-retry.cjs');
 
-const script = path.join(__dirname, 'ci-seatbelt-retry.cjs');
+const script = path.join(__dirname, 'ci-runner-allocation-retry.cjs');
 const runnerFailure =
     'The job was not acquired by Runner of type hosted even after multiple attempts';
 
@@ -21,6 +22,7 @@ function response(body, status = 200) {
 
 function fixture({
   initialResult = 'cancelled',
+  jobName = 'Test Huginn Seatbelt (macOS)',
   conclusion = 'cancelled',
   runnerId = 0,
   runnerName = '',
@@ -29,7 +31,7 @@ function fixture({
   const calls = [];
   const job = {
     id: 1234,
-    name: 'Test Huginn Seatbelt (macOS)',
+    name: jobName,
     run_attempt: 2,
     conclusion,
     runner_id: runnerId,
@@ -49,6 +51,7 @@ function fixture({
     calls,
     detect: () => hasRunnerAllocationAbandonment({
       initialResult,
+      jobName,
       repository: 'dallay/cortex',
       runId: '42',
       runAttempt: '2',
@@ -58,16 +61,18 @@ function fixture({
   };
 }
 
-describe('Seatbelt runner allocation retry classifier', () => {
+describe('hosted runner allocation retry classifier', () => {
   it('emits the output without writing to an environment-selected path', (t) => {
-    const tempDir = fs.mkdtempSync(path.join(__dirname, '.seatbelt-output-'));
+    const tempDir = fs.mkdtempSync(
+        path.join(__dirname, '.runner-retry-output-'));
     t.after(() => fs.rmSync(tempDir, {recursive: true, force: true}));
     const outputPath = path.join(tempDir, 'output');
     const result = spawnSync(process.execPath, [script], {
       encoding: 'utf8',
       env: {
         ...process.env,
-        SEATBELT_RESULT: 'success',
+        RUNNER_RESULT: 'success',
+        RUNNER_JOB_NAME: 'Test Huginn Seatbelt (macOS)',
         GITHUB_OUTPUT: outputPath,
       },
     });
@@ -83,6 +88,11 @@ describe('Seatbelt runner allocation retry classifier', () => {
     assert.equal(test.calls.length, 2);
     assert.ok(test.calls.every(
         ({options}) => options.headers.authorization === 'Bearer test-token'));
+  });
+
+  it('recognizes a configured tooling macOS job name', async () => {
+    const test = fixture({jobName: 'Tooling macOS initial attempt'});
+    assert.equal(await test.detect(), true);
   });
 
   it('does not retry a test failure or a cancellation after runner allocation',
@@ -112,6 +122,7 @@ describe('Seatbelt runner allocation retry classifier', () => {
     const fetchImpl = async () => response({}, 403);
     await assert.rejects(hasRunnerAllocationAbandonment({
       initialResult: 'cancelled',
+      jobName: 'Test Huginn Seatbelt (macOS)',
       repository: 'dallay/cortex',
       runId: '42',
       runAttempt: '2',
