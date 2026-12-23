@@ -606,3 +606,158 @@ pub(crate) fn begin_rpc_turn(
     }
     Ok(true)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writer_returns_when_its_receiver_is_closed() {
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
+        let output = Arc::new(RpcEventOutput::new(sender));
+        receiver.close();
+
+        write_frames(receiver, output, std::io::sink()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn finish_writer_propagates_completion_errors() {
+        let (sender, _receiver) = tokio::sync::mpsc::channel(1);
+        let output = RpcEventOutput::new(sender);
+        let (completion_sender, completion) = tokio::sync::oneshot::channel();
+        completion_sender
+            .send(Err(std::io::Error::other("fixture writer failure")))
+            .unwrap();
+
+        let error = finish_writer(&output, completion, Duration::from_secs(1))
+            .await
+            .unwrap_err();
+
+        assert!(error.to_string().contains("fixture writer failure"));
+
+        let (sender, _receiver) = tokio::sync::mpsc::channel(1);
+        let output = RpcEventOutput::new(sender);
+        let (completion_sender, completion) = tokio::sync::oneshot::channel();
+        drop(completion_sender);
+
+        let error = finish_writer(&output, completion, Duration::from_secs(1))
+            .await
+            .unwrap_err();
+
+        assert!(error
+            .to_string()
+            .contains("RPC output writer stopped without a result"));
+    }
+
+    #[tokio::test]
+    async fn finish_writer_reports_output_failure_during_shutdown() {
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
+        let output = Arc::new(RpcEventOutput::new(sender));
+        let writer_output = output.clone();
+        let (completion_sender, completion) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            assert!(matches!(
+                receiver.recv().await,
+                Some(super::super::terminal::RpcWriterMessage::Shutdown)
+            ));
+            writer_output.fail();
+            completion_sender.send(Ok(())).unwrap();
+        });
+
+        let error = finish_writer(&output, completion, Duration::from_secs(1))
+            .await
+            .unwrap_err();
+
+        assert!(error
+            .to_string()
+            .contains("RPC output failed during shutdown"));
+    }
+
+    #[tokio::test]
+    async fn steering_results_fail_closed_when_request_correlation_is_lost() {
+        let (sender, _receiver) = tokio::sync::mpsc::channel(1);
+        let output = RpcEventOutput::new(sender);
+        let mut pending = VecDeque::from([(9, "expected".to_owned())]);
+
+        let error = report_steering_results(
+            vec!["different".to_owned()],
+            &mut pending,
+            &output,
+            tokio::time::Instant::now() + Duration::from_secs(1),
+        )
+        .await
+        .unwrap_err();
+
+        assert!(error
+            .to_string()
+            .contains("steering queue lost request correlation"));
+        assert_eq!(pending.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn steering_results_report_undelivered_requests() {
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
+        let output = RpcEventOutput::new(sender);
+        let mut pending = VecDeque::from([(9, "expected".to_owned())]);
+
+        report_steering_results(
+            vec!["expected".to_owned()],
+            &mut pending,
+            &output,
+            tokio::time::Instant::now() + Duration::from_secs(1),
+        )
+        .await
+        .unwrap();
+
+        let super::super::terminal::RpcWriterMessage::Frame(frame) = receiver.recv().await.unwrap()
+        else {
+            panic!("the steering result should be a frame");
+        };
+        let frame: Value = serde_json::from_slice(&frame).unwrap();
+        assert_eq!(frame["type"], "steering_result");
+        assert_eq!(frame["id"], 9);
+        assert_eq!(frame["status"], "undelivered");
+        assert!(pending.is_empty());
+    }
+
+    #[tokio::test]
+    async fn follow_up_results_reject_lost_or_reordered_correlations() {
+        let (sender, _receiver) = tokio::sync::mpsc::channel(1);
+        let output = RpcEventOutput::new(sender);
+        let follow_ups = FollowUpQueue::default();
+        follow_ups.begin_operation().unwrap();
+        follow_ups.push("queued").unwrap();
+        let mut missing_pending = VecDeque::new();
+
+        let error = report_undelivered_follow_ups(
+            &follow_ups,
+            &mut missing_pending,
+            &output,
+            tokio::time::Instant::now() + Duration::from_secs(1),
+            "not_run",
+        )
+        .await
+        .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("follow-up queue lost request correlation"));
+
+        let follow_ups = FollowUpQueue::default();
+        follow_ups.begin_operation().unwrap();
+        follow_ups.push("queued").unwrap();
+        let mut reordered_pending = VecDeque::from([(10, "different".to_owned())]);
+
+        let error = report_undelivered_follow_ups(
+            &follow_ups,
+            &mut reordered_pending,
+            &output,
+            tokio::time::Instant::now() + Duration::from_secs(1),
+            "not_run",
+        )
+        .await
+        .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("follow-up queue changed its request ordering"));
+    }
+}
