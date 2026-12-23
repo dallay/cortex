@@ -6,36 +6,32 @@ use huginn_core::{
     FollowUpQueue, ModelService, Session, SessionStore, SteeringQueue,
 };
 use serde_json::Value;
-use std::collections::VecDeque;
+use std::{collections::VecDeque, future::Future, io::Write, sync::Arc, time::Duration};
 
 use crate::terminal::{LinePrompt, Output, RpcEventOutput};
 
 const MAX_RPC_PROMPT_BYTES: usize = 1024 * 1024;
+const RPC_TERMINAL_REPORT_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const RPC_WRITER_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
 
-pub async fn write_frames<W>(
+pub fn write_frames<W>(
     mut receiver: tokio::sync::mpsc::Receiver<super::terminal::RpcWriterMessage>,
-    output: std::sync::Arc<RpcEventOutput>,
+    output: Arc<RpcEventOutput>,
     mut stdout: W,
 ) -> std::io::Result<()>
 where
-    W: tokio::io::AsyncWrite + Unpin,
+    W: Write,
 {
-    use tokio::io::AsyncWriteExt;
-
-    while let Some(message) = receiver.recv().await {
+    while let Some(message) = receiver.blocking_recv() {
         match message {
             super::terminal::RpcWriterMessage::Frame(frame) => {
-                if let Err(error) = stdout.write_all(&frame).await {
-                    output.fail();
-                    return Err(error);
-                }
-                if let Err(error) = stdout.flush().await {
+                if let Err(error) = stdout.write_all(&frame).and_then(|()| stdout.flush()) {
                     output.fail();
                     return Err(error);
                 }
             }
             super::terminal::RpcWriterMessage::Shutdown => {
-                if let Err(error) = stdout.flush().await {
+                if let Err(error) = stdout.flush() {
                     output.fail();
                     return Err(error);
                 }
@@ -44,6 +40,28 @@ where
         }
     }
     Ok(())
+}
+
+pub async fn finish_writer(
+    output: &RpcEventOutput,
+    completion: tokio::sync::oneshot::Receiver<std::io::Result<()>>,
+    timeout: Duration,
+) -> anyhow::Result<()> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    if output.failed() {
+        anyhow::bail!("could not flush or close RPC output");
+    }
+    output.shutdown_before(deadline).await?;
+    match tokio::time::timeout_at(deadline, completion).await {
+        Ok(Ok(Ok(()))) if !output.failed() => Ok(()),
+        Ok(Ok(Ok(()))) => anyhow::bail!("RPC output failed during shutdown"),
+        Ok(Ok(Err(error))) => Err(error.into()),
+        Ok(Err(_)) => anyhow::bail!("RPC output writer stopped without a result"),
+        Err(_) => {
+            output.fail();
+            anyhow::bail!("RPC output writer did not shut down before its deadline")
+        }
+    }
 }
 
 pub(crate) struct RpcContext<'a> {
@@ -261,8 +279,24 @@ async fn run_operation(
                 request_line = reader.read_record() => {
                     match request_line {
                         Ok(Some(line)) => {
-                            if !accept_request_id(&line, last_request_id, &context.output_channel)? {
-                                continue;
+                            let accepted = accept_request_id_during_operation(
+                                &line,
+                                last_request_id,
+                                &context.output_channel,
+                                &cancel,
+                                &mut operation,
+                            )
+                            .await;
+                            match accepted {
+                                Ok(true) => {}
+                                Ok(false) => continue,
+                                Err(error) => {
+                                    drop(operation);
+                                    context.output_channel.clear_operation();
+                                    let _ = context.steering.finish_turn();
+                                    context.follow_ups.cancel_and_drain();
+                                    return Err(error);
+                                }
                             }
                             let request = match parse_request(&line) {
                                 Ok(request) => request,
@@ -361,6 +395,7 @@ async fn run_operation(
         } else {
             "failed"
         };
+        let report_deadline = tokio::time::Instant::now() + RPC_TERMINAL_REPORT_TIMEOUT;
         let mut finished = serde_json::json!({
             "type": "operation_finished",
             "operation_id": current_operation_id,
@@ -373,12 +408,17 @@ async fn run_operation(
         }) {
             finished["reason"] = Value::from("prompt_expansion_failed");
         }
-        context.output_channel.send_frame(finished)?;
+        context
+            .output_channel
+            .send_terminal_frame(finished, report_deadline)
+            .await?;
         report_steering_results(
             context.steering.finish_turn(),
             &mut pending_steering,
             &context.output_channel,
-        )?;
+            report_deadline,
+        )
+        .await?;
         if result.is_err() && status == "failed" {
             eprintln!("RPC operation {current_operation_id} failed.");
         }
@@ -387,12 +427,14 @@ async fn run_operation(
                 &context.follow_ups,
                 &mut pending_follow_ups,
                 &context.output_channel,
+                report_deadline,
                 if status == "cancelled" {
                     "cancelled"
                 } else {
                     "not_run"
                 },
-            )?;
+            )
+            .await?;
             return Ok(close_after);
         }
         if let Some(next_follow_up) = context.follow_ups.next_or_close() {
@@ -403,18 +445,26 @@ async fn run_operation(
                 anyhow::bail!("follow-up queue changed its request ordering");
             }
             if context.steering.begin_turn().is_err() {
-                context.output_channel.send_frame(serde_json::json!({
-                    "type": "operation_finished",
-                    "operation_id": next_id,
-                    "status": "failed",
-                    "reason": "steering_window_unavailable",
-                }))?;
+                context
+                    .output_channel
+                    .send_terminal_frame(
+                        serde_json::json!({
+                            "type": "operation_finished",
+                            "operation_id": next_id,
+                            "status": "failed",
+                            "reason": "steering_window_unavailable",
+                        }),
+                        report_deadline,
+                    )
+                    .await?;
                 report_undelivered_follow_ups(
                     &context.follow_ups,
                     &mut pending_follow_ups,
                     &context.output_channel,
+                    report_deadline,
                     "not_run",
-                )?;
+                )
+                .await?;
                 return Ok(close_after);
             }
             current_operation_id = next_id;
@@ -428,32 +478,39 @@ async fn run_operation(
     }
 }
 
-fn report_steering_results(
+async fn report_steering_results(
     undelivered: Vec<String>,
     pending: &mut VecDeque<(u64, String)>,
     output: &RpcEventOutput,
+    deadline: tokio::time::Instant,
 ) -> anyhow::Result<()> {
     let correlated = rpc_correlation::correlate(pending.make_contiguous(), &undelivered)
         .ok_or_else(|| anyhow::anyhow!("steering queue lost request correlation"))?;
     for (id, delivered) in correlated {
-        output.send_frame(serde_json::json!({
-            "type": "steering_result",
-            "id": id,
-            "status": if delivered {
-                "delivered"
-            } else {
-                "undelivered"
-            },
-        }))?;
+        output
+            .send_terminal_frame(
+                serde_json::json!({
+                    "type": "steering_result",
+                    "id": id,
+                    "status": if delivered {
+                        "delivered"
+                    } else {
+                        "undelivered"
+                    },
+                }),
+                deadline,
+            )
+            .await?;
     }
     pending.clear();
     Ok(())
 }
 
-fn report_undelivered_follow_ups(
+async fn report_undelivered_follow_ups(
     queue: &FollowUpQueue,
     pending: &mut VecDeque<(u64, String)>,
     output: &RpcEventOutput,
+    deadline: tokio::time::Instant,
     status: &str,
 ) -> anyhow::Result<()> {
     let undelivered = queue.cancel_and_drain();
@@ -466,12 +523,17 @@ fn report_undelivered_follow_ups(
             message == queued,
             "follow-up queue changed its request ordering"
         );
-        output.send_frame(serde_json::json!({
-            "type": "operation_finished",
-            "operation_id": id,
-            "status": status,
-            "reason": "previous_operation_did_not_complete",
-        }))?;
+        output
+            .send_terminal_frame(
+                serde_json::json!({
+                    "type": "operation_finished",
+                    "operation_id": id,
+                    "status": status,
+                    "reason": "previous_operation_did_not_complete",
+                }),
+                deadline,
+            )
+            .await?;
     }
     Ok(())
 }
@@ -497,6 +559,26 @@ fn accept_request_id(
     }
     *last_request_id = id;
     Ok(true)
+}
+
+pub(crate) async fn accept_request_id_during_operation<F>(
+    line: &str,
+    last_request_id: &mut u64,
+    output: &RpcEventOutput,
+    cancel: &CancellationToken,
+    operation: &mut F,
+) -> anyhow::Result<bool>
+where
+    F: Future + Unpin,
+{
+    match accept_request_id(line, last_request_id, output) {
+        Ok(accepted) => Ok(accepted),
+        Err(error) => {
+            cancel.cancel();
+            let _ = operation.await;
+            Err(error)
+        }
+    }
 }
 
 pub(crate) fn begin_rpc_turn(

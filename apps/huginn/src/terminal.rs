@@ -104,6 +104,33 @@ impl RpcEventOutput {
     }
 
     pub fn send_frame(&self, value: serde_json::Value) -> std::io::Result<()> {
+        let frame = self.encode_frame(value)?;
+        self.sender
+            .try_send(RpcWriterMessage::Frame(frame))
+            .map_err(|_| {
+                self.fail();
+                std::io::Error::new(
+                    std::io::ErrorKind::WouldBlock,
+                    "RPC output queue is full or closed",
+                )
+            })
+    }
+
+    pub async fn send_terminal_frame(
+        &self,
+        value: serde_json::Value,
+        deadline: tokio::time::Instant,
+    ) -> std::io::Result<()> {
+        let frame = self.encode_frame(value)?;
+        self.send_before(RpcWriterMessage::Frame(frame), deadline)
+            .await
+    }
+
+    pub async fn shutdown_before(&self, deadline: tokio::time::Instant) -> std::io::Result<()> {
+        self.send_before(RpcWriterMessage::Shutdown, deadline).await
+    }
+
+    fn encode_frame(&self, value: serde_json::Value) -> std::io::Result<Vec<u8>> {
         let mut frame = serde_json::to_vec(&value)
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
         if frame.len() > MAX_RPC_OUTPUT_FRAME_BYTES {
@@ -114,15 +141,45 @@ impl RpcEventOutput {
             ));
         }
         frame.push(b'\n');
-        self.sender
-            .try_send(RpcWriterMessage::Frame(frame))
-            .map_err(|_| {
-                self.fail();
-                std::io::Error::new(
-                    std::io::ErrorKind::WouldBlock,
-                    "RPC output queue is full or closed",
-                )
-            })
+        Ok(frame)
+    }
+
+    async fn send_before(
+        &self,
+        message: RpcWriterMessage,
+        deadline: tokio::time::Instant,
+    ) -> std::io::Result<()> {
+        if self.failed() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "RPC output has already failed",
+            ));
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        tokio::select! {
+            biased;
+            _ = self.failure_cancel.cancelled() => Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "RPC output failed while waiting for queue capacity",
+            )),
+            result = tokio::time::timeout(remaining, self.sender.send(message)) => match result {
+                Ok(Ok(())) => Ok(()),
+                Ok(Err(_)) => {
+                    self.fail();
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::BrokenPipe,
+                        "RPC output writer is closed",
+                    ))
+                }
+                Err(_) => {
+                    self.fail();
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "RPC output queue did not become available before its deadline",
+                    ))
+                }
+            }
+        }
     }
 
     fn emit_event(&self, event: &Event) -> std::io::Result<()> {
@@ -142,18 +199,6 @@ impl RpcEventOutput {
 
     pub fn failed(&self) -> bool {
         self.failed.load(Ordering::Acquire)
-    }
-
-    pub fn shutdown(&self) -> std::io::Result<()> {
-        self.sender
-            .try_send(RpcWriterMessage::Shutdown)
-            .map_err(|_| {
-                self.fail();
-                std::io::Error::new(
-                    std::io::ErrorKind::WouldBlock,
-                    "RPC output queue could not accept shutdown",
-                )
-            })
     }
 
     pub fn fail(&self) {
@@ -498,8 +543,8 @@ mod tests {
         assert!(rpc.failure_token().is_cancelled());
     }
 
-    #[test]
-    fn rpc_shutdown_backpressure_cancels_the_active_operation() {
+    #[tokio::test]
+    async fn rpc_shutdown_backpressure_is_bounded_and_cancels_the_active_operation() {
         let (_output, rpc, _receiver) = Output::rpc();
         let cancel = CancellationToken::new();
         rpc.set_operation(8, cancel.clone());
@@ -508,8 +553,11 @@ mod tests {
         }
 
         assert_eq!(
-            rpc.shutdown().unwrap_err().kind(),
-            std::io::ErrorKind::WouldBlock
+            rpc.shutdown_before(tokio::time::Instant::now() + std::time::Duration::from_millis(20))
+                .await
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::TimedOut
         );
         assert!(rpc.failed());
         assert!(cancel.is_cancelled());

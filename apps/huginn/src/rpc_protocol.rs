@@ -28,7 +28,11 @@ pub(crate) fn parse_request(line: &str) -> Result<RpcRequest, RpcRequestError> {
         code: "invalid_json",
         message: "The request is not valid JSON.",
     })?;
-    let id = value.get("id").cloned().unwrap_or(Value::Null);
+    let id = value
+        .get("id")
+        .and_then(Value::as_u64)
+        .map(Value::from)
+        .unwrap_or(Value::Null);
     serde_json::from_value(value).map_err(|_| RpcRequestError {
         id,
         code: "invalid_request",
