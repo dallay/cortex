@@ -841,7 +841,8 @@ it('retries Seatbelt only after confirming the macOS runner was not acquired',
       assert.match(classifier, /!cancelled\(\)/);
       assert.match(classifier, /actions: read/);
       assert.match(classifier, /checks: read/);
-      assert.match(classifier, /run: node \.github\/scripts\/ci-seatbelt-retry\.cjs/);
+      assert.match(classifier,
+          /run: node \.github\/scripts\/ci-seatbelt-retry\.cjs >> "\$GITHUB_OUTPUT"/);
       assert.doesNotMatch(classifier, /actions: write|checks: write/);
 
       const retry = jobBlock('test-huginn-seatbelt-retry');

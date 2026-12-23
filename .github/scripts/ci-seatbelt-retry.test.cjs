@@ -2,8 +2,12 @@
 
 const {describe, it} = require('node:test');
 const assert = require('node:assert/strict');
+const {spawnSync} = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
 const {hasRunnerAllocationAbandonment} = require('./ci-seatbelt-retry.cjs');
 
+const script = path.join(__dirname, 'ci-seatbelt-retry.cjs');
 const runnerFailure =
     'The job was not acquired by Runner of type hosted even after multiple attempts';
 
@@ -55,6 +59,24 @@ function fixture({
 }
 
 describe('Seatbelt runner allocation retry classifier', () => {
+  it('emits the output without writing to an environment-selected path', (t) => {
+    const tempDir = fs.mkdtempSync(path.join(__dirname, '.seatbelt-output-'));
+    t.after(() => fs.rmSync(tempDir, {recursive: true, force: true}));
+    const outputPath = path.join(tempDir, 'output');
+    const result = spawnSync(process.execPath, [script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        SEATBELT_RESULT: 'success',
+        GITHUB_OUTPUT: outputPath,
+      },
+    });
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, 'retry=false\n');
+    assert.equal(fs.existsSync(outputPath), false);
+  });
+
   it('recognizes only an abandoned hosted-runner allocation', async () => {
     const test = fixture();
     assert.equal(await test.detect(), true);

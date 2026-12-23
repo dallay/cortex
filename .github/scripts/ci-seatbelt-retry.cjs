@@ -1,7 +1,5 @@
 'use strict';
 
-const {appendFileSync} = require('node:fs');
-
 const SEATBELT_JOB_NAME = 'Test Huginn Seatbelt (macOS)';
 const RUNNER_ALLOCATION_ANNOTATION =
     'The job was not acquired by Runner of type hosted even after multiple attempts';
@@ -83,9 +81,8 @@ async function main() {
     runAttempt: process.env.GITHUB_RUN_ATTEMPT,
     token: process.env.GITHUB_TOKEN,
   });
-  appendFileSync(requireValue(process.env.GITHUB_OUTPUT, 'GITHUB_OUTPUT'),
-      `retry=${retry}\n`);
-  console.log(retry
+  process.stdout.write(`retry=${retry}\n`);
+  console.error(retry
       ? 'Seatbelt retry required: hosted runner allocation was abandoned.'
       : 'Seatbelt retry not required.');
 }
