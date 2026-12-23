@@ -1354,8 +1354,9 @@ jobs:
         id: classify
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          SEATBELT_RESULT: ${{ needs.test-huginn-seatbelt.result }}
-        run: node .github/scripts/ci-seatbelt-retry.cjs >> "$GITHUB_OUTPUT"
+          RUNNER_RESULT: ${{ needs.test-huginn-seatbelt.result }}
+          RUNNER_JOB_NAME: Test Huginn Seatbelt (macOS)
+        run: node .github/scripts/ci-runner-allocation-retry.cjs >> "$GITHUB_OUTPUT"
 
   test-huginn-seatbelt-retry:
     name: Retry Huginn Seatbelt (macOS)

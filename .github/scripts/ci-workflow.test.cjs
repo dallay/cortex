@@ -10,6 +10,8 @@ const {evaluateRequiredChecks} = require('./ci-required.cjs');
 
 const workflow = fs.readFileSync(path.join(__dirname, '../workflows/ci.yml'),
     'utf8');
+const toolingWorkflow = fs.readFileSync(
+    path.join(__dirname, '../workflows/tooling.yml'), 'utf8');
 const releaseWorkflow = fs.readFileSync(
     path.join(__dirname, '../workflows/release.yml'), 'utf8');
 const categories = ['backend', 'doctor', 'frontend', 'docker', 'github', 'docs',
@@ -19,6 +21,13 @@ function jobBlock(id) {
   const block = workflow.match(
       new RegExp(`^  ${id}:\\n([\\s\\S]*?)(?=^  [\\w-]+:|$(?![\\s\\S]))`, 'm'));
   assert.ok(block, `job ${id}`);
+  return block[1];
+}
+
+function toolingJobBlock(id) {
+  const block = toolingWorkflow.match(
+      new RegExp(`^  ${id}:\\n([\\s\\S]*?)(?=^  [\\w-]+:|$(?![\\s\\S]))`, 'm'));
+  assert.ok(block, `tooling job ${id}`);
   return block[1];
 }
 
@@ -844,7 +853,12 @@ it('retries Seatbelt only after confirming the macOS runner was not acquired',
       assert.match(classifier, /actions: read/);
       assert.match(classifier, /checks: read/);
       assert.match(classifier,
-          /run: node \.github\/scripts\/ci-seatbelt-retry\.cjs >> "\$GITHUB_OUTPUT"/);
+          /RUNNER_RESULT: \$\{\{ needs\.test-huginn-seatbelt\.result \}\}/);
+      assert.match(classifier,
+          /RUNNER_JOB_NAME: Test Huginn Seatbelt \(macOS\)/);
+      assert.match(classifier,
+          /run: node \.github\/scripts\/ci-runner-allocation-retry\.cjs/);
+      assert.match(classifier, />> "\$GITHUB_OUTPUT"/);
       assert.doesNotMatch(classifier, /actions: write|checks: write/);
 
       const retry = jobBlock('test-huginn-seatbelt-retry');
@@ -858,6 +872,70 @@ it('retries Seatbelt only after confirming the macOS runner was not acquired',
       assert.match(required, /^      - test-huginn-seatbelt-retry\s*$/m);
       assert.match(required,
           /RESULT_TEST_HUGINN_SEATBELT_RETRY: \$\{\{ needs\.test-huginn-seatbelt-retry\.result \}\}/);
+    });
+
+it('retries Tooling macOS only on runner allocation failure and preserves its required check',
+    () => {
+      const matrix = toolingJobBlock('matrix');
+      assert.match(matrix, /os: \[ ubuntu-latest, windows-latest \]/);
+      assert.doesNotMatch(matrix, /macos-latest/);
+
+      const initial = toolingJobBlock('macos-initial');
+      assert.match(initial, /name: Tooling macOS initial attempt/);
+      assert.match(initial, /runs-on: macos-latest/);
+
+      const checks = [
+        'just --list',
+        'just help',
+        'make help',
+        'just kill-backend',
+        'make kill-backend',
+        'python3 -m unittest discover -s dev -p "test_*.py"',
+        'python3 .github/scripts/check-repo-invariants.py',
+        'node --test .github/scripts/ci-repo-invariants.test.cjs',
+      ];
+      for (const check of checks) {
+        assert.ok(initial.includes(check), `initial macOS attempt runs ${check}`);
+      }
+
+      const classifier = toolingJobBlock('macos-runner-retry-check');
+      assert.match(classifier, /needs: \[ macos-initial \]/);
+      assert.match(classifier, /needs\.macos-initial\.result != 'success'/);
+      assert.match(classifier, /actions: read/);
+      assert.match(classifier, /checks: read/);
+      assert.match(classifier,
+          /RUNNER_RESULT: \$\{\{ needs\.macos-initial\.result \}\}/);
+      assert.match(classifier,
+          /RUNNER_JOB_NAME: Tooling macOS initial attempt/);
+      assert.match(classifier,
+          /run: node \.github\/scripts\/ci-runner-allocation-retry\.cjs/);
+      assert.match(classifier, />> "\$GITHUB_OUTPUT"/);
+      assert.doesNotMatch(classifier, /actions: write|checks: write/);
+
+      const retry = toolingJobBlock('macos-retry');
+      assert.match(retry,
+          /needs: \[ macos-initial, macos-runner-retry-check \]/);
+      assert.match(retry,
+          /needs\.macos-runner-retry-check\.outputs\.retry == 'true'/);
+      assert.match(retry, /runs-on: macos-latest/);
+      for (const check of checks) {
+        assert.ok(retry.includes(check), `macOS retry runs ${check}`);
+      }
+
+      const required = toolingJobBlock('macos-required');
+      assert.match(required, /name: Tooling \/ macos-latest/);
+      assert.match(required,
+          /needs: \[ macos-initial, macos-runner-retry-check, macos-retry \]/);
+      assert.match(required, /if: always\(\)/);
+      assert.match(required,
+          /INITIAL_RESULT: \$\{\{ needs\.macos-initial\.result \}\}/);
+      assert.match(required,
+          /RETRY_RESULT: \$\{\{ needs\.macos-retry\.result \}\}/);
+      assert.match(required,
+          /\[\[ "\$INITIAL_RESULT" == "success" \]\]/);
+      assert.match(required,
+          /\[\[ "\$RETRY" == "true" && "\$RETRY_RESULT" == "success" \]\]/);
+      assert.match(required, /exit 1/);
     });
 
 it('scopes the Gitleaks exception for the GM-05 fixture to its file and value',
