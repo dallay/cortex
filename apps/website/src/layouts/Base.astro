@@ -27,6 +27,8 @@ const canonical = Astro.site ? new URL(Astro.url.pathname, Astro.site) : undefin
       <link rel="canonical" href={canonical}/>}
   {canonical &&
       <meta property="og:url" content={canonical}/>}
+  {canonical &&
+      <link rel="sitemap" href={sitePath("sitemap-index.xml")}/>}
   <title>{title} · Cortex</title>
 </head>
 <body>
