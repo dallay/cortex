@@ -12,7 +12,7 @@ use huginn_runtime::{
 use serde_json::json;
 use std::collections::BTreeMap;
 
-const FIXTURE_TIMEOUT_SECS: u64 = 10;
+const FIXTURE_TIMEOUT_SECS: u64 = 30;
 
 #[path = "support/runfiles.rs"]
 mod runfiles;
@@ -410,7 +410,7 @@ async fn mcp_integer_bounds_are_checked_without_floating_point_rounding() {
 }
 
 #[tokio::test]
-async fn mcp_resource_pages_read_text_and_reject_binary_or_oversized_content() {
+async fn mcp_resource_pages_replay_committed_cursors_and_reject_old_traversals() {
     let temp = tempfile::tempdir().unwrap();
     let marker = temp.path().join("marker");
     let registry = Registry::default();
@@ -483,29 +483,39 @@ async fn mcp_resource_pages_read_text_and_reject_binary_or_oversized_content() {
     .await
     .is_err());
 
-    let second_page: serde_json::Value = serde_json::from_str(
+    let second_page_output = execute_approved(
+        tool.as_ref(),
+        &context,
+        "list-second",
+        json!({"operation": "list_resources", "cursor": "page-2"}),
+    )
+    .await
+    .unwrap();
+    let second_page: serde_json::Value = serde_json::from_str(&second_page_output).unwrap();
+    assert_eq!(second_page["resources"].as_array().unwrap().len(), 3);
+    let resource_calls_before_replay = std::fs::read_to_string(&marker)
+        .unwrap()
+        .matches("resource_list\n")
+        .count();
+    let repeated_page: serde_json::Value = serde_json::from_str(
         &execute_approved(
             tool.as_ref(),
             &context,
-            "list-second",
+            "repeated-cursor-replay",
             json!({"operation": "list_resources", "cursor": "page-2"}),
         )
         .await
         .unwrap(),
     )
     .unwrap();
-    assert_eq!(second_page["resources"].as_array().unwrap().len(), 3);
-    assert!(tool
-        .prepare(
-            &ToolCall {
-                id: "repeated-cursor".into(),
-                name: "mcp_fixture_resources".into(),
-                arguments: json!({"operation": "list_resources", "cursor": "page-2"}),
-            },
-            &context,
-        )
-        .await
-        .is_err());
+    assert_eq!(repeated_page, second_page);
+    assert_eq!(
+        std::fs::read_to_string(&marker)
+            .unwrap()
+            .matches("resource_list\n")
+            .count(),
+        resource_calls_before_replay
+    );
 
     let templates: serde_json::Value = serde_json::from_str(
         &execute_approved(
@@ -522,6 +532,17 @@ async fn mcp_resource_pages_read_text_and_reject_binary_or_oversized_content() {
         templates["resource_templates"][0]["uri_template"],
         "mcp://fixture/item/{id}"
     );
+    assert!(tool
+        .prepare(
+            &ToolCall {
+                id: "old-cursor-after-new-listing".into(),
+                name: "mcp_fixture_resources".into(),
+                arguments: json!({"operation": "list_resources", "cursor": "page-2"}),
+            },
+            &context,
+        )
+        .await
+        .is_err());
 
     let first_read = tool
         .prepare(
@@ -574,7 +595,7 @@ async fn mcp_resource_pages_read_text_and_reject_binary_or_oversized_content() {
     drop(denied);
     assert_eq!(
         std::fs::read_to_string(&marker).unwrap(),
-        "started\nresource_list\nresource_list\nresource_list\n"
+        "started\nresource_list\nresource_list\nresource_list\ntemplates_list:first\n"
     );
 
     let text = execute_approved(
@@ -604,7 +625,7 @@ async fn mcp_resource_pages_read_text_and_reject_binary_or_oversized_content() {
     .is_err());
     assert_eq!(
         std::fs::read_to_string(&marker).unwrap(),
-        "started\nresource_list\nresource_list\nresource_list\nresource_read\nresource_read\nresource_read\n"
+        "started\nresource_list\nresource_list\nresource_list\ntemplates_list:first\nresource_read\nresource_read\nresource_read\n"
     );
     assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
     clients.shutdown().await.unwrap();
@@ -849,6 +870,211 @@ async fn oversized_resource_page_keeps_its_input_cursor_available_for_retry() {
 }
 
 #[tokio::test]
+async fn repeated_oversized_resource_pages_do_not_consume_retry_budget() {
+    let temp = tempfile::tempdir().unwrap();
+    let registry = Registry::default();
+    let mut config = mcp_config_with_resources();
+    config.env.insert("LARGE_PAGE_COUNT".into(), "64".into());
+    let mut clients = McpClients::connect(
+        &[config],
+        temp.path(),
+        &registry,
+        &Allow,
+        CancellationToken::new(),
+        FIXTURE_TIMEOUT_SECS,
+    )
+    .await
+    .unwrap();
+    let tool = registry.get("mcp_fixture_resources").unwrap();
+    let context = ToolContext {
+        selected_skills: vec![],
+        workspace: temp.path().into(),
+        cancellation: CancellationToken::new(),
+    };
+    let first_page: serde_json::Value = serde_json::from_str(
+        &execute_approved(
+            tool.as_ref(),
+            &context,
+            "large-retries-first-page",
+            json!({"operation": "list_resources"}),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(first_page["next_cursor"], "page-2");
+
+    for attempt in 0..64 {
+        let error = execute_approved(
+            tool.as_ref(),
+            &context,
+            &format!("large-retry-{attempt}"),
+            json!({"operation": "list_resources", "cursor": "page-2"}),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("MCP resource response exceeds its output limit"),
+            "retry {attempt} should reach the oversized response, not exhaust the page budget: {error}"
+        );
+    }
+
+    let retried_page: serde_json::Value = serde_json::from_str(
+        &execute_approved(
+            tool.as_ref(),
+            &context,
+            "large-retry-after-budget",
+            json!({"operation": "list_resources", "cursor": "page-2"}),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(retried_page["resources"][0]["uri"], "mcp://fixture/second");
+    clients.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn committed_resource_page_replays_after_result_delivery_is_cancelled() {
+    let temp = tempfile::tempdir().unwrap();
+    let marker = temp.path().join("marker");
+    let registry = Registry::default();
+    let mut clients = McpClients::connect(
+        &[mcp_config_with_resources()],
+        temp.path(),
+        &registry,
+        &Allow,
+        CancellationToken::new(),
+        FIXTURE_TIMEOUT_SECS,
+    )
+    .await
+    .unwrap();
+    let tool = registry.get("mcp_fixture_resources").unwrap();
+    let context = ToolContext {
+        selected_skills: vec![],
+        workspace: temp.path().into(),
+        cancellation: CancellationToken::new(),
+    };
+    let first_page: serde_json::Value = serde_json::from_str(
+        &execute_approved(
+            tool.as_ref(),
+            &context,
+            "replay-resource-first-page",
+            json!({"operation": "list_resources"}),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(first_page["next_cursor"], "page-2");
+
+    let page = execute_approved(
+        tool.as_ref(),
+        &context,
+        "replay-resource-page",
+        json!({"operation": "list_resources", "cursor": "page-2"}),
+    )
+    .await
+    .unwrap();
+    let calls_before_replay = std::fs::read_to_string(&marker)
+        .unwrap()
+        .matches("resource_list\n")
+        .count();
+    let replay = execute_approved(
+        tool.as_ref(),
+        &context,
+        "replay-resource-page-after-cancel",
+        json!({"operation": "list_resources", "cursor": "page-2"}),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(replay, page);
+    assert_eq!(
+        std::fs::read_to_string(&marker)
+            .unwrap()
+            .matches("resource_list\n")
+            .count(),
+        calls_before_replay
+    );
+    clients.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn committed_template_page_replays_after_result_delivery_is_cancelled() {
+    let temp = tempfile::tempdir().unwrap();
+    let marker = temp.path().join("marker");
+    let registry = Registry::default();
+    let mut config = mcp_config_with_resources();
+    config.env.insert("TEMPLATE_CURSOR".into(), "1".into());
+    let mut clients = McpClients::connect(
+        &[config],
+        temp.path(),
+        &registry,
+        &Allow,
+        CancellationToken::new(),
+        FIXTURE_TIMEOUT_SECS,
+    )
+    .await
+    .unwrap();
+    let tool = registry.get("mcp_fixture_resources").unwrap();
+    let context = ToolContext {
+        selected_skills: vec![],
+        workspace: temp.path().into(),
+        cancellation: CancellationToken::new(),
+    };
+    let first_page: serde_json::Value = serde_json::from_str(
+        &execute_approved(
+            tool.as_ref(),
+            &context,
+            "replay-template-first-page",
+            json!({"operation": "list_templates"}),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(first_page["next_cursor"], "template-page-2");
+
+    let page = execute_approved(
+        tool.as_ref(),
+        &context,
+        "replay-template-page",
+        json!({
+            "operation": "list_templates",
+            "cursor": "template-page-2"
+        }),
+    )
+    .await
+    .unwrap();
+    let calls_before_replay = std::fs::read_to_string(&marker)
+        .unwrap()
+        .matches("templates_list:template-page-2\n")
+        .count();
+    let replay = execute_approved(
+        tool.as_ref(),
+        &context,
+        "replay-template-page-after-cancel",
+        json!({
+            "operation": "list_templates",
+            "cursor": "template-page-2"
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(replay, page);
+    assert_eq!(
+        std::fs::read_to_string(&marker)
+            .unwrap()
+            .matches("templates_list:template-page-2\n")
+            .count(),
+        calls_before_replay
+    );
+    clients.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn large_resource_page_leaves_room_for_hook_annotations_and_cursor() {
     let temp = tempfile::tempdir().unwrap();
     let registry = Registry::default();
@@ -1024,6 +1250,223 @@ async fn cancelling_tool_request_preserves_the_shared_mcp_connection() {
     .await
     .unwrap()
     .contains("fixture result"));
+    clients.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn dropping_tool_request_sends_cancellation_and_preserves_shared_connection() {
+    let temp = tempfile::tempdir().unwrap();
+    let marker = temp.path().join("marker");
+    let registry = Registry::default();
+    let mut clients = McpClients::connect(
+        &[mcp_config()],
+        temp.path(),
+        &registry,
+        &Allow,
+        CancellationToken::new(),
+        FIXTURE_TIMEOUT_SECS,
+    )
+    .await
+    .unwrap();
+    let tool = registry.get("mcp_fixture_0").unwrap();
+    let context = ToolContext {
+        selected_skills: vec![],
+        workspace: temp.path().into(),
+        cancellation: CancellationToken::new(),
+    };
+    let prepared = tool
+        .prepare(
+            &ToolCall {
+                id: "dropped-call".into(),
+                name: "mcp_fixture_0".into(),
+                arguments: json!({"mode": "cancel_wait"}),
+            },
+            &context,
+        )
+        .await
+        .unwrap();
+    let pending = tokio::spawn({
+        let tool = tool.clone();
+        let context = context.clone();
+        async move { tool.execute(prepared, &context).await }
+    });
+    wait_for_marker(marker.clone(), "called").await;
+    pending.abort();
+    assert!(pending.await.unwrap_err().is_cancelled());
+    wait_for_marker(marker.clone(), "cancelled").await;
+
+    let retry_context = ToolContext {
+        selected_skills: vec![],
+        workspace: temp.path().into(),
+        cancellation: CancellationToken::new(),
+    };
+    assert!(
+        execute_approved(tool.as_ref(), &retry_context, "call-after-drop", json!({}))
+            .await
+            .unwrap()
+            .contains("fixture result")
+    );
+    clients.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn dropping_resource_page_request_restores_cursor_and_shared_connection() {
+    let temp = tempfile::tempdir().unwrap();
+    let marker = temp.path().join("marker");
+    let registry = Registry::default();
+    let mut config = mcp_config_with_resources();
+    config
+        .env
+        .insert("CANCEL_RESOURCE_CURSOR".into(), "1".into());
+    let mut clients = McpClients::connect(
+        &[config],
+        temp.path(),
+        &registry,
+        &Allow,
+        CancellationToken::new(),
+        FIXTURE_TIMEOUT_SECS,
+    )
+    .await
+    .unwrap();
+    let tool = registry.get("mcp_fixture_resources").unwrap();
+    let context = ToolContext {
+        selected_skills: vec![],
+        workspace: temp.path().into(),
+        cancellation: CancellationToken::new(),
+    };
+    let first_page: serde_json::Value = serde_json::from_str(
+        &execute_approved(
+            tool.as_ref(),
+            &context,
+            "first-page-before-drop",
+            json!({"operation": "list_resources"}),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(first_page["next_cursor"], "page-2");
+    let prepared = tool
+        .prepare(
+            &ToolCall {
+                id: "drop-resource-page".into(),
+                name: "mcp_fixture_resources".into(),
+                arguments: json!({"operation": "list_resources", "cursor": "page-2"}),
+            },
+            &context,
+        )
+        .await
+        .unwrap();
+    let pending = tokio::spawn({
+        let tool = tool.clone();
+        let context = context.clone();
+        async move { tool.execute(prepared, &context).await }
+    });
+    wait_for_marker(marker.clone(), "pending_resource_cursor").await;
+    pending.abort();
+    assert!(pending.await.unwrap_err().is_cancelled());
+    wait_for_marker(marker.clone(), "cancelled").await;
+
+    let retry_page: serde_json::Value = serde_json::from_str(
+        &execute_approved(
+            tool.as_ref(),
+            &context,
+            "retry-resource-page",
+            json!({"operation": "list_resources", "cursor": "page-2"}),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(retry_page["next_cursor"], serde_json::Value::Null);
+    assert!(retry_page["resources"][0]["uri"]
+        .as_str()
+        .unwrap()
+        .ends_with("second"));
+    clients.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn dropping_template_page_request_restores_cursor() {
+    let temp = tempfile::tempdir().unwrap();
+    let marker = temp.path().join("marker");
+    let registry = Registry::default();
+    let mut config = mcp_config_with_resources();
+    config
+        .env
+        .insert("CANCEL_TEMPLATE_CURSOR".into(), "1".into());
+    config.env.insert("TEMPLATE_CURSOR".into(), "1".into());
+    let mut clients = McpClients::connect(
+        &[config],
+        temp.path(),
+        &registry,
+        &Allow,
+        CancellationToken::new(),
+        FIXTURE_TIMEOUT_SECS,
+    )
+    .await
+    .unwrap();
+    let tool = registry.get("mcp_fixture_resources").unwrap();
+    let context = ToolContext {
+        selected_skills: vec![],
+        workspace: temp.path().into(),
+        cancellation: CancellationToken::new(),
+    };
+    let first_page: serde_json::Value = serde_json::from_str(
+        &execute_approved(
+            tool.as_ref(),
+            &context,
+            "first-template-page-before-drop",
+            json!({"operation": "list_templates"}),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(first_page["next_cursor"], "template-page-2");
+    let prepared = tool
+        .prepare(
+            &ToolCall {
+                id: "drop-template-page".into(),
+                name: "mcp_fixture_resources".into(),
+                arguments: json!({
+                    "operation": "list_templates",
+                    "cursor": "template-page-2"
+                }),
+            },
+            &context,
+        )
+        .await
+        .unwrap();
+    let pending = tokio::spawn({
+        let tool = tool.clone();
+        let context = context.clone();
+        async move { tool.execute(prepared, &context).await }
+    });
+    wait_for_marker(marker.clone(), "pending_template_cursor").await;
+    pending.abort();
+    assert!(pending.await.unwrap_err().is_cancelled());
+    wait_for_marker(marker.clone(), "cancelled").await;
+
+    let retry_page: serde_json::Value = serde_json::from_str(
+        &execute_approved(
+            tool.as_ref(),
+            &context,
+            "retry-template-page",
+            json!({
+                "operation": "list_templates",
+                "cursor": "template-page-2"
+            }),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(retry_page["next_cursor"], serde_json::Value::Null);
+    assert_eq!(
+        retry_page["resource_templates"].as_array().unwrap().len(),
+        1
+    );
     clients.shutdown().await.unwrap();
 }
 

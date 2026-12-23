@@ -51,10 +51,16 @@ struct ResourceRequest {
     uri: Option<String>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum PageKind {
     Resources,
     Templates,
+}
+
+struct CachedPage {
+    kind: PageKind,
+    cursor: String,
+    response: String,
 }
 
 #[derive(Default)]
@@ -66,11 +72,19 @@ struct ResourceCatalog {
     available_template_cursors: BTreeSet<String>,
     used_resource_cursors: BTreeSet<String>,
     used_template_cursors: BTreeSet<String>,
+    last_committed_page: Option<CachedPage>,
 }
 
 impl ResourceCatalog {
     fn check_page(&self, kind: PageKind, cursor: Option<&str>) -> Result<()> {
         validate_cursor(cursor)?;
+        if cursor.is_some_and(|cursor| {
+            self.last_committed_page
+                .as_ref()
+                .is_some_and(|page| page.kind == kind && page.cursor == cursor)
+        }) {
+            return Ok(());
+        }
         let (pages, available) = match kind {
             PageKind::Resources => (self.resource_pages, &self.available_resource_cursors),
             PageKind::Templates => (self.template_pages, &self.available_template_cursors),
@@ -100,6 +114,7 @@ impl ResourceCatalog {
         if cursor.is_none() {
             available.clear();
             used.clear();
+            self.last_committed_page = None;
         }
         *pages += 1;
         if let Some(cursor) = cursor {
@@ -110,16 +125,19 @@ impl ResourceCatalog {
     }
 
     fn restore_rejected_page(&mut self, kind: PageKind, cursor: Option<&str>) {
-        let (available, used) = match kind {
+        let (pages, available, used) = match kind {
             PageKind::Resources => (
+                &mut self.resource_pages,
                 &mut self.available_resource_cursors,
                 &mut self.used_resource_cursors,
             ),
             PageKind::Templates => (
+                &mut self.template_pages,
                 &mut self.available_template_cursors,
                 &mut self.used_template_cursors,
             ),
         };
+        *pages = (*pages).saturating_sub(1);
         if let Some(cursor) = cursor {
             used.remove(cursor);
             available.insert(cursor.to_owned());
@@ -137,6 +155,21 @@ impl ResourceCatalog {
                     || self.used_template_cursors.contains(cursor)
             }
         }
+    }
+
+    fn cached_page(&self, kind: PageKind, cursor: &str) -> Option<&str> {
+        self.last_committed_page
+            .as_ref()
+            .filter(|page| page.kind == kind && page.cursor == cursor)
+            .map(|page| page.response.as_str())
+    }
+
+    fn cache_page(&mut self, kind: PageKind, cursor: &str, response: String) {
+        self.last_committed_page = Some(CachedPage {
+            kind,
+            cursor: cursor.to_owned(),
+            response,
+        });
     }
 
     fn commit_resource_page(
@@ -183,6 +216,39 @@ impl ResourceCatalog {
 
     fn knows_uri(&self, uri: &str) -> bool {
         self.uris.contains(uri)
+    }
+}
+
+struct PageReservation {
+    catalog: Arc<Mutex<ResourceCatalog>>,
+    kind: PageKind,
+    cursor: Option<String>,
+    committed: bool,
+}
+
+impl PageReservation {
+    fn new(catalog: Arc<Mutex<ResourceCatalog>>, kind: PageKind, cursor: Option<String>) -> Self {
+        Self {
+            catalog,
+            kind,
+            cursor,
+            committed: false,
+        }
+    }
+
+    fn commit(&mut self) {
+        self.committed = true;
+    }
+}
+
+impl Drop for PageReservation {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.catalog
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .restore_rejected_page(self.kind, self.cursor.as_deref());
+        }
     }
 }
 
@@ -303,12 +369,30 @@ impl McpResourceTool {
         } else {
             None
         };
-        if let Some(kind) = page_kind {
+        if let (Some(kind), Some(cursor)) = (page_kind, request.cursor.as_deref()) {
+            let cached_page = self
+                .catalog
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .cached_page(kind, cursor)
+                .map(str::to_owned);
+            if let Some(cached_page) = cached_page {
+                return Ok(cached_page);
+            }
+        }
+        let mut reservation = if let Some(kind) = page_kind {
             self.catalog
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .reserve_page(kind, request.cursor.as_deref())?;
-        }
+            Some(PageReservation::new(
+                Arc::clone(&self.catalog),
+                kind,
+                request.cursor.clone(),
+            ))
+        } else {
+            None
+        };
         if let (Operation::Read, Some(uri)) = (request.operation, request.uri.as_deref()) {
             if !self
                 .catalog
@@ -348,9 +432,6 @@ impl McpResourceTool {
         {
             Ok(response) => response,
             Err(error) => {
-                if let Some(kind) = page_kind {
-                    self.restore_page(kind, request.cursor.as_deref());
-                }
                 return Err(match error {
                     McpRequestError::Cancelled => AgentError::Cancelled,
                     McpRequestError::Timeout => {
@@ -379,19 +460,18 @@ impl McpResourceTool {
             }
             _ => Err(resource_error("MCP server returned an unexpected response")),
         };
-        if result.is_err() {
-            if let Some(kind) = page_kind {
-                self.restore_page(kind, request.cursor.as_deref());
+        if let Ok(response) = &result {
+            if let Some(reservation) = &mut reservation {
+                reservation.commit();
+            }
+            if let (Some(kind), Some(cursor)) = (page_kind, request.cursor.as_deref()) {
+                self.catalog
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .cache_page(kind, cursor, response.clone());
             }
         }
         result
-    }
-
-    fn restore_page(&self, kind: PageKind, cursor: Option<&str>) {
-        self.catalog
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .restore_rejected_page(kind, cursor);
     }
 
     fn resources_page(&self, page: ListResourcesResult) -> Result<String> {
