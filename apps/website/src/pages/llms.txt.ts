@@ -1,13 +1,16 @@
 import type { APIRoute } from "astro";
-import { products, sitePath } from "../products";
+import { products, sitePath } from "../products.ts";
 
-export const GET: APIRoute = ({ site }) => {
-	const url = (path = "") =>
-		site ? new URL(sitePath(path), site).href : sitePath(path);
-	const links = products.map(
-		(product) =>
-			`- [${product.name}](${url(`${product.slug}/`)}): ${product.description}`,
-	);
+export const GET: APIRoute = ({ site, url }) => {
+	const base = new URL(".", url).pathname;
+	const publicUrl = (path = "") => {
+		const relativePath = sitePath(path, base);
+		return site ? new URL(relativePath, site).href : relativePath;
+	};
+	const links = products.map((product) => {
+		const href = publicUrl(`${product.slug}/`);
+		return `- [${product.name}](${href}): ${product.description}`;
+	});
 	const body = [
 		"# Cortex",
 		"",
@@ -15,7 +18,7 @@ export const GET: APIRoute = ({ site }) => {
 		"",
 		"## Products",
 		"",
-		`- [Cortex](${url()}): Overview of the three products.`,
+		`- [Cortex](${publicUrl()}): Overview of the three products.`,
 		...links,
 		"",
 	].join("\n");

@@ -1,14 +1,9 @@
-import huginn from "../../../docs/assets/brand/huginn/exports/assets/huginn-isotype-light-bg.svg?url";
-import muninn from "../../../docs/assets/brand/muninn/exports/assets/muninn-isotype-light-bg.svg?url";
-import rook from "../../../docs/assets/brand/rook/exports/assets/rook-isotype-light-bg.svg?url";
-
 export const repository = "https://github.com/dallay/cortex";
 
 export const products = [
 	{
 		slug: "rook",
 		name: "Rook",
-		mark: rook,
 		id: "01",
 		verb: "Route",
 		role: "AI gateway",
@@ -21,7 +16,6 @@ export const products = [
 	{
 		slug: "huginn",
 		name: "Huginn",
-		mark: huginn,
 		id: "02",
 		verb: "Build",
 		role: "Local coding agent",
@@ -38,7 +32,6 @@ export const products = [
 	{
 		slug: "muninn",
 		name: "Muninn",
-		mark: muninn,
 		id: "03",
 		verb: "Recall",
 		role: "Persistent agent memory",
@@ -53,6 +46,6 @@ export const products = [
 export type Product = (typeof products)[number];
 
 /** Construct internal URLs for root and subdirectory deployments. */
-export function sitePath(path = ""): string {
-	return `${import.meta.env.BASE_URL.replace(/\/$/, "")}/${path}`;
+export function sitePath(path = "", base = import.meta.env.BASE_URL): string {
+	return `${base.replace(/\/$/, "")}/${path}`;
 }
