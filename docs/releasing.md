@@ -89,6 +89,13 @@ do not use registry publication credentials or enter these environments. Provisi
 new environment credentials before removing shared copies during a staged
 rotation; creating an environment alone does not isolate a repository secret.
 
+For Docker Hub credential rotation, dispatch **Verify Rook Docker Hub
+authentication** on `main` and obtain the environment approval. The check
+requests the `dallay/rook` pull and push grants from Docker Hub over HTTPS
+without pushing, pulling, or changing registry content. It does not expose
+credentials or bearer tokens. Keep shared credentials until the new credential
+and the next independently authorized release are verified.
+
 ### GitHub Releases — required
 
 A Rook release contains its archives and separate `.sha256` checksum sidecars.
