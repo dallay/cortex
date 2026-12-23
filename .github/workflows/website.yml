@@ -57,7 +57,8 @@ jobs:
           if [ "$PAGES_CONFIGURED" = true ]; then
             printf 'CORTEX_SITE_BASE=%s\nCORTEX_SITE_URL=%s\n' "$PAGES_BASE_PATH" "$PAGES_ORIGIN" >> "$GITHUB_ENV"
           else
-            echo 'CORTEX_SITE_BASE=/cortex' >> "$GITHUB_ENV"
+            # Pull requests validate the confirmed production Pages URL without deploying.
+            printf 'CORTEX_SITE_BASE=/cortex\nCORTEX_SITE_URL=https://dallay.github.io\n' >> "$GITHUB_ENV"
           fi
       - run: pnpm --filter @dallay/cortex-website... install --frozen-lockfile
       - name: Biome
@@ -70,6 +71,7 @@ jobs:
         run: |
           pnpm --filter @dallay/cortex-website build
           pnpm --filter @dallay/cortex-website test
+          python3 apps/website/tests/seo_test.py
       - name: Install Chromium
         run: pnpm --filter @dallay/cortex-website exec playwright install --with-deps chromium
       - name: Playwright and axe accessibility

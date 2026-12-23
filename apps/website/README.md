@@ -17,6 +17,7 @@ pnpm --filter @dallay/cortex-website lint
 pnpm --filter @dallay/cortex-website check
 pnpm --filter @dallay/cortex-website build
 pnpm --filter @dallay/cortex-website test
+python3 apps/website/tests/seo_test.py
 pnpm --filter @dallay/cortex-website exec playwright install chromium
 pnpm --filter @dallay/cortex-website test:a11y
 pnpm --filter @dallay/cortex-website test:performance
@@ -34,13 +35,24 @@ budgets, not field Core Web Vitals.
 In the repository's **Settings → Pages**, select **GitHub Actions** as the
 build source before the first deployment. No custom domain is required.
 The workflow reads the configured origin and base path on `main`; pull
-requests validate a `/cortex/` build without publishing. On a relevant push
+requests validate a build with the confirmed production origin and `/cortex/`
+base path without publishing. On a relevant push
 to `main` (or a manual run on `main`), GitHub Pages receives the same
 `apps/website/dist/` artifact that passed the checks above.
 
 For a local subpath preview, set `CORTEX_SITE_BASE` before building and keep
 it set when running the tests or preview. `CORTEX_SITE_URL` is optional and
-supplies the origin for canonical URLs.
+supplies the origin for canonical URLs. With a configured origin the site also
+generates a sitemap index and XML, linked from its pages and discovery files.
+Without an origin a local build omits canonical metadata and sitemap XML and
+uses relative paths in its `llms.txt`.
+
+The deployed project is <https://dallay.github.io/cortex/>. Its `robots.txt`
+contains the project's sitemap URL as a discovery aid: search engines honor
+`robots.txt` only at the origin root, which a project-site repository does not
+control. Submit `https://dallay.github.io/cortex/sitemap-index.xml` in Search
+Console for the project URL-prefix property after deployment rather than
+assuming a subpath robots file changes the origin's crawling rules.
 
 ## Design
 
