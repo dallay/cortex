@@ -357,6 +357,45 @@ pub(super) enum McpRequestError {
     Service(rmcp::service::ServiceError),
 }
 
+struct RequestCancellationGuard {
+    peer: rmcp::service::Peer<RoleClient>,
+    request_id: RequestId,
+    armed: bool,
+}
+
+impl RequestCancellationGuard {
+    fn new(peer: rmcp::service::Peer<RoleClient>, request_id: RequestId) -> Self {
+        Self {
+            peer,
+            request_id,
+            armed: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+
+    async fn cancel(&mut self, reason: &str) {
+        send_cancellation(&self.peer, self.request_id.clone(), reason).await;
+        self.disarm();
+    }
+}
+
+impl Drop for RequestCancellationGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let peer = self.peer.clone();
+            let request_id = self.request_id.clone();
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                runtime.spawn(async move {
+                    send_cancellation(&peer, request_id, "MCP request abandoned by Huginn").await;
+                });
+            }
+        }
+    }
+}
+
 pub(super) async fn send_cancellable_request(
     client: &Client,
     request: ClientRequest,
@@ -369,17 +408,21 @@ pub(super) async fn send_cancellable_request(
             result.map_err(McpRequestError::Service)?
         }
     };
-    let request_id = handle.id.clone();
     let peer = client.peer().clone();
+    let request_id = handle.id.clone();
+    let mut cancellation_guard = RequestCancellationGuard::new(peer, request_id);
     tokio::select! {
         biased;
-        result = handle.await_response() => result.map_err(McpRequestError::Service),
+        result = handle.await_response() => {
+            cancellation_guard.disarm();
+            result.map_err(McpRequestError::Service)
+        },
         _ = cancellation.cancelled() => {
-            send_cancellation(&peer, request_id, "MCP request cancelled by Huginn").await;
+            cancellation_guard.cancel("MCP request cancelled by Huginn").await;
             Err(McpRequestError::Cancelled)
         }
         _ = tokio::time::sleep(timeout) => {
-            send_cancellation(&peer, request_id, "MCP request timed out").await;
+            cancellation_guard.cancel("MCP request timed out").await;
             Err(McpRequestError::Timeout)
         }
     }
