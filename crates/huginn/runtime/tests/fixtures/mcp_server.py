@@ -9,8 +9,10 @@ with open("marker", "a", encoding="utf-8") as output:
 pending_requests = {}
 resource_error_sent = False
 large_page_sent = False
+large_page_count = 0
 near_limit_page_sent = False
 resource_cancelled = False
+template_cancelled = False
 for line in sys.stdin:
     request = json.loads(line)
     if "id" not in request:
@@ -20,8 +22,13 @@ for line in sys.stdin:
             if pending_method:
                 if pending_method == "resources/list":
                     resource_cancelled = True
+                elif pending_method == "resources/templates/list":
+                    template_cancelled = True
+                with open("marker", "a", encoding="utf-8") as output:
+                    output.write("cancelled\n")
                 print(json.dumps({"jsonrpc": "2.0", "id": request_id,
-                                  "error": {"code": -32800, "message": "Request cancelled"}}),
+                                  "error": {"code": -32800,
+                                            "message": "Request cancelled"}}),
                       flush=True)
         continue
     method = request["method"]
@@ -88,6 +95,12 @@ for line in sys.stdin:
         with open("marker", "a", encoding="utf-8") as output:
             output.write("resource_list\n")
         cursor = request["params"].get("cursor")
+        if (os.environ.get("CANCEL_RESOURCE_CURSOR") == "1" and cursor == "page-2"
+                and not resource_cancelled):
+            with open("marker", "a", encoding="utf-8") as output:
+                output.write("pending_resource_cursor\n")
+            pending_requests[request["id"]] = "resources/list"
+            continue
         if (os.environ.get("CANCEL_RESOURCES") == "1" and cursor is None
                 and not resource_cancelled):
             pending_requests[request["id"]] = "resources/list"
@@ -108,7 +121,17 @@ for line in sys.stdin:
                                      "description": "first text resource"}],
                       "nextCursor": "repeated" if os.environ.get("REPEAT_CURSOR") == "1" else "page-2"}
         elif cursor == "page-2":
-            if os.environ.get("LARGE_PAGE_ONCE") == "1" and not large_page_sent:
+            if (os.environ.get("LARGE_PAGE_COUNT")
+                    and large_page_count < int(os.environ["LARGE_PAGE_COUNT"])):
+                large_page_count += 1
+                result = {"resources": [
+                    {"uri": f"mcp://fixture/{index}/" + "x" * 1900,
+                     "name": f"large-{index}",
+                     "mimeType": "text/plain",
+                     "description": "x" * 1024}
+                    for index in range(32)],
+                    "nextCursor": None}
+            elif os.environ.get("LARGE_PAGE_ONCE") == "1" and not large_page_sent:
                 large_page_sent = True
                 result = {"resources": [
                     {"uri": f"mcp://fixture/{index}/" + "x" * 1900,
@@ -143,11 +166,22 @@ for line in sys.stdin:
         else:
             result = {"resources": [], "nextCursor": None}
     elif method == "resources/templates/list":
+        cursor = request["params"].get("cursor")
+        with open("marker", "a", encoding="utf-8") as output:
+            output.write(f"templates_list:{cursor or 'first'}\n")
+        if (os.environ.get("CANCEL_TEMPLATE_CURSOR") == "1" and cursor == "template-page-2"
+                and not template_cancelled):
+            with open("marker", "a", encoding="utf-8") as output:
+                output.write("pending_template_cursor\n")
+            pending_requests[request["id"]] = "resources/templates/list"
+            continue
         result = {"resourceTemplates": [
             {"uriTemplate": "mcp://fixture/item/{id}",
              "name": "item",
              "mimeType": "text/plain"}],
-                  "nextCursor": None}
+                  "nextCursor": "template-page-2"
+                  if os.environ.get("TEMPLATE_CURSOR") == "1" and cursor is None
+                  else None}
     elif method == "resources/read":
         uri = request["params"]["uri"]
         with open("marker", "a", encoding="utf-8") as output:

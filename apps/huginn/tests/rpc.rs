@@ -27,11 +27,6 @@ async fn rpc_does_not_acknowledge_a_session_before_persisting_it() {
     make_db_parent_private(&db);
     SqliteSessions::open(&db).unwrap();
 
-    let mut lock_connection = Connection::open(&db).unwrap();
-    let transaction = lock_connection
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .unwrap();
-
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_huginn"));
     command
         .args(["--provider", "mock", "--workspace"])
@@ -47,12 +42,33 @@ async fn rpc_does_not_acknowledge_a_session_before_persisting_it() {
     let mut input = child.stdin.take().unwrap();
     let mut reader = BufReader::new(child.stdout.take().unwrap());
     input
-        .write_all(b"{\"id\":1,\"command\":\"prompt\",\"prompt\":\"persist me\"}\n")
+        .write_all(b"{\"id\":1,\"command\":\"unknown\"}\n")
         .await
         .unwrap();
     input.flush().await.unwrap();
 
     let mut line = String::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        reader.read_line(&mut line),
+    )
+    .await
+    .expect("RPC should respond after startup")
+    .unwrap();
+    let response: serde_json::Value = serde_json::from_str(line.trim_end()).unwrap();
+    assert_eq!(response["id"], 1);
+    assert_eq!(response["error"]["code"], "unknown_command");
+
+    let mut lock_connection = Connection::open(&db).unwrap();
+    let transaction = lock_connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .unwrap();
+    input
+        .write_all(b"{\"id\":2,\"command\":\"prompt\",\"prompt\":\"persist me\"}\n")
+        .await
+        .unwrap();
+    input.flush().await.unwrap();
+    line.clear();
     assert!(
         tokio::time::timeout(
             std::time::Duration::from_millis(150),
@@ -75,7 +91,7 @@ async fn rpc_does_not_acknowledge_a_session_before_persisting_it() {
     .unwrap();
     let response: serde_json::Value = serde_json::from_str(line.trim_end()).unwrap();
     assert_eq!(response["type"], "response");
-    assert_eq!(response["id"], 1);
+    assert_eq!(response["id"], 2);
     let session_id = response["session_id"].as_str().unwrap();
     let connection = Connection::open(&db).unwrap();
     let persisted_sessions: i64 = connection
@@ -89,7 +105,7 @@ async fn rpc_does_not_acknowledge_a_session_before_persisting_it() {
     drop(connection);
 
     input
-        .write_all(b"{\"id\":2,\"command\":\"close\"}\n")
+        .write_all(b"{\"id\":3,\"command\":\"close\"}\n")
         .await
         .unwrap();
     input.flush().await.unwrap();

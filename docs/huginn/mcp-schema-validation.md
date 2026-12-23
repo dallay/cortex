@@ -83,6 +83,12 @@ proceso limita cada catálogo a 64 páginas y 1.024 URI. Los cursores miden hast
 1 KiB, las URI hasta 2 KiB y el JSON de cada respuesta hasta 48 KiB. Una página
 que supera ese límite produce un error en lugar de una respuesta truncada;
 Huginn deja disponible el cursor de entrada para volver a intentar la página.
+La última página de continuación completada se conserva para repetir el resultado
+si su entrega se cancela; esa repetición no vuelve a llamar al servidor. Iniciar
+otro listado invalida esta caché. Si una solicitud activa se cancela o se
+descarta, Huginn intenta enviar al servidor MCP `notifications/cancelled` para esa
+solicitud y conserva el transporte compartido para llamadas posteriores. La
+notificación no garantiza que un servidor no cooperativo detenga su trabajo.
 Huginn rechaza imágenes, blobs y otros bloques binarios sin escribirlos en
 disco. El texto aprobado se incorpora al historial normal como resultado de
 herramienta no confiable; no puede cambiar instrucciones ni conceder permisos.

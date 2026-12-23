@@ -9,6 +9,9 @@ ROOT = Path(__file__).resolve().parents[2]
 CONVENTION = ".agents/contexts/huginn.md"
 RULE = "huginn-architecture"
 RAW_STRING = re.compile(r"(?:br|r)(#+)?\"")
+CHAR_LITERAL = re.compile(
+    r"""(?:b)?'(?:[^'\\\r\n]|\\(?:[nrt0\\'\x22]|x[0-9A-Fa-f]{2}|u\{[0-9A-Fa-f_]+\}))'"""
+)
 ALLOWED = {
     "huginn-core": {"async-trait", "futures", "serde", "serde_json", "thiserror", "tokio", "tokio-util", "uuid", "zeroize", "url"},
     "huginn-application": {"huginn-core", "async-trait", "futures", "serde_json", "sha2", "tokio", "uuid"},
@@ -66,6 +69,12 @@ def mask_non_code(source):
             closing = source.find(terminator, content_start)
             index = len(source) if closing == -1 else closing + len(terminator)
             blank(start, index)
+            continue
+
+        char_literal = CHAR_LITERAL.match(source, index)
+        if char_literal:
+            blank(index, char_literal.end())
+            index = char_literal.end()
             continue
 
         quote = index

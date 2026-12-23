@@ -106,6 +106,18 @@ it('rejects filesystem, process, and network I/O in core and application sources
       }
     });
 
+it('masks character literals without hiding I/O or Rust lifetimes', (t) => {
+  for (const source of [
+    `fn probe() { let _ = '"'; let _ = std::fs::read("config"); }`,
+    `fn probe() { let _ = b'"'; let _ = std::fs::read("config"); }`,
+    `fn borrow<'a>(value: &'a str) { let _ = std::fs::read("config"); }`,
+  ]) {
+    const {root, metadata} = fixture(t, {applicationSource: source});
+    const errors = run(root, metadata).join('\n');
+    assert.match(errors, /concrete filesystem\/process\/network I\/O/);
+  }
+});
+
 it('rejects direct imports of adapters from core and application sources', (t) => {
   const {root, metadata} = fixture(t, {
     applicationSource: 'use reqwest::Client;\n',

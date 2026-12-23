@@ -151,7 +151,15 @@ export default defineConfig({
 					const accept = Array.isArray(request.headers.accept)
 						? request.headers.accept.join(",")
 						: (request.headers.accept ?? "");
-					if (request.method === "GET" && accept.includes("text/html")) {
+					const inertiaHeader = request.headers["x-inertia"];
+					const isInertiaRequest = Array.isArray(inertiaHeader)
+						? inertiaHeader.some((value) => value.toLowerCase() === "true")
+						: inertiaHeader?.toLowerCase() === "true";
+					if (
+						request.method === "GET" &&
+						!isInertiaRequest &&
+						accept.includes("text/html")
+					) {
 						return `${BASE_PATH}index.html`;
 					}
 				},
