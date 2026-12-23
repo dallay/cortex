@@ -3,7 +3,7 @@
 const {describe, it} = require('node:test');
 const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
-const {evaluateRequiredChecks} = require('./ci-required.cjs');
+const {evaluateRequiredChecks, resolveSeatbeltResult} = require('./ci-required.cjs');
 
 const categories = ['backend', 'doctor', 'frontend', 'docker', 'github', 'docs',
   'labeler', 'muninn_c1', 'docs_only'];
@@ -90,6 +90,22 @@ describe('required coverage checks', () => {
         const result = evaluateRequiredChecks(input({github: 'true'}));
         assert.equal(result.ok, true);
       });
+});
+
+describe('Seatbelt retry result', () => {
+  it('uses a successful retry after an abandoned or cancelled first attempt',
+      () => {
+        for (const firstAttempt of ['abandoned', 'cancelled']) {
+          assert.equal(resolveSeatbeltResult(firstAttempt, 'success'), 'success');
+        }
+      });
+
+  it('keeps test failures and unsuccessful retries blocking', () => {
+    assert.equal(resolveSeatbeltResult('failure', 'success'), 'failure');
+    assert.equal(resolveSeatbeltResult('cancelled', 'failure'), 'failure');
+    assert.equal(resolveSeatbeltResult('cancelled', 'skipped'), 'cancelled');
+    assert.equal(resolveSeatbeltResult('success', 'failure'), 'success');
+  });
 });
 
 describe('required product platform checks', () => {
