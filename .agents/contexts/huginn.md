@@ -15,12 +15,10 @@ to the repository root.
   `apps/huginn` is the composition root. Keep plugin contracts in `plugin-api`
   and the reference implementation in `reference-extension`; do not model these
   crates as a chain that makes inner layers depend on outer layers.
-- `just huginn-architecture` is a blocking gate for core and application.
-  Preserve dependency allowlists in
-  `.github/scripts/check-huginn-architecture.py`, including dev, optional and
-  target-specific dependencies. Review any allowlist addition deliberately.
-- Core and application must not use `std`/`tokio` filesystem, process or network
-  I/O, or import adapters such as reqwest, rusqlite, rmcp, ratatui or crossterm.
+- Keep filesystem, process and network I/O in runtime adapters; core and
+  application must not depend on adapters. `just huginn-architecture` is a
+  blocking gate.
+  Enforced by: `check-huginn-architecture.py` · `huginn-architecture` (dependency allowlists and source checks for core/application only).
 - Read `docs/huginn/architecture.md`, `docs/huginn/README.md` and the relevant
   ADRs in `docs/huginn/adr/` before changing contracts. Reuse established ports,
   lifecycle management and dependency injection.

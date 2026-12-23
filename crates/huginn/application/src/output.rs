@@ -1,5 +1,10 @@
 //! Application output budget, shared by adapters.
 pub const MAX_OUTPUT_BYTES: usize = 65_536;
+pub const TOOL_HOOK_ANNOTATION_BUDGET_BYTES: usize = MAX_OUTPUT_BYTES / 4;
+pub const MAX_TOOL_HOOK_ANNOTATION_BYTES: usize =
+    TOOL_HOOK_ANNOTATION_BUDGET_BYTES + OUTPUT_TRUNCATION_MARKER.len();
+const OUTPUT_TRUNCATION_MARKER: &str = "\n[output truncated]";
+
 pub fn bounded_text(text: String) -> String {
     bounded_text_with_limit(text, MAX_OUTPUT_BYTES)
 }
@@ -10,7 +15,7 @@ pub(crate) fn bounded_text_with_limit(mut text: String, limit: usize) -> String 
             end -= 1;
         }
         text.truncate(end);
-        text.push_str("\n[output truncated]");
+        text.push_str(OUTPUT_TRUNCATION_MARKER);
     }
     text
 }

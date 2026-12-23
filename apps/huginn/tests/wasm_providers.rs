@@ -1,7 +1,10 @@
 use huginn_core::connections::{ConnectionRecord, ConnectionSettings, ConnectionStore, SecretMode};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::{path::Path, process::Command};
+use std::{
+    path::Path,
+    process::{Command, Stdio},
+};
 
 #[cfg(feature = "experimental-wasm")]
 #[path = "../../../crates/huginn/runtime/tests/support/wasm_component.rs"]
@@ -160,7 +163,7 @@ fn provider_component_option_is_rejected_for_auth_login_before_loading() {
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("--experimental-wasm-provider is available only for chat, run or resume"),
+        stderr.contains("--experimental-wasm-provider is available only for chat, run, resume or rpc"),
         "the unsupported command must be rejected before attempting to load the missing component: {stderr}"
     );
     assert!(
@@ -182,6 +185,7 @@ async fn persisted_external_provider_is_not_loaded_without_explicit_component() 
     seed_selected_provider(data.path(), endpoint).await;
 
     let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_huginn"))
+        .stdin(Stdio::null())
         .env("HOME", root.path())
         .args(["--workspace"])
         .arg(&workspace)
@@ -251,6 +255,7 @@ async fn explicit_component_restores_persisted_provider_for_run_and_resume() {
     let common = || {
         let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_huginn"));
         command
+            .stdin(Stdio::null())
             .env("HOME", root.path())
             .args(["--config"])
             .arg(root.path().join("config.toml"))
@@ -345,6 +350,7 @@ async fn explicit_static_configuration_wins_over_persisted_external_provider() {
     let component = wasm_component::provider_component_variant("stream-basic");
 
     let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_huginn"))
+        .stdin(Stdio::null())
         .env("HOME", root.path())
         .env("HUGINN_API_KEY", "static-test-key")
         .env_remove("HUGINN_BASE_URL")

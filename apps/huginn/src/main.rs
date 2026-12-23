@@ -1,5 +1,12 @@
 mod auth;
 mod prompts;
+mod rpc;
+mod rpc_correlation;
+mod rpc_input;
+mod rpc_protocol;
+#[cfg(test)]
+#[path = "../tests/support/rpc_unit.rs"]
+mod rpc_unit_tests;
 mod terminal;
 
 use anyhow::Context;
@@ -19,6 +26,11 @@ use huginn_runtime::{
 };
 use std::{collections::BTreeSet, io::Write, path::PathBuf, sync::Arc};
 use terminal::{Input, LinePrompt, Output};
+
+const EPHEMERAL_SESSION_NOTICE: &str =
+    "This conversation is ephemeral and will not be saved or resumable.";
+const EPHEMERAL_INTERRUPTION_NOTICE: &str =
+    "The ephemeral session was not saved. If a tool effect was in progress, its outcome may be unknown; nothing will be replayed automatically.";
 
 fn escape_terminal_value(value: &str) -> String {
     value.chars().fold(String::new(), |mut escaped, character| {
@@ -51,6 +63,9 @@ struct Cli {
     /// Emit newline-delimited JSON events to stdout.
     #[arg(long, global = true)]
     json: bool,
+    /// Keep conversation history in memory without saving a resumable session.
+    #[arg(long, global = true)]
+    no_session: bool,
     /// Use the explicit line-oriented recovery adapter instead of Ratatui.
     #[arg(long, global = true)]
     line_mode: bool,
@@ -88,7 +103,12 @@ enum Commands {
     /// Interactive conversation (default).
     Chat,
     /// Run one prompt. Effects are denied unless explicitly granted with --allow.
-    Run { prompt: String },
+    Run {
+        /// Optional when the prompt is provided through piped stdin.
+        prompt: Option<String>,
+    },
+    /// Run a persistent, local JSONL control session on stdin/stdout.
+    Rpc,
     /// Resume a session; optionally run a single prompt without interaction.
     Resume {
         id: String,
@@ -154,6 +174,19 @@ fn prepare_config(cli: &Cli) -> anyhow::Result<Config> {
         config.require_model()?;
     }
     Ok(config)
+}
+
+fn validate_no_session_command(cli: &Cli) -> anyhow::Result<()> {
+    if cli.no_session {
+        anyhow::ensure!(
+            matches!(
+                cli.command.as_ref(),
+                None | Some(Commands::Chat | Commands::Run { .. })
+            ),
+            "--no-session can only be used with the default command, `chat`, or `run`"
+        );
+    }
+    Ok(())
 }
 
 fn doctor_report(
@@ -261,7 +294,8 @@ async fn branch_session_if_requested(
 
 async fn prepare_session(
     cli: &Cli,
-    sessions: &Arc<SqliteSessions>,
+    sessions: Option<&SqliteSessions>,
+    run_prompt: Option<String>,
 ) -> anyhow::Result<(
     Session,
     Option<String>,
@@ -269,6 +303,7 @@ async fn prepare_session(
 )> {
     let (session, prompt, lease) = match &cli.command {
         Some(Commands::Resume { id, prompt }) => {
+            let sessions = sessions.context("resuming requires persistent session storage")?;
             // Lock before loading the snapshot to prevent a stale load-then-lock race.
             let lease = sessions.lease(id)?;
             let session = sessions.load(id).await?;
@@ -287,7 +322,7 @@ async fn prepare_session(
                 .unwrap_or(std::env::current_dir()?)
                 .canonicalize()?;
             let prompt = match &cli.command {
-                Some(Commands::Run { prompt }) => Some(prompt.clone()),
+                Some(Commands::Run { .. }) => run_prompt,
                 _ => None,
             };
             (Session::new(workspace), prompt, None)
@@ -297,12 +332,61 @@ async fn prepare_session(
     Ok((session, prompt, lease))
 }
 
+const MAX_RUN_PROMPT_BYTES: usize = 1024 * 1024;
+
+async fn resolve_run_prompt(cli: &Cli) -> anyhow::Result<Option<String>> {
+    let Some(Commands::Run { prompt: argument }) = cli.command.as_ref() else {
+        return Ok(None);
+    };
+
+    use std::io::IsTerminal;
+    let piped = if std::io::stdin().is_terminal() {
+        None
+    } else {
+        use tokio::io::AsyncReadExt;
+        let mut bytes = Vec::new();
+        tokio::io::stdin()
+            .take((MAX_RUN_PROMPT_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .await?;
+        anyhow::ensure!(
+            bytes.len() <= MAX_RUN_PROMPT_BYTES,
+            "piped prompt exceeds the maximum size of {MAX_RUN_PROMPT_BYTES} bytes"
+        );
+        Some(String::from_utf8(bytes).context("piped prompt is not valid UTF-8")?)
+    };
+
+    let mut piped = piped.unwrap_or_default();
+    if piped.ends_with("\r\n") {
+        piped.truncate(piped.len() - 2);
+    } else if piped.ends_with('\n') {
+        piped.pop();
+    }
+    let argument = argument.as_deref().unwrap_or_default();
+    let prompt = match (piped.is_empty(), argument.is_empty()) {
+        (false, false) => format!("{piped}\n{argument}"),
+        (false, true) => piped,
+        (true, false) => argument.to_owned(),
+        (true, true) => String::new(),
+    };
+    anyhow::ensure!(
+        !prompt.trim().is_empty(),
+        "run requires a prompt argument or non-empty piped stdin"
+    );
+    anyhow::ensure!(
+        prompt.len() <= MAX_RUN_PROMPT_BYTES,
+        "combined prompt exceeds the maximum size of {MAX_RUN_PROMPT_BYTES} bytes"
+    );
+    Ok(Some(prompt))
+}
+
 fn prepare_interaction(
     cli: &Cli,
     has_prompt: bool,
     is_doctor: bool,
+    is_rpc: bool,
 ) -> anyhow::Result<(bool, bool, Option<Arc<Input>>)> {
-    let interactive = !has_prompt && !is_doctor;
+    let interactive = !has_prompt && !is_doctor && !is_rpc;
     let tui = interactive && !cli.line_mode && !cli.json;
     if interactive {
         use std::io::IsTerminal;
@@ -460,13 +544,18 @@ async fn enable_connection_management(
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    validate_no_session_command(&cli)?;
     #[cfg(feature = "experimental-wasm")]
     let selected_wasm_provider = if let Some(path) = &cli.experimental_wasm_provider {
         if !matches!(
             &cli.command,
-            None | Some(Commands::Chat | Commands::Run { .. } | Commands::Resume { .. })
+            None | Some(
+                Commands::Chat | Commands::Run { .. } | Commands::Rpc | Commands::Resume { .. }
+            )
         ) {
-            anyhow::bail!("--experimental-wasm-provider is available only for chat, run or resume");
+            anyhow::bail!(
+                "--experimental-wasm-provider is available only for chat, run, resume or rpc"
+            );
         }
         let timeout_secs = Config::load(cli.config.as_deref())?.timeout_secs;
         Some(
@@ -486,10 +575,14 @@ async fn main() -> anyhow::Result<()> {
         if !cli.experimental_wasm_tool.is_empty()
             && !matches!(
                 &cli.command,
-                None | Some(Commands::Chat | Commands::Run { .. } | Commands::Resume { .. })
+                None | Some(
+                    Commands::Chat | Commands::Run { .. } | Commands::Rpc | Commands::Resume { .. }
+                )
             )
         {
-            anyhow::bail!("--experimental-wasm-tool is available only for chat, run or resume");
+            anyhow::bail!(
+                "--experimental-wasm-tool is available only for chat, run, resume or rpc"
+            );
         }
         let mut names = BTreeSet::new();
         let mut plugins = Vec::with_capacity(cli.experimental_wasm_tool.len());
@@ -516,11 +609,13 @@ async fn main() -> anyhow::Result<()> {
         if !cli.experimental_wasm_tool_hook.is_empty()
             && !matches!(
                 &cli.command,
-                None | Some(Commands::Chat | Commands::Run { .. } | Commands::Resume { .. })
+                None | Some(
+                    Commands::Chat | Commands::Run { .. } | Commands::Rpc | Commands::Resume { .. }
+                )
             )
         {
             anyhow::bail!(
-                "--experimental-wasm-tool-hook is available only for chat, run or resume"
+                "--experimental-wasm-tool-hook is available only for chat, run, resume or rpc"
             );
         }
         let mut ids = BTreeSet::new();
@@ -559,26 +654,42 @@ async fn main() -> anyhow::Result<()> {
         return auth::login(prepare_config(&cli)?, cli.workspace.clone()).await;
     }
     let config = prepare_config(&cli)?;
-    let sessions = Arc::new(if config.db == Config::default().db {
-        SqliteSessions::open_managed(&config.db, &cortex_home_dir())?
+    let run_prompt = resolve_run_prompt(&cli).await?;
+    let persistent_sessions = if cli.no_session {
+        None
     } else {
-        SqliteSessions::open_custom(&config.db)?
-    });
-    if list_sessions_if_requested(&cli, &sessions).await? {
-        return Ok(());
+        Some(Arc::new(if config.db == Config::default().db {
+            SqliteSessions::open_managed(&config.db, &cortex_home_dir())?
+        } else {
+            SqliteSessions::open_custom(&config.db)?
+        }))
+    };
+    let sessions: Arc<dyn SessionStore> = match &persistent_sessions {
+        Some(sessions) => sessions.clone(),
+        None => Arc::new(huginn_runtime::sessions::EphemeralSessions),
+    };
+    if let Some(persistent_sessions) = &persistent_sessions {
+        if list_sessions_if_requested(&cli, persistent_sessions).await? {
+            return Ok(());
+        }
+        if branch_session_if_requested(&cli, persistent_sessions).await? {
+            return Ok(());
+        }
     }
-    if branch_session_if_requested(&cli, &sessions).await? {
-        return Ok(());
-    }
-    let (mut session, prompt, lease) = prepare_session(&cli, &sessions).await?;
+    let (mut session, prompt, lease) =
+        prepare_session(&cli, persistent_sessions.as_deref(), run_prompt).await?;
     let effective_policy = Arc::new(config.effective_policy());
     let guards = huginn_runtime::guardrails::load_guardrails(&session.workspace)?;
     let _lease = match lease {
-        Some(lease) => lease,
-        None => sessions.lease(&session.id)?,
+        Some(lease) => Some(lease),
+        None => persistent_sessions
+            .as_ref()
+            .map(|sessions| sessions.lease(&session.id))
+            .transpose()?,
     };
+    let is_rpc = matches!(cli.command, Some(Commands::Rpc));
     let is_doctor = matches!(cli.command, Some(Commands::Doctor));
-    let (_, tui, input) = prepare_interaction(&cli, prompt.is_some(), is_doctor)?;
+    let (_, tui, input) = prepare_interaction(&cli, prompt.is_some(), is_doctor, is_rpc)?;
     let allowed = cli.allow.into_iter().collect::<BTreeSet<_>>();
     let prompt_adapter = Arc::new(LinePrompt::new(input.clone()));
     let policy_context = PolicyContext {
@@ -590,7 +701,18 @@ async fn main() -> anyhow::Result<()> {
             .with_effective_policy(policy_context.effective.clone())
             .for_session(session.id.clone()),
     );
-    let output = Output::new(cli.json);
+    let (output, rpc_output, rpc_writer_task) = if is_rpc {
+        let (output, rpc_output, receiver) = Output::rpc();
+        let output = Arc::new(output);
+        let writer = tokio::spawn(rpc::write_frames(
+            receiver,
+            rpc_output.clone(),
+            tokio::io::stdout(),
+        ));
+        (output, Some(rpc_output), Some(writer))
+    } else {
+        (Arc::new(Output::new(cli.json)), None, None)
+    };
     let model = if is_doctor && config.model_readiness() == ModelReadiness::Unconfigured {
         Arc::new(huginn_runtime::model::UnconfiguredModelProvider)
             as Arc<dyn huginn_core::ModelProvider>
@@ -616,8 +738,9 @@ async fn main() -> anyhow::Result<()> {
         prompt_guidance: config.prompt_guidance(),
         ..LoopConfig::default()
     };
-    let steering = tui.then(|| composition::shared_steering(&mut loop_config));
-    let follow_ups = tui.then(|| Arc::new(huginn_core::FollowUpQueue::default()));
+    let control_enabled = tui || is_rpc;
+    let steering = control_enabled.then(|| composition::shared_steering(&mut loop_config));
+    let follow_ups = control_enabled.then(|| Arc::new(huginn_core::FollowUpQueue::default()));
     let access = huginn_application::connections::ConnectionAccess::new(Arc::new(
         huginn_runtime::connections::HostSecrets::default(),
     ));
@@ -699,7 +822,8 @@ async fn main() -> anyhow::Result<()> {
         supervisor.shutdown().await;
         return Ok(());
     }
-    if let Some(steering) = steering {
+    if tui {
+        let steering = steering.expect("TUI mode initializes steering");
         let result = tui_chat(
             &config,
             cli.config.as_deref(),
@@ -710,6 +834,7 @@ async fn main() -> anyhow::Result<()> {
                 model_readiness,
                 connection_management,
                 selected_provider_unavailable,
+                ephemeral_session: cli.no_session,
                 steering,
                 follow_ups: follow_ups.expect("TUI follow-up queue is initialized with steering"),
             },
@@ -751,10 +876,52 @@ async fn main() -> anyhow::Result<()> {
         return Err(error.into());
     }
     let implementation = supervisor.resolve::<LoopService>(&composition::loop_id())?;
-    if !cli.json && !is_doctor {
+    if is_rpc {
+        let rpc_output = rpc_output.expect("RPC mode creates an RPC output channel");
+        let result = rpc::serve(rpc::RpcContext {
+            session: &mut session,
+            sessions: sessions.as_ref(),
+            implementation: implementation.0.as_ref(),
+            prompt_adapter: &prompt_adapter,
+            policy: policy.as_ref(),
+            output: &output,
+            model_readiness: &model_readiness,
+            output_channel: rpc_output.clone(),
+            steering: steering
+                .as_ref()
+                .expect("RPC mode initializes steering")
+                .clone(),
+            follow_ups: follow_ups
+                .as_ref()
+                .expect("RPC mode initializes follow-ups")
+                .clone(),
+        })
+        .await;
+        drop(implementation);
+        supervisor.shutdown().await;
+        if rpc_output.shutdown().is_err() || rpc_output.failed() {
+            if let Some(writer) = rpc_writer_task {
+                writer.abort();
+                let _ = writer.await;
+            }
+            anyhow::bail!("could not flush or close RPC output");
+        }
+        if let Some(writer) = rpc_writer_task {
+            writer.await.context("RPC output task panicked")??;
+        }
+        result?;
+        return Ok(());
+    }
+    if !cli.json && !is_doctor && !is_rpc {
         huginn::banner::print_banner();
     }
-    if !cli.json {
+    if cli.no_session {
+        eprintln!(
+            "Session: {} (ephemeral; not saved or resumable)\nWorkspace: {}",
+            session.id,
+            escape_terminal_value(&session.workspace.display().to_string())
+        );
+    } else if !cli.json && !is_rpc {
         eprintln!(
             "Session: {}\nWorkspace: {}",
             session.id,
@@ -766,13 +933,17 @@ async fn main() -> anyhow::Result<()> {
     }
     let result = run_prompt_loop(
         prompt,
-        &mut session,
-        implementation.0.as_ref(),
-        input.as_deref(),
-        &prompt_adapter,
-        policy.as_ref(),
-        &output,
-        &model_readiness,
+        PromptLoopContext {
+            session: &mut session,
+            implementation: implementation.0.as_ref(),
+            input: input.as_deref(),
+            prompt_adapter: &prompt_adapter,
+            policy: policy.as_ref(),
+            output: &output,
+            model_readiness: &model_readiness,
+            ephemeral_session: cli.no_session,
+            operation_cancel: None,
+        },
     )
     .await;
     drop(implementation);
@@ -780,31 +951,68 @@ async fn main() -> anyhow::Result<()> {
     result
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug)]
+pub(crate) struct PromptExpansionFailure;
+
+impl std::fmt::Display for PromptExpansionFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("prompt template expansion failed")
+    }
+}
+
+impl std::error::Error for PromptExpansionFailure {}
+
+struct PromptLoopContext<'a> {
+    session: &'a mut Session,
+    implementation: &'a dyn huginn_core::AgentLoop,
+    input: Option<&'a Input>,
+    prompt_adapter: &'a LinePrompt,
+    policy: &'a dyn ApprovalPolicy,
+    output: &'a Output,
+    model_readiness: &'a ServiceSlotHandle<ModelService>,
+    ephemeral_session: bool,
+    operation_cancel: Option<CancellationToken>,
+}
+
 async fn run_prompt_loop(
     prompt: Option<String>,
-    session: &mut Session,
-    implementation: &dyn huginn_core::AgentLoop,
-    input: Option<&Input>,
-    prompt_adapter: &LinePrompt,
-    policy: &dyn ApprovalPolicy,
-    output: &Output,
-    model_readiness: &ServiceSlotHandle<ModelService>,
+    context: PromptLoopContext<'_>,
 ) -> anyhow::Result<()> {
+    let PromptLoopContext {
+        session,
+        implementation,
+        input,
+        prompt_adapter,
+        policy,
+        output,
+        model_readiness,
+        ephemeral_session,
+        operation_cancel,
+    } = context;
     if let Some(prompt) = prompt {
         if !current_model_ready(model_readiness) {
             anyhow::bail!(
                 "No model configured. Set HUGINN_BASE_URL and HUGINN_MODEL to enable inference."
             );
         }
-        let prompt = prompts::expand(session, prompt)?;
+        let rpc_operation = operation_cancel.is_some();
+        let prompt = prompts::expand(session, prompt).map_err(|error| {
+            if rpc_operation {
+                anyhow::Error::new(PromptExpansionFailure).context(error)
+            } else {
+                error
+            }
+        })?;
         prompt_adapter.reset_turn();
-        let cancel = CancellationToken::new();
+        let cancel = operation_cancel.unwrap_or_default();
         let result = interruptible(
             cancel.clone(),
             implementation.run(session, prompt, policy, output, cancel),
         )
         .await;
+        if ephemeral_session && session.interrupted {
+            eprintln!("\n{EPHEMERAL_INTERRUPTION_NOTICE}");
+        }
         finish_presentation(output)?;
         return result.map_err(anyhow::Error::from);
     }
@@ -867,6 +1075,9 @@ async fn run_prompt_loop(
         finish_presentation(output)?;
         if let Err(error) = outcome {
             eprintln!("\n{error}");
+            if ephemeral_session && session.interrupted {
+                eprintln!("{EPHEMERAL_INTERRUPTION_NOTICE}");
+            }
         }
     }
     Ok(())
@@ -907,7 +1118,7 @@ async fn run_compact(
     cancel: CancellationToken,
 ) -> huginn_core::Result<()> {
     eprint!(
-        "\nCompact session now? Older history will be summarized; originals stay in the database. [y/N] "
+        "\nCompact session now? Older history will be summarized; original messages remain in session history. [y/N] "
     );
     std::io::stderr().flush().ok();
     // Ctrl+C is handled by the surrounding `interruptible()` wrapper; we
@@ -936,6 +1147,7 @@ struct TuiContext {
     model_readiness: ServiceSlotHandle<ModelService>,
     connection_management: bool,
     selected_provider_unavailable: bool,
+    ephemeral_session: bool,
     steering: Arc<huginn_core::SteeringQueue>,
     follow_ups: Arc<huginn_core::FollowUpQueue>,
 }
@@ -1016,8 +1228,14 @@ async fn tui_chat(
     let connection = presentation.0.open(session).await?;
     let ui = connection.ui.clone();
     ui.set_prompt_templates(host_commands);
-    if let Some(message) = skill_completion::startup_notification(skill_error, catalog.diagnostics)
-    {
+    let startup_notification =
+        skill_completion::startup_notification(skill_error, catalog.diagnostics);
+    let notification = match (tui_context.ephemeral_session, startup_notification) {
+        (true, Some(message)) => Some(format!("{EPHEMERAL_SESSION_NOTICE} {message}")),
+        (true, None) => Some(EPHEMERAL_SESSION_NOTICE.to_owned()),
+        (false, message) => message,
+    };
+    if let Some(message) = notification {
         ui.notification(message);
     }
     let policy = Arc::new(
@@ -1097,7 +1315,7 @@ async fn tui_chat(
                     let request = huginn_core::ApprovalRequest {
                         id: uuid::Uuid::new_v4().to_string(),
                         action: "session.compact".into(),
-                        preview: "Older history will be summarized by the model. Original messages stay in the database. No effects are replayed.".into(),
+                        preview: "Older history will be summarized by the model. Original messages remain in session history. No effects are replayed.".into(),
                         resource: None,
                         provenance: None,
                     };
@@ -1170,11 +1388,21 @@ async fn tui_chat(
                         }
                     }
                     if undelivered.is_empty() {
-                        ui.notification(error.to_string());
+                        let error = error.to_string();
+                        ui.notification(if tui_context.ephemeral_session && session.interrupted {
+                            format!("{error} — {EPHEMERAL_INTERRUPTION_NOTICE}")
+                        } else {
+                            error
+                        });
                     } else {
                         ui.notification(format!(
-                            "{error} — Undelivered follow-up restored to composer ({})",
-                            undelivered.len()
+                            "{error} — Undelivered follow-up restored to composer ({}){}",
+                            undelivered.len(),
+                            if tui_context.ephemeral_session && session.interrupted {
+                                format!(" — {EPHEMERAL_INTERRUPTION_NOTICE}")
+                            } else {
+                                String::new()
+                            }
                         ));
                     }
                     restore_undelivered_messages(ui.as_ref(), &undelivered, "follow-up")?;
@@ -1223,7 +1451,12 @@ mod readiness_tests {
     use futures::stream::BoxStream;
     use huginn_core::{
         kernel::{Manifest, Plugin, PluginContext, SubstitutionPolicy, Supervisor},
-        AgentError, ModelDelta, ModelProvider, ModelRequest, ModelService,
+        AgentError, AgentLoop, ApprovalDecision, ApprovalPolicy, CancellationToken, EventSink,
+        ModelDelta, ModelProvider, ModelRequest, ModelService, Session,
+    };
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Mutex,
     };
 
     struct ConfiguredModel(bool);
@@ -1266,6 +1499,99 @@ mod readiness_tests {
         }
     }
 
+    struct RecordingLoop {
+        prompts: Mutex<Vec<String>>,
+        compactions: AtomicUsize,
+        interrupt_on_run: bool,
+        fail_compaction: bool,
+    }
+
+    #[async_trait]
+    impl AgentLoop for RecordingLoop {
+        async fn run(
+            &self,
+            session: &mut Session,
+            prompt: String,
+            _: &dyn ApprovalPolicy,
+            _: &dyn EventSink,
+            _: CancellationToken,
+        ) -> huginn_core::Result<()> {
+            self.prompts.lock().unwrap().push(prompt);
+            if self.interrupt_on_run {
+                session.interrupted = true;
+                Err(AgentError::Cancelled)
+            } else {
+                Ok(())
+            }
+        }
+
+        async fn compact(
+            &self,
+            _: &mut Session,
+            _: &dyn EventSink,
+            _: CancellationToken,
+        ) -> huginn_core::Result<()> {
+            self.compactions.fetch_add(1, Ordering::SeqCst);
+            if self.fail_compaction {
+                Err(AgentError::Configuration("test compaction failure".into()))
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    struct TestPolicy;
+
+    #[async_trait]
+    impl ApprovalPolicy for TestPolicy {
+        async fn approve(
+            &self,
+            _: &huginn_core::ApprovalRequest,
+            _: CancellationToken,
+        ) -> huginn_core::Result<ApprovalDecision> {
+            Ok(ApprovalDecision::Reject)
+        }
+    }
+
+    async fn test_model_readiness(
+        configured: bool,
+    ) -> (Supervisor, ServiceSlotHandle<ModelService>) {
+        let service = huginn_runtime::composition::model_id();
+        let mut supervisor = Supervisor::default();
+        supervisor
+            .register(Box::new(ModelPlugin {
+                id: "test.model.prompt-loop",
+                configured,
+            }))
+            .unwrap();
+        supervisor.start().await.unwrap();
+        let readiness = supervisor
+            .service_slot_handle::<ModelService>(&service)
+            .unwrap();
+        (supervisor, readiness)
+    }
+
+    fn test_input(lines: &[&str]) -> Arc<Input> {
+        Arc::new(Input::from_lines(
+            lines.iter().map(|line| (*line).to_owned()),
+        ))
+    }
+
+    struct FailedStdout;
+
+    impl std::io::Write for FailedStdout {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "test stdout failure",
+            ))
+        }
+    }
+
     #[tokio::test]
     async fn retained_readiness_slot_tracks_replacement_and_fails_closed() {
         let service = huginn_runtime::composition::model_id();
@@ -1299,5 +1625,246 @@ mod readiness_tests {
         supervisor.remove("test.model.replacement").await.unwrap();
         assert!(!current_model_ready(&readiness));
         supervisor.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn prompt_loop_skips_blank_input_and_recovers_when_model_is_unconfigured() {
+        let workspace = tempfile::tempdir().unwrap();
+        let (mut supervisor, readiness) = test_model_readiness(false).await;
+        let input = test_input(&["", "hello", "/quit"]);
+        let prompt_adapter = LinePrompt::new(Some(input.clone()));
+        let implementation = RecordingLoop {
+            prompts: Mutex::new(Vec::new()),
+            compactions: AtomicUsize::new(0),
+            interrupt_on_run: false,
+            fail_compaction: false,
+        };
+        let mut session = Session::new(workspace.path().to_path_buf());
+
+        run_prompt_loop(
+            None,
+            PromptLoopContext {
+                session: &mut session,
+                implementation: &implementation,
+                input: Some(&input),
+                prompt_adapter: &prompt_adapter,
+                policy: &TestPolicy,
+                output: &Output::new(true),
+                model_readiness: &readiness,
+                ephemeral_session: false,
+                operation_cancel: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(implementation.prompts.lock().unwrap().is_empty());
+        supervisor.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn prompt_loop_recovers_from_template_error_and_declined_compaction() {
+        let workspace = tempfile::tempdir().unwrap();
+        let template_dir = workspace.path().join(".huginn/prompts");
+        std::fs::create_dir_all(&template_dir).unwrap();
+        std::fs::write(template_dir.join("review.md"), "Review $2").unwrap();
+        let (mut supervisor, readiness) = test_model_readiness(true).await;
+        let input = test_input(&[
+            "/prompts:review one",
+            "/compact",
+            "n",
+            "continue after recovery",
+        ]);
+        let prompt_adapter = LinePrompt::new(Some(input.clone()));
+        let implementation = RecordingLoop {
+            prompts: Mutex::new(Vec::new()),
+            compactions: AtomicUsize::new(0),
+            interrupt_on_run: false,
+            fail_compaction: false,
+        };
+        let mut session = Session::new(workspace.path().to_path_buf());
+
+        run_prompt_loop(
+            None,
+            PromptLoopContext {
+                session: &mut session,
+                implementation: &implementation,
+                input: Some(&input),
+                prompt_adapter: &prompt_adapter,
+                policy: &TestPolicy,
+                output: &Output::new(true),
+                model_readiness: &readiness,
+                ephemeral_session: false,
+                operation_cancel: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            *implementation.prompts.lock().unwrap(),
+            ["continue after recovery"]
+        );
+        assert_eq!(implementation.compactions.load(Ordering::SeqCst), 0);
+        supervisor.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn headless_prompt_requires_a_ready_model_before_running() {
+        let workspace = tempfile::tempdir().unwrap();
+        let (mut supervisor, readiness) = test_model_readiness(false).await;
+        let implementation = RecordingLoop {
+            prompts: Mutex::new(Vec::new()),
+            compactions: AtomicUsize::new(0),
+            interrupt_on_run: false,
+            fail_compaction: false,
+        };
+        let mut session = Session::new(workspace.path().to_path_buf());
+
+        let error = run_prompt_loop(
+            Some("headless prompt".into()),
+            PromptLoopContext {
+                session: &mut session,
+                implementation: &implementation,
+                input: None,
+                prompt_adapter: &LinePrompt::new(None),
+                policy: &TestPolicy,
+                output: &Output::new(true),
+                model_readiness: &readiness,
+                ephemeral_session: false,
+                operation_cancel: None,
+            },
+        )
+        .await
+        .unwrap_err();
+
+        assert!(error.to_string().contains("No model configured"));
+        assert!(implementation.prompts.lock().unwrap().is_empty());
+        supervisor.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn ephemeral_headless_interruption_keeps_the_unknown_outcome_notice_path() {
+        let workspace = tempfile::tempdir().unwrap();
+        let (mut supervisor, readiness) = test_model_readiness(true).await;
+        let implementation = RecordingLoop {
+            prompts: Mutex::new(Vec::new()),
+            compactions: AtomicUsize::new(0),
+            interrupt_on_run: true,
+            fail_compaction: false,
+        };
+        let mut session = Session::new(workspace.path().to_path_buf());
+
+        let result = run_prompt_loop(
+            Some("interrupt this ephemeral run".into()),
+            PromptLoopContext {
+                session: &mut session,
+                implementation: &implementation,
+                input: None,
+                prompt_adapter: &LinePrompt::new(None),
+                policy: &TestPolicy,
+                output: &Output::new(true),
+                model_readiness: &readiness,
+                ephemeral_session: true,
+                operation_cancel: Some(CancellationToken::new()),
+            },
+        )
+        .await;
+
+        assert!(matches!(result, Err(error) if error.to_string().contains("cancelled")));
+        assert!(session.interrupted);
+        assert_eq!(
+            *implementation.prompts.lock().unwrap(),
+            ["interrupt this ephemeral run"]
+        );
+        supervisor.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn interactive_compaction_error_does_not_stop_later_prompts() {
+        let workspace = tempfile::tempdir().unwrap();
+        let (mut supervisor, readiness) = test_model_readiness(true).await;
+        let input = test_input(&["/compact", "y", "continue after compact error"]);
+        let prompt_adapter = LinePrompt::new(Some(input.clone()));
+        let implementation = RecordingLoop {
+            prompts: Mutex::new(Vec::new()),
+            compactions: AtomicUsize::new(0),
+            interrupt_on_run: false,
+            fail_compaction: true,
+        };
+        let mut session = Session::new(workspace.path().to_path_buf());
+
+        run_prompt_loop(
+            None,
+            PromptLoopContext {
+                session: &mut session,
+                implementation: &implementation,
+                input: Some(&input),
+                prompt_adapter: &prompt_adapter,
+                policy: &TestPolicy,
+                output: &Output::new(true),
+                model_readiness: &readiness,
+                ephemeral_session: false,
+                operation_cancel: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(implementation.compactions.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            *implementation.prompts.lock().unwrap(),
+            ["continue after compact error"]
+        );
+        supervisor.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn ephemeral_line_mode_reports_interrupted_effects_without_saving() {
+        let workspace = tempfile::tempdir().unwrap();
+        let (mut supervisor, readiness) = test_model_readiness(true).await;
+        let input = test_input(&["interrupt this ephemeral prompt"]);
+        let prompt_adapter = LinePrompt::new(Some(input.clone()));
+        let implementation = RecordingLoop {
+            prompts: Mutex::new(Vec::new()),
+            compactions: AtomicUsize::new(0),
+            interrupt_on_run: true,
+            fail_compaction: false,
+        };
+        let mut session = Session::new(workspace.path().to_path_buf());
+
+        run_prompt_loop(
+            None,
+            PromptLoopContext {
+                session: &mut session,
+                implementation: &implementation,
+                input: Some(&input),
+                prompt_adapter: &prompt_adapter,
+                policy: &TestPolicy,
+                output: &Output::new(true),
+                model_readiness: &readiness,
+                ephemeral_session: true,
+                operation_cancel: None,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(session.interrupted);
+        assert_eq!(
+            *implementation.prompts.lock().unwrap(),
+            ["interrupt this ephemeral prompt"]
+        );
+        supervisor.shutdown().await;
+    }
+    #[test]
+    fn finish_presentation_reports_failed_stdout_writes() {
+        let output = Output::with_writer(false, FailedStdout);
+        output.emit(huginn_core::Event::Text {
+            step: huginn_core::StepId(1),
+            text: "pending output".into(),
+        });
+        let error = finish_presentation(&output).unwrap_err();
+        assert!(error.to_string().contains("could not write command output"));
     }
 }

@@ -123,7 +123,7 @@ whether compaction actually occurred.
 # real-model summarizer the threshold would call. Originals remain in the
 # SQLite session.
 huginn> /compact
-Compact session now? Older history will be summarized; originals stay in the database. [y/N] y
+Compact session now? Older history will be summarized; original messages remain in session history. [y/N] y
 Context compacted; original history retained.
 ```
 

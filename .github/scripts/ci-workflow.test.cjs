@@ -806,6 +806,7 @@ it('attests only on protected main after the C1 test and limits permissions to t
 it('requires Huginn Seatbelt enforcement on macOS PRs without filtering tests',
     () => {
       const seatbelt = jobBlock('test-huginn-seatbelt');
+      const retry = jobBlock('test-huginn-seatbelt-retry');
       assert.match(seatbelt, /^    runs-on: macos-latest\s*$/m);
       assert.match(seatbelt, /needs\.changes\.outputs\.backend == 'true'/);
       assert.match(seatbelt, /needs\.changes\.outputs\.github == 'true'/);
@@ -826,11 +827,37 @@ it('requires Huginn Seatbelt enforcement on macOS PRs without filtering tests',
       ]) {
         assert.ok(seatbelt.includes(requiredTest),
             `required test ${requiredTest}`);
+        assert.ok(retry.includes(requiredTest),
+            `retry includes required test ${requiredTest}`);
       }
       assert.doesNotMatch(seatbelt, /--(?:skip|exact|ignored)|-- .*seatbelt/);
       assert.match(jobBlock('required'), /^      - test-huginn-seatbelt\s*$/m);
       assert.match(jobBlock('required'),
           /RESULT_TEST_HUGINN_SEATBELT: \$\{\{ needs\.test-huginn-seatbelt\.result \}\}/);
+    });
+
+it('retries Seatbelt only after confirming the macOS runner was not acquired',
+    () => {
+      const classifier = jobBlock('seatbelt-runner-retry-check');
+      assert.match(classifier, /needs: \[ changes, test-huginn-seatbelt \]/);
+      assert.match(classifier, /!cancelled\(\)/);
+      assert.match(classifier, /actions: read/);
+      assert.match(classifier, /checks: read/);
+      assert.match(classifier,
+          /run: node \.github\/scripts\/ci-seatbelt-retry\.cjs >> "\$GITHUB_OUTPUT"/);
+      assert.doesNotMatch(classifier, /actions: write|checks: write/);
+
+      const retry = jobBlock('test-huginn-seatbelt-retry');
+      assert.match(retry,
+          /needs: \[ changes, test-huginn-seatbelt, seatbelt-runner-retry-check \]/);
+      assert.match(retry,
+          /needs\.seatbelt-runner-retry-check\.outputs\.retry == 'true'/);
+      assert.match(retry, /runs-on: macos-latest/);
+
+      const required = jobBlock('required');
+      assert.match(required, /^      - test-huginn-seatbelt-retry\s*$/m);
+      assert.match(required,
+          /RESULT_TEST_HUGINN_SEATBELT_RETRY: \$\{\{ needs\.test-huginn-seatbelt-retry\.result \}\}/);
     });
 
 it('scopes the Gitleaks exception for the GM-05 fixture to its file and value',

@@ -29,10 +29,11 @@ futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde-saphyr = { version = "2", default-features = false, features = ["deserialize"] }
-sha2 = "0.11"
+sha2.workspace = true
 toml.workspace = true
 tokio.workspace = true
 tokio-util = { version = "0.7", features = ["rt"] }
+tracing.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
 regex = "=1.13.1"
 globset = "0.4"

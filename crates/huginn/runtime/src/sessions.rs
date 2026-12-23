@@ -29,6 +29,49 @@ use std::{
 pub struct SqliteSessions {
     connection: Mutex<Connection>,
 }
+/// Session persistence adapter for invocations that keep their session only in memory.
+#[derive(Default)]
+pub struct EphemeralSessions;
+
+#[async_trait]
+impl SessionStore for EphemeralSessions {
+    async fn save(&self, _session: &Session) -> Result<()> {
+        Ok(())
+    }
+
+    async fn create(&self, _session: &Session) -> Result<()> {
+        Ok(())
+    }
+
+    async fn load(&self, _id: &str) -> Result<Session> {
+        Err(AgentError::Session(
+            "session persistence is disabled for this invocation".into(),
+        ))
+    }
+
+    async fn list(&self) -> Result<Vec<SessionInfo>> {
+        Err(AgentError::Session(
+            "session persistence is disabled for this invocation".into(),
+        ))
+    }
+
+    async fn create_with_checkpoints(
+        &self,
+        _session: &Session,
+        _checkpoints: &[ContextCheckpointRecord],
+    ) -> Result<()> {
+        Err(AgentError::Session(
+            "session persistence is disabled for this invocation".into(),
+        ))
+    }
+
+    async fn list_checkpoints(&self, _session_id: &str) -> Result<Vec<ContextCheckpointRecord>> {
+        Err(AgentError::Session(
+            "session persistence is disabled for this invocation".into(),
+        ))
+    }
+}
+
 /// Cross-process advisory lock held for the duration of a conversation.
 /// It is released by the operating system even if the process crashes.
 pub struct SessionLease {

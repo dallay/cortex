@@ -9,7 +9,7 @@ use huginn_core::{
     providers::{
         supports_openai_reasoning_effort, AuthenticationMethod, ModelCatalog, ProviderCatalog,
         ProviderCatalogService, ProviderDescriptor, ProviderOnboarding, ProviderRegistration,
-        ReasoningEffort,
+        ReasoningEffort, ToolSupport,
     },
     Result,
 };
@@ -884,7 +884,17 @@ impl Management {
             return Ok(failure(ConnectionError::AdapterUnavailable));
         };
         if !descriptor.models.is_empty() {
-            let labels: Vec<String> = descriptor.models.iter().map(|m| m.id.clone()).collect();
+            let labels: Vec<String> = descriptor
+                .models
+                .iter()
+                .filter(|model| model.supports_tools)
+                .map(|model| model.id.clone())
+                .collect();
+            if labels.is_empty() {
+                return Ok(form_error(
+                    "No models compatible with tool calling are available. Current selection unchanged.",
+                ));
+            }
             return self.searchable_model_picker(record, labels);
         }
         match self.connections.discover_models(record.id, cancel).await {
@@ -892,10 +902,19 @@ impl Management {
                 "No models available for this connection. Install a model or check the provider account. Current selection unchanged.",
             )),
             Ok(ModelCatalog::Available(models)) => {
-                let labels: Vec<String> = models.into_iter().map(|m| m.id).collect();
-                if labels.len() > huginn_core::providers::MAX_DISCOVERED_MODELS {
+                if models.len() > huginn_core::providers::MAX_DISCOVERED_MODELS {
                     return Ok(form_error(
                         "Provider returned more models than the supported catalog limit. Current selection unchanged.",
+                    ));
+                }
+                let labels: Vec<String> = models
+                    .into_iter()
+                    .filter(|model| model.tools != ToolSupport::Unsupported)
+                    .map(|model| model.id)
+                    .collect();
+                if labels.is_empty() {
+                    return Ok(form_error(
+                        "No models compatible with tool calling are available. Current selection unchanged.",
                     ));
                 }
                 self.searchable_model_picker(record, labels)

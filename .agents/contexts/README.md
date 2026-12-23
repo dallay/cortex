@@ -38,9 +38,9 @@ loaded the contexts. Restart or refresh its context when necessary.
 From the repository root:
 
 ```sh
-pnpm exec agentsync apply --dry-run
+pnpm agents:sync:dry-run
 pnpm agents:sync
-pnpm exec agentsync status
+pnpm agents:sync:status
 pnpm exec markdownlint-cli2 ".agents/AGENTS.md" ".agents/contexts/*.md"
 ```
 

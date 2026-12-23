@@ -5,7 +5,10 @@ use huginn_core::{
 use huginn_presentation::approval::{approval_header, effect_line};
 use std::{
     io::{BufRead, Write},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex,
+    },
 };
 
 pub struct Input {
@@ -27,6 +30,21 @@ impl Input {
             receiver: tokio::sync::Mutex::new(receiver),
         }
     }
+
+    #[cfg(test)]
+    pub fn from_lines(lines: impl IntoIterator<Item = String>) -> Self {
+        let lines: Vec<_> = lines.into_iter().collect();
+        let (sender, receiver) = tokio::sync::mpsc::channel(lines.len().max(1));
+        for line in lines {
+            sender
+                .try_send(Ok(line))
+                .expect("the test input channel has enough capacity");
+        }
+        Self {
+            receiver: tokio::sync::Mutex::new(receiver),
+        }
+    }
+
     pub async fn line(&self) -> Result<Option<String>> {
         self.receiver
             .lock()
@@ -41,6 +59,117 @@ pub struct LinePrompt {
     pub input: Option<Arc<Input>>,
     turn_count: Mutex<u64>,
 }
+
+pub const RPC_OUTPUT_QUEUE_CAPACITY: usize = 8;
+pub const MAX_RPC_OUTPUT_FRAME_BYTES: usize = 1024 * 1024;
+
+pub enum RpcWriterMessage {
+    Frame(Vec<u8>),
+    Shutdown,
+}
+
+pub struct RpcEventOutput {
+    sender: tokio::sync::mpsc::Sender<RpcWriterMessage>,
+    active_operation: AtomicU64,
+    active_cancel: Mutex<Option<CancellationToken>>,
+    failed: AtomicBool,
+    failure_cancel: CancellationToken,
+}
+
+impl RpcEventOutput {
+    pub(crate) fn new(sender: tokio::sync::mpsc::Sender<RpcWriterMessage>) -> Self {
+        Self {
+            sender,
+            active_operation: AtomicU64::new(0),
+            active_cancel: Mutex::new(None),
+            failed: AtomicBool::new(false),
+            failure_cancel: CancellationToken::new(),
+        }
+    }
+
+    pub fn set_operation(&self, id: u64, cancel: CancellationToken) {
+        *self
+            .active_cancel
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(cancel);
+        self.active_operation.store(id, Ordering::Release);
+    }
+
+    pub fn clear_operation(&self) {
+        self.active_operation.store(0, Ordering::Release);
+        *self
+            .active_cancel
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+
+    pub fn send_frame(&self, value: serde_json::Value) -> std::io::Result<()> {
+        let mut frame = serde_json::to_vec(&value)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        if frame.len() > MAX_RPC_OUTPUT_FRAME_BYTES {
+            self.fail();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "RPC output frame exceeds its size limit",
+            ));
+        }
+        frame.push(b'\n');
+        self.sender
+            .try_send(RpcWriterMessage::Frame(frame))
+            .map_err(|_| {
+                self.fail();
+                std::io::Error::new(
+                    std::io::ErrorKind::WouldBlock,
+                    "RPC output queue is full or closed",
+                )
+            })
+    }
+
+    fn emit_event(&self, event: &Event) -> std::io::Result<()> {
+        let event = live_event_value(event)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        let operation_id = self.active_operation.load(Ordering::Acquire);
+        self.send_frame(serde_json::json!({
+            "type": "event",
+            "operation_id": (operation_id != 0).then_some(operation_id),
+            "event": event,
+        }))
+    }
+
+    pub fn failure_token(&self) -> CancellationToken {
+        self.failure_cancel.clone()
+    }
+
+    pub fn failed(&self) -> bool {
+        self.failed.load(Ordering::Acquire)
+    }
+
+    pub fn shutdown(&self) -> std::io::Result<()> {
+        self.sender
+            .try_send(RpcWriterMessage::Shutdown)
+            .map_err(|_| {
+                self.fail();
+                std::io::Error::new(
+                    std::io::ErrorKind::WouldBlock,
+                    "RPC output queue could not accept shutdown",
+                )
+            })
+    }
+
+    pub fn fail(&self) {
+        self.failed.store(true, Ordering::Release);
+        if let Some(cancel) = self
+            .active_cancel
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+        {
+            cancel.cancel();
+        }
+        self.failure_cancel.cancel();
+    }
+}
+
 impl LinePrompt {
     pub const fn new(input: Option<Arc<Input>>) -> Self {
         Self {
@@ -125,6 +254,7 @@ impl ApprovalPrompt for LinePrompt {
 pub struct Output {
     pub json: bool,
     state: Mutex<OutputState>,
+    rpc: Option<Arc<RpcEventOutput>>,
 }
 
 struct OutputState {
@@ -166,7 +296,30 @@ impl Output {
                 pending: String::new(),
                 failure: None,
             }),
+            rpc: None,
         }
+    }
+
+    pub fn rpc() -> (
+        Self,
+        Arc<RpcEventOutput>,
+        tokio::sync::mpsc::Receiver<RpcWriterMessage>,
+    ) {
+        let (sender, receiver) = tokio::sync::mpsc::channel(RPC_OUTPUT_QUEUE_CAPACITY);
+        let rpc = Arc::new(RpcEventOutput::new(sender));
+        (
+            Self {
+                json: true,
+                state: Mutex::new(OutputState {
+                    out: Box::new(std::io::sink()),
+                    pending: String::new(),
+                    failure: None,
+                }),
+                rpc: Some(rpc.clone()),
+            },
+            rpc,
+            receiver,
+        )
     }
 
     /// Emits the answer of the turn that just ended. The engine emits a turn boundary
@@ -179,6 +332,12 @@ impl Output {
     /// Takes the first stdout failure so the command fails instead of silently
     /// dropping the answer.
     pub fn take_failure(&self) -> Option<std::io::Error> {
+        if self.rpc.as_ref().is_some_and(|rpc| rpc.failed()) {
+            return Some(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "RPC output failed",
+            ));
+        }
         self.state().failure.take()
     }
 
@@ -188,7 +347,7 @@ impl Output {
     }
 
     #[cfg(test)]
-    fn with_writer(json: bool, out: impl Write + Send + 'static) -> Self {
+    pub(super) fn with_writer(json: bool, out: impl Write + Send + 'static) -> Self {
         Self {
             json,
             state: Mutex::new(OutputState {
@@ -196,6 +355,7 @@ impl Output {
                 pending: String::new(),
                 failure: None,
             }),
+            rpc: None,
         }
     }
 }
@@ -216,6 +376,12 @@ fn is_attempt_scoped(event: &Event) -> bool {
 
 impl EventSink for Output {
     fn emit(&self, event: Event) {
+        if let Some(rpc) = &self.rpc {
+            if rpc.emit_event(&event).is_err() {
+                rpc.fail();
+            }
+            return;
+        }
         if self.json {
             // Machine consumers read every event unchanged, including the retry marker
             // that tells them to discard the failed attempt's text.
@@ -258,11 +424,15 @@ impl EventSink for Output {
 }
 
 fn live_event_json(event: &Event) -> serde_json::Result<String> {
+    serde_json::to_string(&live_event_value(event)?)
+}
+
+fn live_event_value(event: &Event) -> serde_json::Result<serde_json::Value> {
     let mut value = serde_json::to_value(event)?;
     if let Event::ApprovalRequested { request, .. } = event {
         value["request"]["preview"] = serde_json::Value::String(request.preview.clone());
     }
-    serde_json::to_string(&value)
+    Ok(value)
 }
 
 fn safe(text: &str) -> String {
@@ -273,7 +443,10 @@ fn safe(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{approval_header, effect_line, live_event_json, safe, EventSink, Output};
+    use super::{
+        approval_header, effect_line, live_event_json, safe, EventSink, Output,
+        MAX_RPC_OUTPUT_FRAME_BYTES, RPC_OUTPUT_QUEUE_CAPACITY,
+    };
     use crate::terminal::LinePrompt;
     use huginn_core::{ApprovalPrompt, ApprovalRequest, CancellationToken, Event, StepId, TurnId};
     use std::sync::{Arc, Mutex};
@@ -306,6 +479,56 @@ mod tests {
             output_tokens: None,
             attribution: None,
         }
+    }
+
+    #[test]
+    fn rpc_backpressure_is_bounded_and_cancels_the_active_operation() {
+        let (_output, rpc, _receiver) = Output::rpc();
+        let cancel = CancellationToken::new();
+        rpc.set_operation(7, cancel.clone());
+
+        for _ in 0..RPC_OUTPUT_QUEUE_CAPACITY {
+            rpc.send_frame(serde_json::json!({"type":"event"})).unwrap();
+        }
+        assert!(rpc
+            .send_frame(serde_json::json!({"type":"overflow"}))
+            .is_err());
+        assert!(rpc.failed());
+        assert!(cancel.is_cancelled());
+        assert!(rpc.failure_token().is_cancelled());
+    }
+
+    #[test]
+    fn rpc_shutdown_backpressure_cancels_the_active_operation() {
+        let (_output, rpc, _receiver) = Output::rpc();
+        let cancel = CancellationToken::new();
+        rpc.set_operation(8, cancel.clone());
+        for _ in 0..RPC_OUTPUT_QUEUE_CAPACITY {
+            rpc.send_frame(serde_json::json!({"type":"event"})).unwrap();
+        }
+
+        assert_eq!(
+            rpc.shutdown().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert!(rpc.failed());
+        assert!(cancel.is_cancelled());
+    }
+
+    #[test]
+    fn rpc_rejects_oversized_output_frames_and_cancels_the_active_operation() {
+        let (_output, rpc, _receiver) = Output::rpc();
+        let cancel = CancellationToken::new();
+        rpc.set_operation(9, cancel.clone());
+
+        let result = rpc.send_frame(serde_json::json!({
+            "payload": "x".repeat(MAX_RPC_OUTPUT_FRAME_BYTES)
+        }));
+
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+        assert!(rpc.failed());
+        assert!(cancel.is_cancelled());
+        assert!(rpc.failure_token().is_cancelled());
     }
 
     #[test]
@@ -651,5 +874,21 @@ mod tests {
         // numbering again at #1.
         policy.reset_turn();
         assert_eq!(policy.turn_count(), 0);
+    }
+
+    #[test]
+    fn explicit_line_prompt_grant_displays_and_counts_the_approved_effect() {
+        let policy = LinePrompt::new(None);
+        let request = ApprovalRequest {
+            id: "granted".into(),
+            action: "native.shell".into(),
+            preview: "Directory: /tmp/work\nCommand: pwd".into(),
+            resource: None,
+            provenance: None,
+        };
+
+        policy.granted(&request);
+
+        assert_eq!(policy.turn_count(), 1);
     }
 }

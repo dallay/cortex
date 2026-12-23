@@ -14,10 +14,18 @@ import { expect, test } from "@playwright/test";
 const skipBackend = !!process.env.SKIP_BACKEND;
 
 test.describe("Login page — proxy bypass", () => {
+	test("root /login path serves the Vue SPA", async ({ page }) => {
+		const response = await page.goto("/login");
+
+		expect(response?.status()).toBe(200);
+		expect(response?.headers()["content-type"]).toContain("text/html");
+		await expect(page.locator("#app")).toBeAttached({ timeout: 10_000 });
+	});
+
 	test("navigating to /login serves the Vue SPA (not raw JSON)", async ({
 		page,
 	}) => {
-		await page.goto("/login");
+		await page.goto("login");
 
 		// If the proxy bypass were missing, the page body would be raw JSON like
 		// {"csrf_token":"..."} — check that we got HTML with a <div id="app">
@@ -26,7 +34,7 @@ test.describe("Login page — proxy bypass", () => {
 	});
 
 	test("/login page renders without a JSON body", async ({ page }) => {
-		await page.goto("/login");
+		await page.goto("login");
 
 		// Raw JSON would be visible as plain text in <body>; make sure it is not
 		const bodyText = await page.locator("body").textContent();
@@ -37,7 +45,7 @@ test.describe("Login page — proxy bypass", () => {
 test.describe("Login page — rendering", () => {
 	test.use({ storageState: { cookies: [], origins: [] } });
 	test("shows a login form on /login", async ({ page }) => {
-		await page.goto("/login");
+		await page.goto("login");
 		await page.waitForLoadState("networkidle");
 
 		// Either the login form or the setup form must be visible
@@ -54,7 +62,7 @@ test.describe("Login page — rendering", () => {
 	});
 
 	test("does not redirect /login to another route", async ({ page }) => {
-		await page.goto("/login");
+		await page.goto("login");
 		await page.waitForLoadState("networkidle");
 
 		// Must stay on /login (not bounce to / or /dashboard)

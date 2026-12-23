@@ -6,12 +6,20 @@ use huginn_core::{
 };
 use process_wrap::tokio::{CommandWrap, KillOnDrop, ProcessGroup};
 use rmcp::{
-    model::CallToolRequestParams, service::RunningService, transport::TokioChildProcess,
+    model::{
+        CallToolRequest, CallToolRequestParams, CancelledNotificationParam, ClientRequest,
+        RequestId, ServerResult,
+    },
+    service::{PeerRequestOptions, RunningService},
+    transport::TokioChildProcess,
     RoleClient, ServiceExt,
 };
 use serde::Deserialize;
 use std::future::Future;
 use std::{collections::BTreeMap, path::Path, sync::Arc, time::Duration};
+
+mod resources;
+mod schema;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -224,15 +232,31 @@ impl McpClients {
             let client = Arc::new(tokio::sync::Mutex::new(connection));
             self.clients.push(client.clone());
             let locked = client.lock().await;
-            let tools = tokio::select! {
-                _ = cancel.cancelled() => return Err(AgentError::Cancelled),
-                result = tokio::time::timeout(Duration::from_secs(timeout_secs), locked.list_all_tools()) => result
-                    .map_err(|_| {
-                        AgentError::Tool(format!("MCP {} discovery timed out", config.name))
-                    })?
-                    .map_err(|_| {
-                        AgentError::Tool(format!("MCP {} discovery failed", config.name))
-                    })?,
+            let (supports_tools, supports_resources) = locked
+                .peer_info()
+                .map(|info| {
+                    (
+                        info.capabilities.tools.is_some(),
+                        info.capabilities.resources.is_some(),
+                    )
+                })
+                .unwrap_or_default();
+            if cancel.is_cancelled() {
+                return Err(AgentError::Cancelled);
+            }
+            let tools = if supports_tools {
+                tokio::select! {
+                    _ = cancel.cancelled() => return Err(AgentError::Cancelled),
+                    result = tokio::time::timeout(Duration::from_secs(timeout_secs), locked.list_all_tools()) => result
+                        .map_err(|_| {
+                            AgentError::Tool(format!("MCP {} discovery timed out", config.name))
+                        })?
+                        .map_err(|_| {
+                            AgentError::Tool(format!("MCP {} discovery failed", config.name))
+                        })?,
+                }
+            } else {
+                Vec::new()
             };
             drop(locked);
             if tools.len() > 128 {
@@ -244,12 +268,20 @@ impl McpClients {
                 // Stable within a connection; native tool names cannot collide with this namespace.
                 let public_name = format!("mcp_{}_{index}", config.name);
                 let schema = serde_json::to_value(&*tool.input_schema)?;
-                if serde_json::to_vec(&schema)?.len() > 16_384 {
-                    return Err(AgentError::Tool("MCP schema exceeds 16 KiB".into()));
-                }
+                let validated_schema = match schema::InputSchema::compile(&schema) {
+                    Ok(schema) => schema,
+                    Err(_) => {
+                        tracing::warn!(
+                            server = %config.name,
+                            "MCP tool input schema is unsupported; tool was not published"
+                        );
+                        continue;
+                    }
+                };
                 self.tools.push(Arc::new(McpTool {
                     client: client.clone(),
                     remote_name: tool.name.to_string(),
+                    input_schema: validated_schema,
                     definition: ToolDefinition {
                         name: public_name,
                         description: format!(
@@ -263,6 +295,13 @@ impl McpClients {
                     action: format!("mcp.{}.{}", config.name, tool.name),
                     timeout_secs,
                 }));
+            }
+            if supports_resources {
+                self.tools.push(Arc::new(resources::McpResourceTool::new(
+                    config.name.clone(),
+                    client.clone(),
+                    timeout_secs,
+                )?));
             }
         }
         Ok(())
@@ -307,17 +346,52 @@ impl Drop for McpClients {
 struct McpTool {
     client: SharedClient,
     remote_name: String,
+    input_schema: schema::InputSchema,
     definition: ToolDefinition,
     action: String,
     timeout_secs: u64,
 }
-struct CancelCall(Option<rmcp::service::RunningServiceCancellationToken>);
-impl Drop for CancelCall {
-    fn drop(&mut self) {
-        if let Some(token) = self.0.take() {
-            token.cancel();
+pub(super) enum McpRequestError {
+    Cancelled,
+    Timeout,
+    Service(rmcp::service::ServiceError),
+}
+
+pub(super) async fn send_cancellable_request(
+    client: &Client,
+    request: ClientRequest,
+    cancellation: &CancellationToken,
+    timeout: Duration,
+) -> std::result::Result<ServerResult, McpRequestError> {
+    let handle = tokio::select! {
+        _ = cancellation.cancelled() => return Err(McpRequestError::Cancelled),
+        result = client.send_request_with_option(request, PeerRequestOptions::no_options()) => {
+            result.map_err(McpRequestError::Service)?
+        }
+    };
+    let request_id = handle.id.clone();
+    let peer = client.peer().clone();
+    tokio::select! {
+        biased;
+        result = handle.await_response() => result.map_err(McpRequestError::Service),
+        _ = cancellation.cancelled() => {
+            send_cancellation(&peer, request_id, "MCP request cancelled by Huginn").await;
+            Err(McpRequestError::Cancelled)
+        }
+        _ = tokio::time::sleep(timeout) => {
+            send_cancellation(&peer, request_id, "MCP request timed out").await;
+            Err(McpRequestError::Timeout)
         }
     }
+}
+
+async fn send_cancellation(
+    peer: &rmcp::service::Peer<RoleClient>,
+    request_id: RequestId,
+    reason: &str,
+) {
+    let notification = CancelledNotificationParam::new(Some(request_id), Some(reason.to_owned()));
+    let _ = tokio::time::timeout(Duration::from_secs(1), peer.notify_cancelled(notification)).await;
 }
 #[async_trait]
 impl Tool for McpTool {
@@ -325,9 +399,7 @@ impl Tool for McpTool {
         self.definition.clone()
     }
     async fn prepare(&self, call: &ToolCall, _: &ToolContext) -> Result<PreparedAction> {
-        if !call.arguments.is_object() {
-            return Err(AgentError::Tool("MCP arguments must be an object".into()));
-        }
+        self.input_schema.validate_arguments(&call.arguments)?;
         Ok(PreparedAction {
             approval: Some(ApprovalRequest {
                 id: call.id.clone(),
@@ -346,6 +418,7 @@ impl Tool for McpTool {
         })
     }
     async fn execute(&self, action: PreparedAction, ctx: &ToolContext) -> Result<String> {
+        self.input_schema.validate_arguments(&action.payload)?;
         let arguments = action
             .payload
             .as_object()
@@ -353,25 +426,37 @@ impl Tool for McpTool {
             .ok_or_else(|| AgentError::Tool("invalid MCP arguments".into()))?;
         let params = CallToolRequestParams::new(self.remote_name.clone()).with_arguments(arguments);
         let client = self.client.lock().await;
-        // A dropped execution future must also stop its supervised transport.
-        let mut guard = CancelCall(Some(client.cancellation_token()));
-        let response = tokio::select! {
-            _=ctx.cancellation.cancelled()=>{client.cancellation_token().cancel();return Err(AgentError::Cancelled);},
-            result=tokio::time::timeout(Duration::from_secs(self.timeout_secs),client.call_tool(params))=>match result {
-                Err(_) => {
-                    client.cancellation_token().cancel();
-                    return Err(AgentError::Tool("MCP call timed out; completion may be unknown".into()));
-                }
-                Ok(Err(rmcp::service::ServiceError::McpError(error))) => {
-                    // A JSON-RPC error means the server answered and the transport is still healthy.
-                    guard.0 = None;
-                    return Err(AgentError::Tool(bounded_text(format!("MCP error: {error}"))));
-                }
-                Ok(Err(_)) => return Err(AgentError::Tool("MCP call failed; completion may be unknown".into())),
-                Ok(Ok(response)) => response,
-            },
+        let response = match send_cancellable_request(
+            &client,
+            ClientRequest::CallToolRequest(CallToolRequest::new(params)),
+            &ctx.cancellation,
+            Duration::from_secs(self.timeout_secs),
+        )
+        .await
+        {
+            Ok(ServerResult::CallToolResult(response)) => response,
+            Ok(_) => {
+                return Err(AgentError::Tool(
+                    "MCP server returned an unexpected response".into(),
+                ))
+            }
+            Err(McpRequestError::Cancelled) => return Err(AgentError::Cancelled),
+            Err(McpRequestError::Timeout) => {
+                return Err(AgentError::Tool(
+                    "MCP call timed out; completion may be unknown".into(),
+                ));
+            }
+            Err(McpRequestError::Service(rmcp::service::ServiceError::McpError(error))) => {
+                return Err(AgentError::Tool(bounded_text(format!(
+                    "MCP error: {error}"
+                ))));
+            }
+            Err(McpRequestError::Service(_)) => {
+                return Err(AgentError::Tool(
+                    "MCP call failed; completion may be unknown".into(),
+                ));
+            }
         };
-        guard.0 = None;
         drop(client);
         let text = bounded_text(serde_json::to_string(&response)?);
         if response.is_error == Some(true) {

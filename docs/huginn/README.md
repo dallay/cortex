@@ -12,7 +12,7 @@ Local Rust coding assistant with native tools and MCP integration
 
 **Your local AI coding partner** — runs locally with access to your codebase.
 
-[Huginn Architecture](#-architecture) · [Installation](#-installation) · [Usage](#-usage) · [TUI Guide](#-tui-guide) · [Providers](providers-ui.md)
+[Huginn Architecture](#-architecture) · [Installation](#-installation) · [Usage](#-usage) · [TUI Guide](#-tui-guide) · [Providers](providers-ui.md) · [Protocolo RPC](rpc-protocol.md)
 
 </div>
 
@@ -227,6 +227,10 @@ untrusted provenance and does not grant additional permissions.
 |-----------------------------------|-------------------------------------|
 | `huginn chat`                     | Interactive TUI chat (default)      |
 | `huginn run "<prompt>"`           | Single command, exit                |
+| `huginn run` (stdin canalizado)    | Una solicitud desde stdin            |
+| `huginn rpc`                       | Canal JSONL persistente por stdin/stdout |
+| `huginn --no-session chat`         | Chat en memoria; no guarda el historial |
+| `huginn --no-session run "<prompt>"` | Ejecuta un prompt sin persistir la sesión |
 | `huginn sessions`                 | List saved sessions                 |
 | `huginn resume <uuid>`            | Continue a session                  |
 | `huginn branch <uuid> [--turn N]` | Branch from a complete session turn |
@@ -242,6 +246,36 @@ Historical branching fails closed when message boundaries do not align with
 Opening a version 1 session database migrates its marker transactionally to
 version 2; version 1 binaries reject version 2 databases, so downgrade to those
 binaries is not supported after migration.
+
+`--no-session` se admite para el chat predeterminado, `chat` y `run`. Huginn mantiene
+la conversación activa en memoria, no abre la base de sesiones ni adquiere un
+lease. No se puede reanudar después de cerrar el proceso. La opción rechaza
+`resume`, `branch` y `sessions`. Las credenciales y preferencias TUI usan
+almacenes host-owned separados. Si se interrumpe un turno efímero, Huginn avisa
+que el resultado de un efecto en curso puede ser incierto y no lo repite.
+
+`huginn run` acepta un prompt por argumento, por stdin canalizado o por ambos.
+Cuando stdin no es un TTY, Huginn lo lee hasta EOF, con un límite de 1 MiB de
+UTF-8, antes de abrir la base de sesiones. Si el productor no cierra la tubería,
+`run` espera por más entrada. Si hay argumento y stdin canalizado, coloca primero
+stdin, quita un terminador de línea final y añade un LF antes del argumento.
+UTF-8 inválido, una entrada demasiado grande o una entrada vacía sin argumento
+fallan antes de crear o cambiar una sesión. `--json` continúa enviando solo
+eventos JSONL a stdout; los diagnósticos van a stderr.
+
+#### Migración de `huginn run`
+
+Los scripts que pasan un prompt por argumento y también conectan una tubería a
+stdin ahora combinan ambas entradas y esperan a que la tubería cierre. Redirige
+stdin desde `/dev/null` si el script necesita conservar solo el argumento, y
+cierra la tubería cuando ya no haya más texto. El agente valida y limita stdin
+antes de abrir el almacén de sesiones.
+
+`huginn rpc` mantiene un canal JSONL por stdin/stdout para prompts, steering,
+follow-ups, cancelación y cierre. Cada respuesta y evento se correlaciona con un
+ID de solicitud u operación. Las líneas, prompts, colas y frames tienen límites;
+los mensajes RPC no pueden aprobar efectos ni cambiar `HostPolicy`. Consulta el
+[contrato RPC](rpc-protocol.md) para el framing y los errores.
 
 ### Plain output retries
 
@@ -482,6 +516,10 @@ huginn --workspace . --config huginn.toml chat
 ```
 
 > ⚠️ **Security Notice:** MCP servers run with your OS permissions and are not sandboxed. Only connect to servers you trust.
+
+Huginn validates MCP tool input schemas with a bounded subset before requesting
+approval. See the [schema contract](mcp-schema-validation.md) for supported
+keywords, text resource operations, and fail-closed behavior.
 
 ### Available MCP Servers
 
