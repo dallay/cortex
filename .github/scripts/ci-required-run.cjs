@@ -1,4 +1,4 @@
-const {evaluateRequiredChecks, resolveSeatbeltResult} = require('./ci-required.cjs');
+const {evaluateRequiredChecks} = require('./ci-required.cjs');
 
 const resultKeys = {
   changes: 'CHANGES',
@@ -12,7 +12,6 @@ const resultKeys = {
   check: 'CHECK',
   test: 'TEST',
   'test-huginn-seatbelt': 'TEST_HUGINN_SEATBELT',
-  'test-huginn-seatbelt-retry': 'TEST_HUGINN_SEATBELT_RETRY',
   'test-muninn-c1': 'TEST_MUNINN_C1',
   'test-frontend': 'TEST_FRONTEND',
   coverage: 'COVERAGE',
@@ -42,8 +41,6 @@ const outputKeys = {
 
 const results = Object.fromEntries(Object.entries(resultKeys).map(
     ([job, envKey]) => [job, process.env[`RESULT_${envKey}`] || 'missing']));
-results['test-huginn-seatbelt'] = resolveSeatbeltResult(
-    results['test-huginn-seatbelt'], results['test-huginn-seatbelt-retry']);
 const changes = Object.fromEntries(Object.entries(outputKeys).map(
     ([key, envKey]) => [key, process.env[envKey]]));
 const outcome = evaluateRequiredChecks({

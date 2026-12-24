@@ -34,7 +34,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-latest, macos-latest, windows-latest ]
+        # macOS uses the Intel pool: the arm64 pool repeatedly abandoned
+        # queued jobs for lack of capacity, and these checks verify OS
+        # portability, not CPU architecture.
+        os: [ ubuntu-latest, windows-latest, macos-15-intel ]
     defaults:
       run:
         shell: bash

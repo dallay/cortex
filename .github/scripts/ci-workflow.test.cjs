@@ -10,6 +10,10 @@ const {evaluateRequiredChecks} = require('./ci-required.cjs');
 
 const workflow = fs.readFileSync(path.join(__dirname, '../workflows/ci.yml'),
     'utf8');
+const toolingWorkflow = fs.readFileSync(
+    path.join(__dirname, '../workflows/tooling.yml'), 'utf8');
+const rerunWorkflow = fs.readFileSync(
+    path.join(__dirname, '../workflows/runner-allocation-rerun.yml'), 'utf8');
 const releaseWorkflow = fs.readFileSync(
     path.join(__dirname, '../workflows/release.yml'), 'utf8');
 const categories = ['backend', 'doctor', 'frontend', 'docker', 'github', 'docs',
@@ -19,6 +23,13 @@ function jobBlock(id) {
   const block = workflow.match(
       new RegExp(`^  ${id}:\\n([\\s\\S]*?)(?=^  [\\w-]+:|$(?![\\s\\S]))`, 'm'));
   assert.ok(block, `job ${id}`);
+  return block[1];
+}
+
+function toolingJobBlock(id) {
+  const block = toolingWorkflow.match(
+      new RegExp(`^  ${id}:\\n([\\s\\S]*?)(?=^  [\\w-]+:|$(?![\\s\\S]))`, 'm'));
+  assert.ok(block, `tooling job ${id}`);
   return block[1];
 }
 
@@ -806,8 +817,9 @@ it('attests only on protected main after the C1 test and limits permissions to t
 it('requires Huginn Seatbelt enforcement on macOS PRs without filtering tests',
     () => {
       const seatbelt = jobBlock('test-huginn-seatbelt');
-      const retry = jobBlock('test-huginn-seatbelt-retry');
-      assert.match(seatbelt, /^    runs-on: macos-latest\s*$/m);
+      // Seatbelt enforcement does not depend on the CPU architecture, and the
+      // arm64 hosted pool repeatedly abandoned queued jobs for lack of capacity.
+      assert.match(seatbelt, /^    runs-on: macos-15-intel$/m);
       assert.match(seatbelt, /needs\.changes\.outputs\.backend == 'true'/);
       assert.match(seatbelt, /needs\.changes\.outputs\.github == 'true'/);
       assert.match(seatbelt, /test "\$RUNNER_OS" = "macOS"/);
@@ -827,8 +839,6 @@ it('requires Huginn Seatbelt enforcement on macOS PRs without filtering tests',
       ]) {
         assert.ok(seatbelt.includes(requiredTest),
             `required test ${requiredTest}`);
-        assert.ok(retry.includes(requiredTest),
-            `retry includes required test ${requiredTest}`);
       }
       assert.doesNotMatch(seatbelt, /--(?:skip|exact|ignored)|-- .*seatbelt/);
       assert.match(jobBlock('required'), /^      - test-huginn-seatbelt\s*$/m);
@@ -836,29 +846,67 @@ it('requires Huginn Seatbelt enforcement on macOS PRs without filtering tests',
           /RESULT_TEST_HUGINN_SEATBELT: \$\{\{ needs\.test-huginn-seatbelt\.result \}\}/);
     });
 
-it('retries Seatbelt only after confirming the macOS runner was not acquired',
+it('keeps runner allocation retries out of the workflows themselves', () => {
+  // A job cancelled because no hosted runner acquired it stays in the PR
+  // rollup for the whole run attempt, even when a later job with the same
+  // name succeeds. Only a new run attempt supersedes it, so retries happen
+  // through the runner allocation re-run workflow instead.
+  for (const [name, text] of [['ci', workflow], ['tooling', toolingWorkflow]]) {
+    assert.doesNotMatch(text, /ci-runner-allocation-retry|runner-retry-check/,
+        `${name} has no in-run allocation retry`);
+  }
+  assert.doesNotMatch(toolingWorkflow, /macos-latest/,
+      'Tooling avoids the arm64 pool: it checks OS portability only');
+  assert.doesNotMatch(workflow, /test-huginn-seatbelt-(?:retry|result)/);
+  assert.equal(workflow.match(/^    name: Test Huginn Seatbelt \(macOS\)$/gm).length, 1);
+});
+
+it('runs Tooling on every platform from one matrix', () => {
+  const matrix = toolingJobBlock('matrix');
+  assert.match(matrix, /name: Tooling \/ \$\{\{ matrix\.os \}\}/);
+  assert.match(matrix, /os: \[ ubuntu-latest, windows-latest, macos-15-intel \]/);
+  for (const check of [
+    'just --list',
+    'just help',
+    'make help',
+    'just kill-backend',
+    'make kill-backend',
+    'python3 -m unittest discover -s dev -p "test_*.py"',
+    'python3 .github/scripts/check-repo-invariants.py',
+    'node --test .github/scripts/ci-repo-invariants.test.cjs',
+  ]) {
+    assert.ok(matrix.includes(check), `Tooling matrix runs ${check}`);
+  }
+  assert.deepEqual(
+      [...toolingWorkflow.matchAll(/^  ([\w-]+):$/gm)].map((match) => match[1])
+          .filter((id) => !['push', 'pull_request', 'workflow_dispatch',
+            'contents', 'group'].includes(id)),
+      ['matrix']);
+});
+
+it('re-runs CI and Tooling only after a confirmed runner allocation abandonment',
     () => {
-      const classifier = jobBlock('seatbelt-runner-retry-check');
-      assert.match(classifier, /needs: \[ changes, test-huginn-seatbelt \]/);
-      assert.match(classifier, /!cancelled\(\)/);
-      assert.match(classifier, /actions: read/);
-      assert.match(classifier, /checks: read/);
-      assert.match(classifier,
-          /run: node \.github\/scripts\/ci-seatbelt-retry\.cjs >> "\$GITHUB_OUTPUT"/);
-      assert.doesNotMatch(classifier, /actions: write|checks: write/);
-
-      const retry = jobBlock('test-huginn-seatbelt-retry');
-      assert.match(retry,
-          /needs: \[ changes, test-huginn-seatbelt, seatbelt-runner-retry-check \]/);
-      assert.match(retry,
-          /needs\.seatbelt-runner-retry-check\.outputs\.retry == 'true'/);
-      assert.match(retry, /runs-on: macos-latest/);
-
-      const required = jobBlock('required');
-      assert.match(required, /^      - test-huginn-seatbelt-retry\s*$/m);
-      assert.match(required,
-          /RESULT_TEST_HUGINN_SEATBELT_RETRY: \$\{\{ needs\.test-huginn-seatbelt-retry\.result \}\}/);
+      const rerun = rerunWorkflow;
+      assert.match(rerun,
+          /workflow_run:\n    workflows: \[ "CI", "Tooling & Portability" \]\n    types: \[ completed \]/);
+      assert.match(rerun, /^permissions: \{\}$/m);
+      assert.match(rerun,
+          /if: github\.event\.workflow_run\.conclusion == 'failure'/);
+      assert.match(rerun,
+          /permissions:\n      actions: write\n      checks: read\n      contents: read/);
+      assert.doesNotMatch(rerun, /(?:contents|checks|statuses|pull-requests|id-token): write/);
+      // Only trusted default-branch code runs here; never the run's head.
+      assert.doesNotMatch(rerun, /head_sha|head_branch|ref:/);
+      assert.match(rerun, /persist-credentials: false/);
+      assert.match(rerun, /RUN_ID: \$\{\{ github\.event\.workflow_run\.id \}\}/);
+      assert.match(rerun,
+          /RUN_ATTEMPT: \$\{\{ github\.event\.workflow_run\.run_attempt \}\}/);
+      assert.match(rerun, /MAX_ATTEMPTS: '3'/);
+      assert.match(rerun, /AGGREGATE_JOBS: CI \/ Required/);
+      assert.match(rerun, /run: node \.github\/scripts\/ci-runner-allocation-rerun\.cjs/);
+      assert.doesNotMatch(rerun, /\$\{\{[^}]*\}\}[^\n]*\n?\s*run:|run: [^\n]*\$\{\{/);
     });
+
 
 it('scopes the Gitleaks exception for the GM-05 fixture to its file and value',
     () => {
