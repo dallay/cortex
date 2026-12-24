@@ -93,9 +93,13 @@ jobs:
   # run is replaced by the aggregate's success. A real failure, or a
   # cancellation for any other reason, still ends with a failed aggregate
   # under the same name.
+  #
+  # Both macOS attempts use the Intel pool: the default arm64 macOS pool
+  # abandoned queued jobs for lack of capacity, and these checks verify OS
+  # portability, not CPU architecture. The check name stays unchanged.
   macos-initial:
     name: Tooling / macos-latest
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 15
     defaults:
       run:
@@ -174,7 +178,7 @@ jobs:
 
   macos-retry:
     name: Retry Tooling macOS
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     needs: [ macos-initial, macos-runner-retry-check ]
     if: ${{ !cancelled() && needs.macos-runner-retry-check.outputs.retry == 'true' }}
     timeout-minutes: 15

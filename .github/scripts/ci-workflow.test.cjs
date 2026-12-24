@@ -885,7 +885,9 @@ it('retries Tooling macOS only on runner allocation failure and preserves its re
       // aggregate, which always completes last, supersedes a cancelled
       // allocation in the commit's latest check runs.
       assert.match(initial, /^    name: Tooling \/ macos-latest$/m);
-      assert.match(initial, /runs-on: macos-latest/);
+      // macos-latest targets the arm64 pool, which repeatedly abandoned
+      // queued jobs for lack of capacity; Tooling checks OS portability only.
+      assert.match(initial, /^    runs-on: macos-15-intel$/m);
 
       const checks = [
         'just --list',
@@ -920,10 +922,12 @@ it('retries Tooling macOS only on runner allocation failure and preserves its re
           /needs: \[ macos-initial, macos-runner-retry-check \]/);
       assert.match(retry,
           /needs\.macos-runner-retry-check\.outputs\.retry == 'true'/);
-      assert.match(retry, /runs-on: macos-latest/);
+      assert.match(retry, /^    runs-on: macos-15-intel$/m);
       for (const check of checks) {
         assert.ok(retry.includes(check), `macOS retry runs ${check}`);
       }
+
+      assert.doesNotMatch(toolingWorkflow, /runs-on: macos-latest/);
 
       const required = toolingJobBlock('macos-required');
       assert.match(required, /^    name: Tooling \/ macos-latest$/m);
