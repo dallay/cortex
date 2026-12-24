@@ -146,6 +146,9 @@ async function decideRerun({
 
 // The re-run endpoint acts on the run's latest attempt, so a decision is
 // applied only while that attempt is still the completed one it classified.
+// A re-run also rejoins the run's concurrency group, where it would cancel
+// the validation of a newer commit, so a run that a newer run of the same
+// workflow, branch and event has replaced is left alone.
 async function rerunFailedJobs({
   repository, runId, runAttempt, token, fetchImpl = fetch,
 }) {
@@ -156,6 +159,19 @@ async function rerunFailedJobs({
   const current = await requestJson(
       `${API_BASE}/repos/${repoPath}/actions/runs/${run}`, token, fetchImpl);
   if (Number(current.run_attempt) !== attempt || current.status !== 'completed') {
+    return false;
+  }
+  const query = new URLSearchParams({
+    branch: requireValue(current.head_branch, 'run head branch'),
+    event: requireValue(current.event, 'run event'),
+    per_page: '1',
+  }).toString().replaceAll('+', '%20');
+  const latest = await requestJson(
+      `${API_BASE}/repos/${repoPath}/actions/workflows/`
+          + `${positiveInteger(String(current.workflow_id), 'workflow ID')}/runs?${query}`,
+      token, fetchImpl);
+  if (!Array.isArray(latest.workflow_runs)
+      || Number(latest.workflow_runs[0]?.id) !== run) {
     return false;
   }
   await request(`${API_BASE}/repos/${repoPath}/actions/runs/${run}/rerun-failed-jobs`,

@@ -215,7 +215,16 @@ describe('runner allocation re-run decision', () => {
 });
 
 describe('runner allocation re-run request', () => {
-  function rerunFixture(run) {
+  const currentRun = {
+    id: 42,
+    run_attempt: 1,
+    status: 'completed',
+    workflow_id: 7,
+    head_branch: 'fix/branch name',
+    event: 'pull_request',
+  };
+
+  function rerunFixture(run, latestRunId = 42) {
     const calls = [];
     return {
       calls,
@@ -229,6 +238,9 @@ describe('runner allocation re-run request', () => {
           if (url.endsWith('/actions/runs/42')) {
             return response(run);
           }
+          if (url.includes('/actions/workflows/7/runs?')) {
+            return response({workflow_runs: [{id: latestRunId}]});
+          }
           return {ok: true, status: 201, json: async () => ({})};
         },
       }),
@@ -236,24 +248,35 @@ describe('runner allocation re-run request', () => {
   }
 
   it('re-runs only the failed jobs of the classified attempt', async () => {
-    const test = rerunFixture({run_attempt: 1, status: 'completed'});
+    const test = rerunFixture(currentRun);
     assert.equal(await test.rerun(), true);
-    assert.equal(test.calls.length, 2);
-    assert.match(test.calls[1].url,
+    assert.equal(test.calls.length, 3);
+    assert.equal(test.calls[1].url,
+        'https://api.github.com/repos/dallay/cortex/actions/workflows/7/runs'
+            + '?branch=fix%2Fbranch%20name&event=pull_request&per_page=1');
+    assert.match(test.calls[2].url,
         /^https:\/\/api\.github\.com\/repos\/dallay\/cortex\/actions\/runs\/42\/rerun-failed-jobs$/);
-    assert.equal(test.calls[1].options.method, 'POST');
+    assert.equal(test.calls[2].options.method, 'POST');
   });
 
   it('skips a stale decision when the run has moved on', async () => {
     for (const run of [
-      {run_attempt: 2, status: 'completed'},
-      {run_attempt: 2, status: 'in_progress'},
-      {run_attempt: 1, status: 'queued'},
+      {...currentRun, run_attempt: 2},
+      {...currentRun, run_attempt: 2, status: 'in_progress'},
+      {...currentRun, status: 'queued'},
     ]) {
       const test = rerunFixture(run);
       assert.equal(await test.rerun(), false, JSON.stringify(run));
       assert.equal(test.calls.length, 1);
     }
+  });
+
+  it('does not restart a run that a newer run of the branch replaced', async () => {
+    // A re-run joins the pull request's concurrency group, which would cancel
+    // the validation of a newer commit.
+    const test = rerunFixture(currentRun, 43);
+    assert.equal(await test.rerun(), false);
+    assert.ok(test.calls.every(({options}) => options.method !== 'POST'));
   });
 });
 
