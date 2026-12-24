@@ -169,6 +169,19 @@ class IntegrityTests(unittest.TestCase):
                   "expected_count": 1}]
         self.assert_rejected(overlay(rules=rules), "reason")
 
+    def test_implemented_rule_requires_nonblank_reason(self):
+        rule = dict(IMPLEMENTED, id="all", match="api:*", expected_count=1)
+        self.assert_rejected(overlay(rules=[rule]), "reason")
+        self.assert_rejected(overlay(rules=[dict(rule, reason="  ")]), "reason")
+
+    def test_invalid_members_are_reported_with_pin_errors(self):
+        document = overlay({"api:a.py:f": None}, [None])
+        document["oracle_commit"] = "9" * 40
+        errors = self.module.validate([row("api:a.py:f")], document, self.ctx)
+        self.assertEqual(len(errors), 3)
+        self.assert_rejected(document, "api:a.py:f")
+        self.assert_rejected(document, "rules[0]")
+
     def test_unknown_status_is_rejected(self):
         self.assert_rejected(overlay({"api:a.py:f": {"status": "hecho", "reason": "r"}}), "hecho")
 
@@ -230,7 +243,9 @@ class ResolverTests(unittest.TestCase):
             "native": {"profiles": {
                 "bronze": {"valid": True, "failed": 0, "nonpassing_cases": []},
                 "silver-long-term": {"valid": True, "failed": 1,
-                                     "nonpassing_cases": [LONG_TERM_NODE]},
+                                     "nonpassing_cases": [
+                                         {"nodeid": LONG_TERM_NODE, "outcome": "failed"}
+                                     ]},
             }},
             "diagnostic": {"profiles": {"silver-long-term": {"valid": True, "failed": 0,
                                                              "nonpassing_cases": []}}},
@@ -259,6 +274,15 @@ class ResolverTests(unittest.TestCase):
         write(self.workspace.root / "crates/muninn/neo4j/tests/helper.rs", "fn helper() {}\n")
         self.assertIsNotNone(self.resolve("cargo:crates/muninn/neo4j/tests/helper.rs::helper"))
 
+    def test_cargo_nested_method_does_not_inherit_test_attribute(self):
+        write(self.workspace.root / "manifest.rs",
+              "#[test]\n#[allow(dead_code)]\nfn rejects_unlisted_files() {\n"
+              "    struct Reader;\n    impl Read for Reader {\n"
+              "        fn read(&mut self, buf: &mut [u8]) -> Result<usize> { Ok(0) }\n"
+              "    }\n}\n")
+        self.assertIsNone(self.resolve("cargo:manifest.rs::rejects_unlisted_files"))
+        self.assertIsNotNone(self.resolve("cargo:manifest.rs::read"))
+
     def test_pytest_method_and_function_resolve(self):
         self.assertIsNone(self.resolve("pytest:dev/muninn/tests/test_tool.py::ToolTests::test_runs"))
         self.assertIsNone(self.resolve("pytest:dev/muninn/tests/test_tool.py::test_free"))
@@ -275,6 +299,17 @@ class ResolverTests(unittest.TestCase):
     def test_tck_node_failed_in_receipt_is_rejected_even_if_diagnostic_passed(self):
         error = self.resolve(f"tck:{RECEIPT}#{LONG_TERM_NODE}")
         self.assertIn(LONG_TERM_NODE, error)
+
+    def test_tck_nonpassing_node_is_rejected_even_with_zero_failures(self):
+        self.receipt["native"]["profiles"]["silver-long-term"]["failed"] = 0
+        self.write_receipt()
+        self.assertIsNotNone(self.resolve(f"tck:{RECEIPT}#{LONG_TERM_NODE}"))
+
+    def test_tck_other_failure_invalidates_entire_profile(self):
+        profile = self.receipt["native"]["profiles"]["silver-long-term"]
+        profile["nonpassing_cases"][0]["nodeid"] = "v1/test_long_term.py::test_other"
+        self.write_receipt()
+        self.assertIsNotNone(self.resolve(f"tck:{RECEIPT}#{LONG_TERM_NODE}"))
 
     def test_tck_receipt_for_other_commit_is_rejected(self):
         self.receipt["tck_commit"] = "c" * 40
@@ -319,6 +354,16 @@ class LoadOverlayTests(unittest.TestCase):
     def test_canonical_document_loads(self):
         self.path.write_text(self.module.serialize(overlay()), encoding="utf-8")
         self.assertEqual(self.module.load_overlay(self.path), overlay())
+
+    def test_invalid_overlay_shapes_are_reported_together(self):
+        for entries, rules in (([], None), ({"api:a.py:f": None}, [None])):
+            with self.subTest(entries=entries, rules=rules):
+                document = dict(overlay(), entries=entries, rules=rules)
+                self.path.write_text(self.module.serialize(document), encoding="utf-8")
+                with self.assertRaises(self.module.OverlayError) as raised:
+                    self.module.load_overlay(self.path)
+                self.assertIn("entries", str(raised.exception))
+                self.assertIn("rules", str(raised.exception))
 
     def test_non_canonical_formatting_is_rejected(self):
         self.path.write_text('{"schema_version": 1}', encoding="utf-8")

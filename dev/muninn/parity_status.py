@@ -53,7 +53,7 @@ SILVER_PROFILES = {
     "v1/test_long_term.py": "silver-long-term",
     "v1/test_reasoning.py": "silver-reasoning",
 }
-RUST_TEST_ATTRIBUTE = re.compile(r"#\[(?:tokio::)?test\b")
+RUST_TEST_ATTRIBUTE = re.compile(r"#\[(?:tokio::)?test(?:\(.*\))?\]")
 FILE_LIMIT = 4 * 1024 * 1024
 
 
@@ -85,10 +85,16 @@ def _resolve_cargo(reference, ctx):
     lines = _read(ctx.repo_root, path).splitlines()
     signature = re.compile(rf"^\s*(?:pub\s+)?(?:async\s+)?fn\s+{re.escape(function)}\s*\(")
     for index, line in enumerate(lines):
-        if signature.match(line):
-            preceding = lines[max(0, index - 5):index]
-            if any(RUST_TEST_ATTRIBUTE.search(item) for item in preceding):
+        if not signature.match(line):
+            continue
+        for previous in reversed(lines[max(0, index - 5):index]):
+            attribute = previous.partition("//")[0].strip()
+            if not attribute:
+                continue
+            if RUST_TEST_ATTRIBUTE.fullmatch(attribute):
                 return None
+            if not (attribute.startswith("#[") and attribute.endswith("]")):
+                break
     return f"cargo: no hay test `{function}` en {path}"
 
 
@@ -166,9 +172,13 @@ def _resolve_tck(reference, ctx):
     result = receipt.get("native", {}).get("profiles", {}).get(profile)
     if profile is None or result is None:
         return f"tck: {nodeid} sin perfil nativo en {receipt_path}"
-    passed = (result.get("valid") is True and nodeid not in result.get("nonpassing_cases", [])
-              and (result.get("failed") == 0 or result.get("nonpassing_cases")))
-    if not passed:
+    cases = result.get("nonpassing_cases")
+    if not isinstance(cases, list) or any(
+        not isinstance(case, dict) or _blank(case.get("nodeid")) for case in cases
+    ):
+        return f"tck: nonpassing_cases inválido en el perfil {profile} de {receipt_path}"
+    if (result.get("valid") is not True or result.get("failed") != 0
+            or any(case["nodeid"] == nodeid for case in cases)):
         return f"tck: {nodeid} no pasó en el perfil {profile} de {receipt_path}"
     return None
 
@@ -206,6 +216,25 @@ def serialize(overlay):
     return json.dumps(overlay, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 
+def _shape_errors(overlay):
+    errors = []
+    entries = overlay.get("entries", {})
+    rules = overlay.get("rules", [])
+    if not isinstance(entries, dict):
+        errors.append("entries debe ser un objeto")
+    else:
+        for identifier, entry in entries.items():
+            if not isinstance(entry, dict):
+                errors.append(f"entries[{identifier}] debe ser un objeto")
+    if not isinstance(rules, list):
+        errors.append("rules debe ser una lista")
+    else:
+        for index, rule in enumerate(rules):
+            if not isinstance(rule, dict):
+                errors.append(f"rules[{index}] debe ser un objeto")
+    return errors
+
+
 def load_overlay(path):
     """Lee la capa y rechaza versiones desconocidas o formato no canónico."""
     text = Path(path).read_text(encoding="utf-8")
@@ -217,6 +246,9 @@ def load_overlay(path):
         raise OverlayError([f"{path}: schema_version debe ser {SCHEMA_VERSION}"])
     if text != serialize(overlay):
         raise OverlayError([f"{path}: formato no canónico; regenerar con serialize()"])
+    errors = _shape_errors(overlay)
+    if errors:
+        raise OverlayError([f"{path}: {error}" for error in errors])
     return overlay
 
 
@@ -240,8 +272,6 @@ def _check_fields(label, item, errors):
             errors.append(f"{label}: {status} requiere muninn_location")
         if not item.get("test_id"):
             errors.append(f"{label}: {status} requiere test_id")
-    if status != "implementado" and _blank(item.get("reason")):
-        errors.append(f"{label}: {status} requiere reason")
     return True
 
 
@@ -260,6 +290,8 @@ def _check_links(label, item, ctx, errors):
 def _check_entries(rows, entries, ctx, errors):
     ids = {row["id"] for row in rows}
     for identifier, entry in sorted(entries.items()):
+        if entry.get("status") != "implementado" and _blank(entry.get("reason")):
+            errors.append(f"{identifier}: {entry.get('status')} requiere reason")
         if identifier not in ids:
             errors.append(f"{identifier}: entrada sin fila en el inventario (id huérfano)")
         if _check_fields(identifier, entry, errors):
@@ -271,6 +303,8 @@ def _check_rules(rows, rules, ctx, errors):
     valid = []
     for rule in rules:
         label = f"regla {rule.get('id', '?')}"
+        if _blank(rule.get("reason")):
+            errors.append(f"{label}: requiere reason")
         if _blank(rule.get("id")) or _blank(rule.get("match")):
             errors.append(f"{label}: requiere id y match")
             continue
@@ -303,6 +337,9 @@ def validate(rows, overlay, ctx):
     for key, expected in (("oracle_commit", ctx.oracle_commit), ("tck_commit", ctx.tck_commit)):
         if overlay.get(key) != expected:
             errors.append(f"{key}: {overlay.get(key)!r} no coincide con el pin {expected}")
+    shape_errors = _shape_errors(overlay)
+    if shape_errors:
+        return errors + shape_errors
     entries = overlay.get("entries", {})
     _check_entries(rows, entries, ctx, errors)
     rules = _check_rules(rows, overlay.get("rules", []), ctx, errors)
