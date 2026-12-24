@@ -866,12 +866,37 @@ it('retries Seatbelt only after confirming the macOS runner was not acquired',
           /needs: \[ changes, test-huginn-seatbelt, seatbelt-runner-retry-check \]/);
       assert.match(retry,
           /needs\.seatbelt-runner-retry-check\.outputs\.retry == 'true'/);
-      assert.match(retry, /runs-on: macos-latest/);
+      // The retry runs only after the arm64 pool failed to allocate a runner,
+      // so it falls back to the Intel pool instead of queueing there again.
+      assert.match(retry, /^    runs-on: macos-15-intel$/m);
 
       const required = jobBlock('required');
       assert.match(required, /^      - test-huginn-seatbelt-retry\s*$/m);
       assert.match(required,
           /RESULT_TEST_HUGINN_SEATBELT_RETRY: \$\{\{ needs\.test-huginn-seatbelt-retry\.result \}\}/);
+    });
+
+it('reports the Seatbelt verdict under the initial check name',
+    () => {
+      const result = jobBlock('test-huginn-seatbelt-result');
+      // Sharing the name lets this job, which completes last, supersede a
+      // cancelled runner allocation in the commit's latest check runs.
+      assert.match(result, /^    name: Test Huginn Seatbelt \(macOS\)$/m);
+      assert.equal(workflow.match(
+          /^    name: Test Huginn Seatbelt \(macOS\)$/gm).length, 2,
+          'only the initial attempt and the verdict share the check name');
+      assert.match(result, /^    runs-on: ubuntu-latest$/m);
+      assert.match(result,
+          /needs: \[ changes, test-huginn-seatbelt, seatbelt-runner-retry-check, test-huginn-seatbelt-retry \]/);
+      assert.match(result,
+          /if: \$\{\{ always\(\) && needs\.test-huginn-seatbelt\.result != 'skipped' \}\}/);
+      assert.match(result,
+          /INITIAL_RESULT: \$\{\{ needs\.test-huginn-seatbelt\.result \}\}/);
+      assert.match(result,
+          /RETRY_RESULT: \$\{\{ needs\.test-huginn-seatbelt-retry\.result \}\}/);
+      assert.match(result, /run: node \.github\/scripts\/ci-seatbelt-result\.cjs/);
+      assert.match(result, /permissions:\n      contents: read/);
+      assert.doesNotMatch(result, /: write/);
     });
 
 it('retries Tooling macOS only on runner allocation failure and preserves its required check',

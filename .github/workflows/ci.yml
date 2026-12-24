@@ -1358,9 +1358,12 @@ jobs:
           RUNNER_JOB_NAME: Test Huginn Seatbelt (macOS)
         run: node .github/scripts/ci-runner-allocation-retry.cjs >> "$GITHUB_OUTPUT"
 
+  # Runs only after the classifier confirmed that no arm64 runner picked up
+  # the first attempt, so it uses the Intel pool instead of queueing there
+  # again. Seatbelt enforcement does not depend on the CPU architecture.
   test-huginn-seatbelt-retry:
     name: Retry Huginn Seatbelt (macOS)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     needs: [ changes, test-huginn-seatbelt, seatbelt-runner-retry-check ]
     if: ${{ !cancelled() && needs.seatbelt-runner-retry-check.outputs.retry == 'true' }}
     timeout-minutes: 30
@@ -1395,3 +1398,25 @@ jobs:
               exit 1
             fi
           done
+
+  # Shares the initial attempt's check name on purpose: GitHub keeps only the
+  # most recently completed check run per name in a check suite, and this job
+  # completes last. A successful retry therefore replaces the cancelled
+  # allocation in the rollup; any other outcome still fails under this name.
+  test-huginn-seatbelt-result:
+    name: Test Huginn Seatbelt (macOS)
+    runs-on: ubuntu-latest
+    needs: [ changes, test-huginn-seatbelt, seatbelt-runner-retry-check, test-huginn-seatbelt-retry ]
+    if: ${{ always() && needs.test-huginn-seatbelt.result != 'skipped' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require a successful Seatbelt attempt
+        env:
+          INITIAL_RESULT: ${{ needs.test-huginn-seatbelt.result }}
+          RETRY_RESULT: ${{ needs.test-huginn-seatbelt-retry.result }}
+        run: node .github/scripts/ci-seatbelt-result.cjs
