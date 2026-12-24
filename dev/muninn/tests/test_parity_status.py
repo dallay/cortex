@@ -182,6 +182,25 @@ class IntegrityTests(unittest.TestCase):
         self.assert_rejected(document, "api:a.py:f")
         self.assert_rejected(document, "rules[0]")
 
+    def test_malformed_members_do_not_hide_sibling_errors(self):
+        document = overlay({"api:gone.py:f": {"status": "no_aplica", "reason": "r"},
+                            "api:a.py:f": {"status": "no_aplica"},
+                            "api:b.py:f": None},
+                           [None, {"id": "x", "match": "api:c*", "status": "no_aplica",
+                                   "reason": "r", "expected_count": 1}])
+        rows = [row("api:a.py:f"), row("api:b.py:f")]
+        errors = "\n".join(self.module.validate(rows, document, self.ctx))
+        for fragment in ("entries[api:b.py:f]", "rules[0]", "api:gone.py:f",
+                         "api:a.py:f: no_aplica requiere reason", "regla x: expected_count"):
+            self.assertIn(fragment, errors)
+
+    def test_malformed_container_does_not_hide_other_container(self):
+        document = dict(overlay({"api:gone.py:f": {"status": "no_aplica", "reason": "r"}}),
+                        rules={})
+        errors = "\n".join(self.module.validate([row("api:a.py:f")], document, self.ctx))
+        self.assertIn("rules debe ser una lista", errors)
+        self.assertIn("api:gone.py:f", errors)
+
     def test_unknown_status_is_rejected(self):
         self.assert_rejected(overlay({"api:a.py:f": {"status": "hecho", "reason": "r"}}), "hecho")
 
@@ -282,6 +301,17 @@ class ResolverTests(unittest.TestCase):
               "    }\n}\n")
         self.assertIsNone(self.resolve("cargo:manifest.rs::rejects_unlisted_files"))
         self.assertIsNotNone(self.resolve("cargo:manifest.rs::read"))
+
+    def test_cargo_multiline_test_attribute_resolves(self):
+        write(self.workspace.root / "multi.rs",
+              "#[tokio::test(\n    flavor = \"multi_thread\",\n)]\nasync fn concurrent() {}\n")
+        self.assertIsNone(self.resolve("cargo:multi.rs::concurrent"))
+
+    def test_cargo_multiline_attribute_of_earlier_function_is_not_inherited(self):
+        write(self.workspace.root / "multi.rs",
+              "#[tokio::test(\n    flavor = \"multi_thread\",\n)]\nasync fn first() {}\n"
+              "fn second() {}\n")
+        self.assertIsNotNone(self.resolve("cargo:multi.rs::second"))
 
     def test_pytest_method_and_function_resolve(self):
         self.assertIsNone(self.resolve("pytest:dev/muninn/tests/test_tool.py::ToolTests::test_runs"))

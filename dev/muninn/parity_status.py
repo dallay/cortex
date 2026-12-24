@@ -85,17 +85,33 @@ def _resolve_cargo(reference, ctx):
     lines = _read(ctx.repo_root, path).splitlines()
     signature = re.compile(rf"^\s*(?:pub\s+)?(?:async\s+)?fn\s+{re.escape(function)}\s*\(")
     for index, line in enumerate(lines):
-        if not signature.match(line):
-            continue
-        for previous in reversed(lines[max(0, index - 5):index]):
-            attribute = previous.partition("//")[0].strip()
-            if not attribute:
-                continue
-            if RUST_TEST_ATTRIBUTE.fullmatch(attribute):
-                return None
-            if not (attribute.startswith("#[") and attribute.endswith("]")):
-                break
+        if signature.match(line) and _has_test_attribute(lines[max(0, index - 5):index]):
+            return None
     return f"cargo: no hay test `{function}` en {path}"
+
+
+def _has_test_attribute(window):
+    """Atributos contiguos sobre la función, incluidos los de varias líneas.
+
+    Un atributo multilínea termina en `]` y empieza en una línea `#[` dentro de
+    la ventana; cualquier otra línea corta el bloque, así que los atributos de
+    una función anterior no se heredan.
+    """
+    pending = []
+    for previous in reversed(window):
+        text = previous.partition("//")[0].strip()
+        if not text and not pending:
+            continue
+        if not pending and not text.endswith("]"):
+            return False
+        pending.insert(0, text)
+        if not text.startswith("#["):
+            continue
+        attribute = " ".join(pending)
+        pending = []
+        if RUST_TEST_ATTRIBUTE.fullmatch(attribute):
+            return True
+    return False
 
 
 def _python_node(source, parts):
@@ -337,12 +353,18 @@ def validate(rows, overlay, ctx):
     for key, expected in (("oracle_commit", ctx.oracle_commit), ("tck_commit", ctx.tck_commit)):
         if overlay.get(key) != expected:
             errors.append(f"{key}: {overlay.get(key)!r} no coincide con el pin {expected}")
-    shape_errors = _shape_errors(overlay)
-    if shape_errors:
-        return errors + shape_errors
+    errors.extend(_shape_errors(overlay))
+    # Los miembros o contenedores mal formados ya están reportados; se omiten
+    # para seguir validando los hermanos bien formados.
     entries = overlay.get("entries", {})
+    if not isinstance(entries, dict):
+        entries = {}
+    entries = {key: value for key, value in entries.items() if isinstance(value, dict)}
+    rules = overlay.get("rules", [])
+    if not isinstance(rules, list):
+        rules = []
     _check_entries(rows, entries, ctx, errors)
-    rules = _check_rules(rows, overlay.get("rules", []), ctx, errors)
+    rules = _check_rules(rows, [rule for rule in rules if isinstance(rule, dict)], ctx, errors)
     _check_overlaps(rows, entries, rules, errors)
     return errors
 
