@@ -59,7 +59,7 @@ function mountSection() {
 	});
 }
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => vi.resetAllMocks());
 
 describe("SiwcAccountsSection", () => {
 	it("stays discoverable with an actionable setup prerequisite when not configured", async () => {
@@ -169,6 +169,80 @@ describe("SiwcAccountsSection", () => {
 				key as "disconnected" | "revocationUnconfirmed"
 			],
 		);
+	});
+
+	it("disconnects through the real confirmation dialog, which closes itself on click", async () => {
+		// Regression: the real AlertDialogAction closes the dialog as part of the
+		// click. Stubs hid that the close cleared the pending account first, so
+		// the DELETE was never sent in a browser.
+		api.getSiwcAccounts
+			.mockResolvedValueOnce(snapshot())
+			.mockResolvedValueOnce(snapshot("authorization_required", []));
+		api.disconnectSiwcAccount.mockResolvedValueOnce({
+			outcome: "revocation_unconfirmed",
+		});
+		const wrapper = mount(SiwcAccountsSection, {
+			attachTo: document.body,
+			global: {
+				plugins: [
+					createI18n({ legacy: false, locale: "en", messages: { en } }),
+				],
+			},
+		});
+		try {
+			await flushPromises();
+			await wrapper
+				.get(`[data-testid="siwc-disconnect-${ID}"]`)
+				.trigger("click");
+			await flushPromises();
+			const confirm = document.querySelector<HTMLButtonElement>(
+				'[data-testid="siwc-disconnect-confirm"]',
+			);
+			expect(confirm).not.toBeNull();
+			confirm?.click();
+			await flushPromises();
+
+			expect(api.disconnectSiwcAccount).toHaveBeenCalledExactlyOnceWith(ID);
+			expect(wrapper.get('[data-testid="siwc-outcome"]').text()).toBe(
+				en.providers.siwc.outcome.revocationUnconfirmed,
+			);
+			expect(
+				document.querySelector('[data-testid="siwc-disconnect-confirm"]'),
+			).toBeNull();
+		} finally {
+			wrapper.unmount();
+		}
+	});
+
+	it("cancelling the real dialog never disconnects", async () => {
+		api.getSiwcAccounts.mockResolvedValue(snapshot());
+		const wrapper = mount(SiwcAccountsSection, {
+			attachTo: document.body,
+			global: {
+				plugins: [
+					createI18n({ legacy: false, locale: "en", messages: { en } }),
+				],
+			},
+		});
+		try {
+			await flushPromises();
+			await wrapper
+				.get(`[data-testid="siwc-disconnect-${ID}"]`)
+				.trigger("click");
+			await flushPromises();
+			const cancel = [...document.querySelectorAll("button")].find(
+				(button) => button.textContent?.trim() === en.common.cancel,
+			);
+			expect(cancel).toBeDefined();
+			cancel?.click();
+			await flushPromises();
+			expect(api.disconnectSiwcAccount).not.toHaveBeenCalled();
+			expect(
+				document.querySelector('[data-testid="siwc-disconnect-confirm"]'),
+			).toBeNull();
+		} finally {
+			wrapper.unmount();
+		}
 	});
 
 	it("shows a retryable error when loading fails and keeps the last state on action failure", async () => {

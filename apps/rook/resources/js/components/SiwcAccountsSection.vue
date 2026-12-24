@@ -43,7 +43,11 @@ const loading = ref(true);
 const error = ref(false);
 const busy = ref(false);
 const outcome = ref<SiwcDisconnectOutcome | null>(null);
+// The dialog's visibility and the account it confirms are separate: the
+// confirm action closes the dialog as part of its click, so closing must not
+// erase the target the click acts on.
 const disconnecting = ref<SiwcAccountResponse | null>(null);
+const dialogOpen = ref(false);
 
 let controller: AbortController | undefined;
 let disposed = false;
@@ -114,23 +118,23 @@ function discover(account: SiwcAccountResponse) {
 
 function requestDisconnect(account: SiwcAccountResponse) {
   disconnecting.value = account;
+  dialogOpen.value = true;
 }
 
 function setDialogOpen(open: boolean) {
-  if (!open) disconnecting.value = null;
+  dialogOpen.value = open;
 }
 
 async function confirmDisconnect() {
   const account = disconnecting.value;
   if (!account) return;
+  disconnecting.value = null;
+  dialogOpen.value = false;
   let result: SiwcDisconnectOutcome | null = null;
   const succeeded = await mutate(async () => {
     result = (await api.disconnectSiwcAccount(account.id)).outcome;
   });
-  if (succeeded) {
-    outcome.value = result;
-    disconnecting.value = null;
-  }
+  if (succeeded) outcome.value = result;
 }
 
 function retry() {
@@ -291,7 +295,7 @@ defineExpose({refresh});
     </template>
   </section>
 
-  <AlertDialog :open="disconnecting !== null" @update:open="setDialogOpen">
+  <AlertDialog :open="dialogOpen" @update:open="setDialogOpen">
     <AlertDialogContent>
       <AlertDialogHeader>
         <AlertDialogTitle>{{ t('providers.siwc.disconnectTitle') }}</AlertDialogTitle>
