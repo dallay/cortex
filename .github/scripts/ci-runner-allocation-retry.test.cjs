@@ -27,12 +27,14 @@ function fixture({
   runnerId = 0,
   runnerName = '',
   annotations = [{annotation_level: 'failure', message: runnerFailure}],
+  extraJobs = [],
 } = {}) {
   const calls = [];
   const job = {
     id: 1234,
     name: jobName,
     run_attempt: 2,
+    status: 'completed',
     conclusion,
     runner_id: runnerId,
     runner_name: runnerName,
@@ -40,7 +42,7 @@ function fixture({
   const fetchImpl = async (url, options) => {
     calls.push({url, options});
     if (url.endsWith('/actions/runs/42/jobs?filter=latest&per_page=100')) {
-      return response({jobs: [job]});
+      return response({jobs: [...extraJobs, job]});
     }
     if (url.endsWith('/check-runs/1234/annotations?per_page=100')) {
       return response(annotations);
@@ -91,8 +93,39 @@ describe('hosted runner allocation retry classifier', () => {
   });
 
   it('recognizes a configured tooling macOS job name', async () => {
-    const test = fixture({jobName: 'Tooling macOS initial attempt'});
+    const test = fixture({jobName: 'Tooling / macos-latest'});
     assert.equal(await test.detect(), true);
+  });
+
+  it('ignores a pending aggregate job that shares the check name', async () => {
+    const test = fixture({
+      jobName: 'Tooling / macos-latest',
+      extraJobs: [{
+        id: 5678,
+        name: 'Tooling / macos-latest',
+        run_attempt: 2,
+        status: 'queued',
+        conclusion: null,
+        runner_id: 0,
+        runner_name: '',
+      }],
+    });
+    assert.equal(await test.detect(), true);
+  });
+
+  it('does not retry when the completed job name is ambiguous', async () => {
+    const test = fixture({
+      extraJobs: [{
+        id: 5678,
+        name: 'Test Huginn Seatbelt (macOS)',
+        run_attempt: 2,
+        status: 'completed',
+        conclusion: 'cancelled',
+        runner_id: 0,
+        runner_name: '',
+      }],
+    });
+    assert.equal(await test.detect(), false);
   });
 
   it('does not retry a test failure or a cancellation after runner allocation',

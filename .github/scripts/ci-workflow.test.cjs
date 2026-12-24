@@ -881,7 +881,10 @@ it('retries Tooling macOS only on runner allocation failure and preserves its re
       assert.doesNotMatch(matrix, /macos-latest/);
 
       const initial = toolingJobBlock('macos-initial');
-      assert.match(initial, /name: Tooling macOS initial attempt/);
+      // The initial attempt shares the aggregate's check name so that the
+      // aggregate, which always completes last, supersedes a cancelled
+      // allocation in the commit's latest check runs.
+      assert.match(initial, /^    name: Tooling \/ macos-latest$/m);
       assert.match(initial, /runs-on: macos-latest/);
 
       const checks = [
@@ -906,7 +909,7 @@ it('retries Tooling macOS only on runner allocation failure and preserves its re
       assert.match(classifier,
           /RUNNER_RESULT: \$\{\{ needs\.macos-initial\.result \}\}/);
       assert.match(classifier,
-          /RUNNER_JOB_NAME: Tooling macOS initial attempt/);
+          /RUNNER_JOB_NAME: Tooling \/ macos-latest/);
       assert.match(classifier,
           /run: node \.github\/scripts\/ci-runner-allocation-retry\.cjs/);
       assert.match(classifier, />> "\$GITHUB_OUTPUT"/);
@@ -923,7 +926,12 @@ it('retries Tooling macOS only on runner allocation failure and preserves its re
       }
 
       const required = toolingJobBlock('macos-required');
-      assert.match(required, /name: Tooling \/ macos-latest/);
+      assert.match(required, /^    name: Tooling \/ macos-latest$/m);
+      const sharedName = /^    name: Tooling \/ macos-latest$/gm;
+      assert.equal(toolingWorkflow.match(sharedName).length, 2,
+          'only the initial attempt and the aggregate share the check name');
+      assert.match(toolingJobBlock('macos-retry'),
+          /^    name: Retry Tooling macOS$/m);
       assert.match(required,
           /needs: \[ macos-initial, macos-runner-retry-check, macos-retry \]/);
       assert.match(required, /if: always\(\)/);

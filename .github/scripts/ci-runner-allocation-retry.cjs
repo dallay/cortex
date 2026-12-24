@@ -54,10 +54,19 @@ async function hasRunnerAllocationAbandonment({
     throw new Error('GitHub API response did not contain workflow jobs');
   }
 
-  const job = jobsResponse.jobs.find((candidate) =>
+  // Another job of this run may share the check name (an aggregate that
+  // supersedes the attempt in the commit's latest check runs). Only a
+  // completed job can be the attempt being classified; anything ambiguous
+  // fails closed by not retrying.
+  const matches = jobsResponse.jobs.filter((candidate) =>
     candidate.name === jobName
+      && candidate.status === 'completed'
       && Number(candidate.run_attempt) === Number(runAttempt));
-  if (!job || !['cancelled', 'abandoned'].includes(job.conclusion)
+  if (matches.length !== 1) {
+    return false;
+  }
+  const [job] = matches;
+  if (!['cancelled', 'abandoned'].includes(job.conclusion)
       || job.runner_id !== 0 || job.runner_name) {
     return false;
   }
