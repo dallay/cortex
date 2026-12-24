@@ -77,15 +77,4 @@ function evaluateRequiredChecks(input) {
   return {ok: errors.length === 0, errors};
 }
 
-function resolveSeatbeltResult(initialResult, retryResult) {
-  if (initialResult === 'success') {
-    return initialResult;
-  }
-  if (['cancelled', 'abandoned'].includes(initialResult)
-      && !['missing', 'skipped'].includes(retryResult)) {
-    return retryResult;
-  }
-  return initialResult;
-}
-
-module.exports = {evaluateRequiredChecks, resolveSeatbeltResult};
+module.exports = {evaluateRequiredChecks};

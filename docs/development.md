@@ -175,6 +175,7 @@ When documentation changes move or rename sections, verify the affected relative
 - **E2E fails or times out:** Check Docker status, ports, and the Playwright workflow in the [Docker testing guide](../dev/README.md#-troubleshooting).
 - **`just doctor` reports missing tools:** Install the tools named in its output. `just doctor` does not install them. Run `just doctor-test` to test the diagnostics.
 - **Active circuit breaker:** `GET /api/resilience` requires an authenticated session. See the [Rook API reference](rook/api.md) for its response and operations.
+- **A CI or Tooling job is cancelled without running:** GitHub-hosted runner pools can run out of capacity, and a job that no runner acquires ends `cancelled` with the annotation "The job was not acquired by Runner of type hosted". `.github/workflows/runner-allocation-rerun.yml` re-runs the failed jobs of that run automatically, up to the third attempt, but only when every failure is such an abandonment or `CI / Required` failing because of one. A real failure is never re-run. The re-run workflow runs from the default branch, so it does not apply to changes to it until they are merged. Jobs that do not depend on the CPU architecture (Tooling, Huginn Seatbelt) use the `macos-15-intel` pool, which has had capacity when the arm64 pool did not.
 
 ## Architecture and decisions
 
