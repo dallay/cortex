@@ -62,6 +62,12 @@ function fixture({jobs, annotations = {}, totalCount, runAttempt = '1'}) {
   };
 }
 
+const exitCode = {annotation_level: 'failure', message: 'Process completed with exit code 1.'};
+const requiredAfterAbandonment = [
+  exitCode,
+  {annotation_level: 'failure', message: 'test-muninn-c1: expected success, got abandoned'},
+];
+
 const allocationFailure = [
   {annotation_level: 'failure', message: runnerFailure},
   {annotation_level: 'notice', message: capacityNotice},
@@ -77,7 +83,7 @@ describe('runner allocation re-run decision', () => {
             job(3, 'Attest (Muninn C1)', {conclusion: 'skipped', runner_id: 0, runner_name: ''}),
             job(4, 'CI / Required', {conclusion: 'failure'}),
           ],
-          annotations: {2: allocationFailure},
+          annotations: {2: allocationFailure, 4: requiredAfterAbandonment},
         });
         assert.deepEqual(await test.decide(), {
           rerun: true,
@@ -95,6 +101,40 @@ describe('runner allocation re-run decision', () => {
         job(4, 'CI / Required', {conclusion: 'failure'}),
       ],
       annotations: {2: allocationFailure},
+    });
+    assert.equal((await test.decide()).rerun, false);
+  });
+
+  it('does not re-run when the aggregate also failed for another reason',
+      async () => {
+        for (const extra of [
+          'test-e2e: expected success or legitimate skipped, got failure',
+          'build-targets: expected success, got skipped',
+          'sonar: SONAR_TOKEN is required for this analysis',
+          'Unable to resolve action actions/checkout',
+        ]) {
+          const test = fixture({
+            jobs: [
+              abandoned(2, 'Test (Muninn C1 opt-in)'),
+              job(4, 'CI / Required', {conclusion: 'failure'}),
+            ],
+            annotations: {
+              2: allocationFailure,
+              4: [...requiredAfterAbandonment,
+                {annotation_level: 'failure', message: extra}],
+            },
+          });
+          assert.equal((await test.decide()).rerun, false, extra);
+        }
+      });
+
+  it('does not re-run an aggregate failure that reports no job', async () => {
+    const test = fixture({
+      jobs: [
+        abandoned(2, 'Test (Muninn C1 opt-in)'),
+        job(4, 'CI / Required', {conclusion: 'failure'}),
+      ],
+      annotations: {2: allocationFailure, 4: [exitCode]},
     });
     assert.equal((await test.decide()).rerun, false);
   });
@@ -175,21 +215,45 @@ describe('runner allocation re-run decision', () => {
 });
 
 describe('runner allocation re-run request', () => {
-  it('re-runs only the failed jobs of the run', async () => {
+  function rerunFixture(run) {
     const calls = [];
-    await rerunFailedJobs({
-      repository: 'dallay/cortex',
-      runId: '42',
-      token: 'test-token',
-      fetchImpl: async (url, options) => {
-        calls.push({url, options});
-        return {ok: true, status: 201, json: async () => ({})};
-      },
-    });
-    assert.equal(calls.length, 1);
-    assert.match(calls[0].url,
+    return {
+      calls,
+      rerun: () => rerunFailedJobs({
+        repository: 'dallay/cortex',
+        runId: '42',
+        runAttempt: '1',
+        token: 'test-token',
+        fetchImpl: async (url, options) => {
+          calls.push({url, options});
+          if (url.endsWith('/actions/runs/42')) {
+            return response(run);
+          }
+          return {ok: true, status: 201, json: async () => ({})};
+        },
+      }),
+    };
+  }
+
+  it('re-runs only the failed jobs of the classified attempt', async () => {
+    const test = rerunFixture({run_attempt: 1, status: 'completed'});
+    assert.equal(await test.rerun(), true);
+    assert.equal(test.calls.length, 2);
+    assert.match(test.calls[1].url,
         /^https:\/\/api\.github\.com\/repos\/dallay\/cortex\/actions\/runs\/42\/rerun-failed-jobs$/);
-    assert.equal(calls[0].options.method, 'POST');
+    assert.equal(test.calls[1].options.method, 'POST');
+  });
+
+  it('skips a stale decision when the run has moved on', async () => {
+    for (const run of [
+      {run_attempt: 2, status: 'completed'},
+      {run_attempt: 2, status: 'in_progress'},
+      {run_attempt: 1, status: 'queued'},
+    ]) {
+      const test = rerunFixture(run);
+      assert.equal(await test.rerun(), false, JSON.stringify(run));
+      assert.equal(test.calls.length, 1);
+    }
   });
 });
 
