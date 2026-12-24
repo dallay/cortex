@@ -5749,7 +5749,7 @@ dependencies = [
 
 [[package]]
 name = "rook"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "alias-sqlite",
  "anthropic-compat-transport",
