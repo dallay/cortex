@@ -133,6 +133,44 @@
 		"budgetValidation": "Enter positive amounts with at most 6 decimal places. The per-request limit must not exceed the total budget."
 	},
 	"providers": {
+		"siwc": {
+			"title": "Sign in with ChatGPT",
+			"description": "ChatGPT registrations for this private self-hosted runtime. Each one serves text through /v1/responses only, for an API key restricted to exactly that registration.",
+			"setupTitle": "Not set up on this runtime",
+			"setupSteps": "Sign in with ChatGPT is off until an administrator enables it. On a Unix host, add a [server.siwc] section with state_dir set to an absolute, owner-only (0700) directory, provide ROOK_SIWC_ENCRYPTION_PASSPHRASE and ROOK_SIWC_ENCRYPTION_SALT (or provider encryption), and restart Rook. It is not available on Windows.",
+			"signInTitle": "Add a registration",
+			"signInSteps": "On your own computer, run “rook auth siwc login” and choose Continue with ChatGPT in the browser that opens. Then send the registration here with “rook auth siwc transfer --account <id> --to <user{'@'}host>”. Importing requires this runtime to be stopped briefly.",
+			"empty": "No registrations yet",
+			"pinGuidance": "To use a registration, create an API key whose allowed providers list contains only its provider ID.",
+			"usage": "View ChatGPT usage",
+			"providerId": "Provider ID",
+			"models": "Models",
+			"noModels": "No models discovered",
+			"disable": "Disable",
+			"enable": "Enable",
+			"discover": "Rediscover models",
+			"disconnect": "Disconnect",
+			"actionsFor": "Actions for {label}",
+			"disconnectTitle": "Disconnect this registration?",
+			"disconnectDescription": "Rook stops sending requests, asks OpenAI to revoke the renewable session and deletes the stored credentials, whether or not revocation is confirmed.",
+			"outcome": {
+				"disconnected": "Disconnected. OpenAI confirmed the session revocation and the local credentials were deleted.",
+				"revocationUnconfirmed": "Local credentials were deleted, but OpenAI did not confirm the session revocation. Review your connected apps in ChatGPT."
+			},
+			"error": "Sign in with ChatGPT registrations could not be loaded or updated.",
+			"state": {
+				"not_configured": "Not configured",
+				"authorization_required": "Sign-in required",
+				"ready": "Ready",
+				"refreshing": "Refreshing",
+				"reauthorization_required": "Sign-in required again",
+				"temporarily_unavailable": "Temporarily unavailable",
+				"disabled": "Disabled",
+				"disconnected": "Disconnected",
+				"revocation_unconfirmed": "Revocation unconfirmed",
+				"transfer_pending": "Transfer pending"
+			}
+		},
 		"codex": {
 			"title": "Codex accounts",
 			"description": "Link ChatGPT accounts in your browser to route OpenAI Codex models and use them in combos.",

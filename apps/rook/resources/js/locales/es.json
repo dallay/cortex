@@ -215,6 +215,44 @@
 		"budgetValidation": "Escribe importes positivos con un máximo de 6 decimales. El límite por solicitud no puede superar el presupuesto total."
 	},
 	"providers": {
+		"siwc": {
+			"title": "Sign in with ChatGPT",
+			"description": "Registros de ChatGPT para este entorno privado autoalojado. Cada uno sirve solo texto mediante /v1/responses, para una clave de API restringida exactamente a ese registro.",
+			"setupTitle": "No configurado en este entorno",
+			"setupSteps": "Sign in with ChatGPT está desactivado hasta que un administrador lo habilite. En un host Unix, añade una sección [server.siwc] con state_dir apuntando a un directorio absoluto y privado (0700), define ROOK_SIWC_ENCRYPTION_PASSPHRASE y ROOK_SIWC_ENCRYPTION_SALT (o el cifrado de proveedores) y reinicia Rook. No está disponible en Windows.",
+			"signInTitle": "Añadir un registro",
+			"signInSteps": "En tu propio equipo, ejecuta “rook auth siwc login” y elige Continue with ChatGPT en el navegador que se abre. Después envía el registro aquí con “rook auth siwc transfer --account <id> --to <usuario{'@'}host>”. La importación requiere detener brevemente este entorno.",
+			"empty": "Aún no hay registros",
+			"pinGuidance": "Para usar un registro, crea una clave de API cuya lista de proveedores permitidos contenga solo su ID de proveedor.",
+			"usage": "Ver el uso de ChatGPT",
+			"providerId": "ID de proveedor",
+			"models": "Modelos",
+			"noModels": "No se descubrieron modelos",
+			"disable": "Desactivar",
+			"enable": "Activar",
+			"discover": "Volver a descubrir modelos",
+			"disconnect": "Desconectar",
+			"actionsFor": "Acciones para {label}",
+			"disconnectTitle": "¿Desconectar este registro?",
+			"disconnectDescription": "Rook deja de enviar solicitudes, pide a OpenAI que revoque la sesión renovable y elimina las credenciales guardadas, se confirme o no la revocación.",
+			"outcome": {
+				"disconnected": "Desconectado. OpenAI confirmó la revocación de la sesión y se eliminaron las credenciales locales.",
+				"revocationUnconfirmed": "Se eliminaron las credenciales locales, pero OpenAI no confirmó la revocación de la sesión. Revisa tus aplicaciones conectadas en ChatGPT."
+			},
+			"error": "No se pudieron cargar ni actualizar los registros de Sign in with ChatGPT.",
+			"state": {
+				"not_configured": "Sin configurar",
+				"authorization_required": "Requiere inicio de sesión",
+				"ready": "Listo",
+				"refreshing": "Renovando",
+				"reauthorization_required": "Requiere iniciar sesión de nuevo",
+				"temporarily_unavailable": "No disponible temporalmente",
+				"disabled": "Desactivado",
+				"disconnected": "Desconectado",
+				"revocation_unconfirmed": "Revocación sin confirmar",
+				"transfer_pending": "Transferencia pendiente"
+			}
+		},
 		"codex": {
 			"title": "Cuentas de Codex",
 			"description": "Vincula cuentas de ChatGPT en el navegador para enrutar modelos de OpenAI Codex y usarlos en combos.",

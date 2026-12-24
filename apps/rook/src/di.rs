@@ -338,6 +338,127 @@ impl rook_core::ExtraProvidersPort for CodexExtraProviders {
     }
 }
 
+/// Several extra provider sources (Codex, SIWC) presented as one port.
+struct CompositeExtraProviders(Vec<Arc<dyn rook_core::ExtraProvidersPort>>);
+
+#[async_trait]
+impl rook_core::ExtraProvidersPort for CompositeExtraProviders {
+    async fn list_providers(&self) -> Vec<Arc<dyn ProviderPort>> {
+        let mut providers = Vec::new();
+        for source in &self.0 {
+            providers.extend(source.list_providers().await);
+        }
+        providers
+    }
+}
+
+#[cfg(unix)]
+type SiwcEndpointsOverride = Option<providers_openai::siwc::oauth::SiwcEndpoints>;
+#[cfg(not(unix))]
+type SiwcEndpointsOverride = Option<std::convert::Infallible>;
+
+#[cfg(unix)]
+struct SiwcExtraProviders(Arc<providers_openai::siwc::runtime::SiwcRuntime>);
+
+#[cfg(unix)]
+#[async_trait]
+impl rook_core::ExtraProvidersPort for SiwcExtraProviders {
+    async fn list_providers(&self) -> Vec<Arc<dyn ProviderPort>> {
+        self.0.providers()
+    }
+}
+
+/// Sign in with ChatGPT key: its own `ROOK_SIWC_ENCRYPTION_*` pair, else the
+/// provider CRUD key. There is no plaintext fallback.
+#[cfg(unix)]
+pub fn resolve_siwc_key_manager(
+    provider_key_manager: Option<&Arc<AesGcmKeyManager>>,
+) -> anyhow::Result<Arc<AesGcmKeyManager>> {
+    match (
+        optional_env("ROOK_SIWC_ENCRYPTION_PASSPHRASE"),
+        optional_env("ROOK_SIWC_ENCRYPTION_SALT"),
+    ) {
+        (Some(passphrase), Some(salt)) => Ok(Arc::new(
+            AesGcmKeyManager::from_passphrase_and_salt(&passphrase, &salt)
+                .map_err(|_| anyhow::anyhow!("invalid SIWC encryption configuration"))?,
+        )),
+        (Some(_), None) => anyhow::bail!(
+            "ROOK_SIWC_ENCRYPTION_SALT must be set when ROOK_SIWC_ENCRYPTION_PASSPHRASE is set"
+        ),
+        (None, Some(_)) => anyhow::bail!(
+            "ROOK_SIWC_ENCRYPTION_PASSPHRASE must be set when ROOK_SIWC_ENCRYPTION_SALT is set"
+        ),
+        (None, None) => provider_key_manager.cloned().ok_or_else(|| {
+            anyhow::anyhow!(
+                "Sign in with ChatGPT requires ROOK_SIWC_ENCRYPTION_PASSPHRASE and \
+                 ROOK_SIWC_ENCRYPTION_SALT (or provider CRUD encryption)"
+            )
+        }),
+    }
+}
+
+/// Open the SIWC store for `config.server.siwc` (explicit opt-in).
+#[cfg(unix)]
+pub fn open_siwc_store(
+    config: &RookConfig,
+    provider_key_manager: Option<&Arc<AesGcmKeyManager>>,
+) -> anyhow::Result<Option<Arc<providers_openai::siwc::store::SiwcStore>>> {
+    let Some(siwc) = config.server.siwc.as_ref() else {
+        return Ok(None);
+    };
+    anyhow::ensure!(
+        siwc.state_dir.is_absolute(),
+        "server.siwc.state_dir must be an absolute path"
+    );
+    let key_manager: Arc<dyn rook_core::KeyManager> =
+        resolve_siwc_key_manager(provider_key_manager)?;
+    Ok(Some(Arc::new(
+        providers_openai::siwc::store::SiwcStore::open(&siwc.state_dir, key_manager)?,
+    )))
+}
+
+#[cfg(unix)]
+fn build_siwc_runtime(
+    config: &RookConfig,
+    provider_key_manager: Option<&Arc<AesGcmKeyManager>>,
+    endpoints: SiwcEndpointsOverride,
+) -> anyhow::Result<Option<Arc<providers_openai::siwc::runtime::SiwcRuntime>>> {
+    let Some(store) = open_siwc_store(config, provider_key_manager)? else {
+        return Ok(None);
+    };
+    let endpoints =
+        endpoints.unwrap_or_else(providers_openai::siwc::oauth::SiwcEndpoints::official);
+    Ok(Some(providers_openai::siwc::runtime::SiwcRuntime::new(
+        store, endpoints,
+    )?))
+}
+
+/// Rebuild the provider registry after an account change.
+fn registry_refresh_callback(
+    usecases: &Arc<rook_usecases::RookUsecases>,
+    extra: Option<Arc<dyn rook_core::ExtraProvidersPort>>,
+    router: Arc<FallbackRouter>,
+    source: &'static str,
+) -> CodexChangeCallback {
+    let weak_usecases = Arc::downgrade(usecases);
+    Arc::new(move || {
+        let extra = extra.clone();
+        let router = router.clone();
+        if let Some(usecases) = weak_usecases.upgrade() {
+            tokio::spawn(async move {
+                if let Some(mc) = usecases.manage_connections.as_ref() {
+                    if let Err(error) = mc.refresh_registry().await {
+                        tracing::warn!(%error, source, "failed to refresh registry after account change");
+                    }
+                } else if let Some(extra) = extra {
+                    let providers = extra.list_providers().await;
+                    let _ = router.replace_all(providers);
+                }
+            });
+        }
+    })
+}
+
 type CodexChangeCallback = Arc<dyn Fn() + Send + Sync>;
 type RegisterCodexOnChange = Box<dyn FnOnce(CodexChangeCallback)>;
 
@@ -420,12 +541,33 @@ impl RookContainer {
         config: &RookConfig,
         provider_key_manager: Option<Arc<AesGcmKeyManager>>,
     ) -> anyhow::Result<Self> {
+        Self::build_inner(config, provider_key_manager, None).await
+    }
+
+    /// Test seam: compose with fixture-only SIWC endpoints. The endpoints type
+    /// accepts nothing but `http://127.0.0.1:<port>`; production composition
+    /// always uses the official endpoints and offers no configuration override.
+    #[cfg(unix)]
+    #[doc(hidden)]
+    pub async fn build_with_siwc_test_endpoints(
+        config: &RookConfig,
+        provider_key_manager: Option<Arc<AesGcmKeyManager>>,
+        endpoints: providers_openai::siwc::oauth::SiwcEndpoints,
+    ) -> anyhow::Result<Self> {
+        Self::build_inner(config, provider_key_manager, Some(endpoints)).await
+    }
+
+    async fn build_inner(
+        config: &RookConfig,
+        provider_key_manager: Option<Arc<AesGcmKeyManager>>,
+        siwc_endpoints: SiwcEndpointsOverride,
+    ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             config.provider_crud.enabled == provider_key_manager.is_some(),
             "provider encryption key manager must be present exactly when provider CRUD is enabled"
         );
         let codex_runtime = build_codex_accounts(config, provider_key_manager.as_ref())?;
-        let (codex_accounts, codex_extra_providers, codex_on_change) = match codex_runtime {
+        let (codex_accounts, codex_only_extra, codex_on_change) = match codex_runtime {
             Some(rt) => (
                 Some(rt.port),
                 Some(rt.extra_providers),
@@ -433,6 +575,37 @@ impl RookContainer {
             ),
             None => (None, None, None),
         };
+
+        #[cfg(unix)]
+        let siwc_runtime =
+            build_siwc_runtime(config, provider_key_manager.as_ref(), siwc_endpoints)?;
+        #[cfg(not(unix))]
+        {
+            let _ = siwc_endpoints;
+            anyhow::ensure!(
+                config.server.siwc.is_none(),
+                "Sign in with ChatGPT requires a Unix host"
+            );
+        }
+        #[cfg(unix)]
+        let siwc_accounts: Option<Arc<dyn rook_core::siwc::SiwcAccountsPort>> = siwc_runtime
+            .clone()
+            .map(|runtime| runtime as Arc<dyn rook_core::siwc::SiwcAccountsPort>);
+        #[cfg(not(unix))]
+        let siwc_accounts: Option<Arc<dyn rook_core::siwc::SiwcAccountsPort>> = None;
+
+        let mut extra_sources: Vec<Arc<dyn rook_core::ExtraProvidersPort>> =
+            codex_only_extra.into_iter().collect();
+        #[cfg(unix)]
+        if let Some(runtime) = &siwc_runtime {
+            extra_sources.push(Arc::new(SiwcExtraProviders(runtime.clone())));
+        }
+        let codex_extra_providers: Option<Arc<dyn rook_core::ExtraProvidersPort>> =
+            match extra_sources.len() {
+                0 => None,
+                1 => extra_sources.pop(),
+                _ => Some(Arc::new(CompositeExtraProviders(extra_sources))),
+            };
         let model_catalog: Arc<dyn ModelCatalogPort> = Arc::new(
             StaticModelCatalog::with_declarations(config.model_catalog.clone())
                 .map_err(anyhow::Error::msg)?,
@@ -669,32 +842,26 @@ impl RookContainer {
                 fallback_router.clone(),
             )
             .with_quota_observation_reader(quota_observation_recorder.clone())
-            .with_codex_accounts(codex_accounts),
+            .with_codex_accounts(codex_accounts)
+            .with_siwc_accounts(siwc_accounts),
         );
 
         if let Some(register_on_change) = codex_on_change {
-            let weak_usecases = Arc::downgrade(&usecases);
-            let extra_for_fallback = codex_extra_providers.clone();
-            let router_for_fallback = fallback_router.clone();
-            register_on_change(Arc::new(move || {
-                let extra = extra_for_fallback.clone();
-                let router = router_for_fallback.clone();
-                if let Some(usecases) = weak_usecases.upgrade() {
-                    tokio::spawn(async move {
-                        if let Some(mc) = usecases.manage_connections.as_ref() {
-                            if let Err(error) = mc.refresh_registry().await {
-                                tracing::warn!(
-                                    %error,
-                                    "failed to refresh registry after Codex account change"
-                                );
-                            }
-                        } else if let Some(extra) = extra {
-                            let providers = extra.list_providers().await;
-                            let _ = router.replace_all(providers);
-                        }
-                    });
-                }
-            }));
+            register_on_change(registry_refresh_callback(
+                &usecases,
+                codex_extra_providers.clone(),
+                fallback_router.clone(),
+                "codex",
+            ));
+        }
+        #[cfg(unix)]
+        if let Some(runtime) = &siwc_runtime {
+            runtime.set_on_change(registry_refresh_callback(
+                &usecases,
+                codex_extra_providers.clone(),
+                fallback_router.clone(),
+                "siwc",
+            ));
         }
 
         // Check initialization state to decide on setup token.

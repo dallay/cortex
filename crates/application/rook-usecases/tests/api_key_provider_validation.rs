@@ -217,6 +217,102 @@ async fn update_with_empty_allowed_providers_clears_restriction() {
     assert!(updated.allowed_providers.is_empty());
 }
 
+// --- Exclusive-pin providers (Sign in with ChatGPT, ADR-0002) ---
+
+const SIWC: &str = "chatgpt-siwc:0b6f0c1e-7c3a-4f5e-9d2a-1a2b3c4d5e01";
+
+fn update_providers(providers: Vec<&str>) -> UpdateApiKeyRequest {
+    UpdateApiKeyRequest {
+        label: None,
+        scopes: None,
+        tier: None,
+        is_active: None,
+        expires_at: None,
+        allowed_models: None,
+        allowed_providers: Some(providers.into_iter().map(ProviderId::new).collect()),
+        spending_budget: None,
+    }
+}
+
+fn is_validation<T>(result: &Result<T, rook_usecases::ManageApiKeysError>) -> bool {
+    matches!(
+        result,
+        Err(rook_usecases::ManageApiKeysError::Validation(_))
+    )
+}
+
+#[tokio::test]
+async fn exclusive_pin_provider_is_never_mixed_or_narrowed() {
+    let usecase = test_usecase(vec![SIWC, "openai"]);
+    for providers in [
+        vec![SIWC, "openai"],
+        vec!["openai", SIWC],
+        // An unregistered companion must not be dropped, leaving an exclusive pin.
+        vec![SIWC, "not-registered"],
+    ] {
+        let result = usecase
+            .create(create_request("Mixed", providers.clone()))
+            .await;
+        assert!(is_validation(&result), "{providers:?} must be rejected");
+    }
+}
+
+#[tokio::test]
+async fn unregistered_exclusive_pin_provider_is_rejected_not_made_unrestricted() {
+    let usecase = test_usecase(vec!["openai"]);
+    let result = usecase.create(create_request("Pinned", vec![SIWC])).await;
+    assert!(
+        is_validation(&result),
+        "must not become an empty (unrestricted) list"
+    );
+}
+
+#[tokio::test]
+async fn exclusive_pin_updates_are_validated_without_side_effects() {
+    let repo = Arc::new(cortex_test_support::FakeApiKeyRepository::default());
+    let registry = Arc::new(FakeProviderRegistry::with_providers(vec![SIWC, "openai"]));
+    let usecase = ManageApiKeys::new(repo, "test-secret", registry);
+    let (record, _) = usecase
+        .create(create_request("Pinned", vec![SIWC]))
+        .await
+        .expect("an exclusive pin to a registered provider is valid");
+    assert_eq!(record.allowed_providers, vec![ProviderId::new(SIWC)]);
+
+    for providers in [vec![SIWC, "openai"], vec![SIWC, "not-registered"]] {
+        let result = usecase
+            .update(&record.id, update_providers(providers))
+            .await;
+        assert!(is_validation(&result));
+    }
+    // A rejected update leaves the stored pin unchanged.
+    let unchanged = usecase
+        .update(
+            &record.id,
+            UpdateApiKeyRequest {
+                allowed_providers: None,
+                ..update_providers(vec![])
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(unchanged.allowed_providers, vec![ProviderId::new(SIWC)]);
+}
+
+#[tokio::test]
+async fn updating_to_an_unregistered_exclusive_pin_is_rejected() {
+    let repo = Arc::new(cortex_test_support::FakeApiKeyRepository::default());
+    let registry = Arc::new(FakeProviderRegistry::with_providers(vec!["openai"]));
+    let usecase = ManageApiKeys::new(repo, "test-secret", registry);
+    let (record, _) = usecase
+        .create(create_request("Restricted", vec!["openai"]))
+        .await
+        .unwrap();
+    let result = usecase
+        .update(&record.id, update_providers(vec![SIWC]))
+        .await;
+    assert!(is_validation(&result), "must not clear the restriction");
+}
+
 #[tokio::test]
 async fn registry_subset_match_passes() {
     let usecase = test_usecase(vec!["openai", "anthropic", "gemini"]);

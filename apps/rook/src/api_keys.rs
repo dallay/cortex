@@ -676,9 +676,15 @@ fn compute_model_entries(
     allowed_models: &[String],
     allowed_providers: &[String],
 ) -> Vec<ModelEntry> {
+    let restrictions = ApiKeyRestrictions {
+        allowed_providers: allowed_providers.iter().map(ProviderId::new).collect(),
+        ..Default::default()
+    };
     let mut entries = Vec::new();
     for (provider, models) in providers {
-        if !allowed_providers.is_empty() && !allowed_providers.contains(provider) {
+        // Same rule as dispatch: exclusive-pin providers (SIWC) are listed only
+        // for a key pinned to exactly that provider.
+        if !restrictions.permits_provider(&ProviderId::new(provider)) {
             continue;
         }
         for model in models {
@@ -952,5 +958,33 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn siwc_models_are_listed_only_for_a_key_pinned_to_that_registration() {
+        let siwc_a = "chatgpt-siwc:0b6f0c1e-7c3a-4f5e-9d2a-1a2b3c4d5e6f".to_string();
+        let siwc_b = "chatgpt-siwc:5d7c9e11-2f4a-4b6c-8d0e-aa11bb22cc33".to_string();
+        let providers = vec![
+            ("openai".to_string(), vec!["gpt-4o".to_string()]),
+            (siwc_a.clone(), vec!["model-a".to_string()]),
+            (siwc_b.clone(), vec!["model-b".to_string()]),
+        ];
+        let owners = |allowed: &[String]| -> Vec<String> {
+            compute_model_entries(&providers, &[], &[], allowed)
+                .into_iter()
+                .map(|entry| entry.owned_by)
+                .collect()
+        };
+        assert_eq!(
+            owners(&[]),
+            vec!["openai"],
+            "unrestricted keys never see SIWC"
+        );
+        assert_eq!(
+            owners(&[siwc_a.clone(), "openai".to_string()]),
+            vec!["openai"],
+            "mixed keys never see SIWC"
+        );
+        assert_eq!(owners(std::slice::from_ref(&siwc_a)), vec![siwc_a]);
     }
 }

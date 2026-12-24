@@ -82,6 +82,7 @@ impl ManageApiKeys {
         validate_spending_budget(request.spending_budget.as_ref(), None)?;
 
         // Filter to only providers that exist in the registry (remove stale IDs).
+        self.validate_exclusive_pin(&request.allowed_providers)?;
         let allowed_providers = self.filter_valid_providers(&request.allowed_providers);
 
         let raw_key = generate_api_key();
@@ -141,6 +142,9 @@ impl ManageApiKeys {
         };
 
         // Filter incoming providers to only those that exist in the registry.
+        if let Some(requested) = &request.allowed_providers {
+            self.validate_exclusive_pin(requested)?;
+        }
         let allowed_providers = request
             .allowed_providers
             .map(|p| self.filter_valid_providers(&p))
@@ -332,6 +336,26 @@ impl ManageApiKeys {
     /// Filters the requested provider IDs to only those that exist in the provider registry.
     /// Unknown/stale provider IDs are silently removed — they may have been deleted after
     /// the API key was created. Empty list means "unrestricted".
+    /// Exclusive-pin providers (Sign in with ChatGPT) are validated, never
+    /// filtered: a key may name exactly one, alone, and it must be registered.
+    /// Silent filtering could narrow a mixed list into an exclusive pin or
+    /// widen an unregistered pin into an unrestricted (empty) list.
+    fn validate_exclusive_pin(&self, requested: &[ProviderId]) -> Result<(), ManageApiKeysError> {
+        let pinned = requested
+            .iter()
+            .filter(|id| rook_core::siwc::requires_exclusive_pin(id.as_str()));
+        match (pinned.count(), requested) {
+            (0, _) => Ok(()),
+            (1, [only]) if self.provider_registry.providers().contains(only) => Ok(()),
+            (1, [_]) => Err(ManageApiKeysError::Validation(
+                "the Sign in with ChatGPT provider is not registered".into(),
+            )),
+            _ => Err(ManageApiKeysError::Validation(
+                "a Sign in with ChatGPT provider must be the key's only allowed provider".into(),
+            )),
+        }
+    }
+
     fn filter_valid_providers(&self, requested: &[ProviderId]) -> Vec<ProviderId> {
         if requested.is_empty() {
             return vec![];

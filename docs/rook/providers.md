@@ -73,6 +73,16 @@ Providers return one of: `Healthy { provider, latency_ms }`, `Unhealthy { provid
 
 ---
 
+## Sign in with ChatGPT (private self-hosted preview)
+
+**Kind:** `chatgpt-siwc` (dedicated account registration; not generic provider CRUD).
+
+**Auth:** Rook-specific, documented OpenAI SIWC OAuth registration, transferred explicitly to an independently identified private runtime. This is separate from OpenAI Platform API keys and the existing Codex integration. No fallback or automatic rotation between SIWC accounts is permitted.
+
+**Inference:** stateless text Responses API only, using the models discovered for that account. An API key must explicitly and exclusively select the registration. The first implementation slice is Unix-only, disabled by default, and tested with synthetic contracts; account eligibility and later runtime-side reauthorization remain unverified or unimplemented respectively. See [configuration](configuration.md#serversiwc--sign-in-with-chatgpt-private-self-hosted-runtime), [deployment](deployment.md), and [ADR-0002](adr/0002-siwc-private-self-hosted-runtime.md).
+
+---
+
 ## Azure OpenAI
 
 **Kind:** `azure-openai`

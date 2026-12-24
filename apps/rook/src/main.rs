@@ -47,6 +47,68 @@ enum Commands {
         #[command(subcommand)]
         command: DbCommands,
     },
+    /// Account sign-in commands
+    Auth {
+        #[command(subcommand)]
+        command: AuthCommands,
+    },
+}
+
+#[derive(clap::Subcommand, Debug)]
+enum AuthCommands {
+    /// Sign in with ChatGPT for a private self-hosted runtime (offline maintenance:
+    /// every subcommand needs the Rook server using the same state to be stopped)
+    Siwc {
+        /// Path to the config file (defaults to $ROOK_CONFIG or ~/.cortex/rook/config.toml)
+        #[arg(short, long, global = true)]
+        config: Option<PathBuf>,
+        #[command(subcommand)]
+        command: SiwcCommands,
+    },
+}
+
+#[derive(clap::Subcommand, Debug)]
+enum SiwcCommands {
+    /// Print this installation's host ID, creating it if absent
+    HostId,
+    /// List registrations (no credentials are shown)
+    List,
+    /// Continue with ChatGPT in a browser on this machine
+    Login {
+        /// Label for a new registration
+        #[arg(long, conflicts_with = "account")]
+        label: Option<String>,
+        /// Sign in again for this existing registration (same account only)
+        #[arg(long)]
+        account: Option<String>,
+    },
+    /// Move a ready registration to a runtime over SSH (known host keys only)
+    Transfer {
+        /// Registration ID
+        #[arg(long)]
+        account: String,
+        /// SSH destination as [user@]host
+        #[arg(long)]
+        to: String,
+    },
+    /// Reconcile a transfer whose outcome was unknown, after checking the destination
+    ResolveTransfer {
+        /// Registration ID
+        #[arg(long)]
+        account: String,
+        /// The destination holds the registration: remove the local copy
+        #[arg(
+            long,
+            conflicts_with = "not_imported",
+            required_unless_present = "not_imported"
+        )]
+        imported: bool,
+        /// The destination does not hold the registration: make it ready here again
+        #[arg(long)]
+        not_imported: bool,
+    },
+    /// Import one transferred registration from stdin
+    Import,
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -75,9 +137,13 @@ enum DbCommands {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    init_tracing();
-
     let cli = Cli::parse();
+
+    // `rook auth` output is a machine-read protocol on stdout (the transfer
+    // confirmation line), so the JSON log layer is not installed for it.
+    if !matches!(cli.command, Some(Commands::Auth { .. })) {
+        init_tracing();
+    }
 
     if let Some(Commands::Init { dir }) = cli.command {
         return run_init_command(dir);
@@ -86,6 +152,9 @@ async fn main() -> anyhow::Result<()> {
     // Extract the explicit config path (if any) so dotenv loads from the right directory
     let explicit_config_path: Option<PathBuf> = match &cli.command {
         Some(Commands::SeedAdmin { config }) => config.clone(),
+        Some(Commands::Auth {
+            command: AuthCommands::Siwc { config, .. },
+        }) => config.clone(),
         _ => None,
     };
 
@@ -97,6 +166,9 @@ async fn main() -> anyhow::Result<()> {
         Some(Commands::Admin { command }) => return run_admin_command(command).await,
         Some(Commands::SeedAdmin { config }) => return seed_admin(config).await,
         Some(Commands::Db { command }) => return run_db_command(command).await,
+        Some(Commands::Auth {
+            command: AuthCommands::Siwc { config, command },
+        }) => return run_siwc_command(config, command).await,
         None => {}
     }
 
@@ -304,6 +376,64 @@ async fn run_db_command(cmd: DbCommands) -> anyhow::Result<()> {
         }
     }
 
+    Ok(())
+}
+
+#[cfg(not(unix))]
+async fn run_siwc_command(_config: Option<PathBuf>, _command: SiwcCommands) -> anyhow::Result<()> {
+    anyhow::bail!("Sign in with ChatGPT requires a Unix host")
+}
+
+#[cfg(unix)]
+async fn run_siwc_command(config: Option<PathBuf>, command: SiwcCommands) -> anyhow::Result<()> {
+    use providers_openai::siwc::transfer::TransferOutcome;
+    use rook::siwc_cli::{offline, SshTarget};
+
+    // Validate the destination before touching any state.
+    let target = match &command {
+        SiwcCommands::Transfer { to, .. } => Some(SshTarget::parse(to)?),
+        _ => None,
+    };
+    let config = load_config_with_path(config)?;
+    let store = offline::open_store(&config)?;
+    match command {
+        SiwcCommands::HostId => println!("{}", offline::host_id(&store)?),
+        SiwcCommands::List => {
+            for line in offline::list(&store) {
+                println!("{line}");
+            }
+        }
+        SiwcCommands::Login { label, account } => {
+            let id = offline::login(&store, label, account.as_deref()).await?;
+            println!("Signed in: {}", id.as_str());
+        }
+        SiwcCommands::Transfer { account, .. } => {
+            let target = target.expect("validated above");
+            match offline::transfer_to(&store, &account, &target)? {
+                TransferOutcome::Imported => {
+                    println!("Transferred to {target}; the local copy was removed.");
+                }
+                TransferOutcome::Rejected => {
+                    anyhow::bail!("The destination rejected the transfer; the registration is ready here again.")
+                }
+                _ => anyhow::bail!(
+                    "The transfer outcome is unknown; the registration stays transfer_pending and unusable here. \
+                     Check `rook auth siwc list` on {target}, then run \
+                     `rook auth siwc resolve-transfer --account {account} --imported` or `--not-imported`."
+                ),
+            }
+        }
+        SiwcCommands::ResolveTransfer {
+            account, imported, ..
+        } => {
+            offline::resolve_transfer(&store, &account, imported)?;
+        }
+        SiwcCommands::Import => {
+            let report = offline::import(&store, std::io::stdin().lock());
+            println!("{report}");
+            std::process::exit(report.exit_code().unwrap_or(1));
+        }
+    }
     Ok(())
 }
 

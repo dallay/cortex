@@ -108,7 +108,7 @@ fn classify_connection_adapter(
     provider: &dyn rook_core::ProviderPort,
     adapter_id: &ProviderId,
     model: &ModelId,
-    allowed: &[ProviderId],
+    restrictions: &rook_core::ApiKeyRestrictions,
 ) -> ConnectionAdapterDecision {
     if !provider.is_available() {
         return ConnectionAdapterDecision::Unusable("provider_unavailable");
@@ -116,7 +116,7 @@ fn classify_connection_adapter(
     if !provider.supports_model(model) {
         return ConnectionAdapterDecision::Unusable("model_unsupported");
     }
-    if !allowed.is_empty() && !allowed.contains(adapter_id) {
+    if !restrictions.permits_provider(adapter_id) {
         return ConnectionAdapterDecision::Disallowed(adapter_id.clone());
     }
     ConnectionAdapterDecision::Authorized
@@ -868,6 +868,7 @@ impl RouteRequest {
 
         // 0b. Model restriction check (AFTER alias resolution)
         self.check_model_restriction(&req)?;
+        self.exclusive_pin_preflight(&req)?;
 
         // 1. Cache hit?
         if let Some(mut cached) = self.try_get_cached(&req, &cache_key).await? {
@@ -1219,6 +1220,10 @@ impl RouteRequest {
             }
             return AttemptPreparation::Stop(error);
         }
+        // Adapter request contract: reject before budget admission and upstream I/O.
+        if let Err(error) = provider.check_request(context.req) {
+            return AttemptPreparation::Stop(error);
+        }
         let connection = if eligibility.is_none() {
             match self
                 .resolve_connection(provider.as_ref(), &provider_id, eligibility.as_ref())
@@ -1512,8 +1517,7 @@ impl RouteRequest {
                 quota_exhausted: false,
                 key_model_allowed: req.restrictions.allowed_models.is_empty()
                     || req.restrictions.allowed_models.contains(&req.model),
-                key_provider_allowed: req.restrictions.allowed_providers.is_empty()
-                    || req.restrictions.allowed_providers.contains(&target),
+                key_provider_allowed: req.restrictions.permits_provider(&target),
             });
         }
 
@@ -1853,20 +1857,19 @@ impl RouteRequest {
                 rejected_targets.into_iter().collect()
             }
             None => {
-                let allowed = &req.restrictions.allowed_providers;
-                if allowed.is_empty() {
-                    return selection_excluded;
-                }
+                let restrictions = &req.restrictions;
                 let candidates = self.router.providers();
+                // When nothing is permitted, keep selection unchanged so the
+                // restriction check reports the established 403 before any I/O.
                 if !candidates
                     .iter()
-                    .any(|candidate| allowed.contains(candidate))
+                    .any(|candidate| restrictions.permits_provider(candidate))
                 {
                     return selection_excluded;
                 }
                 candidates
                     .into_iter()
-                    .filter(|candidate| !allowed.contains(candidate))
+                    .filter(|candidate| !restrictions.permits_provider(candidate))
                     .collect()
             }
         };
@@ -1913,12 +1916,12 @@ impl RouteRequest {
         req: &CompletionRequest,
         candidates: &[rook_core::RouterCandidateSnapshot],
     ) -> Option<CortexError> {
-        let allowed = &req.restrictions.allowed_providers;
+        let restrictions = &req.restrictions;
         let first = candidates.first()?;
-        if allowed.is_empty()
+        if restrictions.allowed_providers.is_empty()
             || candidates
                 .iter()
-                .any(|candidate| allowed.contains(candidate.provider.id()))
+                .any(|candidate| restrictions.permits_provider(candidate.provider.id()))
         {
             return None;
         }
@@ -2004,8 +2007,10 @@ impl RouteRequest {
         }
 
         // Non-retryable errors end the request. Settle any outstanding admission
-        // as unresolved before returning.
-        if !error.is_retryable() {
+        // as unresolved before returning. Exclusive-pin providers (SIWC) are
+        // always terminal: no failover, no resend, and the original error stays
+        // distinguishable instead of collapsing into "all providers exhausted".
+        if !error.is_retryable() || rook_core::siwc::requires_exclusive_pin(provider_id.as_str()) {
             self.record_saved_provider_failure(req, cursor).await;
             self.settle_outstanding_admission(cursor).await;
             self.record_failure_audit_usage(req, &provider_id, connection_id, latency_ms, &error)
@@ -2146,12 +2151,29 @@ impl RouteRequest {
         req: &CompletionRequest,
         provider_id: &ProviderId,
     ) -> Result<(), CortexError> {
-        if !req.restrictions.allowed_providers.is_empty()
-            && !req.restrictions.allowed_providers.contains(provider_id)
-        {
+        if !req.restrictions.permits_provider(provider_id) {
             return Err(RestrictionViolation::ProviderNotAllowed(provider_id.clone()).into());
         }
         Ok(())
+    }
+
+    /// Exclusive-pin requests (SIWC) run their adapter request contract before
+    /// the cache and eligibility filters, so unsupported features fail with an
+    /// explicit `invalid_request` instead of a generic capability exhaustion.
+    fn exclusive_pin_preflight(&self, req: &CompletionRequest) -> Result<(), CortexError> {
+        if let Some(pinned) = req.restrictions.exclusive_pin() {
+            if let Some(provider) = self.router.resolve_provider(pinned) {
+                provider.check_request(req)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Exclusive-pin responses are account-specific plan usage; never cache them.
+    fn response_cacheable(req: &CompletionRequest) -> bool {
+        req.metadata.cacheable
+            && req.restrictions.exclusive_pin().is_none()
+            && !rook_core::RequiredCapabilities::from_request(req).tools
     }
 
     async fn try_get_cached(
@@ -2159,7 +2181,7 @@ impl RouteRequest {
         req: &CompletionRequest,
         cache_key: &rook_core::CacheKey,
     ) -> Result<Option<CompletionResponse>, CortexError> {
-        if !req.metadata.cacheable || rook_core::RequiredCapabilities::from_request(req).tools {
+        if !Self::response_cacheable(req) {
             return Ok(None);
         }
 
@@ -2193,9 +2215,7 @@ impl RouteRequest {
         }
 
         // Cache if eligible
-        if ctx.req.metadata.cacheable
-            && !rook_core::RequiredCapabilities::from_request(&ctx.req).tools
-        {
+        if Self::response_cacheable(&ctx.req) {
             if let Err(e) = self.cache.set(&ctx.cache_key, &resp, self.cache_ttl).await {
                 tracing::warn!(error = %e, "failed to cache response");
             }
@@ -2339,15 +2359,15 @@ impl RouteRequest {
                     .increment(1);
                 }
             }
-            if !req.restrictions.allowed_providers.is_empty()
-                && !req.restrictions.allowed_providers.contains(&provider_id)
-            {
+            if !req.restrictions.permits_provider(&provider_id) {
                 if local_backpressure.is_some() {
                     excluded.push(provider_id);
                     continue;
                 }
                 return Err(RestrictionViolation::ProviderNotAllowed(provider_id.clone()).into());
             }
+            // Adapter request contract: reject before budget admission and upstream I/O.
+            provider.check_request(req)?;
             if !self.selected_provider_was_assessed(&provider, &provider_id, eligibility.as_ref()) {
                 if snapshot_rechecks >= MAX_ELIGIBILITY_SNAPSHOT_RETRIES {
                     return Err(
@@ -2561,6 +2581,7 @@ impl RouteRequest {
 
         // 0b. Model restriction check (AFTER alias resolution)
         self.ensure_stream_model_allowed(&req)?;
+        self.exclusive_pin_preflight(&req)?;
 
         // Local connection saturation happens before the provider starts a
         // stream, so it is safe to try another provider before any SSE bytes
@@ -2851,8 +2872,7 @@ impl RouteRequest {
                     };
                     let adapter_id = ProviderId::new(id.to_string());
                     if connection.provider_runtime_id != step.provider_id
-                        || (!restrictions.allowed_providers.is_empty()
-                            && !restrictions.allowed_providers.contains(&adapter_id))
+                        || !restrictions.permits_provider(&adapter_id)
                     {
                         authorized = false;
                         break;
@@ -2925,6 +2945,12 @@ impl RouteRequest {
             }
         }
         for step in &combo.steps {
+            // Combos are failover pools; exclusive-pin providers (SIWC) never join one.
+            if rook_core::siwc::requires_exclusive_pin(step.provider_id.as_str()) {
+                return Err(
+                    RestrictionViolation::ProviderNotAllowed(step.provider_id.clone()).into(),
+                );
+            }
             if !restrictions.allowed_models.is_empty()
                 && !restrictions.allowed_models.contains(&step.model)
             {
@@ -2933,10 +2959,7 @@ impl RouteRequest {
             // Legacy steps persist adapter IDs in provider_id, so preserve their
             // existing preflight check. Connection-bound steps authorize only
             // after repository resolution yields the effective adapter identity.
-            if step.connection_id.is_none()
-                && !restrictions.allowed_providers.is_empty()
-                && !restrictions.allowed_providers.contains(&step.provider_id)
-            {
+            if step.connection_id.is_none() && !restrictions.permits_provider(&step.provider_id) {
                 return Err(
                     RestrictionViolation::ProviderNotAllowed(step.provider_id.clone()).into(),
                 );
@@ -3372,8 +3395,8 @@ impl RouteRequest {
         req: &CompletionRequest,
         steps: &[&ComboStep],
     ) -> Result<(), CortexError> {
-        let allowed = &req.restrictions.allowed_providers;
-        if allowed.is_empty() {
+        let restrictions = &req.restrictions;
+        if restrictions.allowed_providers.is_empty() {
             return Ok(());
         }
         let Some(repository) = self.provider_repository.as_ref() else {
@@ -3381,7 +3404,7 @@ impl RouteRequest {
         };
 
         for step in steps {
-            self.authorize_connection_combo_step(repository.as_ref(), allowed, step)
+            self.authorize_connection_combo_step(repository.as_ref(), restrictions, step)
                 .await?;
         }
         Ok(())
@@ -3390,7 +3413,7 @@ impl RouteRequest {
     async fn authorize_connection_combo_step(
         &self,
         repository: &dyn ProviderRepositoryPort,
-        allowed: &[ProviderId],
+        restrictions: &rook_core::ApiKeyRestrictions,
         step: &ComboStep,
     ) -> Result<(), CortexError> {
         let Some(connection_id) = step.connection_id.as_ref() else {
@@ -3423,7 +3446,8 @@ impl RouteRequest {
         {
             return Ok(());
         }
-        match classify_connection_adapter(provider.as_ref(), &adapter_id, &step.model, allowed) {
+        match classify_connection_adapter(provider.as_ref(), &adapter_id, &step.model, restrictions)
+        {
             ConnectionAdapterDecision::Unusable(_) => Ok(()),
             ConnectionAdapterDecision::Disallowed(adapter_id) => {
                 Err(RestrictionViolation::ProviderNotAllowed(adapter_id).into())
@@ -3507,8 +3531,8 @@ impl RouteRequest {
             record_combo_skip(errors, &adapter_id, step_index, "adapter_revision_mismatch");
             return Ok(None);
         }
-        let allowed = &req.restrictions.allowed_providers;
-        match classify_connection_adapter(provider.as_ref(), &adapter_id, model, allowed) {
+        match classify_connection_adapter(provider.as_ref(), &adapter_id, model, &req.restrictions)
+        {
             ConnectionAdapterDecision::Unusable(reason) => {
                 record_combo_skip(errors, &adapter_id, step_index, reason);
                 return Ok(None);

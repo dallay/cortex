@@ -174,6 +174,80 @@ volumes:
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+### Sign in with ChatGPT on a private runtime (offline import)
+
+Sign in with ChatGPT (ADR-0002) is opt-in via `[server.siwc] state_dir` and
+Unix only. The browser sign-in never happens on the runtime: an administrator
+signs in on their own machine and transfers the registration over SSH. The
+state directory has a single owner: while the server runs, every
+`rook auth siwc` command against the same directory fails with "in use by
+another Rook process". That lock is never bypassed; maintenance is offline.
+
+Run maintenance with the **same image tag**, the **same config file**, the
+**same encryption environment** (`ROOK_SIWC_ENCRYPTION_PASSPHRASE`/`_SALT`,
+or the provider CRUD key) and the **same state volume** as the server. With
+Compose, `run` reuses the service definition and the image entrypoint is
+`rook`, so no files are uploaded or copied out of the volume:
+
+```bash
+# Once, before the first import: create the runtime's own host ID.
+docker compose stop rook
+docker compose run --rm --no-deps rook auth siwc host-id
+docker compose start rook
+```
+
+The host ID is created once with an exclusive, no-follow create and is never
+replaced or deleted by Rook. If `host-id` exists but is invalid (empty,
+corrupt, shared or a symlink), for example after a crash during that first
+create, every SIWC operation that needs it fails closed with "operator recovery
+required". Rook cannot tell whether such an ID was already used for an
+authorization or import, so recovery is an explicit operator decision. Only
+when you have established that this installation never authorized or imported
+a registration with that ID: stop Rook, keep a copy of the file for your
+records, remove it, and run `rook auth siwc host-id` again. Otherwise, treat
+the installation's registrations as needing a fresh sign-in and transfer.
+
+The remote command used by `rook auth siwc transfer` is fixed:
+`rook auth siwc import`. For a containerized runtime, dedicate an SSH key to
+imports and pin it to a forced command in the VM's `authorized_keys`, so the
+key can do nothing else and the client's command line is ignored:
+
+```text
+restrict,command="/usr/local/sbin/rook-siwc-import" ssh-ed25519 AAAA… rook-siwc-import
+```
+
+```bash
+#!/bin/sh
+# /usr/local/sbin/rook-siwc-import (root-owned, 0755)
+set -eu
+cd /srv/rook
+docker compose stop rook >/dev/null 2>&1
+status=0
+docker compose run --rm --no-deps -T rook auth siwc import || status=$?
+docker compose start rook >/dev/null 2>&1
+exit "$status"
+```
+
+The wrapper must print nothing else on stdout: the transfer accepts only the
+single confirmation line, and any extra output makes the outcome unknown
+(the local copy then stays `transfer_pending` and unusable until reconciled).
+From the administrator's machine (host keys must already be trusted):
+
+```bash
+rook auth siwc login --label "Personal"          # Continue with ChatGPT
+rook auth siwc transfer --account <id> --to ops@rook-vm
+```
+
+The runtime keeps its own host ID; the registration's `authorized_host_id`
+(the administrator machine's) is metadata only. OpenAI does not provide
+host-specific usage attribution or plan-access revocation for transferred
+sessions. On disconnect, Rook attempts renewable-session revocation and
+reports whether OpenAI confirmed it; local credentials are cleared and dispatch
+stops even if that confirmation is unavailable. Runtime-side reauthorization is
+not part of this slice. If refresh is rejected, disconnect the unusable
+registration, perform a new authorized local sign-in and transfer, and explicitly
+repin the client key to the new registration ID. Never reuse an old refresh token.
+
 ### Environment File
 
 Create a `.env` file (never commit this to version control):

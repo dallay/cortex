@@ -8,3 +8,6 @@ pub use provider::{parse_groq_rate_limit_headers, OpenAIProvider, OpenAIProvider
 
 #[cfg(unix)]
 pub mod codex;
+
+#[cfg(unix)]
+pub mod siwc;
