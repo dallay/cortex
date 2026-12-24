@@ -5,6 +5,18 @@ All notable Rook releases are documented in this file.
 The file is maintained by Release Please. Rook releases use the independent
 `rook@vX.Y.Z` tag and never imply a repository-wide Cortex version.
 
+## [0.2.0](https://github.com/dallay/cortex/compare/rook@v0.1.2...rook@v0.2.0) (2026-12-24)
+
+
+### Features
+
+* **huginn:** close Pi capability gaps ([#921](https://github.com/dallay/cortex/issues/921)) ([b58599b](https://github.com/dallay/cortex/commit/b58599bf6eb4fc9da3be3e091f5015c881fb6c0c))
+
+
+### Bug Fixes
+
+* address Huginn and Rook follow-up issues ([#928](https://github.com/dallay/cortex/issues/928)) ([218db1a](https://github.com/dallay/cortex/commit/218db1ab7216dd1027253d35c4c1cd9b34b82a64))
+
 ## [0.1.2](https://github.com/dallay/cortex/compare/rook@v0.1.1...rook@v0.1.2) (2026-12-22)
 
 
