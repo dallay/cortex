@@ -38,17 +38,119 @@ fn id(n: u8) -> RegistrationId {
     RegistrationId::parse(&format!("0b6f0c1e-7c3a-4f5e-9d2a-1a2b3c4d5e{n:02x}")).unwrap()
 }
 
-fn all_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let mut out = vec![];
+/// Verify every entry in a known private fixture directory against its
+/// declared inventory. A directory entry contributes only its name and type,
+/// never a path for traversal or opening. Unexpected entries (including extra
+/// files that could contain plaintext) fail the test rather than being ignored.
+fn verify_fixture_entries(dir: &std::path::Path, expected: &[(&str, bool)]) {
+    assert!(fs::symlink_metadata(dir).unwrap().file_type().is_dir());
+    let mut seen = vec![false; expected.len()];
     for entry in fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            out.extend(all_files(&path));
-        } else {
-            out.push(path);
-        }
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        let (index, (_, is_dir)) = expected
+            .iter()
+            .enumerate()
+            .find(|(_, (expected_name, _))| name == std::ffi::OsStr::new(expected_name))
+            .expect("unexpected fixture entry");
+        assert!(!seen[index], "duplicate fixture entry");
+        let kind = entry.file_type().unwrap();
+        assert!(
+            if *is_dir {
+                kind.is_dir()
+            } else {
+                kind.is_file()
+            },
+            "fixture entry must be an expected directory or regular file, never a symlink"
+        );
+        seen[index] = true;
     }
-    out
+    assert!(
+        seen.into_iter().all(|present| present),
+        "missing fixture entry"
+    );
+}
+
+/// The two persistence assertions know which registrations they inserted.
+/// Verify the whole tree first, then construct the exact file paths from
+/// static store names and validated RegistrationIds, not filesystem input.
+fn fixture_files(
+    dir: &tempfile::TempDir,
+    registrations: &[RegistrationId],
+) -> Vec<std::path::PathBuf> {
+    verify_fixture_entries(dir.path(), &[("rook-siwc-v1", true)]);
+    let root = dir.path().join("rook-siwc-v1");
+    verify_fixture_entries(
+        &root,
+        &[
+            ("instance.lock", false),
+            ("host-id", false),
+            ("registrations", true),
+        ],
+    );
+    let record_names: Vec<_> = registrations
+        .iter()
+        .map(|id| format!("{}.json", id.as_str()))
+        .collect();
+    let expected: Vec<_> = record_names
+        .iter()
+        .map(|name| (name.as_str(), false))
+        .collect();
+    verify_fixture_entries(&root.join("registrations"), &expected);
+    let mut files = vec![root.join("instance.lock"), root.join("host-id")];
+    files.extend(registrations.iter().map(|id| record_path(dir, id)));
+    files
+}
+
+fn fixture_for_inventory() -> tempfile::TempDir {
+    let dir = private_dir();
+    let store = open(&dir);
+    store.ensure_host_id().unwrap();
+    dir
+}
+
+#[test]
+fn fixture_inventory_rejects_a_symlinked_file() {
+    let dir = fixture_for_inventory();
+    let target = private_dir();
+    let marker = target.path().join("synthetic-marker");
+    fs::write(&marker, "synthetic").unwrap();
+    let file = dir.path().join("rook-siwc-v1/host-id");
+    fs::remove_file(&file).unwrap();
+    std::os::unix::fs::symlink(marker, file).unwrap();
+    assert!(std::panic::catch_unwind(|| fixture_files(&dir, &[])).is_err());
+}
+
+#[test]
+fn fixture_inventory_rejects_a_symlinked_directory() {
+    let dir = fixture_for_inventory();
+    let target = private_dir();
+    fs::write(target.path().join("synthetic-marker"), "synthetic").unwrap();
+    let registrations = dir.path().join("rook-siwc-v1/registrations");
+    fs::remove_dir(&registrations).unwrap();
+    std::os::unix::fs::symlink(target.path(), registrations).unwrap();
+    assert!(std::panic::catch_unwind(|| fixture_files(&dir, &[])).is_err());
+}
+
+#[test]
+fn fixture_inventory_rejects_a_nonregular_file() {
+    let dir = fixture_for_inventory();
+    let file = dir.path().join("rook-siwc-v1/host-id");
+    fs::remove_file(&file).unwrap();
+    let _socket = std::os::unix::net::UnixListener::bind(file).unwrap();
+    assert!(std::panic::catch_unwind(|| fixture_files(&dir, &[])).is_err());
+}
+
+#[test]
+fn fixture_inventory_rejects_unexpected_or_missing_entries() {
+    let dir = fixture_for_inventory();
+    fs::write(dir.path().join("unexpected-fixture"), "synthetic").unwrap();
+    assert!(std::panic::catch_unwind(|| fixture_files(&dir, &[])).is_err());
+    fs::remove_file(dir.path().join("unexpected-fixture")).unwrap();
+    fs::create_dir(dir.path().join("unexpected-directory")).unwrap();
+    assert!(std::panic::catch_unwind(|| fixture_files(&dir, &[])).is_err());
+    fs::remove_dir(dir.path().join("unexpected-directory")).unwrap();
+    assert!(std::panic::catch_unwind(|| fixture_files(&dir, &[id(1)])).is_err());
 }
 
 #[test]
@@ -61,7 +163,7 @@ fn host_id_is_created_once_privately_and_survives_restart() {
     drop(store);
     let store = open(&dir);
     assert_eq!(store.host_id(), Some(created));
-    for file in all_files(dir.path()) {
+    for file in fixture_files(&dir, &[]) {
         let mode = fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o077, 0, "{file:?} must be owner-only");
     }
@@ -99,7 +201,7 @@ fn registrations_are_encrypted_at_rest_and_round_trip() {
         .unwrap();
     drop(store);
 
-    for file in all_files(dir.path()) {
+    for file in fixture_files(&dir, &[id(1)]) {
         let bytes = fs::read(&file).unwrap();
         let text = String::from_utf8_lossy(&bytes);
         assert_no_canary(&text);
