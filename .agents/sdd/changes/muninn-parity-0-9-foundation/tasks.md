@@ -33,12 +33,12 @@ Layer branches: `feat/muninn-parity-e0-{1-overlay,2-ts,3-gate,4-repin,5-seed,6-t
 
 ## Slice 3: Generator wiring and `ci-muninn-parity` gate
 
-- [ ] 3.1 RED: extend `dev/muninn/tests/test_reference.py` with check-mode hand-edit detection, idempotence, a missing source and a dirty checkout.
-- [ ] 3.2 GREEN: wire `reference.py` to `ts_inventory` and `parity_status.apply`. Add `--overlay`, `--report-json` and `--mode report|enforce`, and remove the hardcoded status.
-- [ ] 3.3 RED: cover the gate modes: report tolerates open rows, enforce lists them, an integrity error fails in both modes, and the report percentages are correct.
-- [ ] 3.4 GREEN: implement the report output and exit codes.
-- [ ] 3.5 Add `Step("ci-muninn-parity")` with hardcoded `--mode report` in `dev/ci/pipeline.py`, plus `justfile` and `Makefile` targets. Update `docs/development.md`.
-- [ ] 3.6 VERIFY: run `just ci-muninn-parity`, `make ci-muninn-parity`, `check-repo-invariants.py` and `just ci-muninn-evidence`. All must pass, still on the old pins with an empty overlay.
+- [x] 3.1 RED: extend `dev/muninn/tests/test_reference.py` with check-mode hand-edit detection, idempotence, a missing source and a dirty checkout.
+- [x] 3.2 GREEN: wire `reference.py` to `ts_inventory` and `parity_status.apply`. Add `--overlay`, `--report-json` and `--mode report|enforce`, and remove the hardcoded status.
+- [x] 3.3 RED: cover the gate modes: report tolerates open rows, enforce lists them, an integrity error fails in both modes, and the report percentages are correct.
+- [x] 3.4 GREEN: implement the report output and exit codes.
+- [x] 3.5 Add `Step("ci-muninn-parity")` with hardcoded `--mode report` in `dev/ci/pipeline.py`, plus `justfile` and `Makefile` targets. Update `docs/development.md`.
+- [x] 3.6 VERIFY: run `just ci-muninn-parity`, `make ci-muninn-parity`, `check-repo-invariants.py` and `just ci-muninn-evidence`. All must pass, still on the old pins with an empty overlay.
 
 ## Slice 4: Repin to 0.9.0 and regenerate
 

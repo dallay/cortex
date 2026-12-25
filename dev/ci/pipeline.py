@@ -417,6 +417,27 @@ STEPS: tuple[Step, ...] = (
         requires=("python3",),
     ),
     Step(
+        "ci-muninn-parity",
+        "Muninn parity matrix and status overlay",
+        (
+            # The mode is fixed here on purpose: E16 switches it to enforce in review,
+            # never through an environment variable.
+            command(
+                "python3",
+                "dev/muninn/reference.py",
+                "--output",
+                "docs/muninn/specs/parity-matrix.csv",
+                "--overlay",
+                "docs/muninn/specs/parity-status.json",
+                "--check",
+                "--mode",
+                "report",
+                env=MUNINN_ENV,
+            ),
+        ),
+        requires=("python3", "git"),
+    ),
+    Step(
         "ci-muninn-opencode",
         "OpenCode and Muninn harness tests",
         (
@@ -477,6 +498,9 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "ci-muninn-evidence",
         "ci-muninn-opencode",
     ),
+    # Needs the pinned reference checkouts ($MUNINN_REFERENCE_ROOT), which the
+    # local and ci suites do not provision yet.
+    "parity": ("ci-muninn-parity",),
     "lint": ("ci-lint", "ci-fmt"),
     "check": ("ci-clippy", "ci-check"),
     "test": ("ci-test-rust", "ci-test-vitest"),

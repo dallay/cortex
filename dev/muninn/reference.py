@@ -6,12 +6,19 @@ import csv
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import parity_status  # noqa: E402
+import ts_inventory  # noqa: E402
 
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+FETCH_HELP = "dev/muninn/README.md"
 COLUMNS = ("id", "capability", "source_ref", "reference_mode", "parity_level",
            "muninn_location", "test_id", "status", "gap_reason")
 
@@ -25,7 +32,10 @@ def git(path, *args):
 
 
 def verify_repository(path, expected_commit):
-    """Rechaza commits distintos y modificaciones de archivos de referencia."""
+    """Rechaza checkouts ausentes, commits distintos y archivos modificados."""
+    if not (Path(path) / ".git").exists():
+        raise ValueError(f"Checkout ausente: {path}; clónalo en el commit {expected_commit} "
+                         f"como indica {FETCH_HELP}")
     if git(path, "rev-parse", "HEAD") != expected_commit:
         raise ValueError(f"El commit no coincide en {path}")
     if git(path, "status", "--porcelain", "--untracked-files=no"):
@@ -65,8 +75,7 @@ def source_rows(repository, commit, path, source):
         row = dict(zip(COLUMNS, (
             identifier, capability,
             f"https://github.com/neo4j-labs/{repository}/blob/{commit}/{path}#L{line}",
-            mode, "por_verificar", "", "", "no_implementado",
-            "Inventario estático; faltan contrato ejecutado e implementación Muninn",
+            mode, "por_verificar", "", "", "no_implementado", parity_status.DEFAULT_GAP,
         )))
         if identifier in by_id:
             previous = by_id[identifier]
@@ -126,7 +135,39 @@ def build_inventory(root, references):
         for name in sorted(selected):
             source = git(path, "show", f"{commit}:{name}")
             rows.extend(source_rows(repository, commit, name, source))
+        packages = reference.get("typescript", {}).get("packages", [])
+        if packages:
+            files = ts_inventory.read_sources(path, commit, packages)
+            rows.extend(ts_inventory.build_rows(repository, commit, files, packages))
     return sorted(rows, key=lambda row: row["id"])
+
+
+def module_of(identifier, package_root):
+    """Módulo de primer nivel de la referencia al que pertenece una fila."""
+    kind, _, rest = identifier.partition(":")
+    if identifier.startswith("SPEC-") or rest.startswith("SPEC.md"):
+        return "tck-spec"
+    path = rest.split(":", 1)[0]
+    if kind == "ts":
+        parts = path.split("/")
+        return "/".join(parts[:3]) if parts[1:2] == ["packages"] else parts[0]
+    prefix = package_root + "/"
+    relative = path[len(prefix):] if path.startswith(prefix) else path
+    return relative.split("/", 1)[0]
+
+
+def print_report(summary):
+    print(f"Paridad medida: {summary['measured_percent']:.1f}% "
+          f"de {summary['total']} filas (implementado + no_aplica)")
+    for title, key in (("Por estado", "by_status"), ("Por modo", "by_reference_mode"),
+                       ("no_aplica por módulo", "no_aplica_by_module")):
+        print(f"{title}:")
+        for name, count in sorted(summary[key].items()):
+            print(f"  {name}: {count}")
+    print("Por módulo:")
+    for module, counts in sorted(summary["by_module"].items()):
+        detail = ", ".join(f"{status}={count}" for status, count in sorted(counts.items()))
+        print(f"  {module}: {detail}")
 
 
 def render_inventory(rows):
@@ -201,15 +242,33 @@ def materialize_sources(root, integrity, destination):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sources", type=Path, required=True,
-                        help="Directorio que contiene ambos repositorios fijados")
+    parser.add_argument("--sources", type=Path, default=default_sources(),
+                        help="Directorio con ambos repositorios fijados "
+                             "(por defecto $MUNINN_REFERENCE_ROOT o dev/muninn/.cache/sources)")
+    parser.add_argument("--references", type=Path,
+                        default=Path(__file__).with_name("references.json"),
+                        help="Pins y fuentes de la referencia")
+    parser.add_argument("--repo-root", type=Path, default=REPO_ROOT,
+                        help="Raíz del repositorio Muninn contra la que se validan pruebas")
     parser.add_argument("--output", type=Path, required=True, help="CSV de salida")
     parser.add_argument("--check", action="store_true", help="Verifica sin escribir")
     parser.add_argument("--integrity-output", type=Path, help="Manifiesto de bytes importables")
+    parser.add_argument("--overlay", type=Path, help="Capa de estado de Muninn (parity-status.json)")
+    parser.add_argument("--report-json", type=Path, help="Informe de paridad en JSON")
+    parser.add_argument("--mode", choices=("report", "enforce"), default="report",
+                        help="enforce falla si queda alguna fila abierta")
     args = parser.parse_args(argv)
-    references = json.loads(Path(__file__).with_name("references.json").read_text(encoding="utf-8"))
     try:
+        references = json.loads(args.references.read_text(encoding="utf-8"))
         rows = build_inventory(args.sources, references)
+        if args.overlay:
+            context = parity_status.Context(
+                repo_root=args.repo_root,
+                tck_root=args.sources / "agent-memory-tck",
+                oracle_commit=references["agent-memory"]["commit"],
+                tck_commit=references["agent-memory-tck"]["commit"],
+            )
+            rows = parity_status.apply(rows, parity_status.load_overlay(args.overlay), context)
         output = render_inventory(rows)
         if args.check:
             if args.output.read_text(encoding="utf-8") != output:
@@ -226,11 +285,31 @@ def main(argv=None):
                     raise ValueError("El manifiesto de integridad no coincide")
             else:
                 args.integrity_output.write_text(serialized, encoding="utf-8")
-    except (OSError, ValueError, SyntaxError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, KeyError, SyntaxError, subprocess.SubprocessError) as error:
         print(f"Error de referencia: {error}", file=sys.stderr)
         return 1
-    print(f"Inventario verificado: {len(rows)} filas; no demuestra paridad")
+    print(f"Inventario verificado: {len(rows)} filas")
+    if not args.overlay:
+        print("Sin capa de estado: el inventario no demuestra paridad")
+        return 0
+    package_root = references["agent-memory"].get("package_root", "")
+    summary = parity_status.report(rows, lambda identifier: module_of(identifier, package_root))
+    print_report(summary)
+    if args.report_json:
+        args.report_json.parent.mkdir(parents=True, exist_ok=True)
+        args.report_json.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n",
+                                    encoding="utf-8")
+    if args.mode == "enforce" and summary["open_rows"]:
+        print(f"Filas abiertas ({len(summary['open_rows'])}):", file=sys.stderr)
+        for identifier in summary["open_rows"]:
+            print(f"  {identifier}", file=sys.stderr)
+        return 1
     return 0
+
+
+def default_sources():
+    configured = os.environ.get("MUNINN_REFERENCE_ROOT")
+    return Path(configured) if configured else REPO_ROOT / "dev/muninn/.cache/sources"
 
 
 if __name__ == "__main__":

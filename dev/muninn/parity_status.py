@@ -412,3 +412,33 @@ def apply(rows, overlay, ctx):
             _set_status(current, "no_implementado", DEFAULT_GAP)
         result.append(current)
     return result
+
+
+OPEN_STATUSES = ("no_implementado", "parcial")
+
+
+def report(rows, module_of):
+    """Totales por estado, modo y módulo; la paridad medida cuenta implementado y no_aplica."""
+    by_status, by_mode, by_module, not_applicable = {}, {}, {}, {}
+    open_rows = []
+    for current in rows:
+        status, module = current["status"], module_of(current["id"])
+        by_status[status] = by_status.get(status, 0) + 1
+        by_mode[current["reference_mode"]] = by_mode.get(current["reference_mode"], 0) + 1
+        counts = by_module.setdefault(module, {})
+        counts[status] = counts.get(status, 0) + 1
+        if status == "no_aplica":
+            not_applicable[module] = not_applicable.get(module, 0) + 1
+        if status in OPEN_STATUSES:
+            open_rows.append(current["id"])
+    closed = by_status.get("implementado", 0) + by_status.get("no_aplica", 0)
+    total = len(rows)
+    return {
+        "total": total,
+        "measured_percent": round(100 * closed / total, 1) if total else 0.0,
+        "by_status": by_status,
+        "by_reference_mode": by_mode,
+        "by_module": by_module,
+        "no_aplica_by_module": not_applicable,
+        "open_rows": open_rows,
+    }

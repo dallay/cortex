@@ -208,6 +208,11 @@ muninn-bolt-parity-target target:
 ci-muninn-evidence:
     @python3 dev/ci/pipeline.py step ci-muninn-evidence
 
+# Check the Muninn parity matrix and status overlay, and print measured parity.
+# Needs the pinned reference checkouts (see dev/muninn/README.md).
+ci-muninn-parity:
+    @python3 dev/ci/pipeline.py step ci-muninn-parity
+
 # Run the isolated GM-01 Compose capture (requires Docker + Linux arm64)
 # Usage: just run-gm01 /path/to/agent-memory-checkout /path/to/evidence-dir
 run-gm01 reference evidence:

@@ -55,6 +55,16 @@ python3 dev/muninn/reference.py --sources "$MUNINN_REFERENCE_ROOT" \
 python3 -m unittest discover -s dev/muninn/tests -v
 ```
 
+El estado de Muninn de cada fila vive en `docs/muninn/specs/parity-status.json`,
+nunca en el CSV. `just ci-muninn-parity` regenera la matriz con esa capa en modo
+comprobación e imprime la paridad medida; para regenerarla tras cambiar la capa:
+
+```sh
+python3 dev/muninn/reference.py --sources "$MUNINN_REFERENCE_ROOT" \
+  --output docs/muninn/specs/parity-matrix.csv \
+  --overlay docs/muninn/specs/parity-status.json
+```
+
 Para regenerar los artefactos después de una revisión explícita de referencia,
 omite `--check`. No cambies los commits para hacer que un test pase.
 El inventario contiene materiales Apache-2.0; conserva las licencias de

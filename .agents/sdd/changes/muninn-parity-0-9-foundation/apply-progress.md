@@ -81,3 +81,47 @@ Layer: `feat/muninn-parity-e0-2-ts`, position 2 of 6. Layer 1 (#931) was merged 
 - Comments, strings, template literals and regex literals are masked before brace counting. A file whose braces or parentheses do not
   balance fails generation instead of yielding silently wrong rows.
 - Test files, `examples/`, `__tests__/`, `dist/` and `.d.ts` files are never read.
+
+## Slice 3: Generator wiring and `ci-muninn-parity` gate (2026-12-25)
+
+Layer: `feat/muninn-parity-e0-3-gate`, position 3 of 6. Layer 2 (#933) was merged before this layer started, so the base is `main`.
+
+### Files
+
+| File | Action |
+|---|---|
+| `dev/muninn/reference.py` | Modified: `--overlay`, `--report-json`, `--mode report|enforce`, `--references`, `--repo-root`; `--sources` defaults to `$MUNINN_REFERENCE_ROOT` or `dev/muninn/.cache/sources`; TS rows from a `typescript.packages` block; missing-checkout error; report printing |
+| `dev/muninn/parity_status.py` | Modified: `report(rows, module_of)` |
+| `dev/muninn/tests/test_reference.py` | Modified: 10 tests on temporary pinned checkouts |
+| `dev/muninn/tests/test_parity_status.py` | Modified: 2 report tests |
+| `docs/muninn/specs/parity-status.json` | Created: empty overlay on the current pins (`9d45af55`, `e60b410f`) |
+| `dev/ci/pipeline.py`, `justfile`, `Makefile` | Modified: `ci-muninn-parity` step, hardcoded `--mode report` |
+| `docs/development.md`, `dev/muninn/README.md` | Modified: gate usage and prerequisites |
+
+### TDD evidence
+
+| Task | RED | GREEN |
+|---|---|---|
+| 3.1/3.2 overlay join, idempotence, hand-edit detection in check mode, missing checkout, dirty checkout, TS rows | 6 errors: argparse rejected `--references`/`--overlay` (SystemExit 2) | 6/6 OK |
+| 3.3/3.4 report mode tolerates open rows, enforce lists them, integrity error fails in report mode, report JSON; 400/1700 → 23.5% | 4 errors (SystemExit 2) and 2 errors (`report` missing) | 6/6 OK |
+
+### Commands run
+
+- `PYTHONPATH=dev/muninn python3 -m unittest dev/muninn/tests/test_reference.py dev/muninn/tests/test_parity_status.py`: 66 tests OK.
+- `just ci-muninn-parity` and `make ci-muninn-parity` with `MUNINN_REFERENCE_ROOT` pointing to local clones at `9d45af55` and `e60b410f`
+  (cloned from existing local checkouts, no network): both exit 0. The committed matrix matches byte for byte; 1335 rows, measured parity 0.0%.
+- Same step with an empty `MUNINN_REFERENCE_ROOT`: exit 1, `Checkout ausente: …/agent-memory; clónalo en el commit 9d45af55… como indica dev/muninn/README.md`.
+- `just ci-muninn-evidence`: passes, unchanged.
+- `PYTHONPATH=dev/muninn python3 -m unittest discover -s dev/muninn/tests -p 'test_*.py'`: 950 tests, exit 1, with 8 failures, 17 errors and 10 skips,
+  all in the same 11 modules and with the same counts as before this layer. None touch `reference.py`, `parity_status` or the gate.
+- `python3 .github/scripts/check-repo-invariants.py`: 7 rules passed.
+- `node --test .github/scripts/ci-local.test.cjs .github/scripts/ci-repo-invariants.test.cjs`: 43/43.
+- `pnpm exec markdownlint-cli2 docs/development.md dev/muninn/README.md`: 0 issues.
+
+### Deviations from design
+
+- The step is in a new `parity` group, not in the `local` and `ci` groups beside `ci-muninn-evidence`. Neither suite nor the GitHub
+  workflow provisions the pinned reference checkouts, so adding it there would fail `just ci` for everyone. Wiring it into CI needs a
+  workflow change that fetches both pins; that is deferred to the repin layer or E16.
+- `--sources` became optional (env default) so the step's argv stays static. The variable only selects where inputs live; the gate mode
+  is still fixed in the pipeline definition.
