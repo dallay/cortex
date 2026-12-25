@@ -120,7 +120,7 @@ class ManifestTests(unittest.TestCase):
         decoded = json.loads(encoded)
         self.assertEqual(decoded["thresholds"]["rust_line_coverage"], 82)
         self.assertEqual(decoded["thresholds"]["huginn_line_coverage"], 93)
-        self.assertEqual(set(decoded["groups"]), {"local", "ci", "lint", "check", "test"})
+        self.assertEqual(set(decoded["groups"]), {"local", "ci", "lint", "check", "test", "parity"})
 
 
 class RunnerTests(unittest.TestCase):
