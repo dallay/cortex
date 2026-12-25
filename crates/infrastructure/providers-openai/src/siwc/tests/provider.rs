@@ -1295,11 +1295,21 @@ async fn cancelled_refresh_journal_still_settles_success_transient_and_rejected_
 async fn cancelled_refresh_after_upstream_dispatch_still_settles_rotated_credentials() {
     let h = harness_with(0).await;
     let (started, mut reached) = tokio::sync::mpsc::unbounded_channel();
-    Mock::given(method("POST")).and(path("/oauth/token"))
+    let (release, release_rx) = std::sync::mpsc::channel::<()>();
+    let release_rx = std::sync::Mutex::new(release_rx);
+    // Wiremock serves on a dedicated thread. Hold the response until the
+    // caller has been cancelled; the timeout only bounds test failure.
+    Mock::given(method("POST"))
+        .and(path("/oauth/token"))
         .respond_with(move |_: &wiremock::Request| {
             let _ = started.send(());
-            ResponseTemplate::new(200).set_body_json(json!({"access_token":"rotated-access","refresh_token":"rotated-refresh","token_type":"Bearer","expires_in":3600})).set_delay(std::time::Duration::from_secs(2))
-        }).mount(&h.idp.server).await;
+            if release_rx.lock().unwrap().recv_timeout(std::time::Duration::from_secs(5)).is_err() {
+                return ResponseTemplate::new(503);
+            }
+            ResponseTemplate::new(200).set_body_json(json!({"access_token":"rotated-access","refresh_token":"rotated-refresh","token_type":"Bearer","expires_in":3600}))
+        })
+        .mount(&h.idp.server)
+        .await;
     let runtime = h.runtime.clone();
     let caller = tokio::spawn(async move { runtime.dispatch(&rid(), None).await });
     tokio::time::timeout(std::time::Duration::from_secs(3), reached.recv())
@@ -1308,6 +1318,9 @@ async fn cancelled_refresh_after_upstream_dispatch_still_settles_rotated_credent
         .unwrap();
     caller.abort();
     assert!(matches!(caller.await, Err(error) if error.is_cancelled()));
+    release
+        .send(())
+        .expect("release the token response after cancellation");
     tokio::time::timeout(
         std::time::Duration::from_secs(5),
         h.runtime.wait_until_registration_idle(&rid()),

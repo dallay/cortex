@@ -161,12 +161,12 @@ and transport EOF are distinct failures. A started request is never resent.
 - **Single refresh owner.** Before sending, the local registration is
   persisted as `transfer_pending` and stops refreshing. On confirmed import it
   is deleted locally without remote revocation. On confirmed rejection it
-  returns to `ready`. Confirmation is exactly one stdout line
+  returns to `ready`. Confirmation is exactly one nonblank stdout line
   `rook-siwc-import: imported <same registration ID>` with exit status 0;
-  rejection is exactly one `rook-siwc-import: rejected <code>` line with exit
-  status 3. If SSH cannot start, the CLI also reports rejection: no bundle
+  rejection is exactly one nonblank stdout line
+  `rook-siwc-import: rejected <code>` with exit status 3. If SSH cannot start, the CLI also reports rejection: no bundle
   was sent, the registration returns to `ready`, and `resolve-transfer` does
-  not apply. Once SSH starts, an ambiguous result (other or extra output,
+  not apply. Once SSH starts, an ambiguous result (other or extra nonblank output,
   a different ID, timeout, signal, or SSH failure) leaves the registration
   `transfer_pending` (reported as "transfer outcome unknown") until the
   administrator checks the destination with `rook auth siwc list` and

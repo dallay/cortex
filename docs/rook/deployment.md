@@ -211,16 +211,18 @@ and keep the invalid entry for your records.
 - If the ID was used and you have a trusted backup of the original, restore
   it as an owner-only regular file (`0600`) at the original `host-id` path.
   Run `rook auth siwc host-id` and compare the reported ID with the backup.
+  Restart Rook after the ID is verified (for Compose, `docker compose start rook`).
 - If you cannot restore a previously used ID, retire the affected registrations
   before creating a new ID. Move their records out of the active
   `rook-siwc-v1/registrations` directory into private storage, and review
   connected apps in ChatGPT for sessions that may still be active. Remove the
   invalid `host-id` entry and run `rook auth siwc host-id` on the affected
   installation. Then sign in again on the administrator's machine and transfer
-  the new registrations.
+  the new registrations. Restart Rook if the import procedure did not restart
+  it, then explicitly repin the affected client keys to the new registration IDs.
 - If you have established that the installation never authorized or imported
   a registration with that ID, remove the invalid entry and run
-  `rook auth siwc host-id` again.
+  `rook auth siwc host-id` again, then restart Rook.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
