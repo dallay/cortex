@@ -11,6 +11,7 @@
 | Work-unit balance | Six layers, one per slice. The S4 data commit is generated output and is reviewed through its generator tests |
 
 Layer 1 size exception: approved by the user on 2026-12-24 to ship as a single PR (693 lines: 355 of code, 338 of tests).
+Layer 2 size exception: approved by the user on 2026-12-25 to ship as a single PR (682 lines: 439 of code, 243 of tests).
 
 Layer branches: `feat/muninn-parity-e0-{1-overlay,2-ts,3-gate,4-repin,5-seed,6-triage}`. Only layer 1 targets `main`.
 
@@ -26,9 +27,9 @@ Layer branches: `feat/muninn-parity-e0-{1-overlay,2-ts,3-gate,4-repin,5-seed,6-t
 
 ## Slice 2: TypeScript inventory (`dev/muninn/ts_inventory.py`)
 
-- [ ] 2.1 RED: in `test_ts_inventory.py`, cover named, type-only, `export *` and re-exports, public vs. private methods, `exports` subpaths, and a missing entry point.
-- [ ] 2.2 GREEN: implement the static extraction from Git objects. Row ids use the form `ts:<path>:<Symbol[.method]>`.
-- [ ] 2.3 REFACTOR, then VERIFY: run the unit tests and a dry run against `4ea5fb21` (row count recorded).
+- [x] 2.1 RED: in `test_ts_inventory.py`, cover named, type-only, `export *` and re-exports, public vs. private methods, `exports` subpaths, and a missing entry point.
+- [x] 2.2 GREEN: implement the static extraction from Git objects. Row ids use the form `ts:<path>:<Symbol[.method]>`.
+- [x] 2.3 REFACTOR, then VERIFY: run the unit tests and a dry run against `4ea5fb21` (row count recorded).
 
 ## Slice 3: Generator wiring and `ci-muninn-parity` gate
 
