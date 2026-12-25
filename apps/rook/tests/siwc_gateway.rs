@@ -25,8 +25,14 @@ const CANARY_ID_TOKEN: &str = "synthetic-siwc-idtoken-canary.x.y";
 const MODEL: &str = "siwc-fixture-model";
 
 fn assert_no_canary(text: &str) {
-    for canary in [CANARY_ACCESS, CANARY_REFRESH, CANARY_ID_TOKEN] {
-        assert!(!text.contains(canary), "canary leaked: {text}");
+    // Failure messages name the canary kind only: never the value or the
+    // rendered payload, so a failing assertion cannot echo secrets.
+    for (kind, canary) in [
+        ("access token", CANARY_ACCESS),
+        ("refresh token", CANARY_REFRESH),
+        ("ID token", CANARY_ID_TOKEN),
+    ] {
+        assert!(!text.contains(canary), "{kind} canary leaked");
     }
 }
 

@@ -588,6 +588,14 @@ mod siwc_isolation {
     }
 
     fn fixture_with_cache(siwc_a_behaviour: Behaviour, cache: Arc<dyn CachePort>) -> Fixture {
+        build_fixture(siwc_a_behaviour, cache, None)
+    }
+
+    fn build_fixture(
+        siwc_a_behaviour: Behaviour,
+        cache: Arc<dyn CachePort>,
+        telemetry: Option<Arc<observability::TelemetryTracker>>,
+    ) -> Fixture {
         let openai = Recording::new(
             ProviderId::new("openai"),
             &[SHARED_MODEL],
@@ -615,7 +623,7 @@ mod siwc_isolation {
             Arc::new(PricingConfig::default()),
             Arc::new(NoOpAliasRepository) as Arc<dyn ModelAliasRepositoryPort>,
             test_alias_config(),
-            None,
+            telemetry,
         );
         Fixture {
             route,
@@ -744,6 +752,39 @@ mod siwc_isolation {
         assert!(stream.is_err());
         assert_eq!(f.siwc_a.calls(), 1);
         assert_eq!(f.siwc_b.calls() + f.openai.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_terminal_pinned_rate_limit_is_observed_as_rate_limited() {
+        let telemetry = Arc::new(observability::TelemetryTracker::new(
+            observability::TelemetryConfig::default(),
+        ));
+        let f = build_fixture(
+            Behaviour::RateLimited,
+            Arc::new(NoOpCache),
+            Some(telemetry.clone()),
+        );
+        let error = f
+            .route
+            .execute(request(SHARED_MODEL, "responses", vec![id(REG_A)], false))
+            .await
+            .expect_err("quota exhaustion is surfaced");
+        assert!(error.is_rate_limited(), "unexpected error: {error}");
+        assert_eq!(f.siwc_a.calls(), 1, "exactly one dispatch");
+        assert_eq!(f.siwc_b.calls() + f.openai.calls(), 0, "no fallback");
+
+        let summary = telemetry
+            .get_provider_summary(&id(REG_A))
+            .expect("the pinned attempt is observed");
+        assert_eq!(
+            (
+                summary.total_requests,
+                summary.rate_limited_count,
+                summary.failure_count
+            ),
+            (1, 1, 0),
+            "one RateLimited observation, not Failure"
+        );
     }
 
     #[tokio::test]

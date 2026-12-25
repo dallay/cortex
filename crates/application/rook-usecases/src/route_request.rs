@@ -136,6 +136,15 @@ async fn notify_provider_success(router: &dyn RouterPort, provider: &ProviderId)
     router.on_success(provider).await;
 }
 
+/// Telemetry classification of a failed provider attempt.
+fn observation_status(error: &CortexError) -> ObservationStatus {
+    if error.is_rate_limited() {
+        ObservationStatus::RateLimited
+    } else {
+        ObservationStatus::Failure
+    }
+}
+
 /// Maximum number of retry attempts when a provider fails
 const MAX_RETRY_ATTEMPTS: usize = 4;
 const MAX_ELIGIBILITY_SNAPSHOT_RETRIES: usize = 1;
@@ -2015,7 +2024,7 @@ impl RouteRequest {
             self.settle_outstanding_admission(cursor).await;
             self.record_failure_audit_usage(req, &provider_id, connection_id, latency_ms, &error)
                 .await;
-            self.record_failure_observation(provider_id, latency_ms, ObservationStatus::Failure);
+            self.record_failure_observation(provider_id, latency_ms, observation_status(&error));
             return AttemptStep::Done(Box::new(Err(error)));
         }
 
@@ -2079,14 +2088,9 @@ impl RouteRequest {
         if let Some((provider_id, connection_id, latency_ms, error)) =
             cursor.last_provider_failure.take()
         {
-            let status = if error.is_rate_limited() {
-                ObservationStatus::RateLimited
-            } else {
-                ObservationStatus::Failure
-            };
             self.record_failure_audit_usage(req, &provider_id, connection_id, latency_ms, &error)
                 .await;
-            self.record_failure_observation(provider_id, latency_ms, status);
+            self.record_failure_observation(provider_id, latency_ms, observation_status(&error));
         }
     }
 

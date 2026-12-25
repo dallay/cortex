@@ -231,7 +231,15 @@ exit "$status"
 The wrapper must print nothing else on stdout: the transfer accepts only the
 single confirmation line, and any extra output makes the outcome unknown
 (the local copy then stays `transfer_pending` and unusable until reconciled).
-From the administrator's machine (host keys must already be trusted):
+
+The administrator's machine needs its own SIWC setup before
+`rook auth siwc login`, independent of the remote runtime: a local Rook
+configuration with its own `[server.siwc]` section (a local, owner-only
+`state_dir`) and its own encryption key, either
+`ROOK_SIWC_ENCRYPTION_PASSPHRASE`/`_SALT` or the provider CRUD key. Without
+them the CLI fails with "Sign in with ChatGPT is not configured". The runtime's
+configuration and encryption environment are not used or needed locally.
+Then, from the administrator's machine (host keys must already be trusted):
 
 ```bash
 rook auth siwc login --label "Personal"          # Continue with ChatGPT

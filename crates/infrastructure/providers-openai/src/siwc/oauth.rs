@@ -99,7 +99,7 @@ impl SiwcEndpoints {
         Url::parse(&format!("{base}/{suffix}")).expect("valid API URL")
     }
 
-    fn is_official(&self) -> bool {
+    pub(crate) fn is_official(&self) -> bool {
         matches!(self.boundary, Boundary::Official)
     }
 
@@ -112,7 +112,7 @@ impl SiwcEndpoints {
     }
 
     /// Whether a discovered OAuth URL stays on the issuer boundary.
-    fn permits_issuer_url(&self, url: &Url) -> bool {
+    pub(crate) fn permits_issuer_url(&self, url: &Url) -> bool {
         if !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {
             return false;
         }
@@ -124,6 +124,20 @@ impl SiwcEndpoints {
             }
             Boundary::Loopback(origin) => &url.origin().ascii_serialization() == origin,
         }
+    }
+
+    /// Whether a URL stays under the fixed API base (same origin, path
+    /// within the base path, no credentials or fragment).
+    pub(crate) fn permits_api_url(&self, url: &Url) -> bool {
+        let base_path = self.api_base.path().trim_end_matches('/');
+        url.username().is_empty()
+            && url.password().is_none()
+            && url.fragment().is_none()
+            && url.origin() == self.api_base.origin()
+            && url
+                .path()
+                .strip_prefix(base_path)
+                .is_some_and(|rest| rest.starts_with('/'))
     }
 }
 
@@ -601,7 +615,11 @@ impl SiwcOAuthClient {
         Some(body)
     }
 
-    async fn get_json(&self, url: Url) -> Result<Value, OAuthError> {
+    pub(super) async fn get_json(&self, url: Url) -> Result<Value, OAuthError> {
+        // Revalidated at the sink, whatever the URL's origin.
+        if !self.endpoints.permits_issuer_url(&url) {
+            return Err(OAuthError::Endpoint);
+        }
         let response = self
             .http
             .get(url)
@@ -648,11 +666,15 @@ impl SiwcOAuthClient {
         })
     }
 
-    async fn post_token(
+    pub(super) async fn post_token(
         &self,
         url: &Url,
         form: &[(&str, &str)],
     ) -> Result<TokenGrant, TokenFailure> {
+        // Revalidated at the sink: credentials are never posted elsewhere.
+        if !self.endpoints.permits_issuer_url(url) {
+            return Err(TokenFailure::OffBoundary);
+        }
         let response = self
             .http
             .post(url.clone())
@@ -700,6 +722,7 @@ impl SiwcOAuthClient {
             .map_err(|failure| match failure {
                 TokenFailure::Status(status) => OAuthError::Rejected(status),
                 TokenFailure::Malformed => OAuthError::Malformed,
+                TokenFailure::OffBoundary => OAuthError::Endpoint,
                 TokenFailure::NotSent | TokenFailure::NoResponse => OAuthError::Transport,
             })?;
         let refresh_token = grant.refresh_token.ok_or(OAuthError::Malformed)?;
@@ -762,7 +785,7 @@ impl SiwcOAuthClient {
         {
             Ok(grant) => grant,
             // Explicit throttling or no connection: the grant was not processed.
-            Err(TokenFailure::NotSent | TokenFailure::Status(429)) => {
+            Err(TokenFailure::NotSent | TokenFailure::OffBoundary | TokenFailure::Status(429)) => {
                 return Err(RefreshError::Transient)
             }
             Err(TokenFailure::Status(status)) if (400..500).contains(&status) => {
@@ -810,6 +833,10 @@ impl SiwcOAuthClient {
         else {
             return Revocation::LocalOnly;
         };
+        // Revalidated at the sink: the refresh token is never posted elsewhere.
+        if !self.endpoints.permits_issuer_url(&endpoint) {
+            return Revocation::LocalOnly;
+        }
         let form = [
             ("token", credentials.refresh_token.as_str()),
             ("token_type_hint", "refresh_token"),
@@ -833,9 +860,14 @@ impl SiwcOAuthClient {
 
     /// List models visible to the registration that owns `access_token`.
     pub async fn list_models(&self, access_token: &str) -> Result<Vec<SiwcModel>, DiscoveryError> {
+        let url = self.endpoints.api_url("models");
+        // Revalidated at the sink: the access token only goes to the API base.
+        if !self.endpoints.permits_api_url(&url) {
+            return Err(DiscoveryError::Unavailable);
+        }
         let response = self
             .http
-            .get(self.endpoints.api_url("models"))
+            .get(url)
             .bearer_auth(access_token)
             .send()
             .await
@@ -967,7 +999,9 @@ fn string_field(payload: &Value, key: &str) -> Option<String> {
 
 /// Why a token-endpoint call did not yield a usable grant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TokenFailure {
+pub(super) enum TokenFailure {
+    /// The URL is outside the issuer boundary: nothing was sent.
+    OffBoundary,
     /// The connection was never established: the grant was not sent.
     NotSent,
     /// Sent, but no complete response arrived (timeout, reset, body error).
@@ -979,7 +1013,7 @@ enum TokenFailure {
 }
 
 /// A validated successful token response (RFC 6749 §5.1).
-struct TokenGrant {
+pub(super) struct TokenGrant {
     access_token: String,
     refresh_token: Option<String>,
     id_token: Option<String>,

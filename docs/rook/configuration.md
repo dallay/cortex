@@ -102,7 +102,10 @@ startup error). See ADR-0002 and the offline import workflow in
 
 Credentials are encrypted with `ROOK_SIWC_ENCRYPTION_PASSPHRASE` and
 `ROOK_SIWC_ENCRYPTION_SALT` (both or neither), otherwise with the provider CRUD
-key; with neither, startup fails. A registration is usable only through
+key; with neither, startup fails. The same applies to the `rook auth siwc`
+CLI: the administrator machine that runs `rook auth siwc login` needs its own
+`[server.siwc]` section and encryption key, independent of the remote runtime.
+A registration is usable only through
 `/v1/responses` (text only) with an API key whose `allowedProviders` is exactly
 `["chatgpt-siwc:<registration-id>"]`. Keys that mix it with other providers, or
 name an unregistered registration, are rejected with `400 VALIDATION_ERROR`.

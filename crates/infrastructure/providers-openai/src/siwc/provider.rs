@@ -36,6 +36,7 @@ use serde_json::{json, Value};
 use shared_kernel::{CortexError, CortexResult, ModelId, ProviderId, RequestId};
 
 use super::runtime::{unavailable, SiwcRuntime};
+use super::store::CredentialGeneration;
 
 /// Largest single SSE line (complete or still buffered).
 const MAX_SSE_LINE_BYTES: usize = 1024 * 1024;
@@ -128,11 +129,18 @@ impl SiwcProvider {
 
     /// Map a non-success status. Must be called without the dispatch guard:
     /// a 401 takes the registration's exclusive path.
-    fn map_status(&self, status: StatusCode, retry_after: Option<u64>) -> CortexError {
+    async fn map_status(
+        &self,
+        status: StatusCode,
+        retry_after: Option<u64>,
+        generation: CredentialGeneration,
+    ) -> CortexError {
         let code = status.as_u16();
         match status {
             StatusCode::UNAUTHORIZED => {
-                self.runtime.upstream_unauthorized(&self.registration);
+                self.runtime
+                    .upstream_unauthorized(&self.registration, generation)
+                    .await;
                 unavailable(SiwcConnectionState::ReauthorizationRequired)
             }
             StatusCode::PAYMENT_REQUIRED | StatusCode::FORBIDDEN => CortexError::forbidden(
@@ -153,17 +161,7 @@ impl SiwcProvider {
 
     #[cfg(test)]
     async fn before_send_hook(&self) {
-        // Clone out of the std mutex before awaiting.
-        let barriers = self
-            .runtime
-            .before_send
-            .lock()
-            .ok()
-            .and_then(|slot| slot.clone());
-        if let Some((reached, resume)) = barriers {
-            reached.wait().await;
-            resume.wait().await;
-        }
+        super::runtime::pause_at(&self.runtime.before_send).await;
     }
 }
 
@@ -241,7 +239,7 @@ fn allowed_item(item: &Value) -> Result<bool, CortexError> {
     }
 }
 
-enum Step {
+pub(super) enum Step {
     Text(String),
     Completed(Option<TokenUsage>),
     /// Body ended; reached only if no completion was seen first.
@@ -249,7 +247,7 @@ enum Step {
     Skip,
 }
 
-struct Decoder {
+pub(super) struct Decoder {
     request_id: RequestId,
     model: ModelId,
     buffer: Vec<u8>,
@@ -257,10 +255,13 @@ struct Decoder {
     data: String,
     total_bytes: usize,
     text_bytes: usize,
+    /// `response.completed` was decoded: the response is terminal and any
+    /// later bytes (such as a trailing `[DONE]`) are ignored.
+    completed: bool,
 }
 
 impl Decoder {
-    fn new(request_id: RequestId, model: ModelId) -> Self {
+    pub(super) fn new(request_id: RequestId, model: ModelId) -> Self {
         Self {
             request_id,
             model,
@@ -269,6 +270,7 @@ impl Decoder {
             data: String::new(),
             total_bytes: 0,
             text_bytes: 0,
+            completed: false,
         }
     }
 
@@ -290,7 +292,10 @@ impl Decoder {
     }
 
     /// Feed bytes; returns decoded steps in order.
-    fn push(&mut self, bytes: &[u8]) -> Result<Vec<Step>, CortexError> {
+    pub(super) fn push(&mut self, bytes: &[u8]) -> Result<Vec<Step>, CortexError> {
+        if self.completed {
+            return Ok(Vec::new());
+        }
         self.total_bytes = self.total_bytes.saturating_add(bytes.len());
         if self.total_bytes > MAX_STREAM_BYTES {
             return Err(too_large());
@@ -304,7 +309,14 @@ impl Decoder {
             let raw: Vec<u8> = self.buffer.drain(..=pos).collect();
             let line = String::from_utf8(raw).map_err(|_| fail("stream was not valid UTF-8"))?;
             if let Some(step) = self.line(line.trim_end_matches(['\r', '\n']))? {
+                let terminal = matches!(step, Step::Completed(_));
                 steps.push(step);
+                if terminal {
+                    // Nothing after the completion (e.g. `[DONE]`) is decoded.
+                    self.completed = true;
+                    self.buffer.clear();
+                    return Ok(steps);
+                }
             }
         }
         if self.buffer.len() > MAX_SSE_LINE_BYTES {
@@ -315,6 +327,9 @@ impl Decoder {
 
     /// End of body: dispatch a trailing unterminated frame, if any.
     fn finish(&mut self) -> Result<Option<Step>, CortexError> {
+        if self.completed {
+            return Ok(None);
+        }
         if !self.buffer.is_empty() {
             let raw = std::mem::take(&mut self.buffer);
             let line = String::from_utf8(raw).map_err(|_| fail("stream was not valid UTF-8"))?;
@@ -401,22 +416,26 @@ impl Decoder {
             }
             "response.completed" => {
                 let response = event.get("response").unwrap_or(&Value::Null);
+                // Validly reported usage is kept on rejection (never invented).
+                let usage = usage_from(response.get("usage"));
+                let reject =
+                    |error: CortexError| StreamValidationError::attach(error, usage.clone());
                 if response
                     .get("status")
                     .and_then(Value::as_str)
                     .is_some_and(|status| status != "completed")
                 {
-                    return Err(fail("stream carried a contradictory completion"));
+                    return Err(reject(fail("stream carried a contradictory completion")));
                 }
                 if let Some(output) = response.get("output") {
                     let items = output
                         .as_array()
-                        .ok_or_else(|| fail("stream carried a malformed completion"))?;
+                        .ok_or_else(|| reject(fail("stream carried a malformed completion")))?;
                     for item in items {
-                        allowed_item(item)?;
+                        allowed_item(item).map_err(reject)?;
                     }
                 }
-                Ok(Some(Step::Completed(usage_from(response.get("usage")))))
+                Ok(Some(Step::Completed(usage)))
             }
             "response.incomplete" => Err(StreamValidationError::attach(
                 fail("response incomplete"),
@@ -530,16 +549,22 @@ impl ProviderPort for SiwcProvider {
         req: &CompletionRequest,
     ) -> CortexResult<BoxStream<'static, CortexResult<StreamChunk>>> {
         self.preflight(req)?;
-        let (guard, token) = self
+        let (guard, token, generation) = self
             .runtime
             .dispatch(&self.registration, Some(self.slug(req.model.as_str())))
             .await?;
         #[cfg(test)]
         self.before_send_hook().await;
+        let endpoints = self.runtime.oauth().endpoints();
+        let url = endpoints.api_url("responses");
+        // Revalidated at the sink: the access token only goes to the API base.
+        if !endpoints.permits_api_url(&url) {
+            return Err(fail("endpoint is outside the configured API base"));
+        }
         let sent = self
             .runtime
             .inference()
-            .post(self.runtime.oauth().endpoints().api_url("responses"))
+            .post(url)
             .bearer_auth(token)
             .header("Accept", "text/event-stream")
             .json(&self.payload(req))
@@ -555,7 +580,9 @@ impl ProviderPort for SiwcProvider {
                 .get("retry-after")
                 .and_then(|value| value.to_str().ok())
                 .and_then(|value| value.parse().ok());
-            return Err(self.map_status(response.status(), retry_after));
+            return Err(self
+                .map_status(response.status(), retry_after, generation)
+                .await);
         }
 
         struct State {

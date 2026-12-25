@@ -14,7 +14,8 @@ use wiremock::{
 };
 
 use super::fixtures::*;
-use super::store::{open, private_dir};
+use super::store::{open, private_dir, ReadOnly};
+use crate::siwc::provider::{Decoder, Step};
 use crate::siwc::runtime::SiwcRuntime;
 
 fn rid() -> RegistrationId {
@@ -297,7 +298,15 @@ async fn non_dispatchable_registrations_never_reach_upstream() {
         SiwcConnectionState::Disabled,
         SiwcConnectionState::TransferPending,
     ] {
-        h.runtime.store().set_state(&rid(), state).unwrap();
+        if state == SiwcConnectionState::TransferPending {
+            h.runtime
+                .store()
+                .set_state(&rid(), SiwcConnectionState::Ready)
+                .unwrap();
+            h.runtime.store().begin_transfer(&rid()).unwrap();
+        } else {
+            h.runtime.store().set_state(&rid(), state).unwrap();
+        }
         assert!(!p.is_available());
         let error = p.complete(&request("model-a")).await.unwrap_err();
         assert!(error.is_forbidden(), "{state:?}: {error}");
@@ -722,6 +731,382 @@ async fn observed_usage_is_preserved_on_terminal_failures() {
         .unwrap_err();
     let usage = rook_core::StreamValidationError::usage(&error).expect("usage attached");
     assert_eq!(usage.total_tokens, 8);
+}
+
+#[tokio::test]
+async fn a_disconnect_that_cannot_be_journaled_revokes_nothing_and_cannot_be_undone() {
+    let h = harness().await;
+    Mock::given(method("POST"))
+        .and(path("/revoke"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&h.idp.server)
+        .await;
+    {
+        let _guard = ReadOnly::new(&h._dir);
+        assert_eq!(
+            h.runtime.disconnect(&rid()).await.unwrap_err(),
+            SiwcAccountError::Unavailable,
+            "failed disconnect is reported, never a durable success"
+        );
+    }
+    let calls = h.idp.server.received_requests().await.unwrap();
+    assert!(
+        calls.iter().all(|r| r.url.path() != "/revoke"),
+        "no revocation without a durable tombstone"
+    );
+    // Enabling cannot resurrect the failed disconnect.
+    assert!(h.runtime.set_disabled(&rid(), false).await.is_err());
+    assert!(h.runtime.set_disabled(&rid(), true).await.is_err());
+    assert!(h.runtime.providers().is_empty());
+    assert_eq!(
+        h.runtime.store().registration(&rid()).unwrap().state,
+        SiwcConnectionState::RevocationUnconfirmed
+    );
+    // Storage recovered: the retry revokes exactly once and removes the record.
+    assert_eq!(
+        h.runtime.disconnect(&rid()).await.unwrap(),
+        SiwcDisconnectOutcome::Disconnected
+    );
+    assert!(h.runtime.store().registration(&rid()).is_none());
+}
+
+#[tokio::test]
+async fn administrative_enable_cannot_resolve_a_pending_transfer() {
+    let h = harness().await;
+    h.runtime.store().begin_transfer(&rid()).unwrap();
+    for disabled in [false, true] {
+        assert_eq!(
+            h.runtime.set_disabled(&rid(), disabled).await.unwrap_err(),
+            SiwcAccountError::ReauthorizationRequired
+        );
+    }
+    assert_eq!(
+        h.runtime.store().registration(&rid()).unwrap().state,
+        SiwcConnectionState::TransferPending
+    );
+    assert!(!provider(&h).is_available());
+}
+
+fn decoder() -> Decoder {
+    Decoder::new(RequestId::new(), ModelId::new("model-a"))
+}
+
+fn steps_end_completed(steps: &[Step]) -> bool {
+    matches!(steps.last(), Some(Step::Completed(Some(_))))
+}
+
+#[test]
+fn decoding_stops_at_completion_even_with_done_in_the_same_chunk() {
+    let completion = sse(&[
+        json!({"type": "response.output_text.delta", "delta": "ok"}),
+        completed(),
+    ]);
+    // Same chunk: completion immediately followed by `[DONE]`.
+    let mut same = decoder();
+    let steps = same
+        .push(format!("{completion}data: [DONE]\n\n").as_bytes())
+        .expect("completion wins over a trailing [DONE]");
+    assert!(steps_end_completed(&steps));
+    // Split chunks: `[DONE]` arrives after the completion was decoded.
+    let mut split = decoder();
+    assert!(steps_end_completed(
+        &split.push(completion.as_bytes()).unwrap()
+    ));
+    assert!(split.push(b"data: [DONE]\n\n").unwrap().is_empty());
+    // `[DONE]` without completion, and incomplete/failed events, still fail.
+    for body in [
+        "data: [DONE]\n\n".to_owned(),
+        sse(&[json!({"type": "response.incomplete", "response": {}})]),
+        sse(&[json!({"type": "response.failed", "response": {}})]),
+    ] {
+        assert!(decoder().push(body.as_bytes()).is_err(), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn completion_followed_by_done_in_one_body_succeeds() {
+    let h = harness().await;
+    mount_responses(&h, 200, format!("{}data: [DONE]\n\n", ok_stream())).await;
+    let response = provider(&h).complete(&request("model-a")).await.unwrap();
+    assert_eq!(response.content, "ok");
+    assert_eq!(response.usage.total_tokens, 9);
+}
+
+#[tokio::test]
+async fn rejected_completions_keep_valid_usage_without_inventing_it() {
+    let usage = json!({"input_tokens": 4, "output_tokens": 6, "total_tokens": 10});
+    for (name, response, expected) in [
+        (
+            "contradictory status",
+            json!({"status": "failed", "usage": usage}),
+            Some(10),
+        ),
+        (
+            "unsupported output",
+            json!({"status": "completed", "usage": usage,
+                   "output": [{"type": "function_call", "name": "f"}]}),
+            Some(10),
+        ),
+        (
+            "contradictory status without usage",
+            json!({"status": "failed"}),
+            None,
+        ),
+    ] {
+        let h = harness().await;
+        mount_responses(
+            &h,
+            200,
+            sse(&[json!({"type": "response.completed", "response": response})]),
+        )
+        .await;
+        let error = provider(&h)
+            .complete(&request("model-a"))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            rook_core::StreamValidationError::usage(&error).map(|u| u.total_tokens),
+            expected,
+            "{name}"
+        );
+    }
+}
+
+/// What happens while an upstream 401 obtained with the old token is paused.
+#[derive(Clone, Copy, Debug)]
+enum Interleave {
+    Refresh,
+    Disable,
+}
+
+async fn interleave(h: &Harness, change: Interleave) {
+    match change {
+        Interleave::Refresh => {
+            let store = h.runtime.store();
+            store.begin_refresh(&rid()).unwrap();
+            let mut rotated = credentials(&h.idp.issuer(), 4_000_000_000);
+            rotated.access_token = "fresh-access".into();
+            rotated.refresh_token = "fresh-refresh".into();
+            store.complete_refresh(&rid(), rotated).unwrap();
+        }
+        Interleave::Disable => h.runtime.set_disabled(&rid(), true).await.unwrap(),
+    }
+}
+
+fn assert_interleaved_state_kept(h: &Harness, change: Interleave) {
+    let store = h.runtime.store();
+    match change {
+        Interleave::Refresh => {
+            assert_eq!(
+                store.registration(&rid()).unwrap().state,
+                SiwcConnectionState::Ready,
+                "a stale 401 must not invalidate the fresh refresh"
+            );
+            assert_eq!(
+                store.credentials(&rid()).unwrap().refresh_token,
+                "fresh-refresh"
+            );
+        }
+        Interleave::Disable => assert_eq!(
+            store.registration(&rid()).unwrap().state,
+            SiwcConnectionState::Disabled,
+            "a stale 401 must not overwrite the administrator's state"
+        ),
+    }
+}
+
+#[tokio::test]
+async fn a_stale_inference_401_only_invalidates_the_credentials_it_used() {
+    for change in [Interleave::Refresh, Interleave::Disable] {
+        let h = harness().await;
+        mount_responses(&h, 401, "{}".into()).await; // expect(1): no retry
+        let reached = Arc::new(tokio::sync::Barrier::new(2));
+        let resume = Arc::new(tokio::sync::Barrier::new(2));
+        *h.runtime.before_unauthorized.lock().unwrap() = Some((reached.clone(), resume.clone()));
+        let p = provider(&h);
+        let request_task = tokio::spawn({
+            let p = p.clone();
+            async move { p.complete(&request("model-a")).await }
+        });
+        bounded(&reached, "401 handling").await;
+        *h.runtime.before_unauthorized.lock().unwrap() = None;
+        interleave(&h, change).await;
+        bounded(&resume, "resume").await;
+        assert!(request_task.await.unwrap().is_err(), "{change:?}");
+        assert_interleaved_state_kept(&h, change);
+    }
+}
+
+#[tokio::test]
+async fn a_stale_discovery_401_only_invalidates_the_credentials_it_used() {
+    for change in [Interleave::Refresh, Interleave::Disable] {
+        let h = harness().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(ResponseTemplate::new(401))
+            .expect(1)
+            .mount(&h.idp.server)
+            .await;
+        let reached = Arc::new(tokio::sync::Barrier::new(2));
+        let resume = Arc::new(tokio::sync::Barrier::new(2));
+        *h.runtime.before_unauthorized.lock().unwrap() = Some((reached.clone(), resume.clone()));
+        let runtime = h.runtime.clone();
+        let discovery = tokio::spawn(async move { runtime.discover_models(&rid()).await });
+        bounded(&reached, "401 handling").await;
+        *h.runtime.before_unauthorized.lock().unwrap() = None;
+        interleave(&h, change).await;
+        bounded(&resume, "resume").await;
+        assert!(discovery.await.unwrap().is_err(), "{change:?}");
+        assert_interleaved_state_kept(&h, change);
+    }
+}
+
+#[tokio::test]
+async fn a_catalog_listed_before_a_queued_change_is_never_published() {
+    #[derive(Clone, Copy, Debug)]
+    enum Change {
+        Refresh,
+        Disable,
+        Disconnect,
+    }
+    for change in [Change::Refresh, Change::Disable, Change::Disconnect] {
+        let h = harness().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": [
+                {"slug": "stale-model", "visibility": "list"}
+            ]})))
+            .expect(1)
+            .mount(&h.idp.server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/revoke"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&h.idp.server)
+            .await;
+        let reached = Arc::new(tokio::sync::Barrier::new(2));
+        let resume = Arc::new(tokio::sync::Barrier::new(2));
+        *h.runtime.before_models.lock().unwrap() = Some((reached.clone(), resume.clone()));
+        let runtime = h.runtime.clone();
+        let discovery = tokio::spawn(async move { runtime.discover_models(&rid()).await });
+        bounded(&reached, "listed models").await;
+        *h.runtime.before_models.lock().unwrap() = None;
+        match change {
+            Change::Refresh => interleave(&h, Interleave::Refresh).await,
+            Change::Disable => interleave(&h, Interleave::Disable).await,
+            Change::Disconnect => {
+                h.runtime.disconnect(&rid()).await.unwrap();
+            }
+        }
+        bounded(&resume, "resume").await;
+        assert!(discovery.await.unwrap().is_err(), "{change:?}");
+        if let Some(registration) = h.runtime.store().registration(&rid()) {
+            assert_eq!(
+                registration.models,
+                vec![SiwcModel {
+                    slug: "model-a".into(),
+                    display_name: None
+                }],
+                "{change:?}: stale catalog published"
+            );
+        }
+        assert!(
+            h.runtime.providers().iter().all(|p| !p
+                .supported_models()
+                .iter()
+                .any(|m| m.as_str() == "stale-model")),
+            "{change:?}"
+        );
+    }
+}
+
+/// A persistence gate: each record write reports that it started, then waits
+/// until the test releases it. The release wait is bounded only as a
+/// fail-safe: a write that was never released records `false`.
+struct PersistGate {
+    started: tokio::sync::mpsc::UnboundedReceiver<()>,
+    release: std::sync::mpsc::Sender<()>,
+    released: Arc<std::sync::Mutex<Vec<bool>>>,
+}
+
+fn gate_persistence(h: &Harness) -> PersistGate {
+    let (started_tx, started) = tokio::sync::mpsc::unbounded_channel();
+    let (release, release_rx) = std::sync::mpsc::channel::<()>();
+    let release_rx = std::sync::Mutex::new(release_rx);
+    let released = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = released.clone();
+    *h.runtime.store().before_persist.lock().unwrap() = Some(Arc::new(move || {
+        let _ = started_tx.send(());
+        let ok = release_rx
+            .lock()
+            .unwrap()
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .is_ok();
+        log.lock().unwrap().push(ok);
+    }));
+    PersistGate {
+        started,
+        release,
+        released,
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_slow_write_blocks_neither_the_worker_nor_request_path_reads() {
+    let h = harness().await;
+    let mut gate = gate_persistence(&h);
+    let p = provider(&h);
+    let runtime = h.runtime.clone();
+    let disable = tokio::spawn(async move { runtime.set_disabled(&rid(), true).await });
+    // Only reachable if the write did not block the single async worker.
+    gate.started.recv().await.expect("write started");
+    // Request-path and management reads complete while the write is paused.
+    assert!(
+        p.is_available(),
+        "the uncommitted change is not visible yet"
+    );
+    assert_eq!(
+        h.runtime.snapshot().await.accounts[0].state,
+        SiwcConnectionState::Ready
+    );
+    assert!(h.runtime.store().registration(&rid()).is_some());
+    gate.release.send(()).unwrap();
+    disable.await.unwrap().unwrap();
+    *h.runtime.store().before_persist.lock().unwrap() = None;
+    assert_eq!(*gate.released.lock().unwrap(), vec![true]);
+    assert!(!p.is_available());
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_cancelled_change_keeps_the_registration_exclusive_until_its_write_ends() {
+    let h = harness().await;
+    let mut gate = gate_persistence(&h);
+    let runtime = h.runtime.clone();
+    let disable = tokio::spawn(async move { runtime.set_disabled(&rid(), true).await });
+    gate.started.recv().await.expect("write started");
+    // The caller goes away while its write is still running.
+    disable.abort();
+    assert!(disable.await.unwrap_err().is_cancelled());
+    // A later change must wait for the cancelled write; it cannot overtake it.
+    let runtime = h.runtime.clone();
+    let enable = tokio::spawn(async move { runtime.set_disabled(&rid(), false).await });
+    tokio::task::yield_now().await;
+    assert!(
+        gate.started.try_recv().is_err(),
+        "the next write cannot start before the cancelled one completes"
+    );
+    gate.release.send(()).unwrap();
+    gate.started.recv().await.expect("second write started");
+    gate.release.send(()).unwrap();
+    enable.await.unwrap().unwrap();
+    *h.runtime.store().before_persist.lock().unwrap() = None;
+    assert_eq!(*gate.released.lock().unwrap(), vec![true, true]);
+    assert_eq!(
+        h.runtime.store().registration(&rid()).unwrap().state,
+        SiwcConnectionState::Ready,
+        "applied in order: disable, then enable"
+    );
 }
 
 #[tokio::test]

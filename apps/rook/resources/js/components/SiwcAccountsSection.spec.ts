@@ -98,6 +98,43 @@ describe("SiwcAccountsSection", () => {
 		expect(text.toLowerCase()).not.toContain("host-specific revocation");
 	});
 
+	it.each([
+		["en", en],
+		["es", es],
+	])(
+		"tells the administrator (%s) to configure SIWC and its encryption locally before the CLI login",
+		async (locale, messages) => {
+			api.getSiwcAccounts.mockResolvedValueOnce(
+				snapshot("authorization_required", []),
+			);
+			const wrapper = mount(SiwcAccountsSection, {
+				global: {
+					plugins: [
+						createI18n({
+							legacy: false,
+							locale,
+							messages: { [locale]: messages },
+						}),
+					],
+				},
+			});
+			await flushPromises();
+			const text = wrapper.text();
+			const login = text.indexOf("rook auth siwc login");
+			expect(login).toBeGreaterThan(-1);
+			// The local prerequisites come before the login command.
+			for (const prerequisite of [
+				"[server.siwc]",
+				"ROOK_SIWC_ENCRYPTION_PASSPHRASE",
+				"ROOK_SIWC_ENCRYPTION_SALT",
+			]) {
+				const at = text.indexOf(prerequisite);
+				expect(at, prerequisite).toBeGreaterThan(-1);
+				expect(at, prerequisite).toBeLessThan(login);
+			}
+		},
+	);
+
 	it("lists registrations with states, exclusive key guidance and no secrets", async () => {
 		api.getSiwcAccounts.mockResolvedValueOnce(
 			snapshot("ready", [account("ready")]),
@@ -243,6 +280,106 @@ describe("SiwcAccountsSection", () => {
 		} finally {
 			wrapper.unmount();
 		}
+	});
+
+	function deferred<T>() {
+		let resolve!: (value: T) => void;
+		const promise = new Promise<T>((r) => {
+			resolve = r;
+		});
+		return { promise, resolve };
+	}
+
+	async function confirmDisconnect(wrapper: ReturnType<typeof mountSection>) {
+		await wrapper.get(`[data-testid="siwc-disconnect-${ID}"]`).trigger("click");
+		await wrapper
+			.get('[data-testid="siwc-disconnect-confirm"]')
+			.trigger("click");
+		await flushPromises();
+	}
+
+	it("shows the disconnect outcome and removes the row without waiting for the list refresh", async () => {
+		const later = deferred<ReturnType<typeof snapshot>>();
+		api.getSiwcAccounts
+			.mockResolvedValueOnce(snapshot())
+			.mockReturnValueOnce(later.promise);
+		api.disconnectSiwcAccount.mockResolvedValueOnce({
+			outcome: "revocation_unconfirmed",
+		});
+		const wrapper = mountSection();
+		await flushPromises();
+
+		await confirmDisconnect(wrapper);
+
+		// The refresh GET is still pending: the outcome is already visible.
+		expect(api.getSiwcAccounts).toHaveBeenCalledTimes(2);
+		expect(wrapper.get('[data-testid="siwc-outcome"]').text()).toBe(
+			en.providers.siwc.outcome.revocationUnconfirmed,
+		);
+		expect(wrapper.find(`[data-testid="siwc-account-${ID}"]`).exists()).toBe(
+			false,
+		);
+
+		// The later list refresh keeps the outcome.
+		later.resolve(snapshot("authorization_required", []));
+		await flushPromises();
+		expect(wrapper.get('[data-testid="siwc-outcome"]').text()).toBe(
+			en.providers.siwc.outcome.revocationUnconfirmed,
+		);
+		expect(wrapper.find(`[data-testid="siwc-account-${ID}"]`).exists()).toBe(
+			false,
+		);
+	});
+
+	it("shows a failed disconnect distinctly and keeps the row, without waiting for the list refresh", async () => {
+		api.getSiwcAccounts
+			.mockResolvedValueOnce(snapshot())
+			.mockReturnValueOnce(deferred().promise);
+		api.disconnectSiwcAccount.mockRejectedValueOnce(new Error("forbidden"));
+		const wrapper = mountSection();
+		await flushPromises();
+
+		await confirmDisconnect(wrapper);
+
+		expect(wrapper.find('[data-testid="siwc-outcome"]').exists()).toBe(false);
+		expect(wrapper.text()).toContain(en.providers.siwc.disconnectFailed);
+		expect(wrapper.text()).not.toContain(en.providers.siwc.error);
+		expect(wrapper.find(`[data-testid="siwc-account-${ID}"]`).exists()).toBe(
+			true,
+		);
+	});
+
+	it("ignores a list response requested before the disconnect, so the row is not resurrected", async () => {
+		const stale = deferred<ReturnType<typeof snapshot>>();
+		const fresh = deferred<ReturnType<typeof snapshot>>();
+		api.getSiwcAccounts
+			.mockResolvedValueOnce(snapshot())
+			.mockReturnValueOnce(stale.promise)
+			.mockReturnValueOnce(fresh.promise);
+		api.disconnectSiwcAccount.mockResolvedValueOnce({
+			outcome: "disconnected",
+		});
+		const wrapper = mountSection();
+		await flushPromises();
+
+		// A refresh is in flight when the administrator disconnects.
+		void (wrapper.vm as unknown as { refresh: () => Promise<void> }).refresh();
+		await confirmDisconnect(wrapper);
+
+		stale.resolve(snapshot());
+		await flushPromises();
+		expect(wrapper.find(`[data-testid="siwc-account-${ID}"]`).exists()).toBe(
+			false,
+		);
+		expect(wrapper.get('[data-testid="siwc-outcome"]').text()).toBe(
+			en.providers.siwc.outcome.disconnected,
+		);
+
+		fresh.resolve(snapshot("authorization_required", []));
+		await flushPromises();
+		expect(wrapper.find(`[data-testid="siwc-account-${ID}"]`).exists()).toBe(
+			false,
+		);
 	});
 
 	it("shows a retryable error when loading fails and keeps the last state on action failure", async () => {

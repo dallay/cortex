@@ -234,17 +234,27 @@ pub mod offline {
         } else {
             "xdg-open"
         };
-        let status = Command::new(program)
-            .args(&args)
+        spawn_opener(Command::new(program).args(&args))
+    }
+
+    /// Start the browser opener without waiting for it: an opener that stays
+    /// in the foreground must not hold back the loopback callback, whose
+    /// deadline bounds the sign-in. The child is reaped on its own thread.
+    pub(super) fn spawn_opener(command: &mut Command) -> std::io::Result<()> {
+        let mut child = command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status()?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(std::io::Error::other("browser opener failed"))
-        }
+            .spawn()?;
+        std::thread::Builder::new()
+            .name("siwc-browser-opener".to_owned())
+            .spawn(move || {
+                if !child.wait().is_ok_and(|status| status.success()) {
+                    // Static text only: never the launch URL.
+                    eprintln!("The browser opener reported a failure; the sign-in expires if it is not completed.");
+                }
+            })?;
+        Ok(())
     }
 
     /// Wall-clock limit for one transfer (connection, import and reply).
@@ -416,6 +426,31 @@ mod tests {
             ),
             TransferOutcome::ImportedClaim("x".into())
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_long_lived_browser_opener_does_not_block_the_sign_in() {
+        use std::time::{Duration, Instant};
+        // A synthetic opener that stays in the foreground, like a browser
+        // started by `xdg-open` without an existing instance.
+        let started = Instant::now();
+        offline::spawn_opener(std::process::Command::new("/bin/sh").args(["-c", "exec sleep 3"]))
+            .expect("the opener starts");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "the opener blocked the caller for {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_opener_that_cannot_start_is_a_launch_failure() {
+        assert!(offline::spawn_opener(&mut std::process::Command::new(
+            "/nonexistent/rook-synthetic-opener"
+        ))
+        .is_err());
     }
 
     #[cfg(unix)]

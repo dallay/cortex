@@ -42,6 +42,9 @@ const snapshot = ref<SiwcAccountsResponse | null>(null);
 const loading = ref(true);
 const error = ref(false);
 const busy = ref(false);
+// Action failures are kept apart from load failures, so a later list refresh
+// (which clears `error`) never hides them and a failed disconnect is distinct.
+const actionError = ref<"update" | "disconnect" | null>(null);
 const outcome = ref<SiwcDisconnectOutcome | null>(null);
 // The dialog's visibility and the account it confirms are separate: the
 // confirm action closes the dialog as part of its click, so closing must not
@@ -84,36 +87,43 @@ async function refresh() {
   }
 }
 
-async function mutate(action: () => Promise<void>): Promise<boolean> {
+/**
+ * Run an action and report its result at once. The caller refreshes the list
+ * afterwards without awaiting it, so a slow or hanging GET never delays the
+ * action's feedback.
+ */
+async function mutate(
+  action: () => Promise<void>,
+  failure: "update" | "disconnect" = "update",
+): Promise<boolean> {
   if (busy.value || disposed) return false;
   busy.value = true;
-  error.value = false;
+  actionError.value = null;
   let failed = false;
   try {
     await action();
   } catch {
     failed = true;
-  } finally {
-    if (!disposed) {
-      busy.value = false;
-      await refresh();
-    }
   }
-  if (failed && !disposed) error.value = true;
+  if (disposed) return false;
+  busy.value = false;
+  if (failed) actionError.value = failure;
   return !failed;
 }
 
-function toggle(account: SiwcAccountResponse) {
+async function toggle(account: SiwcAccountResponse) {
   const disable = account.state !== "disabled";
   outcome.value = null;
-  void mutate(() => api.setSiwcAccountDisabled(account.id, disable));
+  await mutate(() => api.setSiwcAccountDisabled(account.id, disable));
+  void refresh();
 }
 
-function discover(account: SiwcAccountResponse) {
+async function discover(account: SiwcAccountResponse) {
   outcome.value = null;
-  void mutate(async () => {
+  await mutate(async () => {
     await api.discoverSiwcModels(account.id);
   });
+  void refresh();
 }
 
 function requestDisconnect(account: SiwcAccountResponse) {
@@ -130,15 +140,28 @@ async function confirmDisconnect() {
   if (!account) return;
   disconnecting.value = null;
   dialogOpen.value = false;
+  outcome.value = null;
   let result: SiwcDisconnectOutcome | null = null;
   const succeeded = await mutate(async () => {
     result = (await api.disconnectSiwcAccount(account.id)).outcome;
-  });
-  if (succeeded) outcome.value = result;
+  }, "disconnect");
+  if (succeeded) {
+    outcome.value = result;
+    // Remove the row now. `refresh` aborts any list request issued before or
+    // during the DELETE, so a stale response cannot bring the row back.
+    if (snapshot.value) {
+      snapshot.value = {
+        ...snapshot.value,
+        accounts: snapshot.value.accounts.filter((entry) => entry.id !== account.id),
+      };
+    }
+  }
+  void refresh();
 }
 
 function retry() {
   error.value = false;
+  actionError.value = null;
   void refresh();
 }
 
@@ -186,7 +209,16 @@ defineExpose({refresh});
       </Button>
     </header>
 
-    <ErrorBanner v-if="error" :message="t('providers.siwc.error')" @retry="retry"/>
+    <ErrorBanner
+      v-if="actionError === 'disconnect'"
+      :message="t('providers.siwc.disconnectFailed')"
+      @retry="retry"
+    />
+    <ErrorBanner
+      v-else-if="error || actionError"
+      :message="t('providers.siwc.error')"
+      @retry="retry"
+    />
 
     <p
       v-if="outcome"

@@ -186,7 +186,13 @@ session (refresh token) at the OIDC-discovered endpoint (HTTPS,
 `auth.openai.com` issuer host only, bounded retries on 5xx/429/transport
 errors), and clears local credentials **either way**. It reports
 `disconnected` when the endpoint confirmed revocation and
-`revocation_unconfirmed` otherwise.
+`revocation_unconfirmed` otherwise. Revocation is attempted only after the
+revocation tombstone has been persisted: if that write fails, the disconnect
+is reported as failed, nothing is revoked, dispatch stays stopped in memory
+and the administrative enable/disable actions cannot undo it; retrying after
+storage recovers completes it. Rook cannot make state durable on a disk that
+rejects writes, so until a retry succeeds the previous on-disk record is
+unchanged and a restart reloads it.
 
 This is renewable-session revocation only. The official self-hosted VM guide
 states that host-specific usage attribution and plan-access revocation are

@@ -16,11 +16,15 @@ use shared_kernel::{CortexError, CortexResult};
 
 use super::oauth::{DiscoveryError, RefreshError, Revocation, SiwcEndpoints, SiwcOAuthClient};
 use super::provider::SiwcProvider;
-use super::store::{SiwcStore, StoreError};
+use super::store::{CredentialGeneration, SiwcStore, StoreError};
 
 type ChangeCallback = Arc<dyn Fn() + Send + Sync>;
 
 type RegistrationLock = Arc<tokio::sync::RwLock<()>>;
+
+/// The registration's exclusive side, owned so it can move into the
+/// blocking task that persists a change.
+type Exclusive = tokio::sync::OwnedRwLockWriteGuard<()>;
 
 /// Held from the final state/model check until the upstream request has been
 /// initiated (response headers received). Disable, disconnect, refresh and
@@ -39,7 +43,27 @@ pub struct SiwcRuntime {
     locks: Mutex<HashMap<RegistrationId, RegistrationLock>>,
     on_change: Mutex<Option<ChangeCallback>>,
     #[cfg(test)]
-    pub(crate) before_send: Mutex<Option<(Arc<tokio::sync::Barrier>, Arc<tokio::sync::Barrier>)>>,
+    pub(crate) before_send: Mutex<Option<TestBarriers>>,
+    /// Test seam: pauses an upstream 401 before it is applied.
+    #[cfg(test)]
+    pub(crate) before_unauthorized: Mutex<Option<TestBarriers>>,
+    /// Test seam: pauses a successful discovery before its models apply.
+    #[cfg(test)]
+    pub(crate) before_models: Mutex<Option<TestBarriers>>,
+}
+
+#[cfg(test)]
+pub(crate) type TestBarriers = (Arc<tokio::sync::Barrier>, Arc<tokio::sync::Barrier>);
+
+/// Wait on a test seam's barriers, if installed (cloned out of the std
+/// mutex before awaiting).
+#[cfg(test)]
+pub(crate) async fn pause_at(seam: &Mutex<Option<TestBarriers>>) {
+    let barriers = seam.lock().ok().and_then(|slot| slot.clone());
+    if let Some((reached, resume)) = barriers {
+        reached.wait().await;
+        resume.wait().await;
+    }
 }
 
 impl std::fmt::Debug for SiwcRuntime {
@@ -68,10 +92,13 @@ impl SiwcRuntime {
     pub fn new(store: Arc<SiwcStore>, endpoints: SiwcEndpoints) -> anyhow::Result<Arc<Self>> {
         // Fail closed: a client that could not be built with these settings
         // (notably redirects disabled) is never replaced by a default one.
+        // HTTPS-only outside the exact loopback fixture boundary, like the
+        // OAuth client.
         let inference = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(INFERENCE_TIMEOUT)
+            .https_only(endpoints.is_official())
             .build()?;
         Ok(Arc::new(Self {
             store,
@@ -81,6 +108,10 @@ impl SiwcRuntime {
             on_change: Mutex::new(None),
             #[cfg(test)]
             before_send: Mutex::new(None),
+            #[cfg(test)]
+            before_unauthorized: Mutex::new(None),
+            #[cfg(test)]
+            before_models: Mutex::new(None),
         }))
     }
 
@@ -108,6 +139,34 @@ impl SiwcRuntime {
         if let Some(callback) = callback {
             callback();
         }
+    }
+
+    /// Run a store mutation (encrypt, write, fsync) on the blocking pool so
+    /// slow storage never stalls an async worker.
+    ///
+    /// The registration's exclusive guard moves into the blocking task and
+    /// is handed back only when the mutation has finished. If the caller is
+    /// cancelled meanwhile, the guard is released by the task itself after
+    /// the write, so no other change, refresh or dispatch can start before
+    /// it or overtake it: journal ordering, exclusive account locks and the
+    /// single refresh owner hold exactly as with an inline call. On error
+    /// the guard is released (after the mutation) and not returned; every
+    /// caller stops there.
+    async fn persisted<T: Send + 'static>(
+        &self,
+        exclusive: Exclusive,
+        id: &RegistrationId,
+        op: impl FnOnce(&SiwcStore, &RegistrationId) -> Result<T, StoreError> + Send + 'static,
+    ) -> Result<(Exclusive, T), StoreError> {
+        let store = self.store.clone();
+        let id = id.clone();
+        tokio::task::spawn_blocking(move || op(&store, &id).map(|output| (exclusive, output)))
+            .await
+            .unwrap_or(Err(StoreError::Io))
+    }
+
+    async fn exclusive(&self, id: &RegistrationId) -> Exclusive {
+        self.registration_lock(id).write_owned().await
     }
 
     fn registration_lock(&self, id: &RegistrationId) -> RegistrationLock {
@@ -146,13 +205,14 @@ impl SiwcRuntime {
     }
 
     /// Check state (and, for inference, that `model` is still an eligible
-    /// slug) and return a usable token together with the dispatch guard.
+    /// slug) and return a usable token, its credential generation (for
+    /// [`Self::upstream_unauthorized`]) and the dispatch guard.
     /// Refreshes once, under the write side, when the token is near expiry.
     pub(crate) async fn dispatch(
         &self,
         id: &RegistrationId,
         model: Option<&str>,
-    ) -> CortexResult<(DispatchGuard, String)> {
+    ) -> CortexResult<(DispatchGuard, String, CredentialGeneration)> {
         let lock = self.registration_lock(id);
         for _ in 0..2 {
             let guard = lock.clone().read_owned().await;
@@ -170,24 +230,24 @@ impl SiwcRuntime {
                     ));
                 }
             }
-            let current = self
+            let (current, generation) = self
                 .store
-                .credentials(id)
+                .dispatch_credentials(id)
                 .ok_or_else(|| unavailable(SiwcConnectionState::ReauthorizationRequired))?;
             if !current.needs_refresh(chrono::Utc::now().timestamp()) {
-                return Ok((guard, current.access_token));
+                return Ok((guard, current.access_token, generation));
             }
             drop(guard);
-            let _exclusive = lock.write().await;
-            self.refresh_locked(id).await?;
+            let exclusive = lock.clone().write_owned().await;
+            self.refresh_locked(exclusive, id).await?;
         }
         Err(CortexError::provider(
             "Sign in with ChatGPT token is not usable after refresh",
         ))
     }
 
-    /// Refresh under the registration's write lock (caller holds it).
-    async fn refresh_locked(&self, id: &RegistrationId) -> CortexResult<()> {
+    /// Refresh under the registration's write lock, held until it ends.
+    async fn refresh_locked(&self, exclusive: Exclusive, id: &RegistrationId) -> CortexResult<()> {
         let state = self
             .state(id)
             .ok_or_else(|| unavailable(SiwcConnectionState::Disconnected))?;
@@ -201,8 +261,11 @@ impl SiwcRuntime {
         if !still_expiring {
             return Ok(());
         }
-        let current = match self.store.begin_refresh(id) {
-            Ok(current) => current,
+        let (exclusive, current) = match self
+            .persisted(exclusive, id, SiwcStore::begin_refresh)
+            .await
+        {
+            Ok(begun) => begun,
             // The journal could not be written: nothing is sent upstream.
             Err(StoreError::Io) => {
                 return Err(CortexError::provider(
@@ -213,11 +276,16 @@ impl SiwcRuntime {
         };
         match self.oauth.refresh(&current).await {
             Ok(rotated) => self
-                .store
-                .complete_refresh(id, rotated)
+                .persisted(exclusive, id, move |store, id| {
+                    store.complete_refresh(id, rotated)
+                })
+                .await
+                .map(|_| ())
                 .map_err(|_| unavailable(SiwcConnectionState::ReauthorizationRequired)),
             Err(RefreshError::Transient) => {
-                let _ = self.store.abort_refresh(id);
+                let _ = self
+                    .persisted(exclusive, id, SiwcStore::abort_refresh)
+                    .await;
                 Err(CortexError::provider(
                     "Sign in with ChatGPT token refresh is temporarily unavailable",
                 ))
@@ -225,18 +293,37 @@ impl SiwcRuntime {
             Err(
                 RefreshError::Rejected | RefreshError::Ambiguous | RefreshError::IdentityMismatch,
             ) => {
-                let _ = self.store.require_reauthorization(id);
+                let _ = self
+                    .persisted(exclusive, id, SiwcStore::require_reauthorization)
+                    .await;
                 self.notify();
                 Err(unavailable(SiwcConnectionState::ReauthorizationRequired))
             }
         }
     }
 
-    /// The upstream rejected the access token: stop dispatch until a
-    /// returning sign-in.
-    pub(crate) fn upstream_unauthorized(&self, id: &RegistrationId) {
-        let _ = self.store.require_reauthorization(id);
-        self.notify();
+    /// The upstream rejected the access token of `generation`: stop dispatch
+    /// until a returning sign-in, unless the registration has meanwhile been
+    /// refreshed, re-signed-in, disabled, transferred or disconnected. Runs
+    /// under the registration's exclusive side, like every other state
+    /// change; nothing is retried.
+    pub(crate) async fn upstream_unauthorized(
+        &self,
+        id: &RegistrationId,
+        generation: CredentialGeneration,
+    ) {
+        #[cfg(test)]
+        pause_at(&self.before_unauthorized).await;
+        let exclusive = self.exclusive(id).await;
+        let invalidated = self
+            .persisted(exclusive, id, move |store, id| {
+                store.reject_credentials(id, generation)
+            })
+            .await;
+        // A persistence failure still invalidated dispatch in memory.
+        if !matches!(invalidated, Ok((_, false)) | Err(StoreError::NotFound)) {
+            self.notify();
+        }
     }
 
     fn view(&self, registration: super::store::StoredRegistration) -> SiwcAccountView {
@@ -290,14 +377,17 @@ impl SiwcAccountsPort for SiwcRuntime {
         id: &RegistrationId,
         disabled: bool,
     ) -> Result<(), SiwcAccountError> {
-        let lock = self.registration_lock(id);
-        let _exclusive = lock.write().await;
+        let exclusive = self.exclusive(id).await;
         let target = if disabled {
             SiwcConnectionState::Disabled
         } else {
             SiwcConnectionState::Ready
         };
-        self.store.set_state(id, target).map_err(account_error)?;
+        let (exclusive, ()) = self
+            .persisted(exclusive, id, move |store, id| store.set_state(id, target))
+            .await
+            .map_err(account_error)?;
+        drop(exclusive);
         self.notify();
         Ok(())
     }
@@ -306,31 +396,35 @@ impl SiwcAccountsPort for SiwcRuntime {
         &self,
         id: &RegistrationId,
     ) -> Result<Vec<SiwcModel>, SiwcAccountError> {
-        let (guard, token) = self
-            .dispatch(id, None)
-            .await
-            .map_err(|_| match self.state(id) {
-                None => SiwcAccountError::NotFound,
-                Some(SiwcConnectionState::Ready) => SiwcAccountError::Unavailable,
-                Some(_) => SiwcAccountError::ReauthorizationRequired,
-            })?;
+        let (guard, token, generation) =
+            self.dispatch(id, None)
+                .await
+                .map_err(|_| match self.state(id) {
+                    None => SiwcAccountError::NotFound,
+                    Some(SiwcConnectionState::Ready) => SiwcAccountError::Unavailable,
+                    Some(_) => SiwcAccountError::ReauthorizationRequired,
+                })?;
         let listed = self.oauth.list_models(&token).await;
         drop(guard);
         let models = match listed {
             Ok(models) => models,
             Err(DiscoveryError::Unauthorized) => {
-                self.upstream_unauthorized(id);
+                self.upstream_unauthorized(id, generation).await;
                 return Err(SiwcAccountError::ReauthorizationRequired);
             }
             Err(_) => return Err(SiwcAccountError::DiscoveryFailed),
         };
-        {
-            let lock = self.registration_lock(id);
-            let _exclusive = lock.write().await;
-            self.store
-                .set_models(id, models.clone())
-                .map_err(account_error)?;
-        }
+        #[cfg(test)]
+        pause_at(&self.before_models).await;
+        let exclusive = self.exclusive(id).await;
+        let listed = models.clone();
+        let (exclusive, ()) = self
+            .persisted(exclusive, id, move |store, id| {
+                store.set_discovered_models(id, listed, generation)
+            })
+            .await
+            .map_err(account_error)?;
+        drop(exclusive);
         self.notify();
         Ok(models)
     }
@@ -339,18 +433,27 @@ impl SiwcAccountsPort for SiwcRuntime {
         &self,
         id: &RegistrationId,
     ) -> Result<SiwcDisconnectOutcome, SiwcAccountError> {
-        let lock = self.registration_lock(id);
         // Waits for in-flight request initiations; none can start afterwards.
-        let _exclusive = lock.write().await;
-        // Dispatch stops here, before any network I/O.
-        let credentials = self.store.begin_disconnect(id).map_err(account_error)?;
-        self.notify();
+        let exclusive = self.exclusive(id).await;
+        // Dispatch stops here, before any network I/O. If the tombstone
+        // cannot be journaled nothing is revoked and the failure is reported.
+        let begun = self
+            .persisted(exclusive, id, SiwcStore::begin_disconnect)
+            .await;
+        if !matches!(begun, Err(StoreError::NotFound)) {
+            self.notify();
+        }
+        let (exclusive, credentials) = begun.map_err(account_error)?;
         let revocation = match &credentials {
             Some(credentials) => self.oauth.revoke(credentials).await,
             None => Revocation::LocalOnly,
         };
         let confirmed = revocation == Revocation::Confirmed;
-        let cleanup = self.store.finish_disconnect(id, confirmed);
+        let cleanup = self
+            .persisted(exclusive, id, move |store, id| {
+                store.finish_disconnect(id, confirmed)
+            })
+            .await;
         self.notify();
         cleanup.map_err(|_| SiwcAccountError::Unavailable)?;
         Ok(if confirmed {

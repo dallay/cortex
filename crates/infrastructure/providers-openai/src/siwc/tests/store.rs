@@ -215,9 +215,14 @@ fn disabled_and_transfer_pending_survive_restart() {
     store
         .set_state(&id(1), SiwcConnectionState::Disabled)
         .unwrap();
-    store
-        .set_state(&id(2), SiwcConnectionState::TransferPending)
-        .unwrap();
+    store.begin_transfer(&id(2)).unwrap();
+    assert_eq!(
+        store
+            .set_state(&id(1), SiwcConnectionState::TransferPending)
+            .unwrap_err(),
+        StoreError::Invalid,
+        "transfer_pending is entered only through the transfer journal"
+    );
     drop(store);
     let store = open(&dir);
     assert_eq!(
@@ -544,9 +549,9 @@ fn first_host_id_creation_is_serialized() {
 }
 
 /// Make the registrations directory unwritable to simulate persistence failure.
-struct ReadOnly(std::path::PathBuf);
+pub struct ReadOnly(std::path::PathBuf);
 impl ReadOnly {
-    fn new(dir: &tempfile::TempDir) -> Self {
+    pub fn new(dir: &tempfile::TempDir) -> Self {
         let path = dir.path().join("rook-siwc-v1/registrations");
         fs::set_permissions(&path, fs::Permissions::from_mode(0o500)).unwrap();
         Self(path)
@@ -746,4 +751,117 @@ fn invalid_bundles_are_rejected_without_side_effects_or_echo() {
     }
     assert!(store.registrations().is_empty());
     let _ = HostId::generate();
+}
+
+#[test]
+fn records_load_only_under_their_canonical_name() {
+    for name in [
+        // Non-canonical spellings of a valid UUID.
+        "0B6F0C1E-7C3A-4F5E-9D2A-1A2B3C4D5E01.json",
+        "{0b6f0c1e-7c3a-4f5e-9d2a-1a2b3c4d5e01}.json",
+        // Traversal-looking and unrelated names.
+        "..json",
+        "notes.txt",
+    ] {
+        let dir = private_dir();
+        two_registrations(&dir);
+        fs::copy(
+            record_path(&dir, &id(1)),
+            dir.path().join("rook-siwc-v1/registrations").join(name),
+        )
+        .unwrap();
+        assert!(
+            SiwcStore::open(dir.path(), Arc::new(FixtureKey)).is_err(),
+            "case {name} must fail closed"
+        );
+    }
+    // Canonical records still load from their rebuilt path.
+    let dir = private_dir();
+    two_registrations(&dir);
+    assert_eq!(open(&dir).registrations().len(), 2);
+}
+
+#[test]
+fn administrative_transitions_never_leave_transfer_pending() {
+    let dir = private_dir();
+    let store = open(&dir);
+    store
+        .insert(
+            &id(1),
+            "A",
+            credentials("https://issuer.example", 4_000_000_000),
+        )
+        .unwrap();
+    store.begin_transfer(&id(1)).unwrap();
+    for target in [SiwcConnectionState::Ready, SiwcConnectionState::Disabled] {
+        assert_eq!(
+            store.set_state(&id(1), target).unwrap_err(),
+            StoreError::Invalid,
+            "{target:?} would bypass explicit transfer reconciliation"
+        );
+        assert_eq!(
+            store.registration(&id(1)).unwrap().state,
+            SiwcConnectionState::TransferPending
+        );
+    }
+    drop(store);
+    let store = open(&dir);
+    assert_eq!(
+        store.registration(&id(1)).unwrap().state,
+        SiwcConnectionState::TransferPending,
+        "nothing persisted"
+    );
+    // Ordinary administrative transitions still work.
+    let mut other = credentials("https://issuer.example", 4_000_000_000);
+    other.account_sub = "b".into();
+    store.insert(&id(2), "B", other).unwrap();
+    store
+        .set_state(&id(2), SiwcConnectionState::Disabled)
+        .unwrap();
+    store.set_state(&id(2), SiwcConnectionState::Ready).unwrap();
+}
+
+#[test]
+fn disconnect_journal_failure_is_reported_before_any_revocation() {
+    let dir = private_dir();
+    let store = open(&dir);
+    store
+        .insert(
+            &id(1),
+            "A",
+            credentials("https://issuer.example", 4_000_000_000),
+        )
+        .unwrap();
+    {
+        let _guard = ReadOnly::new(&dir);
+        assert_eq!(
+            store.begin_disconnect(&id(1)).unwrap_err(),
+            StoreError::Io,
+            "no revocation credentials without a durable tombstone"
+        );
+    }
+    assert_eq!(store.credentials(&id(1)), None, "dispatch stays stopped");
+    assert_eq!(
+        store.registration(&id(1)).unwrap().state,
+        SiwcConnectionState::RevocationUnconfirmed
+    );
+    // The retained revocation credentials can never be re-enabled.
+    for target in [
+        SiwcConnectionState::Ready,
+        SiwcConnectionState::Disabled,
+        SiwcConnectionState::TemporarilyUnavailable,
+    ] {
+        assert_eq!(
+            store.set_state(&id(1), target).unwrap_err(),
+            StoreError::Invalid,
+            "{target:?}"
+        );
+    }
+    assert_eq!(store.credentials(&id(1)), None);
+    // Storage recovered: the retry journals and yields the revocation token.
+    let retry = store.begin_disconnect(&id(1)).unwrap().unwrap();
+    assert_eq!(retry.refresh_token, CANARY_REFRESH);
+    store.finish_disconnect(&id(1), true).unwrap();
+    drop(store);
+    assert!(open(&dir).registrations().is_empty());
 }

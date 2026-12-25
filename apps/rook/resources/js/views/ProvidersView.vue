@@ -180,9 +180,12 @@ const showCompatible = computed(() =>
   (searchQuery.value.trim() === "" || compatibleConnections.value.length > 0),
 );
 
+// The SIWC section counts as one match whenever it is shown, so searching for
+// it never also shows the "no results" state.
 const totalMatches = computed(() =>
   visibleSections.value.reduce((sum, entry) => sum + entry.items.length, 0) +
-  (showCompatible.value ? compatibleConnections.value.length : 0),
+  (showCompatible.value ? compatibleConnections.value.length : 0) +
+  (showSiwc.value ? 1 : 0),
 );
 
 // Sign in with ChatGPT is an OAuth provider with its own management card. It

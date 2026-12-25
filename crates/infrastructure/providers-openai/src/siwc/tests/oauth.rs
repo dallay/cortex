@@ -302,6 +302,106 @@ async fn discovered_endpoints_must_stay_on_the_issuer_boundary() {
 }
 
 #[tokio::test]
+async fn every_oauth_http_sink_refuses_urls_off_the_issuer_boundary() {
+    let idp = Idp::start().await;
+    // A second loopback origin that must never be contacted.
+    let other = wiremock::MockServer::start().await;
+    let client = SiwcOAuthClient::new(idp.endpoints()).unwrap();
+    // Loopback-only invocations: nothing here can resolve or reach an
+    // external host. Assertion messages name the case, never the URL.
+    for (case, raw) in [
+        ("other loopback origin", format!("{}/jwks", other.uri())),
+        (
+            "userinfo",
+            format!("http://user@{}/jwks", idp.server.address()),
+        ),
+        ("fragment", format!("{}/jwks#fragment", idp.issuer())),
+    ] {
+        let url = reqwest::Url::parse(&raw).unwrap();
+        assert_eq!(
+            client.get_json(url.clone()).await.err(),
+            Some(OAuthError::Endpoint),
+            "get_json: {case}"
+        );
+        assert_eq!(
+            client
+                .post_token(&url, &[("grant_type", "refresh_token")])
+                .await
+                .err(),
+            Some(crate::siwc::oauth::TokenFailure::OffBoundary),
+            "post_token: {case}"
+        );
+    }
+    assert!(other.received_requests().await.unwrap().is_empty());
+    assert!(idp
+        .server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .all(|r| r.url.path() != "/jwks"));
+    // The exact fixture boundary itself is still reachable.
+    let jwks = reqwest::Url::parse(&format!("{}/jwks", idp.issuer())).unwrap();
+    assert!(client.get_json(jwks).await.is_ok());
+}
+
+#[test]
+fn api_sinks_accept_only_urls_under_the_fixed_api_base() {
+    for endpoints in [
+        SiwcEndpoints::official(),
+        SiwcEndpoints::loopback("http://127.0.0.1:4100").unwrap(),
+    ] {
+        let base = endpoints
+            .api_base()
+            .as_str()
+            .trim_end_matches('/')
+            .to_owned();
+        let parse = |raw: &str| reqwest::Url::parse(raw).unwrap();
+        assert!(endpoints.permits_api_url(&endpoints.api_url("models")));
+        assert!(endpoints.permits_api_url(&endpoints.api_url("responses")));
+        // Pure checks only: no request is made.
+        for (case, rejected) in [
+            (
+                "external origin",
+                parse("https://attacker.example/v1/models"),
+            ),
+            ("other port", parse("http://127.0.0.1:4101/v1/models")),
+            ("path outside base", parse(&format!("{base}x/models"))),
+            ("fragment", parse(&format!("{base}/models#fragment"))),
+            ("userinfo", parse(&base.replacen("://", "://user:pass@", 1))),
+        ] {
+            assert!(!endpoints.permits_api_url(&rejected), "{case}");
+        }
+    }
+}
+
+#[test]
+fn oauth_sinks_accept_only_the_issuer_boundary() {
+    let parse = |raw: &str| reqwest::Url::parse(raw).unwrap();
+    let official = SiwcEndpoints::official();
+    assert!(official.permits_issuer_url(&parse("https://auth.openai.com/jwks")));
+    // Pure checks only: no request is made.
+    for (case, rejected) in [
+        ("external origin", "https://attacker.example/jwks"),
+        ("plain http", "http://auth.openai.com/jwks"),
+        ("other port", "https://auth.openai.com:8443/jwks"),
+        ("userinfo", "https://user@auth.openai.com/jwks"),
+        ("fragment", "https://auth.openai.com/jwks#x"),
+    ] {
+        assert!(!official.permits_issuer_url(&parse(rejected)), "{case}");
+    }
+    let loopback = SiwcEndpoints::loopback("http://127.0.0.1:4100").unwrap();
+    assert!(loopback.permits_issuer_url(&parse("http://127.0.0.1:4100/jwks")));
+    for (case, rejected) in [
+        ("external origin", "https://attacker.example/jwks"),
+        ("other port", "http://127.0.0.1:4101/jwks"),
+        ("localhost name", "http://localhost:4100/jwks"),
+    ] {
+        assert!(!loopback.permits_issuer_url(&parse(rejected)), "{case}");
+    }
+}
+
+#[tokio::test]
 async fn token_endpoint_rejection_is_reported_without_response_bodies() {
     let idp = Idp::start().await;
     idp.mount_token(

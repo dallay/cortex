@@ -238,6 +238,27 @@ describe("ProvidersView descriptor requests", () => {
 		expect(shown()).toBe(false);
 	});
 
+	it("counts the visible SIWC section as a search match, so searching it shows no empty state", async () => {
+		const view = mountView();
+		await flushPromises();
+		const filter = view.findComponent({ name: "ProviderCatalogFilter" });
+		filter.vm.$emit("update:searchQuery", "siwc");
+		await flushPromises();
+		expect(view.findComponent({ name: "SiwcAccountsSection" }).exists()).toBe(
+			true,
+		);
+		expect(view.text()).not.toContain(en.providers.catalog.noResults);
+		expect(view.text()).not.toContain(en.providers.catalog.filterAll);
+
+		// A query matching neither the catalog nor SIWC still reports no results.
+		filter.vm.$emit("update:searchQuery", "no-such-provider");
+		await flushPromises();
+		expect(view.findComponent({ name: "SiwcAccountsSection" }).exists()).toBe(
+			false,
+		);
+		expect(view.text()).toContain(en.providers.catalog.noResults);
+	});
+
 	it("still shows the SIWC section with a retry when its snapshot cannot be loaded", async () => {
 		api.getSiwcAccounts.mockReset().mockRejectedValueOnce(new Error("offline"));
 		api.getSiwcAccounts.mockResolvedValueOnce({

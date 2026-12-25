@@ -148,10 +148,13 @@ pub fn credentials(issuer: &str, expires_at: i64) -> SiwcCredentials {
 }
 
 pub fn assert_no_canary(rendered: &str) {
-    for canary in [CANARY_ACCESS, CANARY_REFRESH, CANARY_ID_TOKEN_MARK] {
-        assert!(
-            !rendered.contains(canary),
-            "canary {canary} leaked: {rendered}"
-        );
+    // Failure messages name the canary kind only: never the value or the
+    // rendered payload, so a failing assertion cannot echo secrets.
+    for (kind, canary) in [
+        ("access token", CANARY_ACCESS),
+        ("refresh token", CANARY_REFRESH),
+        ("ID token", CANARY_ID_TOKEN_MARK),
+    ] {
+        assert!(!rendered.contains(canary), "{kind} canary leaked");
     }
 }

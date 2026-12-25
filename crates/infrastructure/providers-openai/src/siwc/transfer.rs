@@ -90,7 +90,17 @@ pub fn transfer(
         StoreError::Invalid | StoreError::Busy => TransferError::NotReady,
         _ => TransferError::Journal,
     })?;
-    let json = bundle.to_json().map_err(|_| TransferError::Journal)?;
+    let json = match bundle.to_json() {
+        Ok(json) => json,
+        // Nothing left the process: restore `ready` through the normal
+        // reconciliation path, and report if even that cannot be recorded.
+        Err(_) => {
+            store
+                .finish_transfer(id, false)
+                .map_err(|_| TransferError::Record)?;
+            return Err(TransferError::Journal);
+        }
+    };
     let outcome = send(&json).resolve(id);
     drop(json);
     match outcome {

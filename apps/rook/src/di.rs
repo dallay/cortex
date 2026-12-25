@@ -433,17 +433,35 @@ fn build_siwc_runtime(
     )?))
 }
 
+/// Serialises unmanaged registry rebuilds shared by every account-change source.
+type RegistryRefreshLock = Arc<tokio::sync::Mutex<()>>;
+
+/// Publish the extra providers when provider CRUD is disabled. The lock is held
+/// from snapshot through publication, so an older snapshot can never replace a
+/// newer one.
+async fn publish_extra_providers(
+    extra: &dyn rook_core::ExtraProvidersPort,
+    registry: &dyn ProviderRegistryPort,
+    lock: &tokio::sync::Mutex<()>,
+) {
+    let _serialized = lock.lock().await;
+    let providers = extra.list_providers().await;
+    let _ = registry.replace_all(providers);
+}
+
 /// Rebuild the provider registry after an account change.
 fn registry_refresh_callback(
     usecases: &Arc<rook_usecases::RookUsecases>,
     extra: Option<Arc<dyn rook_core::ExtraProvidersPort>>,
     router: Arc<FallbackRouter>,
+    lock: RegistryRefreshLock,
     source: &'static str,
 ) -> CodexChangeCallback {
     let weak_usecases = Arc::downgrade(usecases);
     Arc::new(move || {
         let extra = extra.clone();
         let router = router.clone();
+        let lock = lock.clone();
         if let Some(usecases) = weak_usecases.upgrade() {
             tokio::spawn(async move {
                 if let Some(mc) = usecases.manage_connections.as_ref() {
@@ -451,8 +469,7 @@ fn registry_refresh_callback(
                         tracing::warn!(%error, source, "failed to refresh registry after account change");
                     }
                 } else if let Some(extra) = extra {
-                    let providers = extra.list_providers().await;
-                    let _ = router.replace_all(providers);
+                    publish_extra_providers(extra.as_ref(), router.as_ref(), &lock).await;
                 }
             });
         }
@@ -846,11 +863,13 @@ impl RookContainer {
             .with_siwc_accounts(siwc_accounts),
         );
 
+        let registry_refresh_lock: RegistryRefreshLock = Arc::new(tokio::sync::Mutex::new(()));
         if let Some(register_on_change) = codex_on_change {
             register_on_change(registry_refresh_callback(
                 &usecases,
                 codex_extra_providers.clone(),
                 fallback_router.clone(),
+                registry_refresh_lock.clone(),
                 "codex",
             ));
         }
@@ -860,6 +879,7 @@ impl RookContainer {
                 &usecases,
                 codex_extra_providers.clone(),
                 fallback_router.clone(),
+                registry_refresh_lock.clone(),
                 "siwc",
             ));
         }
@@ -1096,6 +1116,106 @@ fn resolve_api_key_secret(db_path: &str) -> anyhow::Result<String> {
     }
 
     load_or_create_persisted_secret(&secret_path)
+}
+
+#[cfg(test)]
+mod registry_refresh_tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    struct StubProvider(ProviderId);
+
+    #[async_trait]
+    impl ProviderPort for StubProvider {
+        fn id(&self) -> &ProviderId {
+            &self.0
+        }
+        fn supported_models(&self) -> &[ModelId] {
+            &[]
+        }
+        fn api_format(&self) -> rook_core::ApiFormat {
+            rook_core::ApiFormat::OpenAI
+        }
+        fn is_available(&self) -> bool {
+            true
+        }
+        async fn health_check(&self) -> rook_core::HealthStatus {
+            rook_core::HealthStatus::Healthy {
+                provider: self.0.clone(),
+                latency_ms: 1,
+            }
+        }
+        async fn complete(
+            &self,
+            _: &rook_core::CompletionRequest,
+        ) -> CortexResult<rook_core::CompletionResponse> {
+            unreachable!("registry refresh never dispatches")
+        }
+        async fn stream(
+            &self,
+            _: &rook_core::CompletionRequest,
+        ) -> CortexResult<rook_core::BoxStream<'static, CortexResult<rook_core::StreamChunk>>>
+        {
+            unreachable!("registry refresh never dispatches")
+        }
+    }
+
+    /// The first snapshot is taken before an account change but returned only
+    /// after the gate opens; every later snapshot sees the newer account set.
+    struct GatedExtraProviders {
+        calls: AtomicUsize,
+        first_entered: tokio::sync::Notify,
+        release_first: tokio::sync::Notify,
+    }
+
+    #[async_trait]
+    impl rook_core::ExtraProvidersPort for GatedExtraProviders {
+        async fn list_providers(&self) -> Vec<Arc<dyn ProviderPort>> {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                self.first_entered.notify_one();
+                self.release_first.notified().await;
+                vec![Arc::new(StubProvider(ProviderId::new("siwc-old")))]
+            } else {
+                vec![Arc::new(StubProvider(ProviderId::new("siwc-new")))]
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn concurrent_unmanaged_refreshes_never_publish_a_stale_snapshot() {
+        let extra = Arc::new(GatedExtraProviders {
+            calls: AtomicUsize::new(0),
+            first_entered: tokio::sync::Notify::new(),
+            release_first: tokio::sync::Notify::new(),
+        });
+        let router = Arc::new(FallbackRouter::new_empty(rook_core::PolicyKind::Priority));
+        let lock: RegistryRefreshLock = Arc::new(tokio::sync::Mutex::new(()));
+
+        let spawn_refresh = || {
+            let (extra, router, lock) = (extra.clone(), router.clone(), lock.clone());
+            tokio::spawn(async move {
+                publish_extra_providers(extra.as_ref(), router.as_ref(), &lock).await;
+            })
+        };
+
+        let older = spawn_refresh();
+        extra.first_entered.notified().await;
+        let newer = spawn_refresh();
+        // Current-thread runtime: let the newer refresh run as far as it can.
+        for _ in 0..16 {
+            tokio::task::yield_now().await;
+        }
+        extra.release_first.notify_one();
+        older.await.unwrap();
+        newer.await.unwrap();
+
+        assert_eq!(
+            ProviderRegistryPort::providers(router.as_ref()),
+            vec![ProviderId::new("siwc-new")],
+            "the registry must hold the snapshot taken after the last account change"
+        );
+    }
 }
 
 #[cfg(test)]

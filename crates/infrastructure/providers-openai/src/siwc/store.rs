@@ -165,6 +165,13 @@ struct Record {
     sealed: String,
 }
 
+/// Opaque, process-local version of a registration's credentials. It changes
+/// whenever the credentials do, so an upstream rejection can be applied only
+/// to the credentials it was obtained with (no token is ever compared or
+/// handed out for that purpose).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CredentialGeneration(u64);
+
 #[derive(Clone)]
 struct Entry {
     label: String,
@@ -174,6 +181,8 @@ struct Entry {
     models_discovered_at: Option<i64>,
     identity: SiwcIdentity,
     credentials: Option<SiwcCredentials>,
+    /// Not persisted: reloaded entries get a fresh generation.
+    generation: CredentialGeneration,
 }
 
 impl Entry {
@@ -201,8 +210,13 @@ pub struct SiwcStore {
     root: PathBuf,
     key_manager: Arc<dyn KeyManager>,
     entries: Mutex<BTreeMap<RegistrationId, Entry>>,
+    writer: Mutex<()>,
+    generations: std::sync::atomic::AtomicU64,
     host_id_lock: Mutex<()>,
     _lock: fs::File,
+    /// Test seam: runs synchronously before every record write.
+    #[cfg(test)]
+    pub(crate) before_persist: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl std::fmt::Debug for SiwcStore {
@@ -336,12 +350,32 @@ impl SiwcStore {
             root,
             key_manager,
             entries: Mutex::new(BTreeMap::new()),
+            writer: Mutex::new(()),
+            generations: std::sync::atomic::AtomicU64::new(0),
             host_id_lock: Mutex::new(()),
             _lock: lock,
+            #[cfg(test)]
+            before_persist: Mutex::new(None),
         };
         let loaded = store.load_all()?;
         *store.lock() = loaded;
         Ok(store)
+    }
+
+    fn next_generation(&self) -> CredentialGeneration {
+        CredentialGeneration(
+            self.generations
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        )
+    }
+
+    /// Serializes every mutation (including its disk I/O). The in-memory
+    /// map lock is only ever held briefly and never across disk I/O, so
+    /// reads on async workers cannot wait behind a slow write.
+    fn writer(&self) -> MutexGuard<'_, ()> {
+        self.writer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn lock(&self) -> MutexGuard<'_, BTreeMap<RegistrationId, Entry>> {
@@ -372,8 +406,12 @@ impl SiwcStore {
                 .strip_suffix(".json")
                 .and_then(|raw| RegistrationId::parse(raw).ok())
                 .ok_or_else(|| anyhow::anyhow!("unexpected file in SIWC registration directory"))?;
+            // Open the record by the canonical name rebuilt from the parsed
+            // ID (never the raw directory entry path); `load_entry` still
+            // refuses symlinks, shared files and oversized records.
+            let path = self.registrations_dir().join(Self::record_name(&id));
             let entry = self
-                .load_entry(&id, &item.path())
+                .load_entry(&id, &path)
                 .map_err(|reason| anyhow::anyhow!("SIWC registration record rejected: {reason}"))?;
             anyhow::ensure!(
                 !entries
@@ -420,6 +458,7 @@ impl SiwcStore {
             models_discovered_at: record.models_discovered_at,
             identity: sealed.identity,
             credentials: sealed.credentials,
+            generation: self.next_generation(),
         };
         if let Some(credentials) = &entry.credentials {
             if !entry.identity.matches(credentials) || credentials.validate().is_err() {
@@ -446,6 +485,17 @@ impl SiwcStore {
     }
 
     fn persist(&self, id: &RegistrationId, entry: &Entry) -> Result<(), StoreError> {
+        #[cfg(test)]
+        {
+            let hook = self
+                .before_persist
+                .lock()
+                .ok()
+                .and_then(|slot| slot.clone());
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         let sealed = serde_json::to_string(&Sealed {
             registration_id: id.clone(),
             identity: entry.identity.clone(),
@@ -562,16 +612,19 @@ impl SiwcStore {
     ) -> Result<(), StoreError> {
         credentials.validate().map_err(|_| StoreError::Invalid)?;
         let label = normalize_label(label).ok_or(StoreError::Invalid)?;
-        let mut entries = self.lock();
-        if entries.contains_key(id)
-            || entries
-                .values()
-                .any(|entry| entry.identity.matches(&credentials))
+        let _writer = self.writer();
         {
-            return Err(StoreError::Exists);
-        }
-        if entries.len() >= MAX_REGISTRATIONS {
-            return Err(StoreError::Limit);
+            let entries = self.lock();
+            if entries.contains_key(id)
+                || entries
+                    .values()
+                    .any(|entry| entry.identity.matches(&credentials))
+            {
+                return Err(StoreError::Exists);
+            }
+            if entries.len() >= MAX_REGISTRATIONS {
+                return Err(StoreError::Limit);
+            }
         }
         let entry = Entry {
             label,
@@ -581,9 +634,10 @@ impl SiwcStore {
             models_discovered_at: None,
             identity: SiwcIdentity::of(&credentials),
             credentials: Some(credentials),
+            generation: self.next_generation(),
         };
         self.persist(id, &entry)?;
-        entries.insert(id.clone(), entry);
+        self.lock().insert(id.clone(), entry);
         Ok(())
     }
 
@@ -593,11 +647,36 @@ impl SiwcStore {
         id: &RegistrationId,
         change: impl FnOnce(&mut Entry) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        let mut entries = self.lock();
-        let mut next = entries.get(id).ok_or(StoreError::NotFound)?.clone();
+        let _writer = self.writer();
+        let current = self.lock().get(id).cloned().ok_or(StoreError::NotFound)?;
+        let mut next = current.clone();
         let output = change(&mut next)?;
+        if next.credentials != current.credentials {
+            next.generation = self.next_generation();
+        }
         self.persist(id, &next)?;
-        entries.insert(id.clone(), next);
+        self.lock().insert(id.clone(), next);
+        Ok(output)
+    }
+
+    /// Apply `change` in memory first (dispatch observes it immediately),
+    /// then persist the result. `change` reports whether anything changed;
+    /// an unchanged entry is not written.
+    fn apply_then_persist<T>(
+        &self,
+        id: &RegistrationId,
+        change: impl FnOnce(&mut Entry) -> Result<(T, bool), StoreError>,
+    ) -> Result<T, StoreError> {
+        let _writer = self.writer();
+        let (output, snapshot) = {
+            let mut entries = self.lock();
+            let entry = entries.get_mut(id).ok_or(StoreError::NotFound)?;
+            let (output, changed) = change(entry)?;
+            (output, changed.then(|| entry.clone()))
+        };
+        if let Some(snapshot) = snapshot {
+            self.persist(id, &snapshot)?;
+        }
         Ok(output)
     }
 
@@ -607,11 +686,42 @@ impl SiwcStore {
         id: &RegistrationId,
         state: SiwcConnectionState,
     ) -> Result<(), StoreError> {
-        let mut entries = self.lock();
-        let entry = entries.get_mut(id).ok_or(StoreError::NotFound)?;
-        entry.tombstone(state);
-        let snapshot = entry.clone();
-        self.persist(id, &snapshot)
+        self.apply_then_persist(id, |entry| {
+            entry.tombstone(state);
+            entry.generation = self.next_generation();
+            Ok(((), true))
+        })
+    }
+
+    /// Credentials usable for dispatch, with their generation.
+    pub fn dispatch_credentials(
+        &self,
+        id: &RegistrationId,
+    ) -> Option<(SiwcCredentials, CredentialGeneration)> {
+        self.lock()
+            .get(id)
+            .filter(|entry| entry.state.dispatchable())
+            .and_then(|entry| Some((entry.credentials.clone()?, entry.generation)))
+    }
+
+    /// The upstream rejected the access token of `generation`. Require a
+    /// returning sign-in only if those are still the registration's
+    /// credentials and it is still `ready`: a newer refresh or sign-in, or an
+    /// administrative, transfer or revocation state, is never overwritten.
+    /// Returns whether the registration was invalidated.
+    pub fn reject_credentials(
+        &self,
+        id: &RegistrationId,
+        generation: CredentialGeneration,
+    ) -> Result<bool, StoreError> {
+        self.apply_then_persist(id, |entry| {
+            if entry.state != SiwcConnectionState::Ready || entry.generation != generation {
+                return Ok((false, false));
+            }
+            entry.tombstone(SiwcConnectionState::ReauthorizationRequired);
+            entry.generation = self.next_generation();
+            Ok((true, true))
+        })
     }
 
     /// Persist rotated tokens outside the refresh journal (e.g. tests,
@@ -686,16 +796,15 @@ impl SiwcStore {
     /// The refresh request was certainly not processed upstream: keep the
     /// existing tokens.
     pub fn abort_refresh(&self, id: &RegistrationId) -> Result<(), StoreError> {
-        let mut entries = self.lock();
-        let entry = entries.get_mut(id).ok_or(StoreError::NotFound)?;
-        if entry.state != SiwcConnectionState::Refreshing {
-            return Err(StoreError::Invalid);
-        }
-        entry.state = SiwcConnectionState::Ready;
-        let snapshot = entry.clone();
         // On failure the journal stays `refreshing` on disk, which reloads
         // fail-closed as `reauthorization_required`.
-        self.persist(id, &snapshot)
+        self.apply_then_persist(id, |entry| {
+            if entry.state != SiwcConnectionState::Refreshing {
+                return Err(StoreError::Invalid);
+            }
+            entry.state = SiwcConnectionState::Ready;
+            Ok(((), true))
+        })
     }
 
     /// Drop every usable token and require a returning sign-in.
@@ -729,18 +838,31 @@ impl SiwcStore {
         })
     }
 
-    /// Administrative state changes between credential-holding states
-    /// (`ready`, `disabled`, `transfer_pending`, `temporarily_unavailable`).
+    /// Administrative state changes. Both the current and the target state
+    /// must be administrative (`ready`, `disabled`,
+    /// `temporarily_unavailable`). Every other state is owned by its own
+    /// journal: `refreshing` by the refresh, `transfer_pending` by the
+    /// explicit transfer reconciliation (the destination may hold the
+    /// session) and the revocation tombstones by disconnect, so none of them
+    /// can be entered or left from here.
     pub fn set_state(
         &self,
         id: &RegistrationId,
         state: SiwcConnectionState,
     ) -> Result<(), StoreError> {
-        if !holds_credentials(state) || state == SiwcConnectionState::Refreshing {
+        const fn administrative(state: SiwcConnectionState) -> bool {
+            matches!(
+                state,
+                SiwcConnectionState::Ready
+                    | SiwcConnectionState::Disabled
+                    | SiwcConnectionState::TemporarilyUnavailable
+            )
+        }
+        if !administrative(state) {
             return Err(StoreError::Invalid);
         }
         self.update(id, |entry| {
-            if entry.credentials.is_none() || entry.state == SiwcConnectionState::Refreshing {
+            if entry.credentials.is_none() || !administrative(entry.state) {
                 return Err(StoreError::Invalid);
             }
             entry.state = state;
@@ -763,21 +885,46 @@ impl SiwcStore {
         })
     }
 
+    /// Publish a catalog discovered with the credentials of `generation`,
+    /// only if the registration is still `ready` with those credentials: a
+    /// refresh, re-sign-in, administrative change, transfer or disconnect
+    /// queued meanwhile makes the catalog stale (`Busy`; nothing applied).
+    pub fn set_discovered_models(
+        &self,
+        id: &RegistrationId,
+        models: Vec<SiwcModel>,
+        generation: CredentialGeneration,
+    ) -> Result<(), StoreError> {
+        if !validate_models(&models) {
+            return Err(StoreError::Invalid);
+        }
+        self.update(id, |entry| {
+            if entry.state != SiwcConnectionState::Ready || entry.generation != generation {
+                return Err(StoreError::Busy);
+            }
+            entry.models = models;
+            entry.models_discovered_at = Some(chrono::Utc::now().timestamp());
+            Ok(())
+        })
+    }
+
     /// Stop dispatch and persist a revocation tombstone that still holds the
     /// refresh token needed for revocation. Returns that token's credentials,
     /// if any remain.
+    ///
+    /// Dispatch stops in memory first. If the tombstone cannot be persisted
+    /// the error is returned and no credentials are handed out, so nothing
+    /// is revoked upstream; the in-memory tombstone keeps the credentials
+    /// for a retry once storage recovers. The previous on-disk record is
+    /// left as it was (a failing disk cannot be made durable from here).
     pub fn begin_disconnect(
         &self,
         id: &RegistrationId,
     ) -> Result<Option<SiwcCredentials>, StoreError> {
-        let mut entries = self.lock();
-        let entry = entries.get_mut(id).ok_or(StoreError::NotFound)?;
-        entry.state = SiwcConnectionState::RevocationUnconfirmed;
-        let credentials = entry.credentials.clone();
-        let snapshot = entry.clone();
-        // Best effort: on reload this state never yields usable credentials.
-        let _ = self.persist(id, &snapshot);
-        Ok(credentials)
+        self.apply_then_persist(id, |entry| {
+            entry.state = SiwcConnectionState::RevocationUnconfirmed;
+            Ok((entry.credentials.clone(), true))
+        })
     }
 
     /// Remove the record after a revocation attempt. If removal fails, a
@@ -787,8 +934,8 @@ impl SiwcStore {
         id: &RegistrationId,
         confirmed: bool,
     ) -> Result<(), StoreError> {
-        let mut entries = self.lock();
-        if !entries.contains_key(id) {
+        let _writer = self.writer();
+        if !self.lock().contains_key(id) {
             return Err(StoreError::NotFound);
         }
         let dir = self.registrations_dir();
@@ -798,16 +945,20 @@ impl SiwcStore {
             Err(error) => Err(error),
         };
         if removed.is_ok() {
-            entries.remove(id);
+            self.lock().remove(id);
             return Ok(());
         }
-        let entry = entries.get_mut(id).ok_or(StoreError::NotFound)?;
-        entry.tombstone(if confirmed {
-            SiwcConnectionState::Disconnected
-        } else {
-            SiwcConnectionState::RevocationUnconfirmed
-        });
-        let snapshot = entry.clone();
+        let snapshot = {
+            let mut entries = self.lock();
+            let entry = entries.get_mut(id).ok_or(StoreError::NotFound)?;
+            entry.tombstone(if confirmed {
+                SiwcConnectionState::Disconnected
+            } else {
+                SiwcConnectionState::RevocationUnconfirmed
+            });
+            entry.generation = self.next_generation();
+            entry.clone()
+        };
         let _ = self.persist(id, &snapshot);
         Err(StoreError::Io)
     }
@@ -815,7 +966,12 @@ impl SiwcStore {
     /// Delete a registration's record without revocation (used after a
     /// confirmed transfer, where the destination owns the session).
     pub fn remove(&self, id: &RegistrationId) -> Result<(), StoreError> {
-        self.begin_disconnect(id)?;
+        // No revocation follows, so an unpersisted tombstone is acceptable:
+        // the record file is deleted next (or a tombstone is retried there).
+        match self.begin_disconnect(id) {
+            Ok(_) | Err(StoreError::Io) => {}
+            Err(error) => return Err(error),
+        }
         self.finish_disconnect(id, false)
     }
 

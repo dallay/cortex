@@ -69,20 +69,18 @@ fn assert_safe_launch(launch: &str) {
     let url = reqwest::Url::parse(launch).unwrap();
     assert_eq!(url.scheme(), "http");
     assert_eq!(url.host_str(), Some("127.0.0.1"));
-    assert!(
-        url.query().is_none(),
-        "no parameters in launcher input: {launch}"
-    );
-    for secret in [
-        "id_token_hint",
-        "state",
-        "nonce",
-        "code_challenge",
-        CANARY_ID_TOKEN_MARK,
+    // Messages never echo the launcher URL or a secret value.
+    assert!(url.query().is_none(), "no parameters in launcher input");
+    for (kind, secret) in [
+        ("id_token_hint", "id_token_hint"),
+        ("state", "state"),
+        ("nonce", "nonce"),
+        ("code_challenge", "code_challenge"),
+        ("ID token canary", CANARY_ID_TOKEN_MARK),
     ] {
         assert!(
             !launch.contains(secret),
-            "{secret} leaked into launcher input"
+            "{kind} leaked into launcher input"
         );
     }
 }
@@ -445,4 +443,35 @@ async fn import_report_is_one_line_and_never_echoes_secrets() {
     let text = report.to_string();
     assert_eq!(text.lines().count(), 1);
     assert_no_canary(&text);
+}
+
+#[tokio::test]
+async fn a_bundle_rejected_before_sending_restores_ready_durably() {
+    let dir = private_dir();
+    let store = open(&dir);
+    store.ensure_host_id().unwrap();
+    let id = RegistrationId::generate();
+    let mut oversized = credentials("https://issuer.example", 4_000_000_000);
+    // Fits a store record, but not a transfer bundle.
+    oversized.access_token = "a".repeat(rook_core::siwc::MAX_BUNDLE_BYTES + 1);
+    store.insert(&id, "Personal", oversized).unwrap();
+    let sends = std::sync::atomic::AtomicUsize::new(0);
+    let error = transfer(&store, &id, |_: &str| {
+        sends.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        TransferOutcome::Unknown
+    })
+    .unwrap_err();
+    assert_eq!(error, TransferError::Journal);
+    assert_eq!(sends.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(
+        store.registration(&id).unwrap().state,
+        SiwcConnectionState::Ready
+    );
+    drop(store);
+    let store = open(&dir);
+    assert_eq!(
+        store.registration(&id).unwrap().state,
+        SiwcConnectionState::Ready,
+        "restoration was persisted"
+    );
 }
