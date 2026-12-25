@@ -196,16 +196,33 @@ docker compose run --rm --no-deps rook auth siwc host-id
 docker compose start rook
 ```
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:09709714bbb1e0980ec72aa5a6b3b704009432bdac7dc2c336f9a21cda602a6d -->
+
 The host ID is created once with an exclusive, no-follow create and is never
 replaced or deleted by Rook. If `host-id` exists but is invalid (empty,
 corrupt, shared or a symlink), for example after a crash during that first
 create, every SIWC operation that needs it fails closed with "operator recovery
-required". Rook cannot tell whether such an ID was already used for an
-authorization or import, so recovery is an explicit operator decision. Only
-when you have established that this installation never authorized or imported
-a registration with that ID: stop Rook, keep a copy of the file for your
-records, remove it, and run `rook auth siwc host-id` again. Otherwise, treat
-the installation's registrations as needing a fresh sign-in and transfer.
+required". Rook cannot tell whether the ID was already used for authorization
+or import. Stop Rook on the affected installation before repairing the file
+and keep the invalid entry for your records.
+
+- If the ID was used and you have a trusted backup of the original, restore
+  it as an owner-only regular file (`0600`) at the original `host-id` path.
+  Run `rook auth siwc host-id` and compare the reported ID with the backup.
+- If you cannot restore a previously used ID, retire the affected registrations
+  before creating a new ID. Move their records out of the active
+  `rook-siwc-v1/registrations` directory into private storage, and review
+  connected apps in ChatGPT for sessions that may still be active. Remove the
+  invalid `host-id` entry and run `rook auth siwc host-id` on the affected
+  installation. Then sign in again on the administrator's machine and transfer
+  the new registrations.
+- If you have established that the installation never authorized or imported
+  a registration with that ID, remove the invalid entry and run
+  `rook auth siwc host-id` again.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The remote command used by `rook auth siwc transfer` is fixed:
 `rook auth siwc import`. For a containerized runtime, dedicate an SSH key to

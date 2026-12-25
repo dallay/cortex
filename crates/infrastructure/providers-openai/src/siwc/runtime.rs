@@ -464,11 +464,10 @@ impl SiwcAccountsPort for SiwcRuntime {
             })
             .await
             .map_err(account_error)?;
-        let revocation = match &credentials {
-            Some(credentials) => self.oauth.revoke(credentials).await,
-            None => Revocation::LocalOnly,
+        let confirmed = match &credentials {
+            Some(credentials) => self.oauth.revoke(credentials).await == Revocation::Confirmed,
+            None => self.state(id) == Some(SiwcConnectionState::Disconnected),
         };
-        let confirmed = revocation == Revocation::Confirmed;
         self.persisted_notifying(
             exclusive,
             id,

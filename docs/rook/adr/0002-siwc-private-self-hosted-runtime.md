@@ -154,17 +154,26 @@ and transport EOF are distinct failures. A started request is never resent.
   existing registration (same registration ID, or same verified account and
   issued client), encrypts with the runtime key and commits atomically, then
   prints one confirmation line. Its own host ID is preserved unchanged.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:134d3a71a7da90c143e44941e75a0939457a32a79cfe3b3e2cd604461b547089 -->
+
 - **Single refresh owner.** Before sending, the local registration is
   persisted as `transfer_pending` and stops refreshing. On confirmed import it
   is deleted locally without remote revocation. On confirmed rejection it
   returns to `ready`. Confirmation is exactly one stdout line
   `rook-siwc-import: imported <same registration ID>` with exit status 0;
   rejection is exactly one `rook-siwc-import: rejected <code>` line with exit
-  status 3. Anything else (other or extra output, a different ID, timeout,
-  signal, SSH failure) leaves it `transfer_pending` (reported as "transfer
-  outcome unknown") until the administrator checks the destination with
-  `rook auth siwc list` and reconciles explicitly with
+  status 3. If SSH cannot start, the CLI also reports rejection: no bundle
+  was sent, the registration returns to `ready`, and `resolve-transfer` does
+  not apply. Once SSH starts, an ambiguous result (other or extra output,
+  a different ID, timeout, signal, or SSH failure) leaves the registration
+  `transfer_pending` (reported as "transfer outcome unknown") until the
+  administrator checks the destination with `rook auth siwc list` and
+  reconciles explicitly with
   `rook auth siwc resolve-transfer --account <id> --imported|--not-imported`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### D5 — Protected storage
 

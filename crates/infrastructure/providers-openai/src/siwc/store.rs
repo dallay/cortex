@@ -910,7 +910,7 @@ impl SiwcStore {
 
     /// Stop dispatch and persist a revocation tombstone that still holds the
     /// refresh token needed for revocation. Returns that token's credentials,
-    /// if any remain.
+    /// if any remain. A confirmed tombstone stays disconnected on cleanup retries.
     ///
     /// Dispatch stops in memory first. If the tombstone cannot be persisted
     /// the error is returned and no credentials are handed out, so nothing
@@ -925,7 +925,9 @@ impl SiwcStore {
         id: &RegistrationId,
     ) -> Result<Option<SiwcCredentials>, StoreError> {
         self.apply_then_persist(id, |entry| {
-            entry.state = SiwcConnectionState::RevocationUnconfirmed;
+            if entry.state != SiwcConnectionState::Disconnected {
+                entry.state = SiwcConnectionState::RevocationUnconfirmed;
+            }
             Ok((entry.credentials.clone(), true))
         })
     }

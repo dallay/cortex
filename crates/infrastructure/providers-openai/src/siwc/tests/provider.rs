@@ -772,6 +772,42 @@ async fn a_disconnect_that_cannot_be_journaled_revokes_nothing_and_cannot_be_und
 }
 
 #[tokio::test]
+async fn disconnect_cleanup_retry_preserves_revocation_outcome() {
+    for (confirmed, state, outcome) in [
+        (
+            true,
+            SiwcConnectionState::Disconnected,
+            SiwcDisconnectOutcome::Disconnected,
+        ),
+        (
+            false,
+            SiwcConnectionState::RevocationUnconfirmed,
+            SiwcDisconnectOutcome::RevocationUnconfirmed,
+        ),
+    ] {
+        let h = harness().await;
+        let store = h.runtime.store();
+        store.begin_disconnect(&rid()).unwrap();
+        {
+            let _guard = BlockedRegistrationDirectory::new(&h._dir);
+            assert_eq!(
+                store.finish_disconnect(&rid(), confirmed).unwrap_err(),
+                crate::siwc::store::StoreError::Io
+            );
+            assert_eq!(
+                h.runtime.disconnect(&rid()).await.unwrap_err(),
+                SiwcAccountError::Unavailable
+            );
+            assert_eq!(store.registration(&rid()).unwrap().state, state);
+        }
+
+        assert_eq!(h.runtime.disconnect(&rid()).await.unwrap(), outcome);
+        assert!(store.registration(&rid()).is_none());
+        assert!(h.idp.server.received_requests().await.unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn administrative_enable_cannot_resolve_a_pending_transfer() {
     let h = harness().await;
     h.runtime.store().begin_transfer(&rid()).unwrap();
