@@ -141,6 +141,30 @@ pub struct ApiKeyRestrictions {
     pub spending_budget: Option<crate::SpendingBudget>,
 }
 
+impl ApiKeyRestrictions {
+    /// Whether this key may dispatch to `provider`.
+    ///
+    /// Ordinary providers follow the allowlist (empty means unrestricted).
+    /// Providers in an exclusive-pin namespace (see
+    /// [`crate::siwc::requires_exclusive_pin`]) are only permitted when the
+    /// allowlist is exactly that one provider, so they never join a failover
+    /// pool or become reachable through an unrestricted key.
+    pub fn permits_provider(&self, provider: &ProviderId) -> bool {
+        if crate::siwc::requires_exclusive_pin(provider.as_str()) {
+            return self.allowed_providers.len() == 1 && &self.allowed_providers[0] == provider;
+        }
+        self.allowed_providers.is_empty() || self.allowed_providers.contains(provider)
+    }
+
+    /// The exclusive-pin provider this key is restricted to, if any.
+    pub fn exclusive_pin(&self) -> Option<&ProviderId> {
+        match self.allowed_providers.as_slice() {
+            [only] if crate::siwc::requires_exclusive_pin(only.as_str()) => Some(only),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompletionRequest {
     pub id: RequestId,

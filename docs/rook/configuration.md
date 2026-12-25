@@ -90,6 +90,33 @@ requests_per_minute = 30
 | `port`                       | u16    | `3773`        | Listen port                                 |
 | `health_check_interval_secs` | u64    | `30`          | Background health check interval in seconds |
 
+#### `[server.siwc]` — Sign in with ChatGPT (private self-hosted runtime)
+
+Opt-in and Unix only (an explicit `[server.siwc]` on another platform is a
+startup error). See ADR-0002 and the offline import workflow in
+`docs/rook/deployment.md`.
+
+| Field       | Type | Default  | Description |
+|-------------|------|----------|-------------|
+| `state_dir` | path | required | Absolute, owner-only (`0700`) directory for encrypted SIWC state. One Rook process owns it at a time; there are no endpoint overrides. |
+
+Credentials are encrypted with `ROOK_SIWC_ENCRYPTION_PASSPHRASE` and
+`ROOK_SIWC_ENCRYPTION_SALT` (both or neither), otherwise with the provider CRUD
+key; with neither, startup fails. The same applies to the `rook auth siwc`
+CLI: the administrator machine that runs `rook auth siwc login` needs its own
+`[server.siwc]` section and encryption key, independent of the remote runtime.
+Provider CRUD is enabled by default, so configure its local
+`ENCRYPTION_PASSPHRASE` and `ENCRYPTION_SALT` even if providing a dedicated SIWC
+key, or set `[provider_crud]` `enabled = false` locally and provide the
+SIWC-specific encryption pair.
+A registration is usable only through
+`/v1/responses` (text only) with an API key whose `allowedProviders` is exactly
+`["chatgpt-siwc:<registration-id>"]`. Keys that mix it with other providers, or
+name an unregistered registration, are rejected with `400 VALIDATION_ERROR`.
+Management: `GET /api/siwc/accounts`; `POST
+/api/siwc/accounts/{id}/disable|enable|models/discover` and `DELETE
+/api/siwc/accounts/{id}` (admin session + CSRF).
+
 ### `[routing]`
 
 | Field           | Type   | Default      | Description                                                                 |

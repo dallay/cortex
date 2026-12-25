@@ -22,7 +22,7 @@ NEW = (
     ("apps/rook/src/di.rs", "default_codex_state_dir",
      "let db = Path::new(db_path);",
      "rook-db-dir", "Operator-configured SQLite db_path at startup; Path::new derives the sibling codex-state dir."),
-    ("apps/rook/src/di.rs", "build_with_provider_key_manager",
+    ("apps/rook/src/di.rs", "build_inner",
      "SqliteUsageRepository::new(Path::new(&config.database.db_path))",
      "rook-usage-db", "Operator SQLite path; Path::new only converts; constructor opens authorized DB."),
     ("apps/rook/src/init.rs", "run_init",

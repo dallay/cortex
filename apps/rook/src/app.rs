@@ -40,6 +40,8 @@ mod provider_quota;
 mod providers;
 #[path = "rate_limits.rs"]
 pub(crate) mod rate_limits;
+#[path = "siwc.rs"]
+mod siwc;
 #[path = "telemetry.rs"]
 mod telemetry;
 #[path = "usage.rs"]
@@ -694,6 +696,13 @@ pub fn build_application(container: &RookContainer) -> laravel::Application {
                     );
 
                     codex::register(
+                        route,
+                        usecases.clone(),
+                        Arc::clone(&session_validator),
+                        Arc::clone(&csrf_guard),
+                    );
+
+                    siwc::register(
                         route,
                         usecases.clone(),
                         Arc::clone(&session_validator),
