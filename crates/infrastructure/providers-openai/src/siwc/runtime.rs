@@ -26,6 +26,52 @@ type RegistrationLock = Arc<tokio::sync::RwLock<()>>;
 /// blocking task that persists a change.
 type Exclusive = tokio::sync::OwnedRwLockWriteGuard<()>;
 
+/// Owned handles required to persist a registration independently of a
+/// cancelled request. No refresh task retains a borrow of the HTTP handler.
+struct PersistenceContext {
+    store: Arc<SiwcStore>,
+    callback: Option<ChangeCallback>,
+}
+
+impl PersistenceContext {
+    /// Run a store mutation (encrypt, write, fsync) on the blocking pool so
+    /// slow storage never stalls an async worker.
+    ///
+    /// The registration's exclusive guard moves into the blocking task and
+    /// is handed back only when the mutation has finished. If the caller is
+    /// cancelled meanwhile, the guard is released by the task itself after
+    /// the write, so no other change, refresh or dispatch can start before
+    /// it or overtake it: journal ordering, exclusive account locks and the
+    /// single refresh owner hold exactly as with an inline call. On error
+    /// the guard is released (after the mutation) and not returned; every
+    /// caller stops there.
+    async fn write<T: Send + 'static>(
+        &self,
+        exclusive: Exclusive,
+        id: &RegistrationId,
+        op: impl FnOnce(&SiwcStore, &RegistrationId) -> Result<T, StoreError> + Send + 'static,
+        should_notify: impl FnOnce(&Result<T, StoreError>) -> bool + Send + 'static,
+    ) -> Result<(Exclusive, T), StoreError> {
+        let store = self.store.clone();
+        let id = id.clone();
+        let callback = self.callback.clone();
+        let handle = tokio::runtime::Handle::current();
+        tokio::task::spawn_blocking(move || {
+            let result = op(&store, &id);
+            if should_notify(&result) {
+                if let Some(callback) = callback {
+                    // The callback schedules its registry rebuild on the runtime.
+                    let _entered = handle.enter();
+                    callback();
+                }
+            }
+            result.map(|output| (exclusive, output))
+        })
+        .await
+        .unwrap_or(Err(StoreError::Io))
+    }
+}
+
 /// Held from the final state/model check until the upstream request has been
 /// initiated (response headers received). Disable, disconnect, refresh and
 /// model changes take the write side, so they wait for in-flight initiations
@@ -134,26 +180,6 @@ impl SiwcRuntime {
         }
     }
 
-    /// Run a store mutation (encrypt, write, fsync) on the blocking pool so
-    /// slow storage never stalls an async worker.
-    ///
-    /// The registration's exclusive guard moves into the blocking task and
-    /// is handed back only when the mutation has finished. If the caller is
-    /// cancelled meanwhile, the guard is released by the task itself after
-    /// the write, so no other change, refresh or dispatch can start before
-    /// it or overtake it: journal ordering, exclusive account locks and the
-    /// single refresh owner hold exactly as with an inline call. On error
-    /// the guard is released (after the mutation) and not returned; every
-    /// caller stops there.
-    async fn persisted<T: Send + 'static>(
-        &self,
-        exclusive: Exclusive,
-        id: &RegistrationId,
-        op: impl FnOnce(&SiwcStore, &RegistrationId) -> Result<T, StoreError> + Send + 'static,
-    ) -> Result<(Exclusive, T), StoreError> {
-        self.persisted_notifying(exclusive, id, op, |_| false).await
-    }
-
     /// Registry publication belongs to the task that owns the durable state
     /// change, not the HTTP request awaiting it. A cancelled caller must not
     /// lose notification of a successful (or fail-closed in-memory) mutation.
@@ -164,27 +190,25 @@ impl SiwcRuntime {
         op: impl FnOnce(&SiwcStore, &RegistrationId) -> Result<T, StoreError> + Send + 'static,
         should_notify: impl FnOnce(&Result<T, StoreError>) -> bool + Send + 'static,
     ) -> Result<(Exclusive, T), StoreError> {
-        let store = self.store.clone();
-        let id = id.clone();
-        let callback = self.on_change.lock().ok().and_then(|slot| slot.clone());
-        let handle = tokio::runtime::Handle::current();
-        tokio::task::spawn_blocking(move || {
-            let result = op(&store, &id);
-            if should_notify(&result) {
-                if let Some(callback) = callback {
-                    // The callback schedules its registry rebuild on the runtime.
-                    let _entered = handle.enter();
-                    callback();
-                }
-            }
-            result.map(|output| (exclusive, output))
-        })
-        .await
-        .unwrap_or(Err(StoreError::Io))
+        self.persistence_context()
+            .write(exclusive, id, op, should_notify)
+            .await
+    }
+
+    fn persistence_context(&self) -> PersistenceContext {
+        PersistenceContext {
+            store: self.store.clone(),
+            callback: self.on_change.lock().ok().and_then(|slot| slot.clone()),
+        }
     }
 
     async fn exclusive(&self, id: &RegistrationId) -> Exclusive {
         self.registration_lock(id).write_owned().await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn wait_until_registration_idle(&self, id: &RegistrationId) {
+        drop(self.exclusive(id).await);
     }
 
     fn registration_lock(&self, id: &RegistrationId) -> RegistrationLock {
@@ -279,8 +303,32 @@ impl SiwcRuntime {
         if !still_expiring {
             return Ok(());
         }
-        let (exclusive, current) = match self
-            .persisted(exclusive, id, SiwcStore::begin_refresh)
+        // The entire transaction owns the exclusive guard before journaling.
+        // Dropping the caller's JoinHandle detaches (rather than cancels) it:
+        // a committed refresh must settle even if the request disappears.
+        let persistence = self.persistence_context();
+        let oauth = self.oauth.clone();
+        let id = id.clone();
+        tokio::spawn(async move {
+            Self::refresh_transaction(persistence, oauth, exclusive, id, state).await
+        })
+        .await
+        .unwrap_or_else(|_| {
+            Err(CortexError::provider(
+                "Sign in with ChatGPT refresh did not settle",
+            ))
+        })
+    }
+
+    async fn refresh_transaction(
+        persistence: PersistenceContext,
+        oauth: SiwcOAuthClient,
+        exclusive: Exclusive,
+        id: RegistrationId,
+        previous: SiwcConnectionState,
+    ) -> CortexResult<()> {
+        let (exclusive, current) = match persistence
+            .write(exclusive, &id, SiwcStore::begin_refresh, |_| false)
             .await
         {
             Ok(begun) => begun,
@@ -290,19 +338,30 @@ impl SiwcRuntime {
                     "Sign in with ChatGPT state could not be persisted; refresh not attempted",
                 ))
             }
-            Err(_) => return Err(unavailable(self.state(id).unwrap_or(state))),
+            Err(_) => {
+                return Err(unavailable(
+                    persistence
+                        .store
+                        .registration(&id)
+                        .map(|row| row.state)
+                        .unwrap_or(previous),
+                ))
+            }
         };
-        match self.oauth.refresh(&current).await {
-            Ok(rotated) => self
-                .persisted(exclusive, id, move |store, id| {
-                    store.complete_refresh(id, rotated)
-                })
+        match oauth.refresh(&current).await {
+            Ok(rotated) => persistence
+                .write(
+                    exclusive,
+                    &id,
+                    move |store, id| store.complete_refresh(id, rotated),
+                    |_| false,
+                )
                 .await
                 .map(|_| ())
                 .map_err(|_| unavailable(SiwcConnectionState::ReauthorizationRequired)),
             Err(RefreshError::Transient) => {
-                let _ = self
-                    .persisted(exclusive, id, SiwcStore::abort_refresh)
+                let _ = persistence
+                    .write(exclusive, &id, SiwcStore::abort_refresh, |_| false)
                     .await;
                 Err(CortexError::provider(
                     "Sign in with ChatGPT token refresh is temporarily unavailable",
@@ -311,10 +370,8 @@ impl SiwcRuntime {
             Err(
                 RefreshError::Rejected | RefreshError::Ambiguous | RefreshError::IdentityMismatch,
             ) => {
-                let _ = self
-                    .persisted_notifying(exclusive, id, SiwcStore::require_reauthorization, |_| {
-                        true
-                    })
+                let _ = persistence
+                    .write(exclusive, &id, SiwcStore::require_reauthorization, |_| true)
                     .await;
                 Err(unavailable(SiwcConnectionState::ReauthorizationRequired))
             }

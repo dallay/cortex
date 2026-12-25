@@ -1227,6 +1227,114 @@ async fn cancelled_unauthorized_invalidation_still_notifies_the_registry() {
     assert_cancelled_persistence_notifies(CancelledNotification::Unauthorized).await;
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn cancelled_refresh_journal_still_settles_success_transient_and_rejected_grants() {
+    for (status, expected) in [
+        (200, SiwcConnectionState::Ready),
+        (429, SiwcConnectionState::Ready),
+        (400, SiwcConnectionState::ReauthorizationRequired),
+        (503, SiwcConnectionState::ReauthorizationRequired),
+    ] {
+        let h = harness_with(0).await;
+        let body = if status == 200 {
+            json!({"access_token":"rotated-access","refresh_token":"rotated-refresh","token_type":"Bearer","expires_in":3600})
+        } else {
+            json!({"error":"fixture"})
+        };
+        h.idp.mount_token(status, body).await;
+        let mut gate = gate_persistence(&h);
+        let runtime = h.runtime.clone();
+        let caller = tokio::spawn(async move { runtime.dispatch(&rid(), None).await });
+        gate.started.recv().await.expect("refresh journal started");
+        caller.abort();
+        assert!(matches!(caller.await, Err(error) if error.is_cancelled()));
+        gate.release.send(()).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(3), gate.started.recv())
+            .await
+            .expect("a cancelled refresh must still settle")
+            .expect("settlement write started");
+        gate.release.send(()).unwrap();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            h.runtime.wait_until_registration_idle(&rid()),
+        )
+        .await
+        .expect("settlement finished and released the exclusive guard");
+        assert_eq!(
+            h.runtime.store().registration(&rid()).unwrap().state,
+            expected
+        );
+        *h.runtime.store().before_persist.lock().unwrap() = None;
+        assert_eq!(*gate.released.lock().unwrap(), vec![true, true]);
+        let calls = h.idp.server.received_requests().await.unwrap();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|r| r.url.path() == "/oauth/token")
+                .count(),
+            1
+        );
+        if status == 200 {
+            assert_eq!(
+                h.runtime.store().credentials(&rid()).unwrap().refresh_token,
+                "rotated-refresh"
+            );
+        } else if status == 429 {
+            assert_eq!(
+                h.runtime.store().credentials(&rid()).unwrap().refresh_token,
+                CANARY_REFRESH
+            );
+        } else {
+            assert!(h.runtime.store().credentials(&rid()).is_none());
+        }
+        assert!(calls.iter().all(|r| r.url.path() != "/v1/responses"));
+    }
+}
+
+#[tokio::test]
+async fn cancelled_refresh_after_upstream_dispatch_still_settles_rotated_credentials() {
+    let h = harness_with(0).await;
+    let (started, mut reached) = tokio::sync::mpsc::unbounded_channel();
+    Mock::given(method("POST")).and(path("/oauth/token"))
+        .respond_with(move |_: &wiremock::Request| {
+            let _ = started.send(());
+            ResponseTemplate::new(200).set_body_json(json!({"access_token":"rotated-access","refresh_token":"rotated-refresh","token_type":"Bearer","expires_in":3600})).set_delay(std::time::Duration::from_secs(2))
+        }).mount(&h.idp.server).await;
+    let runtime = h.runtime.clone();
+    let caller = tokio::spawn(async move { runtime.dispatch(&rid(), None).await });
+    tokio::time::timeout(std::time::Duration::from_secs(3), reached.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    caller.abort();
+    assert!(matches!(caller.await, Err(error) if error.is_cancelled()));
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        h.runtime.wait_until_registration_idle(&rid()),
+    )
+    .await
+    .expect("rotation must settle despite caller cancellation");
+    assert_eq!(
+        h.runtime.store().registration(&rid()).unwrap().state,
+        SiwcConnectionState::Ready
+    );
+    assert_eq!(
+        h.runtime.store().credentials(&rid()).unwrap().refresh_token,
+        "rotated-refresh"
+    );
+    assert_eq!(
+        h.idp
+            .server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.path() == "/oauth/token")
+            .count(),
+        1
+    );
+}
+
 #[tokio::test]
 async fn confirmed_revocation_reports_disconnected() {
     let h = harness().await;
