@@ -237,8 +237,12 @@ The administrator's machine needs its own SIWC setup before
 configuration with its own `[server.siwc]` section (a local, owner-only
 `state_dir`) and its own encryption key, either
 `ROOK_SIWC_ENCRYPTION_PASSPHRASE`/`_SALT` or the provider CRUD key. Without
-them the CLI fails with "Sign in with ChatGPT is not configured". The runtime's
+required local configuration the CLI fails before sign-in. The runtime's
 configuration and encryption environment are not used or needed locally.
+Provider CRUD defaults to enabled and requires local `ENCRYPTION_PASSPHRASE`
+and `ENCRYPTION_SALT` even with the dedicated SIWC encryption pair. For a CLI-only
+installation, you may instead set `[provider_crud]` `enabled = false` in its
+local configuration and provide the SIWC-specific encryption pair.
 Then, from the administrator's machine (host keys must already be trusted):
 
 ```bash

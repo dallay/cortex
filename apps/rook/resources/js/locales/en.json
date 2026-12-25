@@ -139,7 +139,7 @@
 			"setupTitle": "Not set up on this runtime",
 			"setupSteps": "Sign in with ChatGPT is off until an administrator enables it. On a Unix host, add a [server.siwc] section with state_dir set to an absolute, owner-only (0700) directory, provide ROOK_SIWC_ENCRYPTION_PASSPHRASE and ROOK_SIWC_ENCRYPTION_SALT (or provider encryption), and restart Rook. It is not available on Windows.",
 			"signInTitle": "Add a registration",
-			"signInSteps": "Your own computer needs its own setup, independent of this runtime: add a [server.siwc] section with its own state_dir to the local configuration and provide ROOK_SIWC_ENCRYPTION_PASSPHRASE and ROOK_SIWC_ENCRYPTION_SALT (or provider encryption) there. Then, on that computer, run “rook auth siwc login” and choose Continue with ChatGPT in the browser that opens. Then send the registration here with “rook auth siwc transfer --account <id> --to <user{'@'}host>”. Importing requires this runtime to be stopped briefly.",
+			"signInSteps": "Your own computer needs its own setup, independent of this runtime: add a [server.siwc] section with its own state_dir to the local configuration and provide ROOK_SIWC_ENCRYPTION_PASSPHRASE and ROOK_SIWC_ENCRYPTION_SALT (or provider encryption) there. If provider CRUD is enabled (the default), also set ENCRYPTION_PASSPHRASE and ENCRYPTION_SALT locally, or disable provider CRUD and use the SIWC encryption pair. Then, on that computer, run “rook auth siwc login” and choose Continue with ChatGPT in the browser that opens. Then send the registration here with “rook auth siwc transfer --account <id> --to <user{'@'}host>”. Importing requires this runtime to be stopped briefly.",
 			"empty": "No registrations yet",
 			"pinGuidance": "To use a registration, create an API key whose allowed providers list contains only its provider ID.",
 			"usage": "View ChatGPT usage",
@@ -158,7 +158,7 @@
 				"revocationUnconfirmed": "Local credentials were deleted, but OpenAI did not confirm the session revocation. Review your connected apps in ChatGPT."
 			},
 			"error": "Sign in with ChatGPT registrations could not be loaded or updated.",
-			"disconnectFailed": "The registration was not disconnected. It is still listed and may still be in use; try again.",
+			"disconnectFailed": "Could not confirm disconnection. Refresh to check the registration; no revocation outcome was received.",
 			"state": {
 				"not_configured": "Not configured",
 				"authorization_required": "Sign-in required",

@@ -1109,6 +1109,88 @@ async fn a_cancelled_change_keeps_the_registration_exclusive_until_its_write_end
     );
 }
 
+#[derive(Clone, Copy, Debug)]
+enum CancelledNotification {
+    Disable,
+    Discovery,
+    Unauthorized,
+}
+
+async fn assert_cancelled_persistence_notifies(change: CancelledNotification) {
+    let h = harness().await;
+    if matches!(change, CancelledNotification::Discovery) {
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": [
+                {"slug": "discovered-after-cancellation", "visibility": "list"}
+            ]})))
+            .expect(1)
+            .mount(&h.idp.server)
+            .await;
+    }
+    let (_, generation) = h.runtime.store().dispatch_credentials(&rid()).unwrap();
+    let mut gate = gate_persistence(&h);
+    let (sender, mut changes) = tokio::sync::mpsc::unbounded_channel();
+    h.runtime.set_on_change(Arc::new(move || {
+        // Match the production registry callback: it schedules a Tokio task.
+        let sender = sender.clone();
+        tokio::spawn(async move {
+            let _ = sender.send(());
+        });
+    }));
+    let runtime = h.runtime.clone();
+    let request = tokio::spawn(async move {
+        match change {
+            CancelledNotification::Disable => {
+                let _ = runtime.set_disabled(&rid(), true).await;
+            }
+            CancelledNotification::Discovery => {
+                let _ = runtime.discover_models(&rid()).await;
+            }
+            CancelledNotification::Unauthorized => {
+                runtime.upstream_unauthorized(&rid(), generation).await
+            }
+        }
+    });
+    gate.started.recv().await.expect("write started");
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+    gate.release.send(()).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(2), changes.recv())
+        .await
+        .expect("committed mutation must notify even after request cancellation")
+        .expect("change notification");
+    *h.runtime.store().before_persist.lock().unwrap() = None;
+    let row = h.runtime.store().registration(&rid()).unwrap();
+    match change {
+        CancelledNotification::Disable => assert_eq!(row.state, SiwcConnectionState::Disabled),
+        CancelledNotification::Discovery => assert!(row
+            .models
+            .iter()
+            .any(|m| m.slug == "discovered-after-cancellation")),
+        CancelledNotification::Unauthorized => {
+            assert_eq!(row.state, SiwcConnectionState::ReauthorizationRequired)
+        }
+    }
+    assert_eq!(*gate.released.lock().unwrap(), vec![true]);
+    assert!(changes.try_recv().is_err(), "one registry notification");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn cancelled_disable_still_notifies_the_registry() {
+    assert_cancelled_persistence_notifies(CancelledNotification::Disable).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn cancelled_model_discovery_still_notifies_the_registry() {
+    assert_cancelled_persistence_notifies(CancelledNotification::Discovery).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn cancelled_unauthorized_invalidation_still_notifies_the_registry() {
+    assert_cancelled_persistence_notifies(CancelledNotification::Unauthorized).await;
+}
+
 #[tokio::test]
 async fn confirmed_revocation_reports_disconnected() {
     let h = harness().await;

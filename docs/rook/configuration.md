@@ -105,6 +105,10 @@ Credentials are encrypted with `ROOK_SIWC_ENCRYPTION_PASSPHRASE` and
 key; with neither, startup fails. The same applies to the `rook auth siwc`
 CLI: the administrator machine that runs `rook auth siwc login` needs its own
 `[server.siwc]` section and encryption key, independent of the remote runtime.
+Provider CRUD is enabled by default, so configure its local
+`ENCRYPTION_PASSPHRASE` and `ENCRYPTION_SALT` even if providing a dedicated SIWC
+key, or set `[provider_crud]` `enabled = false` locally and provide the
+SIWC-specific encryption pair.
 A registration is usable only through
 `/v1/responses` (text only) with an API key whose `allowedProviders` is exactly
 `["chatgpt-siwc:<registration-id>"]`. Keys that mix it with other providers, or

@@ -915,8 +915,11 @@ impl SiwcStore {
     /// Dispatch stops in memory first. If the tombstone cannot be persisted
     /// the error is returned and no credentials are handed out, so nothing
     /// is revoked upstream; the in-memory tombstone keeps the credentials
-    /// for a retry once storage recovers. The previous on-disk record is
-    /// left as it was (a failing disk cannot be made durable from here).
+    /// for a retry once storage recovers while this process is running.
+    /// If rename succeeded before directory fsync failed, a restart may
+    /// load either the previous record or the new tombstone (which discards
+    /// locally held credentials). Durability and upstream revocation are
+    /// unconfirmed; never report either as successful on this error.
     pub fn begin_disconnect(
         &self,
         id: &RegistrationId,

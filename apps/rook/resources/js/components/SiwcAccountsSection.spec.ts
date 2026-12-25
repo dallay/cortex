@@ -349,6 +349,25 @@ describe("SiwcAccountsSection", () => {
 		);
 	});
 
+	it("does not claim disconnection failed when the request times out and refresh confirms the row is gone", async () => {
+		api.getSiwcAccounts
+			.mockResolvedValueOnce(snapshot())
+			.mockResolvedValueOnce(snapshot("ready", []));
+		api.disconnectSiwcAccount.mockRejectedValueOnce(
+			new Error("request deadline"),
+		);
+		const wrapper = mountSection();
+		await flushPromises();
+		await confirmDisconnect(wrapper);
+		await flushPromises();
+		expect(wrapper.text()).toContain("Could not confirm disconnection");
+		expect(wrapper.text()).not.toContain("was not disconnected");
+		expect(wrapper.find('[data-testid="siwc-outcome"]').exists()).toBe(false);
+		expect(wrapper.find(`[data-testid="siwc-account-${ID}"]`).exists()).toBe(
+			false,
+		);
+	});
+
 	it("ignores a list response requested before the disconnect, so the row is not resurrected", async () => {
 		const stale = deferred<ReturnType<typeof snapshot>>();
 		const fresh = deferred<ReturnType<typeof snapshot>>();

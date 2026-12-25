@@ -134,13 +134,6 @@ impl SiwcRuntime {
         }
     }
 
-    fn notify(&self) {
-        let callback = self.on_change.lock().ok().and_then(|slot| slot.clone());
-        if let Some(callback) = callback {
-            callback();
-        }
-    }
-
     /// Run a store mutation (encrypt, write, fsync) on the blocking pool so
     /// slow storage never stalls an async worker.
     ///
@@ -158,11 +151,36 @@ impl SiwcRuntime {
         id: &RegistrationId,
         op: impl FnOnce(&SiwcStore, &RegistrationId) -> Result<T, StoreError> + Send + 'static,
     ) -> Result<(Exclusive, T), StoreError> {
+        self.persisted_notifying(exclusive, id, op, |_| false).await
+    }
+
+    /// Registry publication belongs to the task that owns the durable state
+    /// change, not the HTTP request awaiting it. A cancelled caller must not
+    /// lose notification of a successful (or fail-closed in-memory) mutation.
+    async fn persisted_notifying<T: Send + 'static>(
+        &self,
+        exclusive: Exclusive,
+        id: &RegistrationId,
+        op: impl FnOnce(&SiwcStore, &RegistrationId) -> Result<T, StoreError> + Send + 'static,
+        should_notify: impl FnOnce(&Result<T, StoreError>) -> bool + Send + 'static,
+    ) -> Result<(Exclusive, T), StoreError> {
         let store = self.store.clone();
         let id = id.clone();
-        tokio::task::spawn_blocking(move || op(&store, &id).map(|output| (exclusive, output)))
-            .await
-            .unwrap_or(Err(StoreError::Io))
+        let callback = self.on_change.lock().ok().and_then(|slot| slot.clone());
+        let handle = tokio::runtime::Handle::current();
+        tokio::task::spawn_blocking(move || {
+            let result = op(&store, &id);
+            if should_notify(&result) {
+                if let Some(callback) = callback {
+                    // The callback schedules its registry rebuild on the runtime.
+                    let _entered = handle.enter();
+                    callback();
+                }
+            }
+            result.map(|output| (exclusive, output))
+        })
+        .await
+        .unwrap_or(Err(StoreError::Io))
     }
 
     async fn exclusive(&self, id: &RegistrationId) -> Exclusive {
@@ -294,9 +312,10 @@ impl SiwcRuntime {
                 RefreshError::Rejected | RefreshError::Ambiguous | RefreshError::IdentityMismatch,
             ) => {
                 let _ = self
-                    .persisted(exclusive, id, SiwcStore::require_reauthorization)
+                    .persisted_notifying(exclusive, id, SiwcStore::require_reauthorization, |_| {
+                        true
+                    })
                     .await;
-                self.notify();
                 Err(unavailable(SiwcConnectionState::ReauthorizationRequired))
             }
         }
@@ -315,15 +334,15 @@ impl SiwcRuntime {
         #[cfg(test)]
         pause_at(&self.before_unauthorized).await;
         let exclusive = self.exclusive(id).await;
-        let invalidated = self
-            .persisted(exclusive, id, move |store, id| {
-                store.reject_credentials(id, generation)
-            })
-            .await;
         // A persistence failure still invalidated dispatch in memory.
-        if !matches!(invalidated, Ok((_, false)) | Err(StoreError::NotFound)) {
-            self.notify();
-        }
+        let _ = self
+            .persisted_notifying(
+                exclusive,
+                id,
+                move |store, id| store.reject_credentials(id, generation),
+                |result| !matches!(result, Ok(false) | Err(StoreError::NotFound)),
+            )
+            .await;
     }
 
     fn view(&self, registration: super::store::StoredRegistration) -> SiwcAccountView {
@@ -383,12 +402,14 @@ impl SiwcAccountsPort for SiwcRuntime {
         } else {
             SiwcConnectionState::Ready
         };
-        let (exclusive, ()) = self
-            .persisted(exclusive, id, move |store, id| store.set_state(id, target))
-            .await
-            .map_err(account_error)?;
-        drop(exclusive);
-        self.notify();
+        self.persisted_notifying(
+            exclusive,
+            id,
+            move |store, id| store.set_state(id, target),
+            Result::is_ok,
+        )
+        .await
+        .map_err(account_error)?;
         Ok(())
     }
 
@@ -418,14 +439,14 @@ impl SiwcAccountsPort for SiwcRuntime {
         pause_at(&self.before_models).await;
         let exclusive = self.exclusive(id).await;
         let listed = models.clone();
-        let (exclusive, ()) = self
-            .persisted(exclusive, id, move |store, id| {
-                store.set_discovered_models(id, listed, generation)
-            })
-            .await
-            .map_err(account_error)?;
-        drop(exclusive);
-        self.notify();
+        self.persisted_notifying(
+            exclusive,
+            id,
+            move |store, id| store.set_discovered_models(id, listed, generation),
+            Result::is_ok,
+        )
+        .await
+        .map_err(account_error)?;
         Ok(models)
     }
 
@@ -437,25 +458,25 @@ impl SiwcAccountsPort for SiwcRuntime {
         let exclusive = self.exclusive(id).await;
         // Dispatch stops here, before any network I/O. If the tombstone
         // cannot be journaled nothing is revoked and the failure is reported.
-        let begun = self
-            .persisted(exclusive, id, SiwcStore::begin_disconnect)
-            .await;
-        if !matches!(begun, Err(StoreError::NotFound)) {
-            self.notify();
-        }
-        let (exclusive, credentials) = begun.map_err(account_error)?;
+        let (exclusive, credentials) = self
+            .persisted_notifying(exclusive, id, SiwcStore::begin_disconnect, |result| {
+                !matches!(result, Err(StoreError::NotFound))
+            })
+            .await
+            .map_err(account_error)?;
         let revocation = match &credentials {
             Some(credentials) => self.oauth.revoke(credentials).await,
             None => Revocation::LocalOnly,
         };
         let confirmed = revocation == Revocation::Confirmed;
-        let cleanup = self
-            .persisted(exclusive, id, move |store, id| {
-                store.finish_disconnect(id, confirmed)
-            })
-            .await;
-        self.notify();
-        cleanup.map_err(|_| SiwcAccountError::Unavailable)?;
+        self.persisted_notifying(
+            exclusive,
+            id,
+            move |store, id| store.finish_disconnect(id, confirmed),
+            |_| true,
+        )
+        .await
+        .map_err(|_| SiwcAccountError::Unavailable)?;
         Ok(if confirmed {
             SiwcDisconnectOutcome::Disconnected
         } else {

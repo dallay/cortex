@@ -190,9 +190,14 @@ errors), and clears local credentials **either way**. It reports
 revocation tombstone has been persisted: if that write fails, the disconnect
 is reported as failed, nothing is revoked, dispatch stays stopped in memory
 and the administrative enable/disable actions cannot undo it; retrying after
-storage recovers completes it. Rook cannot make state durable on a disk that
-rejects writes, so until a retry succeeds the previous on-disk record is
-unchanged and a restart reloads it.
+storage recovers completes it while this process is running. Rook cannot
+make state durable on a failing disk: if the atomic rename succeeded before
+directory fsync failed, a restart may load either the previous record or the
+new `revocation_unconfirmed` tombstone. The latter discards local credentials
+on load, so Rook cannot then retry upstream revocation. After a restart,
+inspect the actual registration state before use; if the previous record
+returned, retry disconnect after storage recovers. If the tombstone returned,
+review connected apps in ChatGPT. In either case revocation was not confirmed.
 
 This is renewable-session revocation only. The official self-hosted VM guide
 states that host-specific usage attribution and plan-access revocation are
