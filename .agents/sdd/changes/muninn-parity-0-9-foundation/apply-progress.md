@@ -90,7 +90,7 @@ Layer: `feat/muninn-parity-e0-3-gate`, position 3 of 6. Layer 2 (#933) was merge
 
 | File | Action |
 |---|---|
-| `dev/muninn/reference.py` | Modified: `--overlay`, `--report-json`, `--mode report|enforce`, `--references`, `--repo-root`; `--sources` defaults to `$MUNINN_REFERENCE_ROOT` or `dev/muninn/.cache/sources`; TS rows from a `typescript.packages` block; missing-checkout error; report printing |
+| `dev/muninn/reference.py` | Modified: `--overlay`, `--report-json`, `--mode report` or `enforce`, `--references`, `--repo-root`; `--sources` defaults to `$MUNINN_REFERENCE_ROOT` or `dev/muninn/.cache/sources`; TS rows from a `typescript.packages` block; missing-checkout error; report printing |
 | `dev/muninn/parity_status.py` | Modified: `report(rows, module_of)` |
 | `dev/muninn/tests/test_reference.py` | Modified: 10 tests on temporary pinned checkouts |
 | `dev/muninn/tests/test_parity_status.py` | Modified: 2 report tests |
@@ -125,3 +125,53 @@ Layer: `feat/muninn-parity-e0-3-gate`, position 3 of 6. Layer 2 (#933) was merge
   workflow change that fetches both pins; that is deferred to the repin layer or E16.
 - `--sources` became optional (env default) so the step's argv stays static. The variable only selects where inputs live; the gate mode
   is still fixed in the pipeline definition.
+
+## Slice 4: Repin the parity matrix to 0.9.0
+
+Branch `feat/muninn-parity-e0-4-repin` from `main` at `7bc6dc01` (#934 merged).
+
+### Decision (user, 2026-12-25)
+
+Only the parity matrix moves to 0.9.0. Sixteen evidence scripts (oracle, TCK runner, MCP probe, GM-01/05/08, H4, API and DDL
+traceability, artifact lock) read `references.json` and `source-integrity.json`, and several receipts pin the SHA-256 of those
+files and of the matrix. They stay byte-identical as the frozen 0.8.0 evidence; re-certification against 0.9.0 belongs to E16.
+
+### Files
+
+| File | Change |
+|---|---|
+| `dev/muninn/reference.py` | `checkout_path`: a pin may declare its own checkout directory, validated as a single safe name |
+| `dev/muninn/parity-references.json` | New: oracle `4ea5fb21`, TCK `b6c72c36`, new sources (`cli`, `integration.py`, `integrations`, `judge.py`, `testing`), TS packages |
+| `docs/muninn/specs/parity-status.json` | Pins moved to `4ea5fb21` / `b6c72c36` |
+| `docs/muninn/specs/parity-matrix.csv` | Regenerated at 0.9.0 (data commit): 2057 rows |
+| `docs/muninn/specs/parity-matrix-0.8.0.csv` | New: byte copy of the previous matrix |
+| `dev/muninn/{api_test_traceability,ddl_inventory_audit,inventory_test_traceability}.py`, their tests, `api-test-traceability.json`, `ddl-inventory-audit.json` | Path repointed to the frozen matrix; digests unchanged |
+| `dev/ci/pipeline.py` | Gate passes `--references dev/muninn/parity-references.json` |
+| `dev/muninn/README.md`, `docs/development.md`, `docs/muninn/reference-lock.md` | Split pins documented, fetch commands for the 0.9.0 checkouts |
+
+### TDD evidence
+
+| Behavior | RED | GREEN |
+|---|---|---|
+| Declared `checkout` directory keeps repository identity in ids and links; default and unsafe names | 1 failure (`Checkout ausente: …/agent-memory`) and 1 error (`checkout_path` missing) | 23/23 OK |
+
+### Commands run
+
+- `PYTHONPATH=dev/muninn python3 -m unittest dev/muninn/tests/test_reference.py dev/muninn/tests/test_parity_status.py dev/muninn/tests/test_ts_inventory.py`: 86 OK.
+- Local clones without network: `agent-memory-0.9.0` at `4ea5fb21` (from `tmp/project_examples/memory/agent-memory`) and
+  `agent-memory-tck-b6c72c36` (from `dev/muninn/.cache/sources/agent-memory-tck`).
+- Regeneration: 2057 rows, measured parity 0.0%. Modes: DDL 13, MCP 20, declaracion 1290, normativo_TCK 145, tabla_TCK 90, tipo 499.
+- `just ci-muninn-parity` and `make ci-muninn-parity` against those clones: exit 0. Without checkouts: exit 1.
+- `parity-matrix-0.8.0.csv` is byte-identical to the matrix at `HEAD`.
+- `just ci-muninn-evidence`: exit 0 before and after. The three repointed validator test modules: same 3 failures and 3 errors before
+  and after (pre-existing).
+- `python3 -m unittest discover -s dev -p "test_*.py"`: 36 OK. Repository invariants: 7 rules passed. CI contract tests: 43/43.
+- `pnpm exec markdownlint-cli2` on the three docs: 0 issues.
+- `PYTHONPATH=dev/muninn python3 -m unittest discover -s dev/muninn/tests -p 'test_*.py'`: 952 tests, exit 1, with 8 failures, 17 errors
+  and 10 skips, in the same 11 modules and with the same counts as before this layer.
+
+### Deviations from design
+
+- Pin split instead of a full repin (decision above). Tasks 4.2 (oracle requirements and image) and the `coverage.yaml` pin are
+  deferred to E16 with the evidence re-certification.
+- The gate still runs only in the `parity` group: CI does not fetch the 0.9.0 checkouts yet.

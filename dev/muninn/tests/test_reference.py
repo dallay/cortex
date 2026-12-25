@@ -300,16 +300,18 @@ TS_FILES = {
 class GateFixture:
     """Dos checkouts fijados, un repositorio Muninn y la capa de estado."""
 
-    def __init__(self, directory, typescript=False):
+    def __init__(self, directory, typescript=False, checkouts=None):
         root = Path(directory)
+        checkouts = checkouts or {}
         self.sources = root / "sources"
         self.repo = root / "repo"
         oracle_files = {"src/pkg/api.py": "def get_context(query: str):\n    pass\n"
                         "def add_message(text: str):\n    pass\n"}
         if typescript:
             oracle_files.update(TS_FILES)
-        oracle = _commit_tree(self.sources / "agent-memory", oracle_files)
-        tck = _commit_tree(self.sources / "agent-memory-tck",
+        oracle = _commit_tree(self.sources / checkouts.get("agent-memory", "agent-memory"),
+                              oracle_files)
+        tck = _commit_tree(self.sources / checkouts.get("agent-memory-tck", "agent-memory-tck"),
                            {"SPEC.md": "- **SPEC-1.1.1**: A message MUST create a node.\n"})
         self.references = root / "references.json"
         refs = {
@@ -319,6 +321,8 @@ class GateFixture:
         }
         if typescript:
             refs["agent-memory"]["typescript"] = {"packages": ["typescript"]}
+        for repository, checkout in checkouts.items():
+            refs[repository]["checkout"] = checkout
         self.references.write_text(json.dumps(refs), encoding="utf-8")
         test_file = self.repo / "crates/muninn/tests/api.rs"
         test_file.parent.mkdir(parents=True)
@@ -408,6 +412,32 @@ class GeneratorWiringTests(unittest.TestCase):
             status, _, stderr = fixture.run()
             self.assertEqual(status, 1)
             self.assertIn("modificad", stderr)
+
+    def test_declared_checkout_directory_keeps_repository_identity(self):
+        checkouts = {"agent-memory": "agent-memory-0.9.0",
+                     "agent-memory-tck": "agent-memory-tck-next"}
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = GateFixture(directory, checkouts=checkouts)
+            self.assertFalse((fixture.sources / "agent-memory").exists())
+            fixture.implement(GET_CONTEXT)
+            status, _, stderr = fixture.run()
+            self.assertEqual(status, 0, stderr)
+            rows = {row["id"]: row for row in csv.DictReader(io.StringIO(
+                fixture.output.read_text(encoding="utf-8")))}
+            self.assertEqual(rows[GET_CONTEXT]["status"], "implementado")
+            self.assertIn("neo4j-labs/agent-memory/blob/", rows[GET_CONTEXT]["source_ref"])
+            self.assertIn("SPEC-1.1.1", rows)
+
+    def test_checkout_path_defaults_to_the_repository_name(self):
+        module = load_reference()
+        root = Path("/refs")
+        self.assertEqual(module.checkout_path(root, "agent-memory", {}),
+                         root / "agent-memory")
+        self.assertEqual(module.checkout_path(root, "agent-memory", {"checkout": "am-0.9.0"}),
+                         root / "am-0.9.0")
+        for unsafe in ("../escape", "/abs", "a/b", ""):
+            with self.assertRaises(ValueError):
+                module.checkout_path(root, "agent-memory", {"checkout": unsafe})
 
     def test_typescript_rows_come_from_the_declared_packages(self):
         with tempfile.TemporaryDirectory() as directory:

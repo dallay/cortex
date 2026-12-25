@@ -42,11 +42,11 @@ Layer branches: `feat/muninn-parity-e0-{1-overlay,2-ts,3-gate,4-repin,5-seed,6-t
 
 ## Slice 4: Repin to 0.9.0 and regenerate
 
-- [ ] 4.1 Update `dev/muninn/references.json`: oracle `4ea5fb21`, TCK SPEC `b6c72c36`, new Python and TS sources.
-- [ ] 4.2 Regenerate `requirements-oracle.txt` from `uv.lock` at `4ea5fb21` with hashes. Update `Dockerfile.oracle` and record whether the extras need a separate image.
-- [ ] 4.3 Regenerate `parity-matrix.csv`, `source-integrity.json` and `inventory-test-traceability.json` in a separate data commit.
-- [ ] 4.4 Update the pins and the 2026-12-19 tiers in `docs/muninn/reference-lock.md` and `tests/parity/coverage.yaml`.
-- [ ] 4.5 VERIFY: run `reference.py --check`, the gate, `ci-muninn-evidence` and the oracle image build.
+- [x] 4.1 Pin the parity target in a new `dev/muninn/parity-references.json` (oracle `4ea5fb21`, TCK SPEC `b6c72c36`, new Python and TS sources, own `checkout` dirs). `references.json` stays the frozen 0.8.0 evidence pin (user decision, 2026-12-25).
+- [x] 4.2 Deferred to E16: the oracle image is 0.8.0 evidence infrastructure and stays unchanged until re-certification.
+- [x] 4.3 Regenerate `parity-matrix.csv` at 0.9.0 in a separate data commit; freeze the 0.8.0 matrix as `parity-matrix-0.8.0.csv` for the three evidence validators. `source-integrity.json` and the traceability JSONs keep their 0.8.0 bytes.
+- [x] 4.4 Document the split pins in `docs/muninn/reference-lock.md`, `dev/muninn/README.md` and `docs/development.md`. `tests/parity/coverage.yaml` keeps the 0.8.0 evidence pin.
+- [x] 4.5 VERIFY: `reference.py --check`, the gate via just and make, and `ci-muninn-evidence`. Oracle image build not needed (unchanged).
 
 ## Slice 5: Seeded overlay
 

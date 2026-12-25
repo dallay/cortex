@@ -55,7 +55,7 @@ def log(logger):
 
     def test_rejects_omitted_original_ddl_row(self):
         original = audit.bounded
-        matrix = audit.ROOT / "docs/muninn/specs/parity-matrix.csv"
+        matrix = audit.ROOT / "docs/muninn/specs/parity-matrix-0.8.0.csv"
         rows = list(csv.DictReader(io.StringIO(original(matrix).decode())))
         omitted = next(row for row in rows if row["id"].startswith("ddl:"))
         stream = io.StringIO()

@@ -139,7 +139,7 @@
     "dev/muninn/.cache/sources/agent-memory/src/neo4j_agent_memory/schema/persistence.py": "4b9a54b4b470a8462bd78539f31898743f2ff61fecf4b38ffa18ade41a039554",
     "dev/muninn/references.json": "5c2233ff5430555741fd19e93bde37b1845b272567eace0bad4a673066ee8199",
     "dev/muninn/source-integrity.json": "c38560fed02865db1106c4ba05393b55e5f01a733006f9a2375f86b4f9e029b1",
-    "docs/muninn/specs/parity-matrix.csv": "6e611985e0993b6727abb7394bf64f4ed47cb7a537d3fbf4dfea5e6e1f899e07"
+    "docs/muninn/specs/parity-matrix-0.8.0.csv": "6e611985e0993b6727abb7394bf64f4ed47cb7a537d3fbf4dfea5e6e1f899e07"
   },
   "parity_claim": false,
   "reference_commit": "9d45af5529ecb5f2fe352013468a11087f3163d4",
