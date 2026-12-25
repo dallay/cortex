@@ -63,6 +63,8 @@ mod provider_concurrency;
 /// All use cases assembled into one struct for easy passing to transports.
 pub struct RookUsecases {
     pub codex_accounts: Option<Arc<dyn rook_core::codex_accounts::CodexAccountsPort>>,
+    /// Sign in with ChatGPT registrations (private self-hosted runtimes).
+    pub siwc_accounts: Option<Arc<dyn rook_core::siwc::SiwcAccountsPort>>,
     pub route_request: RouteRequest,
     pub manage_providers: ManageProviders,
     pub health_check: Arc<HealthCheck>,
@@ -95,6 +97,14 @@ impl RookUsecases {
         self
     }
 
+    pub fn with_siwc_accounts(
+        mut self,
+        accounts: Option<Arc<dyn rook_core::siwc::SiwcAccountsPort>>,
+    ) -> Self {
+        self.siwc_accounts = accounts;
+        self
+    }
+
     /// Builder-style constructor that accepts all required fields.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -117,6 +127,7 @@ impl RookUsecases {
     ) -> Self {
         Self {
             codex_accounts: None,
+            siwc_accounts: None,
             route_request,
             manage_providers,
             health_check,

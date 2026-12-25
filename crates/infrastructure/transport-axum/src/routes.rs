@@ -874,9 +874,17 @@ fn compute_model_entries(
     allowed_models: &[String],
     allowed_providers: &[String],
 ) -> Vec<ModelEntry> {
+    let restrictions = rook_core::ApiKeyRestrictions {
+        allowed_providers: allowed_providers
+            .iter()
+            .map(rook_core::ProviderId::new)
+            .collect(),
+        ..Default::default()
+    };
     let mut entries: Vec<ModelEntry> = Vec::new();
     for (provider, models) in providers {
-        if !allowed_providers.is_empty() && !allowed_providers.contains(provider) {
+        // Exclusive-pin providers (SIWC) are listed only for a key pinned to them.
+        if !restrictions.permits_provider(&rook_core::ProviderId::new(provider)) {
             continue;
         }
         for model in models {

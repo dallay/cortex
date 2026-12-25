@@ -56,8 +56,11 @@ replacement. These controls do not sandbox `run_shell` or MCP processes.
 
 ## rook-usage-db
 
-- File: `apps/rook/src/di.rs`; function `RookContainer::build_with_provider_key_manager`,
-  called by `RookContainer::build`.
+- File: `apps/rook/src/di.rs`; function `RookContainer::build_inner`, the shared
+  composition body reached from `RookContainer::build` through
+  `RookContainer::build_with_provider_key_manager` (and, in tests only, through
+  the SIWC loopback seam `build_with_siwc_test_endpoints`). The sink and its
+  `db_path` source are unchanged.
 - Expression: `SqliteUsageRepository::new(Path::new(&config.database.db_path))`.
 - `db_path` is operator-supplied SQLite configuration in the server composition,
   not an HTTP/model argument. It may be outside a Huginn workspace.

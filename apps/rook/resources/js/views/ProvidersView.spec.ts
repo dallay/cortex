@@ -18,7 +18,13 @@ const state = vi.hoisted(() => ({
 	routerPush: vi.fn(),
 }));
 
-const api = vi.hoisted(() => ({ getCodexAccounts: vi.fn() }));
+const api = vi.hoisted(() => ({
+	getCodexAccounts: vi.fn(),
+	getSiwcAccounts: vi.fn(),
+	setSiwcAccountDisabled: vi.fn(),
+	discoverSiwcModels: vi.fn(),
+	disconnectSiwcAccount: vi.fn(),
+}));
 
 vi.mock("vue-router", () => ({
 	useRouter: () => ({ push: state.routerPush }),
@@ -161,6 +167,130 @@ describe("ProvidersView descriptor requests", () => {
 			accounts: [],
 			attempt: null,
 		});
+		api.getSiwcAccounts.mockReset().mockResolvedValue({
+			state: "not_configured",
+			accounts: [],
+			usageSettingsUrl: "https://chatgpt.com/#settings/Usage",
+		});
+	});
+
+	it("keeps Sign in with ChatGPT discoverable when SIWC is not configured and Codex is disabled", async () => {
+		api.getCodexAccounts.mockResolvedValueOnce({
+			enabled: false,
+			accounts: [],
+			attempt: null,
+		});
+		const view = mountView({
+			global: {
+				plugins: [
+					createI18n({ legacy: false, locale: "en", messages: { en } }),
+				],
+				stubs: {
+					SiwcAccountsSection: false,
+					ErrorBanner: false,
+					LoadingState: false,
+				},
+			},
+		});
+		await flushPromises();
+
+		expect(api.getSiwcAccounts).toHaveBeenCalled();
+		const section = view.get('[data-testid="siwc-accounts-section"]');
+		expect(section.text()).toContain(en.providers.siwc.title);
+		expect(view.get('[data-testid="siwc-setup-required"]').text()).toContain(
+			"[server.siwc]",
+		);
+		// The legacy Codex card is hidden, but that never hides SIWC.
+		const codexSection = view
+			.findAllComponents({ name: "ProviderCategorySection" })
+			.find((s) =>
+				(s.props("items") as Array<{ kind: string }>).some(
+					(item) => item.kind === "openai-codex",
+				),
+			);
+		expect(codexSection).toBeUndefined();
+		// No fake readiness and no credential entry.
+		expect(section.text()).not.toContain(en.providers.siwc.state.ready);
+		expect(section.find("input").exists()).toBe(false);
+	});
+
+	it("keeps SIWC findable by search and the OAuth category", async () => {
+		const view = mountView();
+		await flushPromises();
+		const filter = view.findComponent({ name: "ProviderCatalogFilter" });
+		const shown = () =>
+			view.findComponent({ name: "SiwcAccountsSection" }).exists();
+		expect(shown()).toBe(true);
+		for (const query of ["chatgpt", "Sign in", "siwc"]) {
+			filter.vm.$emit("update:searchQuery", query);
+			await flushPromises();
+			expect(shown(), query).toBe(true);
+		}
+		filter.vm.$emit("update:searchQuery", "ollama");
+		await flushPromises();
+		expect(shown()).toBe(false);
+		filter.vm.$emit("update:searchQuery", "");
+		filter.vm.$emit("update:activeCategory", "oauth");
+		await flushPromises();
+		expect(shown()).toBe(true);
+		filter.vm.$emit("update:activeCategory", "api-key");
+		await flushPromises();
+		expect(shown()).toBe(false);
+	});
+
+	it("counts the visible SIWC section as a search match, so searching it shows no empty state", async () => {
+		const view = mountView();
+		await flushPromises();
+		const filter = view.findComponent({ name: "ProviderCatalogFilter" });
+		filter.vm.$emit("update:searchQuery", "siwc");
+		await flushPromises();
+		expect(view.findComponent({ name: "SiwcAccountsSection" }).exists()).toBe(
+			true,
+		);
+		expect(view.text()).not.toContain(en.providers.catalog.noResults);
+		expect(view.text()).not.toContain(en.providers.catalog.filterAll);
+
+		// A query matching neither the catalog nor SIWC still reports no results.
+		filter.vm.$emit("update:searchQuery", "no-such-provider");
+		await flushPromises();
+		expect(view.findComponent({ name: "SiwcAccountsSection" }).exists()).toBe(
+			false,
+		);
+		expect(view.text()).toContain(en.providers.catalog.noResults);
+	});
+
+	it("still shows the SIWC section with a retry when its snapshot cannot be loaded", async () => {
+		api.getSiwcAccounts.mockReset().mockRejectedValueOnce(new Error("offline"));
+		api.getSiwcAccounts.mockResolvedValueOnce({
+			state: "authorization_required",
+			accounts: [],
+			usageSettingsUrl: "https://chatgpt.com/#settings/Usage",
+		});
+		const view = mountView({
+			global: {
+				plugins: [
+					createI18n({ legacy: false, locale: "en", messages: { en } }),
+				],
+				stubs: {
+					SiwcAccountsSection: false,
+					ErrorBanner: false,
+					LoadingState: false,
+				},
+			},
+		});
+		await flushPromises();
+		expect(view.find('[data-testid="siwc-accounts-section"]').exists()).toBe(
+			true,
+		);
+		const banner = view
+			.findAllComponents({ name: "ErrorBanner" })
+			.find((b) => b.props("message") === en.providers.siwc.error);
+		expect(banner).toBeDefined();
+		banner?.vm.$emit("retry");
+		await flushPromises();
+		expect(view.get('[data-testid="siwc-accounts-section"]').text()).toContain(
+			"rook auth siwc login",
+		);
 	});
 
 	it("fetches providers, models, and descriptors on mount", () => {

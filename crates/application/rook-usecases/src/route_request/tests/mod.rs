@@ -7995,7 +7995,8 @@ fn test_classify_connection_adapter_unusable_unavailable() {
     let p = UnavailProvider;
     let pid = ProviderId::new("p");
     let model = shared_kernel::ModelId::new("m");
-    let dec = classify_connection_adapter(&p, &pid, &model, &[]);
+    let dec =
+        classify_connection_adapter(&p, &pid, &model, &rook_core::ApiKeyRestrictions::default());
     assert_eq!(
         dec,
         ConnectionAdapterDecision::Unusable("provider_unavailable")
@@ -8063,4 +8064,56 @@ async fn saved_provider_failure_is_recorded_on_terminal_exits() {
             "{terminal}"
         );
     }
+}
+
+/// Combos are failover pools: a step targeting an exclusive-pin (SIWC)
+/// provider is rejected and hidden for every key, before any upstream call.
+#[tokio::test]
+async fn combos_never_dispatch_or_expose_siwc_steps() {
+    let siwc = rook_core::siwc::siwc_provider_id(
+        &rook_core::siwc::RegistrationId::parse("0b6f0c1e-7c3a-4f5e-9d2a-1a2b3c4d5e6f").unwrap(),
+    );
+    let combo = Combo::new(
+        "siwc-pool".to_string(),
+        ComboStrategy::Priority,
+        vec![
+            step(siwc.as_str(), "gpt-4o", 1),
+            step("openai", "gpt-4o", 2),
+        ],
+    );
+    let combo_id = combo.id;
+    let harness = combo_harness(combo, vec![("rook/siwc-pool", combo_id)]);
+    let keys = [
+        rook_core::ApiKeyRestrictions::default(),
+        rook_core::ApiKeyRestrictions {
+            allowed_providers: vec![siwc.clone()],
+            ..Default::default()
+        },
+        rook_core::ApiKeyRestrictions {
+            allowed_providers: vec![siwc.clone(), ProviderId::new("openai")],
+            ..Default::default()
+        },
+    ];
+    for restrictions in keys {
+        let error = harness
+            .usecase
+            .execute(combo_req("rook/siwc-pool", restrictions.clone()))
+            .await
+            .expect_err("combo with a SIWC step must be rejected");
+        assert!(error.is_forbidden(), "{error}");
+
+        let mut stream_req = combo_req("rook/siwc-pool", restrictions.clone());
+        stream_req.stream = true;
+        assert!(harness.usecase.execute_stream(stream_req).await.is_err());
+
+        assert!(harness
+            .usecase
+            .visible_combo_aliases(&restrictions)
+            .await
+            .is_empty());
+    }
+    assert!(
+        harness.seen_models.lock().unwrap().is_empty(),
+        "no upstream call"
+    );
 }

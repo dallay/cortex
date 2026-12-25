@@ -62,3 +62,5 @@ mod api_key_tests {
 }
 
 pub mod codex_accounts;
+
+pub mod siwc;

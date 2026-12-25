@@ -82,7 +82,7 @@ impl ManageApiKeys {
         validate_spending_budget(request.spending_budget.as_ref(), None)?;
 
         // Filter to only providers that exist in the registry (remove stale IDs).
-        let allowed_providers = self.filter_valid_providers(&request.allowed_providers);
+        let allowed_providers = self.resolve_allowed_providers(&request.allowed_providers)?;
 
         let raw_key = generate_api_key();
         let key_hash = hash_api_key(&raw_key, &self.hash_secret);
@@ -141,10 +141,10 @@ impl ManageApiKeys {
         };
 
         // Filter incoming providers to only those that exist in the registry.
-        let allowed_providers = request
-            .allowed_providers
-            .map(|p| self.filter_valid_providers(&p))
-            .unwrap_or_else(|| existing.allowed_providers.clone());
+        let allowed_providers = match &request.allowed_providers {
+            Some(requested) => self.resolve_allowed_providers(requested)?,
+            None => existing.allowed_providers.clone(),
+        };
 
         let tier = request.tier.unwrap_or(existing.tier);
         let is_active = request.is_active.unwrap_or(existing.is_active);
@@ -332,16 +332,39 @@ impl ManageApiKeys {
     /// Filters the requested provider IDs to only those that exist in the provider registry.
     /// Unknown/stale provider IDs are silently removed — they may have been deleted after
     /// the API key was created. Empty list means "unrestricted".
-    fn filter_valid_providers(&self, requested: &[ProviderId]) -> Vec<ProviderId> {
+    /// Exclusive-pin providers (Sign in with ChatGPT) are validated, never
+    /// filtered: a key may name exactly one, alone, and it must be registered.
+    /// Silent filtering could narrow a mixed list into an exclusive pin or
+    /// widen an unregistered pin into an unrestricted (empty) list.
+    ///
+    /// One registry snapshot decides the whole list, and a validated exclusive
+    /// pin is returned as validated: an account change after validation can
+    /// never empty it.
+    fn resolve_allowed_providers(
+        &self,
+        requested: &[ProviderId],
+    ) -> ManageApiKeysResult<Vec<ProviderId>> {
         if requested.is_empty() {
-            return vec![];
+            return Ok(vec![]);
         }
         let available = self.provider_registry.providers();
-        requested
+        let pinned = requested
             .iter()
-            .filter(|id| available.contains(id))
-            .cloned()
-            .collect()
+            .filter(|id| rook_core::siwc::requires_exclusive_pin(id.as_str()));
+        match (pinned.count(), requested) {
+            (0, _) => Ok(requested
+                .iter()
+                .filter(|id| available.contains(id))
+                .cloned()
+                .collect()),
+            (1, [only]) if available.contains(only) => Ok(vec![only.clone()]),
+            (1, [_]) => Err(ManageApiKeysError::Validation(
+                "the Sign in with ChatGPT provider is not registered".into(),
+            )),
+            _ => Err(ManageApiKeysError::Validation(
+                "a Sign in with ChatGPT provider must be the key's only allowed provider".into(),
+            )),
+        }
     }
 }
 

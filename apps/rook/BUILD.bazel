@@ -288,6 +288,16 @@ rust_test(
 )
 
 rust_test(
+    name = "siwc_gateway",
+    crate_name = "siwc_gateway",
+    srcs = ["tests/siwc_gateway.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/infrastructure/transport-axum:transport_axum", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "usage_retention_tests",
     crate_name = "usage_retention_tests",
     srcs = ["tests/usage_retention_tests.rs"],

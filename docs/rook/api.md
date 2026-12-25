@@ -43,6 +43,11 @@ Rook serves its OpenAI-compatible API on the configured host and port (default: 
 | `POST`, `DELETE`               | `/api/codex/login`, `/api/codex/login/{id}`                                                                       | Admin session + CSRF                                     | Always mounted; enabled on supported local hosts with encryption |
 | `POST`                         | `/api/codex/accounts/{id}/reauth`                                                                                  | Admin session + CSRF                                     | Always mounted; enabled on supported local hosts with encryption |
 | `DELETE`                       | `/api/codex/accounts/{id}`                                                                                        | Admin session + CSRF                                     | Always mounted; enabled on supported local hosts with encryption |
+| `GET` | `/api/siwc/accounts` | Admin session | Always mounted; returns `not_configured` when disabled or unavailable |
+| `POST` | `/api/siwc/accounts/{id}/disable`, `/api/siwc/accounts/{id}/enable`, `/api/siwc/accounts/{id}/models/discover` | Admin session + CSRF | Requires configured SIWC runtime |
+| `DELETE` | `/api/siwc/accounts/{id}` | Admin session + CSRF | Requires configured SIWC runtime |
+
+Sign in with ChatGPT account management sends only redacted metadata and `Cache-Control: no-store`; credentials are never returned by management APIs. Registration and transfer occur through the local CLI and offline runtime import, not through an HTTP management upload. A client API key must be exclusively pinned to one `chatgpt-siwc:<registration-id>` provider. SIWC exposes only account-discovered models and stateless text `/v1/responses`; tools, images, unsupported parameters and all other inference routes are rejected without fallback. See [ADR-0002](adr/0002-siwc-private-self-hosted-runtime.md).
 
 The `/api/models/aliases` prefix stores ordinary aliases from an alias to a canonical model. The `rook/` prefix is reserved for virtual combo aliases and cannot be created as a model alias. Alias names are globally unique. `providerId` is retained as management metadata and does not limit request-time resolution; the gateway resolves the alias before selecting a provider. This preserves the current R01 baseline behavior.
 
