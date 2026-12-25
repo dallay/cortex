@@ -40,3 +40,44 @@ Layer: `feat/muninn-parity-e0-1-overlay`, position 1 of 6. Trunk is `main` and s
 ### Budget
 
 The slice comes to 693 lines, against a 400-line budget; about half of them are tests. A split is proposed in the report: resolvers in their own layer.
+
+## Slice 2: TypeScript inventory (2026-12-25)
+
+Layer: `feat/muninn-parity-e0-2-ts`, position 2 of 6. Layer 1 (#931) was merged before this layer started, so the base is `main`. No issue or Linear reference yet.
+
+### Files
+
+| File | Action | Lines |
+|---|---|---|
+| `dev/muninn/ts_inventory.py` | Created | 439 |
+| `dev/muninn/tests/test_ts_inventory.py` | Created | 243 |
+
+### TDD evidence
+
+| Task | RED | GREEN |
+|---|---|---|
+| 2.1/2.2 named, type-only, `export *`, aliased and local re-exports; public vs. private members; overloads; `exports` subpaths; missing entry point and manifest; unresolved re-export; Git-object reading | 15 errors: module missing | 15/15 OK |
+| 2.2 tsup `entry` map (found in the dry run: `./eve` → `src/vercel-ai-provider-eve.ts`) | 1 error: entry point not found | 16/16 OK |
+| 2.2 signatures with inline object types and `= {}` defaults (found in the dry run) | 1 failure: signature truncated at the first `{` | 17/17 OK |
+| 2.2 multi-line `extends` headers (found in the dry run: `Neo4jMemoryStoreOptions`) | 1 failure: fields missing | 18/18 OK |
+| 2.3 refactor (memoized resolution, shared source lookup, one tsup parse per package) | n/a | 18/18 OK |
+
+### Commands run
+
+- `python3 -m unittest dev/muninn/tests/test_ts_inventory.py dev/muninn/tests/test_parity_status.py`: exit 0, 61 tests OK.
+- Dry run against `4ea5fb21`, packages `typescript` and `typescript/packages/vercel-ai-provider`: 53 source files, **368 rows**
+  (203 `declaracion_estatica`, 165 `tipo_estatico`), unique ids, identical on a second run, every `source_ref` on the pinned commit.
+  All 97 names exported by `typescript/src/index.ts` resolve to a declaration. Three interfaces have no fields; they are empty (`{}`) upstream.
+- `PYTHONPATH=dev/muninn python3 -m unittest discover -s dev/muninn/tests -p 'test_*.py'`: 938 tests, exit 1, with 8 failures, 17 errors and 10 skips.
+  All of them are in the 11 modules that already failed before this layer (`test_minilm_cpu_oracle` 8, `test_api_test_traceability` 3,
+  `test_ddl_inventory_audit` 3, among others). None touch `ts_inventory` or `parity_status`.
+
+### Design notes
+
+- Row ids use the declaring file (`ts:<file>:<Symbol[.member]>`), not the entry point, so a symbol re-exported from several subpaths is one row.
+  Aliases and the exporting `package:subpath` labels go in `capability`.
+- `dist/` outputs are mapped to sources through the `entry` block of `tsup.config.ts`, read as text with comments masked; the config is never executed.
+  Without a mapping the generator falls back to `dist/X` → `src/X.ts`, `src/X.tsx` or `src/X/index.ts`.
+- Comments, strings, template literals and regex literals are masked before brace counting. A file whose braces or parentheses do not
+  balance fails generation instead of yielding silently wrong rows.
+- Test files, `examples/`, `__tests__/`, `dist/` and `.d.ts` files are never read.
