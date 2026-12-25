@@ -10,6 +10,7 @@ pub mod di;
 pub mod init;
 pub mod login_rate_limiter;
 pub mod server;
+pub mod siwc_cli;
 pub mod startup;
 pub mod usage_retention;
 

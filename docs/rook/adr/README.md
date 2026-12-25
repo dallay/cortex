@@ -3,6 +3,7 @@
 ADRs document significant architecture decisions specific to Rook.
 
 - [ADR-0001: Single-product Cargo source distribution](0001-single-product-cargo-source-distribution.md)
+- [ADR-0002: Sign in with ChatGPT for private self-hosted runtimes](0002-siwc-private-self-hosted-runtime.md) (Proposed, conditional)
 
 Architecture decisions shared across products live in:
 

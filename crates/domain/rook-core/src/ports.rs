@@ -89,6 +89,17 @@ pub trait ProviderPort: Send + Sync + 'static {
         None
     }
 
+    /// Adapter request-contract preflight, evaluated after authorization and
+    /// before budget admission or any upstream I/O.
+    ///
+    /// Returning an error stops the request without contacting the provider,
+    /// without failover and without recording a provider failure. Adapters
+    /// return `CortexError::invalid_request` for client-requested behavior
+    /// they cannot honour instead of silently dropping it.
+    fn check_request(&self, _req: &CompletionRequest) -> CortexResult<()> {
+        Ok(())
+    }
+
     /// Execute a completion request
     async fn complete(&self, req: &CompletionRequest) -> CortexResult<CompletionResponse>;
 

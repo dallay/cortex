@@ -244,6 +244,10 @@ pub struct ServerConfig {
     pub port: u16,
     /// Optional overrides for local-only Codex browser login.
     pub codex_accounts: Option<CodexAccountsConfig>,
+    /// Sign in with ChatGPT registrations for a private self-hosted runtime
+    /// (ADR-0002). Present only when explicitly configured.
+    #[serde(default)]
+    pub siwc: Option<SiwcConfig>,
     /// Background health check interval in seconds (default: 30)
     #[serde(default = "default_health_check_interval_secs")]
     pub health_check_interval_secs: u64,
@@ -259,6 +263,15 @@ pub struct CodexAccountsConfig {
     pub client_id: String,
     #[serde(default)]
     pub state_dir: Option<std::path::PathBuf>,
+}
+
+/// Explicit opt-in for Sign in with ChatGPT. Unix only.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SiwcConfig {
+    /// Absolute, owner-only (0700) directory holding the encrypted SIWC
+    /// state. Never shared between Rook processes.
+    pub state_dir: std::path::PathBuf,
 }
 
 const fn default_codex_enabled() -> bool {
@@ -814,6 +827,25 @@ mod tests {
                 .expect("state directory alone should configure Codex linking");
 
         assert_eq!(config.client_id, "app_EMoamEEZ73f0CkXaXp7hrann");
+    }
+
+    #[test]
+    fn siwc_requires_an_explicit_state_directory_and_rejects_unknown_fields() {
+        let config: SiwcConfig = toml::from_str(r#"state_dir = "/srv/rook/siwc-state""#)
+            .expect("state directory configures SIWC");
+        assert_eq!(
+            config.state_dir,
+            std::path::PathBuf::from("/srv/rook/siwc-state")
+        );
+        assert!(
+            toml::from_str::<SiwcConfig>("").is_err(),
+            "state_dir is required"
+        );
+        assert!(
+            toml::from_str::<SiwcConfig>("state_dir = \"/x\"\napi_base = \"http://127.0.0.1:1\"")
+                .is_err(),
+            "no endpoint overrides through configuration"
+        );
     }
 
     const ROUTING_WEIGHT_CONFIG: &str = r#"

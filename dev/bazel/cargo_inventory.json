@@ -380,6 +380,13 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/rook:siwc_gateway",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.2.0",
+      "target": "siwc_gateway"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/rook:usage_retention_tests",
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.2.0",

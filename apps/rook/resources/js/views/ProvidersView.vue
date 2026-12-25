@@ -26,6 +26,7 @@ import LoadingState from "@/components/LoadingState.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import ProviderCatalogFilter, {type CategoryFilter,} from "@/components/ProviderCatalogFilter.vue";
 import ProviderCategorySection from "@/components/ProviderCategorySection.vue";
+import SiwcAccountsSection from "@/components/SiwcAccountsSection.vue";
 import {Button} from "@/components/ui/button";
 import {useAvailableModels} from "@/composables/useAvailableModels";
 import type {ProviderCatalogItem} from "@/composables/useProviderCatalog";
@@ -179,10 +180,26 @@ const showCompatible = computed(() =>
   (searchQuery.value.trim() === "" || compatibleConnections.value.length > 0),
 );
 
+// The SIWC section counts as one match whenever it is shown, so searching for
+// it never also shows the "no results" state.
 const totalMatches = computed(() =>
   visibleSections.value.reduce((sum, entry) => sum + entry.items.length, 0) +
-  (showCompatible.value ? compatibleConnections.value.length : 0),
+  (showCompatible.value ? compatibleConnections.value.length : 0) +
+  (showSiwc.value ? 1 : 0),
 );
+
+// Sign in with ChatGPT is an OAuth provider with its own management card. It
+// is always listed (whatever the Codex or SIWC configuration) unless the user
+// filters to another category or searches for something else.
+const showSiwc = computed(() => {
+  if (activeCategory.value !== "all" && activeCategory.value !== "oauth") return false;
+  const query = searchQuery.value.trim().toLowerCase();
+  return (
+    query === "" ||
+    ["chatgpt", "siwc", "sign in", "openai", "oauth", t("providers.siwc.title").toLowerCase()]
+      .some((term) => term.includes(query) || query.includes(term))
+  );
+});
 
 const isFiltering = computed(
   () => searchQuery.value.trim() !== "" || activeCategory.value !== "all",
@@ -261,6 +278,8 @@ function onDeleted() {
     <LoadingState v-if="(descriptorsLoading || loading) && items.length === 0"/>
     <template v-else>
       <ErrorBanner v-if="descriptorsError" :message="descriptorsError" @retry="fetchDescriptors"/>
+
+      <SiwcAccountsSection v-if="showSiwc"/>
 
       <CompatibleConnectionsSection
         v-if="showCompatible"

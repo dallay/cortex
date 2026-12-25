@@ -479,6 +479,39 @@ export interface CodexAccountResponse {
 	expiresAt?: number;
 }
 
+export type SiwcConnectionState =
+	| "not_configured"
+	| "authorization_required"
+	| "ready"
+	| "refreshing"
+	| "reauthorization_required"
+	| "temporarily_unavailable"
+	| "disabled"
+	| "disconnected"
+	| "revocation_unconfirmed"
+	| "transfer_pending";
+
+/** Non-secret view of one Sign in with ChatGPT registration. */
+export interface SiwcAccountResponse {
+	id: string;
+	providerId: string;
+	label: string;
+	email?: string;
+	state: SiwcConnectionState;
+	models: { slug: string; displayName?: string }[];
+	linkedAt?: number;
+	modelsDiscoveredAt?: number;
+}
+
+export interface SiwcAccountsResponse {
+	state: SiwcConnectionState;
+	hostId?: string;
+	accounts: SiwcAccountResponse[];
+	usageSettingsUrl: string;
+}
+
+export type SiwcDisconnectOutcome = "disconnected" | "revocation_unconfirmed";
+
 export interface CodexAccountsResponse {
 	enabled: boolean;
 	accounts: CodexAccountResponse[];
@@ -1126,6 +1159,34 @@ function createApiClient() {
 
 		disconnectCodexAccount(id: string): Promise<void> {
 			return request(`/api/codex/accounts/${encodeURIComponent(id)}`, {
+				method: "DELETE",
+			});
+		},
+
+		getSiwcAccounts(signal?: AbortSignal): Promise<SiwcAccountsResponse> {
+			return request("/api/siwc/accounts", { signal });
+		},
+
+		setSiwcAccountDisabled(id: string, disabled: boolean): Promise<void> {
+			const action = disabled ? "disable" : "enable";
+			return request(`/api/siwc/accounts/${encodeURIComponent(id)}/${action}`, {
+				method: "POST",
+			});
+		},
+
+		discoverSiwcModels(
+			id: string,
+		): Promise<{ models: SiwcAccountResponse["models"] }> {
+			return request(
+				`/api/siwc/accounts/${encodeURIComponent(id)}/models/discover`,
+				{ method: "POST" },
+			);
+		},
+
+		disconnectSiwcAccount(
+			id: string,
+		): Promise<{ outcome: SiwcDisconnectOutcome }> {
+			return request(`/api/siwc/accounts/${encodeURIComponent(id)}`, {
 				method: "DELETE",
 			});
 		},

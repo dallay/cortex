@@ -15,6 +15,7 @@ fn server_config(host: &str, port: u16) -> crate::config::ServerConfig {
         host: host.to_string(),
         port,
         codex_accounts: None,
+        siwc: None,
         health_check_interval_secs: 30,
     }
 }
