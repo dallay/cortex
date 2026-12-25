@@ -409,5 +409,40 @@ class LoadOverlayTests(unittest.TestCase):
             self.module.load_overlay(self.path)
 
 
+class ReportTests(unittest.TestCase):
+    def setUp(self):
+        self.module = load()
+
+    def rows(self):
+        statuses = (["implementado"] * 300 + ["no_aplica"] * 100
+                    + ["parcial"] * 50 + ["no_implementado"] * 1250)
+        result = []
+        for index, status in enumerate(statuses):
+            current = row(f"api:{index}", "tipo_estatico" if index % 2 else "declaracion_estatica")
+            current["status"] = status
+            result.append(current)
+        return result
+
+    def module_of(self, identifier):
+        return "memory" if int(identifier.split(":")[1]) < 1000 else "nams"
+
+    def test_measured_parity_counts_implemented_and_not_applicable(self):
+        report = self.module.report(self.rows(), self.module_of)
+        self.assertEqual(report["total"], 1700)
+        self.assertEqual(report["measured_percent"], 23.5)
+        self.assertEqual(report["by_status"], {"implementado": 300, "no_aplica": 100,
+                                               "no_implementado": 1250, "parcial": 50})
+        self.assertEqual(report["by_reference_mode"],
+                         {"declaracion_estatica": 850, "tipo_estatico": 850})
+        self.assertEqual(report["no_aplica_by_module"], {"memory": 100})
+        self.assertEqual(sum(report["by_module"]["nams"].values()), 700)
+        self.assertEqual(len(report["open_rows"]), 1300)
+
+    def test_empty_inventory_reports_zero_without_dividing(self):
+        report = self.module.report([], self.module_of)
+        self.assertEqual(report["measured_percent"], 0.0)
+        self.assertEqual(report["open_rows"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

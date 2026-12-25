@@ -29,7 +29,7 @@ ARGS_RUNNER := python3 .github/scripts/exec-args.py
 .PHONY: ci-install ci-contract ci-doctor-test ci-labeler-test ci-tooling-test ci-dashboard-build
 .PHONY: ci-lint ci-fmt ci-clippy ci-check ci-test-rust ci-muninn-c1 ci-test-vitest ci-doc
 .PHONY: ci-audit ci-trivy ci-gitleaks ci-semgrep ci-coverage-rust ci-coverage-frontend ci-e2e
-.PHONY: ci-muninn-evidence ci-muninn-opencode
+.PHONY: ci-muninn-evidence ci-muninn-parity ci-muninn-opencode
 .PHONY: ci ci-local ci-ci ci-lint-only ci-check-only ci-test-only
 
 # === Help ===
@@ -377,6 +377,9 @@ ci-muninn-c1:
 
 ci-muninn-evidence:
 	@$(CI) step ci-muninn-evidence
+
+ci-muninn-parity:
+	@$(CI) step ci-muninn-parity
 
 ci-muninn-opencode:
 	@$(CI) step ci-muninn-opencode
