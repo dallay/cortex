@@ -548,18 +548,38 @@ fn first_host_id_creation_is_serialized() {
     assert_eq!(store.host_id(), Some(ids[0].clone()));
 }
 
-/// Make the registrations directory unwritable to simulate persistence failure.
-pub struct ReadOnly(std::path::PathBuf);
-impl ReadOnly {
+/// Temporarily obstruct the private fixture directory so both writes and
+/// record removal fail, even under UID 0 (which bypasses chmod-based denial).
+/// Keep the original encrypted records intact for restoration and reload.
+pub struct BlockedRegistrationDirectory {
+    path: std::path::PathBuf,
+    backup: std::path::PathBuf,
+}
+impl BlockedRegistrationDirectory {
     pub fn new(dir: &tempfile::TempDir) -> Self {
         let path = dir.path().join("rook-siwc-v1/registrations");
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o500)).unwrap();
-        Self(path)
+        let backup = path.with_file_name("registrations-test-backup");
+        assert!(!backup.exists());
+        fs::rename(&path, &backup).unwrap();
+        // Construct the guard first, so an unexpected blocker-creation failure
+        // also restores the fixture when unwinding.
+        let guard = Self { path, backup };
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&guard.path)
+            .unwrap();
+        guard
     }
 }
-impl Drop for ReadOnly {
+impl Drop for BlockedRegistrationDirectory {
     fn drop(&mut self) {
-        let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
+        // If construction failed before the blocker existed, still restore.
+        let _ = fs::remove_file(&self.path);
+        let restored = fs::rename(&self.backup, &self.path);
+        if !std::thread::panicking() {
+            restored.expect("restore the private registrations fixture");
+        }
     }
 }
 
@@ -581,7 +601,7 @@ fn refresh_is_journaled_so_a_crash_after_rotation_never_resurrects_tokens() {
     rotated.access_token = "rotated-access".into();
     rotated.refresh_token = "rotated-refresh".into();
     {
-        let _guard = ReadOnly::new(&dir);
+        let _guard = BlockedRegistrationDirectory::new(&dir);
         assert_eq!(
             store.complete_refresh(&id(1), rotated).unwrap_err(),
             StoreError::Io
@@ -616,7 +636,7 @@ fn refresh_that_cannot_be_journaled_never_starts() {
     store
         .insert(&id(1), "A", credentials("https://issuer.example", 0))
         .unwrap();
-    let _guard = ReadOnly::new(&dir);
+    let _guard = BlockedRegistrationDirectory::new(&dir);
     assert_eq!(store.begin_refresh(&id(1)).unwrap_err(), StoreError::Io);
     assert_eq!(
         store.registration(&id(1)).unwrap().state,
@@ -670,7 +690,7 @@ fn disconnect_stops_dispatch_first_and_cleanup_failure_never_resurrects() {
     );
 
     {
-        let _guard = ReadOnly::new(&dir);
+        let _guard = BlockedRegistrationDirectory::new(&dir);
         assert_eq!(
             store.finish_disconnect(&id(1), true).unwrap_err(),
             StoreError::Io
@@ -833,7 +853,7 @@ fn disconnect_journal_failure_is_reported_before_any_revocation() {
         )
         .unwrap();
     {
-        let _guard = ReadOnly::new(&dir);
+        let _guard = BlockedRegistrationDirectory::new(&dir);
         assert_eq!(
             store.begin_disconnect(&id(1)).unwrap_err(),
             StoreError::Io,

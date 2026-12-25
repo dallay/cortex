@@ -14,7 +14,7 @@ use wiremock::{
 };
 
 use super::fixtures::*;
-use super::store::{open, private_dir, ReadOnly};
+use super::store::{open, private_dir, BlockedRegistrationDirectory};
 use crate::siwc::provider::{Decoder, Step};
 use crate::siwc::runtime::SiwcRuntime;
 
@@ -743,7 +743,7 @@ async fn a_disconnect_that_cannot_be_journaled_revokes_nothing_and_cannot_be_und
         .mount(&h.idp.server)
         .await;
     {
-        let _guard = ReadOnly::new(&h._dir);
+        let _guard = BlockedRegistrationDirectory::new(&h._dir);
         assert_eq!(
             h.runtime.disconnect(&rid()).await.unwrap_err(),
             SiwcAccountError::Unavailable,
