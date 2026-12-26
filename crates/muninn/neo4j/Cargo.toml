@@ -10,7 +10,7 @@ description = "Neo4j adapter for Muninn (schema, Cypher queries ported from neo4
 muninn-core = { path = "../core" }
 async-trait.workspace = true
 chrono.workspace = true
-neo4rs = "=0.8.0"
+neo4rs = "=0.8.1"
 serde_json.workspace = true
 tracing.workspace = true
 uuid.workspace = true

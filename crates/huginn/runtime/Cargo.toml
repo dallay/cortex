@@ -78,8 +78,8 @@ path = "tests/model_requests.rs"
 required-features = ["test-hooks"]
 
 [dev-dependencies]
-wit-component = "=0.263.0"
-wit-parser = "=0.263.0"
+wit-component = "=0.264.0"
+wit-parser = "=0.264.0"
 wat = "=1.263.0"
 huginn-plugin-api = { path = "../plugin-api" }
 axum.workspace = true
