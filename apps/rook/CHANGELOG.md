@@ -5,6 +5,14 @@ All notable Rook releases are documented in this file.
 The file is maintained by Release Please. Rook releases use the independent
 `rook@vX.Y.Z` tag and never imply a repository-wide Cortex version.
 
+## [0.3.0](https://github.com/dallay/cortex/compare/rook@v0.2.0...rook@v0.3.0) (2026-12-26)
+
+
+### Features
+
+* **rook:** add private Sign in with ChatGPT provider ([#932](https://github.com/dallay/cortex/issues/932)) ([6445e7e](https://github.com/dallay/cortex/commit/6445e7e9735a6a72ea1237ed627fe29aa8db6d8b))
+* **rook:** guide local ChatGPT sign-in and verified SSH transfer ([#937](https://github.com/dallay/cortex/issues/937)) ([7c1bd45](https://github.com/dallay/cortex/commit/7c1bd457245b1d7e64aa06685a9b6b73cffcdf75))
+
 ## [0.2.0](https://github.com/dallay/cortex/compare/rook@v0.1.2...rook@v0.2.0) (2026-12-24)
 
 
