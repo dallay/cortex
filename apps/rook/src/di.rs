@@ -426,6 +426,11 @@ fn build_siwc_runtime(
     let Some(store) = open_siwc_store(config, provider_key_manager)? else {
         return Ok(None);
     };
+    // The opt-in runtime owns its stable host ID: created once under the
+    // store's exclusive lock, never replaced; an invalid one blocks startup.
+    store.ensure_host_id().map_err(|error| {
+        error.context("could not initialize the SIWC host ID (see docs/rook/deployment.md)")
+    })?;
     let endpoints =
         endpoints.unwrap_or_else(providers_openai::siwc::oauth::SiwcEndpoints::official);
     Ok(Some(providers_openai::siwc::runtime::SiwcRuntime::new(
@@ -1215,6 +1220,92 @@ mod registry_refresh_tests {
             vec![ProviderId::new("siwc-new")],
             "the registry must hold the snapshot taken after the last account change"
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod siwc_host_id_tests {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    use std::sync::Arc;
+
+    use encryption_inmemory::AesGcmKeyManager;
+
+    use super::build_siwc_runtime;
+    use crate::config::RookConfig;
+
+    fn config(state_dir: &std::path::Path, db: &std::path::Path) -> RookConfig {
+        toml::from_str(&format!(
+            "[server]\nhost = \"127.0.0.1\"\nport = 0\n[server.siwc]\nstate_dir = {:?}\n\
+             [routing]\nstrategy = \"priority\"\n[cache]\nenabled = false\nttl_secs = 60\n\
+             [database]\ndb_path = {:?}\n",
+            state_dir.display().to_string(),
+            db.display().to_string(),
+        ))
+        .unwrap()
+    }
+
+    fn key() -> Arc<AesGcmKeyManager> {
+        Arc::new(
+            AesGcmKeyManager::from_passphrase_and_salt(
+                "synthetic-test-passphrase",
+                "AAAAAAAAAAAAAAAAAAAAAA",
+            )
+            .unwrap(),
+        )
+    }
+
+    fn state_dir(root: &tempfile::TempDir) -> std::path::PathBuf {
+        let dir = root.path().join("siwc");
+        std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn starting_the_opt_in_runtime_creates_its_stable_host_id_once() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = state_dir(&root);
+        let config = config(&dir, &root.path().join("rook.db"));
+        let key = key();
+        let first = {
+            let runtime = build_siwc_runtime(&config, Some(&key), None)
+                .unwrap()
+                .unwrap();
+            runtime
+                .store()
+                .host_id()
+                .expect("host ID created at startup")
+        };
+        let again = build_siwc_runtime(&config, Some(&key), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(again.store().host_id(), Some(first), "never replaced");
+    }
+
+    #[test]
+    fn host_id_initialization_preserves_invalid_file_diagnostic() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = state_dir(&root);
+        let config = config(&dir, &root.path().join("rook.db"));
+        let key = key();
+        drop(build_siwc_runtime(&config, Some(&key), None).unwrap());
+        let file = dir.join("rook-siwc-v1").join("host-id");
+        std::fs::write(&file, "").unwrap();
+        let error = build_siwc_runtime(&config, Some(&key), None).err().unwrap();
+        assert!(format!("{error:#}").contains("operator recovery required"));
+    }
+
+    #[test]
+    fn an_invalid_host_id_blocks_the_runtime_and_is_kept() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = state_dir(&root);
+        let config = config(&dir, &root.path().join("rook.db"));
+        let key = key();
+        drop(build_siwc_runtime(&config, Some(&key), None).unwrap());
+        let file = dir.join("rook-siwc-v1").join("host-id");
+        std::fs::write(&file, "").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(build_siwc_runtime(&config, Some(&key), None).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"");
     }
 }
 

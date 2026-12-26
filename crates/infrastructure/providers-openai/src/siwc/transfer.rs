@@ -112,6 +112,55 @@ pub fn transfer(
     Ok(outcome)
 }
 
+/// A destination-bound channel (guided connect). `preflight` must prove the
+/// expected destination before anything sensitive exists to send;
+/// `deliver` sends the bound bundle frame and classifies the outcome.
+pub trait GuidedChannel {
+    fn preflight(&mut self) -> Result<(), super::connect::PreflightFailure>;
+    fn deliver(&mut self, id: &RegistrationId, bundle_json: &str) -> TransferOutcome;
+}
+
+/// Outcome of a guided transfer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GuidedOutcome {
+    /// The destination was not verified: nothing was journaled or sent and
+    /// the registration is still `ready` here.
+    NotVerified(super::connect::PreflightFailure),
+    Imported,
+    Rejected,
+    Unknown,
+}
+
+/// Transfer `id` over a destination-bound channel. The registration must be
+/// `ready` before anyone is contacted (a pending transfer is never retried).
+/// The `transfer_pending` journal starts only after the destination has been
+/// verified, and the bundle exists only after that journal is durable; a
+/// failed preflight therefore leaves the registration `ready` and sends
+/// nothing. Outcomes then follow [`transfer`]: imported removes the local
+/// copy, a confirmed rejection restores `ready`, anything else stays pending.
+pub fn guided_transfer(
+    store: &SiwcStore,
+    id: &RegistrationId,
+    channel: &mut impl GuidedChannel,
+) -> Result<GuidedOutcome, TransferError> {
+    match store.registration(id) {
+        None => return Err(TransferError::NotFound),
+        Some(registration) if registration.state != rook_core::siwc::SiwcConnectionState::Ready => {
+            return Err(TransferError::NotReady)
+        }
+        Some(_) => {}
+    }
+    if let Err(failure) = channel.preflight() {
+        return Ok(GuidedOutcome::NotVerified(failure));
+    }
+    let outcome = transfer(store, id, |json| channel.deliver(id, json))?;
+    Ok(match outcome {
+        TransferOutcome::Imported => GuidedOutcome::Imported,
+        TransferOutcome::Rejected => GuidedOutcome::Rejected,
+        _ => GuidedOutcome::Unknown,
+    })
+}
+
 /// Result of importing one bundle on the destination runtime.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImportReport {

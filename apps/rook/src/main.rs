@@ -107,8 +107,52 @@ enum SiwcCommands {
         #[arg(long)]
         not_imported: bool,
     },
-    /// Import one transferred registration from stdin
+    /// Import one transferred registration from stdin (explicit bundle or guided connect)
     Import,
+    /// Guided: Continue with ChatGPT in this computer's browser, then transfer to a
+    /// verified runtime over SSH (dedicated local store; ignores Rook config and dotenv)
+    Connect {
+        /// SSH destination as [user@]host (trusted host keys only)
+        #[arg(long)]
+        to: String,
+        /// The runtime host ID shown in the dashboard (urn:uuid:...)
+        #[arg(long = "expect-host-id")]
+        expect_host_id: String,
+        /// Resume a registration already ready on this computer (no new sign-in)
+        #[arg(long)]
+        account: Option<String>,
+        /// Label for a new registration
+        #[arg(long, conflicts_with = "account")]
+        label: Option<String>,
+    },
+    /// Guided: list registrations held by this computer's guided connect store
+    ConnectStatus,
+    /// Guided: reconcile a guided transfer whose outcome was unknown, after checking the runtime
+    ConnectResolve {
+        /// Registration ID
+        #[arg(long)]
+        account: String,
+        /// The runtime holds the registration: remove the local copy
+        #[arg(
+            long,
+            conflicts_with = "not_imported",
+            required_unless_present = "not_imported"
+        )]
+        imported: bool,
+        /// The runtime does not hold the registration: make it ready here again
+        #[arg(long)]
+        not_imported: bool,
+    },
+}
+
+impl SiwcCommands {
+    /// Guided commands use only their dedicated local store.
+    fn is_guided(&self) -> bool {
+        matches!(
+            self,
+            Self::Connect { .. } | Self::ConnectStatus | Self::ConnectResolve { .. }
+        )
+    }
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -149,12 +193,25 @@ async fn main() -> anyhow::Result<()> {
         return run_init_command(dir);
     }
 
+    // Guided connect never loads dotenv, ROOK_CONFIG or the Rook config.
+    if let Some(Commands::Auth {
+        command: AuthCommands::Siwc { config, command },
+    }) = cli.command
+    {
+        if command.is_guided() {
+            anyhow::ensure!(
+                config.is_none(),
+                "guided connect commands do not use a Rook configuration file"
+            );
+            return run_guided_command(command).await;
+        }
+        load_dotenv(config.as_deref());
+        return run_siwc_command(config, command).await;
+    }
+
     // Extract the explicit config path (if any) so dotenv loads from the right directory
     let explicit_config_path: Option<PathBuf> = match &cli.command {
         Some(Commands::SeedAdmin { config }) => config.clone(),
-        Some(Commands::Auth {
-            command: AuthCommands::Siwc { config, .. },
-        }) => config.clone(),
         _ => None,
     };
 
@@ -162,13 +219,12 @@ async fn main() -> anyhow::Result<()> {
     load_dotenv(explicit_config_path.as_deref());
 
     match cli.command {
-        Some(Commands::Init { .. }) => unreachable!("handled before dotenv loading"),
+        Some(Commands::Init { .. } | Commands::Auth { .. }) => {
+            unreachable!("handled before dotenv loading")
+        }
         Some(Commands::Admin { command }) => return run_admin_command(command).await,
         Some(Commands::SeedAdmin { config }) => return seed_admin(config).await,
         Some(Commands::Db { command }) => return run_db_command(command).await,
-        Some(Commands::Auth {
-            command: AuthCommands::Siwc { config, command },
-        }) => return run_siwc_command(config, command).await,
         None => {}
     }
 
@@ -429,10 +485,78 @@ async fn run_siwc_command(config: Option<PathBuf>, command: SiwcCommands) -> any
             offline::resolve_transfer(&store, &account, imported)?;
         }
         SiwcCommands::Import => {
-            let report = offline::import(&store, std::io::stdin().lock());
-            println!("{report}");
-            std::process::exit(report.exit_code().unwrap_or(1));
+            // Stdout carries only the protocol lines; stderr stays silent.
+            let code = offline::import(&store, std::io::stdin(), &mut std::io::stdout());
+            drop(store);
+            std::process::exit(code);
         }
+        SiwcCommands::Connect { .. }
+        | SiwcCommands::ConnectStatus
+        | SiwcCommands::ConnectResolve { .. } => {
+            unreachable!("guided commands are dispatched before configuration loading")
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+async fn run_guided_command(_command: SiwcCommands) -> anyhow::Result<()> {
+    anyhow::bail!("Sign in with ChatGPT requires a Unix host")
+}
+
+/// Guided connect: dedicated local store only (no Rook config, dotenv or
+/// ambient encryption variables).
+#[cfg(unix)]
+async fn run_guided_command(command: SiwcCommands) -> anyhow::Result<()> {
+    use providers_openai::siwc::local_key::OpenMode;
+    use rook::siwc_connect::{
+        default_connect_home, open_guided_store, prepare_guided_store, prompt_consent, resolve,
+        run_connect, status_lines, ConnectRequest, SshGuidedChannel,
+    };
+
+    match command {
+        SiwcCommands::Connect {
+            to,
+            expect_host_id,
+            account,
+            label,
+        } => {
+            // Validate everything before any local state exists.
+            let request =
+                ConnectRequest::parse(&to, &expect_host_id, account.as_deref(), label.as_deref())?;
+            let guided = prepare_guided_store(&default_connect_home()?, &request, prompt_consent)?;
+            let store = guided.store.clone();
+            let result = run_connect(
+                &guided.store,
+                &request,
+                |text| request.account.is_none() || prompt_consent(text),
+                |label| async move { rook::siwc_cli::offline::login(&store, label, None).await },
+                || SshGuidedChannel::ssh(&request.target, request.expected_host.clone()),
+            )
+            .await?;
+            match result.report(&request) {
+                Ok(message) => println!("{message}"),
+                Err(message) => anyhow::bail!(message),
+            }
+        }
+        SiwcCommands::ConnectStatus => {
+            let guided = open_guided_store(&default_connect_home()?, OpenMode::ExistingOnly)?;
+            let lines = status_lines(&guided.store);
+            if lines.is_empty() {
+                println!("No guided registrations are held on this computer.");
+            }
+            for line in lines {
+                println!("{line}");
+            }
+        }
+        SiwcCommands::ConnectResolve {
+            account, imported, ..
+        } => {
+            let guided = open_guided_store(&default_connect_home()?, OpenMode::ExistingOnly)?;
+            resolve(&guided.store, &account, imported)?;
+            println!("Reconciled.");
+        }
+        _ => unreachable!("only guided commands are dispatched here"),
     }
     Ok(())
 }

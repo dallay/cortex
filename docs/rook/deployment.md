@@ -190,7 +190,7 @@ Compose, `run` reuses the service definition and the image entrypoint is
 `rook`, so no files are uploaded or copied out of the volume:
 
 ```bash
-# Once, before the first import: create the runtime's own host ID.
+# Only for manual setup when the host ID has not yet been created.
 docker compose stop rook
 docker compose run --rm --no-deps rook auth siwc host-id
 docker compose start rook
@@ -200,7 +200,8 @@ docker compose start rook
 
 <!-- coderabbit-ai-generated-section:v1:09709714bbb1e0980ec72aa5a6b3b704009432bdac7dc2c336f9a21cda602a6d -->
 
-The host ID is created once with an exclusive, no-follow create and is never
+An opt-in runtime now creates its own stable host ID at startup. The host ID
+is created once with an exclusive, no-follow create and is never
 replaced or deleted by Rook. If `host-id` exists but is invalid (empty,
 corrupt, shared or a symlink), for example after a crash during that first
 create, every SIWC operation that needs it fails closed with "operator recovery
@@ -226,7 +227,7 @@ and keep the invalid entry for your records.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-The remote command used by `rook auth siwc transfer` is fixed:
+The remote command used by `rook auth siwc connect` and `rook auth siwc transfer` is fixed:
 `rook auth siwc import`. For a containerized runtime, dedicate an SSH key to
 imports and pin it to a forced command in the VM's `authorized_keys`, so the
 key can do nothing else and the client's command line is ignored:
@@ -247,9 +248,60 @@ docker compose start rook >/dev/null 2>&1
 exit "$status"
 ```
 
-The wrapper must print nothing else on stdout: the transfer accepts only the
-single confirmation line, and any extra output makes the outcome unknown
-(the local copy then stays `transfer_pending` and unusable until reconciled).
+The wrapper must print nothing else on stdout. Guided connect uses a
+bounded handshake before the bundle and a single bound result afterward;
+legacy transfer accepts only the single confirmation line. Extra output can
+make the outcome unknown (the local copy then stays `transfer_pending` and
+unusable until reconciled). Confirm the brief runtime downtime deliberately;
+the dashboard never stops or starts a server.
+
+#### Guided connect (recommended)
+
+Install the same Rook CLI version on your own Unix computer, verify the SSH
+host key independently, and open **Providers → Sign in with ChatGPT → Connect
+ChatGPT** in the private dashboard. Enter the SSH destination for the trusted
+import wrapper or offline runtime. Copy the generated command, which binds
+it to the runtime host ID:
+
+```bash
+rook auth siwc connect --to ops@rook-vm --expect-host-id urn:uuid:<runtime-id>
+```
+
+Replace the illustrative ID with the complete value shown in the dashboard.
+The local terminal asks for explicit consent before creating local key material
+or opening the browser. Rook uses a dedicated `~/.cortex/rook/siwc-connect`
+owner-only key and encrypted store, independent of the runtime's key, dotenv,
+and normal Rook configuration. This command is interactive; it cannot start
+runtime maintenance automatically except through the operator's separately
+trusted forced-command wrapper described above. If the running runtime holds
+the store lock, the offline importer must refuse rather than bypass it.
+
+The SSH peer must prove the expected host ID with a fresh challenge on the
+same authenticated connection before the client sends the credential bundle.
+Old importers, wrong IDs, expired challenges and malformed frames do not
+trigger a downgrade to legacy transfer. If no bundle was sent or the import
+was conclusively rejected, use the registration ID shown by the terminal to
+resume without a second sign-in:
+
+```bash
+rook auth siwc connect --account <id> --to ops@rook-vm --expect-host-id urn:uuid:<runtime-id>
+rook auth siwc connect-status
+```
+
+If the transfer outcome is unknown, the local registration is unusable until
+you verify that exact ID on the runtime. Only after checking, reconcile with
+one of the following commands (never guess or retry a pending transfer):
+
+```bash
+rook auth siwc connect-resolve --account <id> --imported
+rook auth siwc connect-resolve --account <id> --not-imported
+```
+
+The dashboard checks for newly arrived registrations; it does not certify
+which transfer created one. Match the registration ID against your terminal's
+confirmed result. Restore service after the offline import.
+
+#### Explicit legacy login and transfer (advanced)
 
 The administrator's machine needs its own SIWC setup before
 `rook auth siwc login`, independent of the remote runtime: a local Rook

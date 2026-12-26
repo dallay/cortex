@@ -11,6 +11,8 @@ pub mod init;
 pub mod login_rate_limiter;
 pub mod server;
 pub mod siwc_cli;
+#[cfg(unix)]
+pub mod siwc_connect;
 pub mod startup;
 pub mod usage_retention;
 
