@@ -20,7 +20,6 @@ Una fila nunca queda `implementado` ni `parcial` sin una prueba que resuelva.
 import argparse
 import csv
 from dataclasses import dataclass, field
-from fnmatch import fnmatchcase
 import json
 from pathlib import Path
 import sys
@@ -128,8 +127,8 @@ def _seed_api(ids, api_trace, receipt, resolve, result):
 
 def _seed_rules(rows, rules, result):
     for rule in rules:
-        # Mismo criterio que `parity_status._check_rules`: cuenta todas las filas.
-        count = sum(1 for row in rows if fnmatchcase(row["id"], rule["match"]))
+        # Mismo predicado que el validador: patrón de id y `reference_mode` opcional.
+        count = sum(1 for row in rows if parity_status._rule_matches(rule, row))
         if count == 0:
             result.skipped.append(f"regla {rule['id']}: no coincide con ninguna fila")
             continue

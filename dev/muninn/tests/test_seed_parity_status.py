@@ -113,6 +113,14 @@ class SeedTests(unittest.TestCase):
         result = self.seed(rows, rules=[rule])
         self.assertEqual(result.rules[0]["expected_count"], 1)
 
+    def test_rule_count_honours_the_reference_mode_filter(self):
+        rows = [row("api:src/a.py:Client.__aenter__"),
+                row("api:src/b.py:Recorder.__aenter__", mode="tipo_estatico")]
+        rule = {"id": "ctx", "match": "api:*.__aenter__", "reference_mode": "tipo_estatico",
+                "status": "no_aplica", "reason": "r"}
+        result = self.seed(rows, rules=[rule])
+        self.assertEqual(result.rules[0]["expected_count"], 1)
+
     def test_rule_matching_no_row_is_dropped_and_reported(self):
         rule = {"id": "nada", "match": "api:*.__nothing__", "status": "no_aplica", "reason": "r"}
         result = self.seed([row("api:src/a.py:Client.connect")], rules=[rule])
