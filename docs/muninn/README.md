@@ -60,8 +60,16 @@ Verified against the Muninn product today:
 - MiniLM local inference: normalized 384-dimension vectors, batch/single
   consistency.
 
+Measured parity against agent-memory 0.9.0 is **7.0%** (145 of 2057 matrix
+rows), from `just ci-muninn-parity` on 2026-12-26. All 145 are normative TCK
+`SPEC` rows whose declared cases passed natively in the 2026-12-19 receipt. A
+further 20 public API rows are `parcial`: the TCK exercises them only through
+its reference adapter. Every other row is open. The percentage counts linked
+evidence in `parity-status.json`; it is not a differential comparison against
+the oracle.
+
 Not established: C1 provenance from a protected `main` (deferred until
-integration), ANN acceptance policy, and a measured global parity percentage.
+integration) and the ANN acceptance policy.
 No Muninn conformance tier beyond Bronze is claimed.
 
 MCP discovery added four runtime registries and eight stdio/HTTP sessions:

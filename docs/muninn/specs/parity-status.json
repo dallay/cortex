@@ -1,5 +1,1657 @@
 {
-  "entries": {},
+  "entries": {
+    "SPEC-1.1.1": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaConversationCreation::test_first_message_creates_conversation"
+      ]
+    },
+    "SPEC-1.1.10": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaMessageDeletion::test_deletion_does_not_affect_other_messages"
+      ]
+    },
+    "SPEC-1.1.11": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaMessageProperties::test_message_has_id"
+      ]
+    },
+    "SPEC-1.1.12": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaMessageProperties::test_message_has_role"
+      ]
+    },
+    "SPEC-1.1.13": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaMessageProperties::test_message_has_content"
+      ]
+    },
+    "SPEC-1.1.14": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaMessageProperties::test_message_has_timestamp"
+      ]
+    },
+    "SPEC-1.1.2": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaConversationCreation::test_subsequent_messages_reuse_conversation"
+      ]
+    },
+    "SPEC-1.1.3": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaSessionIsolation::test_messages_isolated_between_sessions"
+      ]
+    },
+    "SPEC-1.1.4": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaMessageDeletion::test_deleted_message_not_retrievable"
+      ]
+    },
+    "SPEC-1.1.5": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaConversationCreation::test_conversation_id_is_valid_uuid"
+      ]
+    },
+    "SPEC-1.1.6": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaConversationCreation::test_conversation_created_at_is_set"
+      ]
+    },
+    "SPEC-1.1.7": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaConversationCreation::test_conversation_title_is_optional"
+      ]
+    },
+    "SPEC-1.1.8": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaConversationCreation::test_conversation_reuses_same_id_across_messages"
+      ]
+    },
+    "SPEC-1.1.9": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaSessionIsolation::test_sessions_have_different_conversation_ids"
+      ]
+    },
+    "SPEC-1.2.1": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaEntityCreation::test_entity_created_with_required_fields"
+      ]
+    },
+    "SPEC-1.2.2": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaEntityCreation::test_entity_id_is_valid_uuid"
+      ]
+    },
+    "SPEC-1.2.3": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaEntityCreation::test_entity_person_type_schema"
+      ]
+    },
+    "SPEC-1.2.4": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaEntityCreation::test_entity_organization_type_schema"
+      ]
+    },
+    "SPEC-1.2.5": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaEntityCreation::test_entity_location_type_schema"
+      ]
+    },
+    "SPEC-1.2.6": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaEntityCreation::test_entity_event_type_schema"
+      ]
+    },
+    "SPEC-1.2.7": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaEntityCreation::test_entity_object_type_schema"
+      ]
+    },
+    "SPEC-1.2.8": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaEntityCreation::test_entity_created_at_is_set"
+      ]
+    },
+    "SPEC-1.3.1": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaPreferenceCreation::test_preference_has_required_fields"
+      ]
+    },
+    "SPEC-1.3.2": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaPreferenceCreation::test_preference_id_is_valid_uuid"
+      ]
+    },
+    "SPEC-1.4.1": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaFactCreation::test_fact_has_required_fields"
+      ]
+    },
+    "SPEC-1.4.2": {
+      "muninn_location": [
+        "crates/muninn/neo4j/src/schema.rs",
+        "crates/muninn/neo4j/src/migrations.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_schema.py::TestSchemaFactCreation::test_fact_id_is_valid_uuid"
+      ]
+    },
+    "SPEC-2.1.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_returns_valid_message"
+      ]
+    },
+    "SPEC-2.1.10": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_special_characters"
+      ]
+    },
+    "SPEC-2.1.11": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_empty_metadata"
+      ]
+    },
+    "SPEC-2.1.12": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_nested_metadata"
+      ]
+    },
+    "SPEC-2.1.13": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_null_metadata_defaults_empty"
+      ]
+    },
+    "SPEC-2.1.14": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_uuid_format"
+      ]
+    },
+    "SPEC-2.1.15": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_timestamp_is_recent"
+      ]
+    },
+    "SPEC-2.1.16": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_rapid_succession"
+      ]
+    },
+    "SPEC-2.1.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_user_role"
+      ]
+    },
+    "SPEC-2.1.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_assistant_role"
+      ]
+    },
+    "SPEC-2.1.4": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_system_role"
+      ]
+    },
+    "SPEC-2.1.5": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_with_metadata"
+      ]
+    },
+    "SPEC-2.1.6": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_creates_conversation_on_first_call"
+      ]
+    },
+    "SPEC-2.1.7": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_empty_content"
+      ]
+    },
+    "SPEC-2.1.8": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_long_content"
+      ]
+    },
+    "SPEC-2.1.9": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_unicode_content"
+      ]
+    },
+    "SPEC-2.2.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_message_order"
+      ]
+    },
+    "SPEC-2.2.10": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_twenty_messages_ordered"
+      ]
+    },
+    "SPEC-2.2.11": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_returns_valid_conversation_id"
+      ]
+    },
+    "SPEC-2.2.12": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_three_sessions_fully_isolated"
+      ]
+    },
+    "SPEC-2.2.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_with_limit"
+      ]
+    },
+    "SPEC-2.2.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_empty_session"
+      ]
+    },
+    "SPEC-2.2.4": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_multiple_sessions_isolated"
+      ]
+    },
+    "SPEC-2.2.5": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_limit_exceeds_count"
+      ]
+    },
+    "SPEC-2.2.6": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_limit_one"
+      ]
+    },
+    "SPEC-2.2.7": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_preserves_content_fidelity"
+      ]
+    },
+    "SPEC-2.2.8": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_preserves_metadata"
+      ]
+    },
+    "SPEC-2.2.9": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_preserves_roles"
+      ]
+    },
+    "SPEC-2.3.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestSearchMessages::test_search_messages_finds_relevant"
+      ]
+    },
+    "SPEC-2.3.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestSearchMessages::test_search_messages_session_filter"
+      ]
+    },
+    "SPEC-2.3.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestSearchMessages::test_search_messages_respects_limit"
+      ]
+    },
+    "SPEC-2.3.4": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestSearchMessages::test_search_messages_no_results"
+      ]
+    },
+    "SPEC-2.3.5": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestSearchMessages::test_search_messages_limit_one"
+      ]
+    },
+    "SPEC-2.3.6": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestSearchMessages::test_search_messages_empty_database"
+      ]
+    },
+    "SPEC-2.3.7": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestSearchMessages::test_search_messages_across_sessions"
+      ]
+    },
+    "SPEC-2.4.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestListSessions::test_list_sessions_returns_all"
+      ]
+    },
+    "SPEC-2.4.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestListSessions::test_list_sessions_includes_message_count"
+      ]
+    },
+    "SPEC-2.4.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestListSessions::test_list_sessions_empty"
+      ]
+    },
+    "SPEC-2.4.4": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestListSessions::test_list_sessions_single_session"
+      ]
+    },
+    "SPEC-2.4.5": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestListSessions::test_list_sessions_respects_limit"
+      ]
+    },
+    "SPEC-2.4.6": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestListSessions::test_list_sessions_created_at_present"
+      ]
+    },
+    "SPEC-2.4.7": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestListSessions::test_list_sessions_message_count_after_delete"
+      ]
+    },
+    "SPEC-2.4.8": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestListSessions::test_list_sessions_multiple_sessions_independent_counts"
+      ]
+    },
+    "SPEC-2.5.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestDeleteMessage::test_delete_message_returns_true"
+      ]
+    },
+    "SPEC-2.5.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestDeleteMessage::test_delete_message_removes_from_conversation"
+      ]
+    },
+    "SPEC-2.5.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestDeleteMessage::test_delete_message_nonexistent_returns_false"
+      ]
+    },
+    "SPEC-2.5.4": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestDeleteMessage::test_delete_message_preserves_remaining_order"
+      ]
+    },
+    "SPEC-2.5.5": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestDeleteMessage::test_delete_first_message"
+      ]
+    },
+    "SPEC-2.5.6": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestDeleteMessage::test_delete_last_message"
+      ]
+    },
+    "SPEC-2.5.7": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestDeleteMessage::test_delete_middle_message"
+      ]
+    },
+    "SPEC-2.5.8": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestDeleteMessage::test_delete_all_messages_one_by_one"
+      ]
+    },
+    "SPEC-2.5.9": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestDeleteMessage::test_delete_same_message_twice"
+      ]
+    },
+    "SPEC-2.6.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestClearSession::test_clear_session_removes_all_messages"
+      ]
+    },
+    "SPEC-2.6.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestClearSession::test_clear_session_preserves_other_sessions"
+      ]
+    },
+    "SPEC-2.6.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestClearSession::test_clear_session_idempotent_on_empty"
+      ]
+    },
+    "SPEC-2.6.4": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestClearSession::test_clear_session_then_add_new_messages"
+      ]
+    },
+    "SPEC-2.6.5": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestClearSession::test_clear_session_multiple_sessions_selective"
+      ]
+    },
+    "SPEC-2.7.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestMessageChainStructure::test_messages_maintain_insertion_order"
+      ]
+    },
+    "SPEC-2.7.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestMessageChainStructure::test_timestamps_are_monotonically_increasing"
+      ]
+    },
+    "SPEC-2.7.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestMessageChainStructure::test_chain_with_single_message"
+      ]
+    },
+    "SPEC-2.7.4": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestMessageChainStructure::test_chain_with_two_messages"
+      ]
+    },
+    "SPEC-2.7.5": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestMessageChainStructure::test_chain_integrity_after_middle_delete"
+      ]
+    },
+    "SPEC-2.7.6": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestMessageChainStructure::test_large_chain_ordering"
+      ]
+    },
+    "SPEC-2.7.7": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestMessageChainStructure::test_mixed_roles_maintain_order"
+      ]
+    },
+    "SPEC-2.8.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestIdempotency::test_add_message_returns_unique_ids"
+      ]
+    },
+    "SPEC-2.8.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestIdempotency::test_duplicate_content_stored_separately"
+      ]
+    },
+    "SPEC-2.8.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/neo4j/src/short_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestIdempotency::test_clear_session_is_idempotent"
+      ]
+    },
+    "SPEC-3.1.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddEntity::test_add_entity_basic"
+      ]
+    },
+    "SPEC-3.1.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddEntity::test_add_entity_with_description"
+      ]
+    },
+    "SPEC-3.1.8": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddEntity::test_add_multiple_entities"
+      ]
+    },
+    "SPEC-3.2.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddPreference::test_add_preference_basic"
+      ]
+    },
+    "SPEC-3.2.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddPreference::test_add_preference_with_context"
+      ]
+    },
+    "SPEC-3.2.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddPreference::test_add_multiple_preferences"
+      ]
+    },
+    "SPEC-3.3.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddFact::test_add_fact_basic"
+      ]
+    },
+    "SPEC-3.3.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddFact::test_add_multiple_facts"
+      ]
+    },
+    "SPEC-3.4.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestSearchEntities::test_search_entities_finds_relevant"
+      ]
+    },
+    "SPEC-3.4.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestSearchEntities::test_search_entities_respects_limit"
+      ]
+    },
+    "SPEC-3.5.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestSearchPreferences::test_search_preferences_finds_relevant"
+      ]
+    },
+    "SPEC-3.5.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestSearchPreferences::test_search_preferences_by_category"
+      ]
+    },
+    "SPEC-3.6.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestGetEntityByName::test_get_entity_by_name_found"
+      ]
+    },
+    "SPEC-3.6.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestGetEntityByName::test_get_entity_by_name_not_found"
+      ]
+    },
+    "SPEC-3.7.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestGetRelatedEntities::test_get_related_entities_with_relationship"
+      ]
+    },
+    "SPEC-3.7.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs",
+        "crates/muninn/neo4j/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestGetRelatedEntities::test_get_related_entities_empty"
+      ]
+    },
+    "SPEC-4.1.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestStartTrace::test_start_trace_basic"
+      ]
+    },
+    "SPEC-4.1.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestStartTrace::test_start_trace_unique_ids"
+      ]
+    },
+    "SPEC-4.2.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestAddStep::test_add_step_basic"
+      ]
+    },
+    "SPEC-4.2.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestAddStep::test_add_step_sequential_numbering"
+      ]
+    },
+    "SPEC-4.2.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestAddStep::test_add_step_partial_fields"
+      ]
+    },
+    "SPEC-4.3.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestRecordToolCall::test_record_tool_call_basic"
+      ]
+    },
+    "SPEC-4.3.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestRecordToolCall::test_record_tool_call_with_result"
+      ]
+    },
+    "SPEC-4.3.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestRecordToolCall::test_record_tool_call_failure_status"
+      ]
+    },
+    "SPEC-4.3.4": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestRecordToolCall::test_record_tool_call_timeout_status"
+      ]
+    },
+    "SPEC-4.4.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestCompleteTrace::test_complete_trace_with_outcome"
+      ]
+    },
+    "SPEC-4.4.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestCompleteTrace::test_complete_trace_failure"
+      ]
+    },
+    "SPEC-4.5.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestGetTraceWithSteps::test_get_trace_with_steps"
+      ]
+    },
+    "SPEC-4.5.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestGetTraceWithSteps::test_get_trace_includes_tool_calls"
+      ]
+    },
+    "SPEC-4.5.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestGetTraceWithSteps::test_get_trace_nonexistent"
+      ]
+    },
+    "SPEC-4.6.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestListTraces::test_list_traces_all"
+      ]
+    },
+    "SPEC-4.6.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestListTraces::test_list_traces_by_session"
+      ]
+    },
+    "SPEC-4.6.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestListTraces::test_list_traces_respects_limit"
+      ]
+    },
+    "SPEC-4.7.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs",
+        "crates/muninn/neo4j/src/reasoning.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestGetToolStats::test_get_tool_stats_after_calls"
+      ]
+    },
+    "SPEC-5.1.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestCrossMemoryEntityReferences::test_entity_in_long_term_and_reasoning"
+      ]
+    },
+    "SPEC-5.1.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestCrossMemoryEntityReferences::test_end_to_end_conversation_with_entities_and_reasoning"
+      ]
+    },
+    "SPEC-5.1.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestCrossMemoryEntityReferences::test_entity_enriched_across_sessions"
+      ]
+    },
+    "SPEC-5.1.4": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestCrossMemoryEntityReferences::test_fact_references_entity_names"
+      ]
+    },
+    "SPEC-5.1.5": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestCrossMemoryEntityReferences::test_preference_stored_alongside_entity"
+      ]
+    },
+    "SPEC-5.1.6": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestCrossMemoryEntityReferences::test_reasoning_trace_references_conversation"
+      ]
+    },
+    "SPEC-5.2.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestAddRelationship::test_add_relationship_between_entities"
+      ]
+    },
+    "SPEC-5.2.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestAddRelationship::test_add_relationship_bidirectional_traversal"
+      ]
+    },
+    "SPEC-5.2.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestAddRelationship::test_add_relationship_multiple_types"
+      ]
+    },
+    "SPEC-5.2.4": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestAddRelationship::test_add_relationship_returns_valid_id"
+      ]
+    },
+    "SPEC-5.3.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestMergeDuplicateEntities::test_merge_duplicate_entities"
+      ]
+    },
+    "SPEC-5.3.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestMergeDuplicateEntities::test_merge_preserves_relationships"
+      ]
+    },
+    "SPEC-5.4.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestGetSimilarTraces::test_get_similar_traces"
+      ]
+    },
+    "SPEC-5.4.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestGetSimilarTraces::test_get_similar_traces_respects_limit"
+      ]
+    },
+    "SPEC-5.4.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestGetSimilarTraces::test_get_similar_traces_empty_database"
+      ]
+    },
+    "SPEC-5.5.1": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestMultiAgentMemorySharing::test_entity_created_by_one_session_visible_to_another"
+      ]
+    },
+    "SPEC-5.5.2": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestMultiAgentMemorySharing::test_reasoning_traces_isolated_by_session"
+      ]
+    },
+    "SPEC-5.5.3": {
+      "muninn_location": [
+        "crates/muninn/application/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestMultiAgentMemorySharing::test_conversations_isolated_but_entities_shared"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.add_entity": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddEntity::test_add_entity_basic",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddEntity::test_add_entity_id_is_uuid"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.add_fact": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddFact::test_add_fact_basic",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddFact::test_add_fact_special_characters"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.add_preference": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddPreference::test_add_preference_basic",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddPreference::test_add_preference_with_context"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.get_entity_by_name": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestCrossMemoryEntityReferences::test_entity_enriched_across_sessions",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestMultiAgentMemorySharing::test_conversations_isolated_but_entities_shared",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestMultiAgentMemorySharing::test_entity_created_by_one_session_visible_to_another",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestGetEntityByName::test_get_entity_by_name_found",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestGetEntityByName::test_get_entity_by_name_not_found"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.get_related_entities": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestGetRelatedEntities::test_get_related_entities_empty"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.merge_duplicate_entities": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestMergeDuplicateEntities::test_merge_duplicate_entities"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.search_entities": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestSearchEntities::test_search_entities_finds_relevant"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.search_preferences": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestSearchPreferences::test_search_preferences_by_category",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestSearchPreferences::test_search_preferences_empty_database",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestSearchPreferences::test_search_preferences_finds_relevant",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestSearchPreferences::test_search_preferences_no_match"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/reasoning.py:ReasoningMemory.add_step": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestAddStep::test_add_step_basic",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestAddStep::test_add_step_partial_fields"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/reasoning.py:ReasoningMemory.complete_trace": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestCompleteTrace::test_complete_trace_with_outcome"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/reasoning.py:ReasoningMemory.get_tool_stats": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestGetToolStats::test_get_tool_stats_after_calls",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestGetToolStats::test_get_tool_stats_multiple_tools",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestGetToolStats::test_get_tool_stats_no_calls",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestGetToolStats::test_get_tool_stats_success_rate"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/reasoning.py:ReasoningMemory.get_trace_with_steps": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestGetTraceWithSteps::test_get_trace_with_steps"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/reasoning.py:ReasoningMemory.list_traces": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestListTraces::test_list_traces_by_session",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestListTraces::test_list_traces_respects_limit"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/reasoning.py:ReasoningMemory.record_tool_call": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestRecordToolCall::test_record_tool_call_basic",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestRecordToolCall::test_record_tool_call_failure_status"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/reasoning.py:ReasoningMemory.start_trace": {
+      "muninn_location": [
+        "crates/muninn/application/src/reasoning.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_reasoning.py::TestStartTrace::test_start_trace_basic"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.add_message": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_returns_valid_message",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_with_metadata"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.clear_session": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestClearSession::test_clear_session_idempotent_on_empty",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestClearSession::test_clear_session_preserves_other_sessions"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.get_conversation": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_message_order",
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_with_limit"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.list_sessions": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestListSessions::test_list_sessions_includes_message_count"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.search_messages": {
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs"
+      ],
+      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "status": "parcial",
+      "test_id": [
+        "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestSearchMessages::test_search_messages_respects_limit"
+      ]
+    }
+  },
   "oracle_commit": "4ea5fb216b3e236e7b7080d126f75b4b50ee8466",
   "rules": [],
   "schema_version": 1,

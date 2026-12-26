@@ -50,11 +50,11 @@ Layer branches: `feat/muninn-parity-e0-{1-overlay,2-ts,3-gate,4-repin,5-seed,6-t
 
 ## Slice 5: Seeded overlay
 
-- [ ] 5.1 RED: in `test_seed_parity_status.py`, show that seeding never marks a row `implementado` without a resolvable test.
-- [ ] 5.2 GREEN: implement `dev/muninn/seed_parity_status.py` (TCK receipt plus API traceability).
-- [ ] 5.3 Write the curated `no_aplica` rules with reasons and pinned counts, then review the generated overlay by hand.
-- [ ] 5.4 Regenerate the matrix. Put the measured percentage in the "Compatibility status" section of `docs/muninn/README.md`.
-- [ ] 5.5 VERIFY: the gate passes and the report JSON is attached to `.agents/sdd/changes/muninn-parity-0-9-foundation/evidence/`.
+- [x] 5.1 RED: in `test_seed_parity_status.py`, show that seeding never marks a row `implementado` without a resolvable test.
+- [x] 5.2 GREEN: implement `dev/muninn/seed_parity_status.py` (TCK receipt plus API traceability).
+- [x] 5.3 Write the curated `no_aplica` rules with reasons and pinned counts, then review the generated overlay by hand. Deviation: no rules seeded; the only candidates (Python context managers) have a planned surface or their own semantics.
+- [x] 5.4 Regenerate the matrix. Put the measured percentage in the "Compatibility status" section of `docs/muninn/README.md`.
+- [x] 5.5 VERIFY: the gate passes and the report JSON is attached to `.agents/sdd/changes/muninn-parity-0-9-foundation/evidence/`.
 
 ## Slice 6: Triage of the open Muninn changes
 
