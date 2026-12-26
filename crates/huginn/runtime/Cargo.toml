@@ -35,14 +35,14 @@ tokio.workspace = true
 tokio-util = { version = "0.7", features = ["rt"] }
 tracing.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
-regex = "=1.13.1"
+regex = "=1.13.2"
 globset = "0.4"
 bytes = "1"
 ring.workspace = true
 libc = "0.2"
 rusqlite.workspace = true
 uuid.workspace = true
-rmcp = { version = "=3.9.0", default-features = false, features = ["client", "transport-child-process"] }
+rmcp = { version = "=3.13.0", default-features = false, features = ["client", "transport-child-process"] }
 similar = "3"
 tempfile.workspace = true
 fs2 = "0.4"
@@ -50,17 +50,17 @@ process-wrap = { version = "10", features = ["tokio1", "process-group", "kill-on
 wasmtime = { version = "=50.0.5", optional = true, default-features = false, features = ["anyhow", "async", "component-model", "cranelift", "runtime", "std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-keyring-core = "=1.0.1"
-apple-native-keyring-store = { version = "=1.0.2", features = ["keychain"] }
+keyring-core = "=1.1.0"
+apple-native-keyring-store = { version = "=1.0.3", features = ["keychain"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["process"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-keyring-core = "=1.0.1"
+keyring-core = "=1.1.0"
 # Keep the keyring store on the workspace-patched CSPRNG implementation.
-dbus-secret-service = "=4.1.0"
-dbus-secret-service-keyring-store = { version = "=1.0.1", default-features = false, features = ["crypto-rust"] }
+dbus-secret-service = "=4.2.1"
+dbus-secret-service-keyring-store = { version = "=1.1.0", default-features = false, features = ["crypto-rust"] }
 
 [[test]]
 name = "tls_transport"
@@ -80,13 +80,13 @@ required-features = ["test-hooks"]
 [dev-dependencies]
 wit-component = "=0.263.0"
 wit-parser = "=0.263.0"
-wat = "=1.263.0"
+wat = "=1.264.0"
 huginn-plugin-api = { path = "../plugin-api" }
 axum.workspace = true
 tokio-rustls.workspace = true
 rcgen.workspace = true
 muninn-mcp = { path = "../../muninn/mcp" }
-rmcp = { version = "=3.9.0", default-features = false, features = ["client", "transport-async-rw"] }
+rmcp = { version = "=3.13.0", default-features = false, features = ["client", "transport-async-rw"] }
 
 [lints]
 workspace = true
