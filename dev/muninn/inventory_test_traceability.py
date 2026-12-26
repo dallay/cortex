@@ -81,7 +81,7 @@ def build(root=ROOT):
     commit = integrity['commit']
     if commit != reference['commit'] or not re.fullmatch('[0-9a-f]{40}', commit):
         raise ValueError('Pins inconsistentes')
-    matrix_raw = bounded(root / 'docs/muninn/specs/parity-matrix.csv')
+    matrix_raw = bounded(root / 'docs/muninn/specs/parity-matrix-0.8.0.csv')
     rows = list(csv.DictReader(io.StringIO(matrix_raw.decode('utf-8'))))
     ids = [row['id'] for row in rows]
     if not ids or len(ids) != len(set(ids)):

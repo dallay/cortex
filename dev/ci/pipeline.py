@@ -425,6 +425,8 @@ STEPS: tuple[Step, ...] = (
             command(
                 "python3",
                 "dev/muninn/reference.py",
+                "--references",
+                "dev/muninn/parity-references.json",
                 "--output",
                 "docs/muninn/specs/parity-matrix.csv",
                 "--overlay",

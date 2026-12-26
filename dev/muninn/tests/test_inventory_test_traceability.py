@@ -63,7 +63,7 @@ class TestExample:
             (root / 'dev/muninn/references.json').write_text(json.dumps(references))
             matrix = root / 'docs/muninn/specs'
             matrix.mkdir(parents=True)
-            (matrix / 'parity-matrix.csv').write_text('id,source_ref\napi:example,\n')
+            (matrix / 'parity-matrix-0.8.0.csv').write_text('id,source_ref\napi:example,\n')
             with self.assertRaisesRegex(ValueError, 'duplicada'):
                 trace.build(root)
 

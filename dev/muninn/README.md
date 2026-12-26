@@ -50,17 +50,38 @@ rechaza módulos Python adicionales dentro de los paquetes importables.
 
 ```sh
 python3 dev/muninn/reference.py --sources "$MUNINN_REFERENCE_ROOT" \
-  --output docs/muninn/specs/parity-matrix.csv \
+  --output docs/muninn/specs/parity-matrix-0.8.0.csv \
   --integrity-output dev/muninn/source-integrity.json --check
 python3 -m unittest discover -s dev/muninn/tests -v
 ```
 
 El estado de Muninn de cada fila vive en `docs/muninn/specs/parity-status.json`,
-nunca en el CSV. `just ci-muninn-parity` regenera la matriz con esa capa en modo
-comprobación e imprime la paridad medida; para regenerarla tras cambiar la capa:
+nunca en el CSV. La matriz de paridad sigue el objetivo 0.9.0, fijado en
+`dev/muninn/parity-references.json`; la evidencia certificada (GM-01, H4,
+GM-08, oráculo y TCK) sigue en 0.8.0 con `references.json`,
+`source-integrity.json` y la matriz congelada `parity-matrix-0.8.0.csv`. Cada pin
+de paridad declara su propio directorio (`checkout`), así que ambos conviven
+bajo la misma raíz:
+
+```sh
+git clone --filter=blob:none --no-checkout \
+  https://github.com/neo4j-labs/agent-memory.git \
+  "$MUNINN_REFERENCE_ROOT/agent-memory-0.9.0"
+git -C "$MUNINN_REFERENCE_ROOT/agent-memory-0.9.0" checkout --detach \
+  4ea5fb216b3e236e7b7080d126f75b4b50ee8466
+git clone --filter=blob:none --no-checkout \
+  https://github.com/neo4j-labs/agent-memory-tck.git \
+  "$MUNINN_REFERENCE_ROOT/agent-memory-tck-b6c72c36"
+git -C "$MUNINN_REFERENCE_ROOT/agent-memory-tck-b6c72c36" checkout --detach \
+  b6c72c36bb7486881b87053ee1610f2caf972fb6
+```
+
+`just ci-muninn-parity` regenera la matriz con esa capa en modo comprobación e
+imprime la paridad medida; para regenerarla tras cambiar la capa:
 
 ```sh
 python3 dev/muninn/reference.py --sources "$MUNINN_REFERENCE_ROOT" \
+  --references dev/muninn/parity-references.json \
   --output docs/muninn/specs/parity-matrix.csv \
   --overlay docs/muninn/specs/parity-status.json
 ```

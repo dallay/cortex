@@ -116,7 +116,7 @@ def input_hashes(report, root):
         if sha256(read_bytes(safe_relative(root, path))) != digest:
             fail(f"Hash de entrada distinto: {path}")
     required = {
-        "docs/muninn/specs/parity-matrix.csv",
+        "docs/muninn/specs/parity-matrix-0.8.0.csv",
         "docs/muninn/specs/api-profile.csv",
         "docs/muninn/specs/tck-baseline.csv",
         "docs/muninn/specs/inventory-test-traceability.json",
@@ -231,7 +231,7 @@ def validate(report, root=ROOT):
             or integrity[TCK_REPOSITORY]["commit"] != tck_commit):
         fail("Pins de referencia incompatibles")
 
-    matrix_rows = read_csv(safe_relative(root, "docs/muninn/specs/parity-matrix.csv"))
+    matrix_rows = read_csv(safe_relative(root, "docs/muninn/specs/parity-matrix-0.8.0.csv"))
     matrix_by_id = {row["id"]: row for row in matrix_rows}
     if len(matrix_by_id) != len(matrix_rows):
         fail("IDs de inventario duplicados")

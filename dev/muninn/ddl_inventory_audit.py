@@ -64,7 +64,7 @@ def classify(raw, pattern=DDL):
 
 
 def build(root=ROOT):
-    matrix_path = Path("docs/muninn/specs/parity-matrix.csv")
+    matrix_path = Path("docs/muninn/specs/parity-matrix-0.8.0.csv")
     integrity_path = Path("dev/muninn/source-integrity.json")
     references_path = Path("dev/muninn/references.json")
     inputs = {}

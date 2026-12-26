@@ -9,6 +9,14 @@
   `e60b410f1046dc21db50f9aba48e171dc8a9b5a1`.
   `SPEC.md` is the normative reference. Oracle execution is documented in
   [the TCK baseline](reference-tck.md); it is not a Muninn execution.
+- Parity target (matrix only): `neo4j-labs/agent-memory` tag `python-v0.9.0`,
+  `4ea5fb216b3e236e7b7080d126f75b4b50ee8466`, and TCK
+  `b6c72c36bb7486881b87053ee1610f2caf972fb6`, pinned in
+  `dev/muninn/parity-references.json`. They drive
+  `docs/muninn/specs/parity-matrix.csv` and `parity-status.json`. The oracle,
+  the TCK runner and the GM-01, H4 and GM-08 evidence keep the 0.8.0 pins above;
+  `parity-matrix-0.8.0.csv` is the frozen matrix their validators read.
+  Re-certifying that evidence against 0.9.0 belongs to E16.
 - Working workspace: Cortex
   `c2e3d1c54e5d097186971aa51b0da0b4533e8f86`.
   This differs from the historical integration point cited in the specification.

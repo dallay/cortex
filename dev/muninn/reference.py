@@ -118,11 +118,21 @@ def source_rows(repository, commit, path, source):
     return rows
 
 
+def checkout_path(root, repository, reference):
+    """Directorio del checkout: `checkout` si se declara, si no el nombre del repositorio.
+
+    Permite que el pin de la matriz y el de la evidencia convivan bajo la misma raíz."""
+    name = reference.get("checkout", repository)
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
+        raise ValueError(f"Nombre de checkout inválido para {repository}: {name!r}")
+    return root / name
+
+
 def build_inventory(root, references):
     """Lee únicamente objetos Git de los commits verificados."""
     rows = []
     for repository, reference in sorted(references.items()):
-        path = root / repository
+        path = checkout_path(root, repository, reference)
         commit = reference["commit"]
         verify_repository(path, commit)
         tracked = git(path, "ls-tree", "-r", "--name-only", commit).splitlines()
@@ -264,7 +274,8 @@ def main(argv=None):
         if args.overlay:
             context = parity_status.Context(
                 repo_root=args.repo_root,
-                tck_root=args.sources / "agent-memory-tck",
+                tck_root=checkout_path(args.sources, "agent-memory-tck",
+                                       references["agent-memory-tck"]),
                 oracle_commit=references["agent-memory"]["commit"],
                 tck_commit=references["agent-memory-tck"]["commit"],
             )
