@@ -24,19 +24,19 @@ overrides:
   postcss: 8.5.33
   esbuild: 0.28.2
   source-map-js: 1.2.4
-  vue: 3.6.0-rc.16
-  '@vue/compiler-core': 3.6.0-rc.16
-  '@vue/compiler-dom': 3.6.0-rc.16
-  '@vue/compiler-sfc': 3.6.0-rc.16
-  '@vue/compiler-ssr': 3.6.0-rc.16
-  '@vue/compiler-vapor': 3.6.0-rc.16
-  '@vue/compat': 3.6.0-rc.16
-  '@vue/reactivity': 3.6.0-rc.16
-  '@vue/runtime-core': 3.6.0-rc.16
-  '@vue/runtime-dom': 3.6.0-rc.16
-  '@vue/runtime-vapor': 3.6.0-rc.16
-  '@vue/server-renderer': 3.6.0-rc.16
-  '@vue/shared': 3.6.0-rc.16
+  vue: 3.6.0-rc.19
+  '@vue/compiler-core': 3.6.0-rc.19
+  '@vue/compiler-dom': 3.6.0-rc.19
+  '@vue/compiler-sfc': 3.6.0-rc.19
+  '@vue/compiler-ssr': 3.6.0-rc.19
+  '@vue/compiler-vapor': 3.6.0-rc.19
+  '@vue/compat': 3.6.0-rc.19
+  '@vue/reactivity': 3.6.0-rc.19
+  '@vue/runtime-core': 3.6.0-rc.19
+  '@vue/runtime-dom': 3.6.0-rc.19
+  '@vue/runtime-vapor': 3.6.0-rc.19
+  '@vue/server-renderer': 3.6.0-rc.19
+  '@vue/shared': 3.6.0-rc.19
 
 packages:
   - 'apps/rook'
