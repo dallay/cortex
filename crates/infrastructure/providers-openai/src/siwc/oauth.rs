@@ -226,7 +226,7 @@ impl PendingAuthorization {
     }
 }
 
-fn random_token(bytes: usize) -> String {
+pub(crate) fn random_token(bytes: usize) -> String {
     let mut buffer = vec![0_u8; bytes];
     ring::rand::SystemRandom::new()
         .fill(&mut buffer)

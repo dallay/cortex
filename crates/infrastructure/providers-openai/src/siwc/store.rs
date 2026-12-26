@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 
 use super::oauth::ReturningIdentity;
 
-const ROOT_NAME: &str = "rook-siwc-v1";
+pub(super) const ROOT_NAME: &str = "rook-siwc-v1";
 const HOST_ID_FILE: &str = "host-id";
 const LOCK_FILE: &str = "instance.lock";
 const REGISTRATIONS_DIR: &str = "registrations";
@@ -225,7 +225,7 @@ impl std::fmt::Debug for SiwcStore {
     }
 }
 
-fn private_dir_ok(path: &Path) -> std::io::Result<bool> {
+pub(super) fn private_dir_ok(path: &Path) -> std::io::Result<bool> {
     let info = path.symlink_metadata()?;
     Ok(info.is_dir() && info.permissions().mode() & 0o077 == 0)
 }
@@ -258,7 +258,7 @@ fn open_private_file(path: &Path, max: u64) -> std::io::Result<fs::File> {
     Ok(file)
 }
 
-fn read_private(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
+pub(super) fn read_private(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     open_private_file(path, max)?
         .take(max + 1)
@@ -269,7 +269,7 @@ fn read_private(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn sync_dir(dir: &Path) -> std::io::Result<()> {
+pub(super) fn sync_dir(dir: &Path) -> std::io::Result<()> {
     fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY | libc::O_CLOEXEC)

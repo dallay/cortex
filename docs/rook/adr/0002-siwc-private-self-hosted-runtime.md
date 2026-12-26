@@ -95,7 +95,8 @@ and transport EOF are distinct failures. A started request is never resent.
 - **Host identity.** Each installation creates a stable `urn:uuid:<v4>` host
   identifier once, in its own private file (`host-id`), separate from
   registrations. The remote runtime must create its host ID independently
-  (`rook auth siwc host-id`) before any import; import refuses to run until it
+  at opt-in startup (or manually with `rook auth siwc host-id`) before any
+  import; import refuses to run until it
   exists and never writes, replaces or derives it from the bundle. Creation is
   an exclusive (`O_CREAT|O_EXCL`), no-follow, owner-only create followed by
   file and directory fsync. Any existing invalid `host-id` (including an empty
@@ -143,6 +144,20 @@ and transport EOF are distinct failures. A started request is never resent.
   wall-clock limit, services stdin and stdout concurrently and bounds stdout;
   on timeout, oversized or ambiguous output only the owned `ssh` child is
   killed and the outcome is unknown.
+- **Guided connect.** `rook auth siwc connect --to <target> --expect-host-id
+  <runtime-id>` prompts for explicit consent locally, creates a dedicated
+  owner-only local key/store independent of normal configuration, and uses the
+  existing sign-in flow or a ready local registration. Before transmitting the
+  bundle, the same SSH importer connection must answer a bounded nonce and
+  challenge handshake matching the independently created runtime host ID.
+  The bundle header and final acknowledgement are bound to that challenge;
+  mismatched, replayed, expired or malformed frames fail closed and the
+  client never downgrades to a legacy transfer. An ambiguous transfer remains
+  pending until the operator checks the exact remote registration ID and
+  reconciles locally. The dashboard generates a validated command only and
+  reports newly detected registrations without claiming a particular
+  transfer succeeded. No remote login, new public callback or runtime lock
+  bypass is introduced. Explicit legacy login/transfer remains available.
 - **Offline maintenance (single owner).** The store's exclusive lock means
   every `rook auth siwc` command fails while a Rook server holds the same
   state directory; the lock is never bypassed. Import, host-ID creation and

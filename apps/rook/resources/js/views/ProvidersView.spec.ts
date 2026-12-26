@@ -288,9 +288,8 @@ describe("ProvidersView descriptor requests", () => {
 		expect(banner).toBeDefined();
 		banner?.vm.$emit("retry");
 		await flushPromises();
-		expect(view.get('[data-testid="siwc-accounts-section"]').text()).toContain(
-			"rook auth siwc login",
-		);
+		// The configured path (with its guided Connect action) is back.
+		expect(view.find('[data-testid="siwc-connect-open"]').exists()).toBe(true);
 	});
 
 	it("fetches providers, models, and descriptors on mount", () => {

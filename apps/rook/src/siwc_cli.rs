@@ -127,13 +127,12 @@ pub mod offline {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use providers_openai::siwc::connect::{serve_import, ImportDeadlines};
     use providers_openai::siwc::login::{sign_in, SignInRequest};
     use providers_openai::siwc::oauth::{SiwcEndpoints, SiwcOAuthClient};
     use providers_openai::siwc::store::SiwcStore;
-    use providers_openai::siwc::transfer::{
-        import_bundle, transfer, ImportReport, TransferOutcome,
-    };
-    use rook_core::siwc::{RegistrationId, MAX_BUNDLE_BYTES};
+    use providers_openai::siwc::transfer::{transfer, TransferOutcome};
+    use rook_core::siwc::RegistrationId;
 
     use super::{read_bounded, ssh_transfer_args, SshTarget};
     use crate::config::RookConfig;
@@ -265,13 +264,12 @@ pub mod offline {
     /// discarded (it could echo bundle data). On timeout, oversized stdout or
     /// any I/O doubt, only the owned child is killed and the outcome is
     /// `Unknown`.
-    pub fn run_remote(
-        program: &str,
-        args: &[String],
-        bundle: &str,
-        limit: Duration,
-    ) -> TransferOutcome {
-        let Ok(mut child) = Command::new(program)
+    /// The transfer child: a minimal environment (no Rook secrets or
+    /// configuration), stdin/stdout piped for the protocol, stderr
+    /// discarded (it could echo bundle data).
+    pub fn transfer_command(program: &str, args: &[String]) -> Command {
+        let mut command = Command::new(program);
+        command
             .args(args)
             .env_clear()
             .envs(std::env::vars_os().filter(|(k, _)| {
@@ -282,9 +280,17 @@ pub mod offline {
             }))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-        else {
+            .stderr(Stdio::null());
+        command
+    }
+
+    pub fn run_remote(
+        program: &str,
+        args: &[String],
+        bundle: &str,
+        limit: Duration,
+    ) -> TransferOutcome {
+        let Ok(mut child) = transfer_command(program, args).spawn() else {
             // Not started: nothing left this process.
             return TransferOutcome::Rejected;
         };
@@ -360,12 +366,15 @@ pub mod offline {
             .map_err(|_| anyhow::anyhow!("registration is not pending a transfer"))
     }
 
-    /// Import one bundle from `input`; returns the single report line.
-    pub fn import(store: &SiwcStore, input: impl std::io::Read) -> ImportReport {
-        match read_bounded(input, MAX_BUNDLE_BYTES) {
-            Ok(raw) => import_bundle(store, &raw),
-            Err(_) => ImportReport::Rejected("too_large"),
-        }
+    /// Serve one import from `input`: a guided connect handshake when the
+    /// first message carries the guided tag, otherwise the explicit legacy
+    /// bundle exactly as before. Returns the process exit status.
+    pub fn import(
+        store: &SiwcStore,
+        input: impl std::io::Read + Send + 'static,
+        out: &mut dyn Write,
+    ) -> i32 {
+        serve_import(store, input, out, ImportDeadlines::default())
     }
 }
 

@@ -78,62 +78,33 @@ describe("SiwcAccountsSection", () => {
 		expect(section.text()).not.toContain("rook auth siwc transfer");
 	});
 
-	it("shows CLI-only sign-in instructions and the usage link when empty", async () => {
+	it("offers a compact Connect ChatGPT action and the usage link when empty, without raw manual steps", async () => {
 		api.getSiwcAccounts.mockResolvedValueOnce(
 			snapshot("authorization_required", []),
 		);
 		const wrapper = mountSection();
 		await flushPromises();
 		const text = wrapper.text();
-		expect(text).toContain("Continue with ChatGPT");
-		expect(text).toContain("rook auth siwc login");
-		expect(text).toContain("rook auth siwc transfer");
-		// No browser sign-in is offered on the runtime.
+		const open = wrapper.get('[data-testid="siwc-connect-open"]');
+		expect(open.text()).toBe(en.providers.siwc.connect.open);
+		// No browser sign-in on the runtime and no manual variables in the
+		// normal configured path.
 		expect(wrapper.find("button[data-testid='siwc-start']").exists()).toBe(
 			false,
 		);
+		for (const manual of [
+			"rook auth siwc login",
+			"rook auth siwc transfer",
+			"ROOK_SIWC_ENCRYPTION_PASSPHRASE",
+			"ROOK_SIWC_ENCRYPTION_SALT",
+		]) {
+			expect(text).not.toContain(manual);
+		}
 		const link = wrapper.get('[data-testid="siwc-usage-link"]');
 		expect(link.attributes("href")).toBe("https://chatgpt.com/#settings/Usage");
 		expect(link.attributes("rel")).toContain("noopener");
 		expect(text.toLowerCase()).not.toContain("host-specific revocation");
 	});
-
-	it.each([
-		["en", en],
-		["es", es],
-	])(
-		"tells the administrator (%s) to configure SIWC and its encryption locally before the CLI login",
-		async (locale, messages) => {
-			api.getSiwcAccounts.mockResolvedValueOnce(
-				snapshot("authorization_required", []),
-			);
-			const wrapper = mount(SiwcAccountsSection, {
-				global: {
-					plugins: [
-						createI18n({
-							legacy: false,
-							locale,
-							messages: { [locale]: messages },
-						}),
-					],
-				},
-			});
-			await flushPromises();
-			const text = wrapper.text();
-			const login = text.indexOf("rook auth siwc login");
-			expect(login).toBeGreaterThan(-1);
-			// The local prerequisites come before the login command.
-			for (const prerequisite of [
-				"[server.siwc]",
-				"ROOK_SIWC_ENCRYPTION_PASSPHRASE",
-				"ROOK_SIWC_ENCRYPTION_SALT",
-			]) {
-				const at = text.indexOf(prerequisite);
-				expect(at, prerequisite).toBeGreaterThan(-1);
-				expect(at, prerequisite).toBeLessThan(login);
-			}
-		},
-	);
 
 	it("lists registrations with states, exclusive key guidance and no secrets", async () => {
 		api.getSiwcAccounts.mockResolvedValueOnce(
@@ -425,6 +396,204 @@ describe("SiwcAccountsSection", () => {
 		expect(wrapper.find(`[data-testid="siwc-account-${ID}"]`).exists()).toBe(
 			true,
 		);
+	});
+
+	describe("guided Connect ChatGPT dialog", () => {
+		const HOST_ID = "urn:uuid:11111111-2222-4333-8444-555555555555";
+		const mounted: Array<{ unmount: () => void }> = [];
+
+		afterEach(() => {
+			for (const wrapper of mounted.splice(0)) wrapper.unmount();
+			Reflect.deleteProperty(navigator, "clipboard");
+		});
+
+		async function openDialog(
+			locale: "en" | "es" = "en",
+			messages: typeof en = en,
+		) {
+			const wrapper = mount(SiwcAccountsSection, {
+				attachTo: document.body,
+				global: {
+					plugins: [
+						createI18n({
+							legacy: false,
+							locale,
+							messages: { [locale]: messages },
+						}),
+					],
+				},
+			});
+			mounted.push(wrapper);
+			await flushPromises();
+			await wrapper.get('[data-testid="siwc-connect-open"]').trigger("click");
+			await flushPromises();
+			return wrapper;
+		}
+
+		const find = <T extends Element = HTMLElement>(id: string) =>
+			document.querySelector<T>(`[data-testid="${id}"]`);
+
+		async function typeTarget(value: string) {
+			const input = find<HTMLInputElement>("siwc-connect-target");
+			expect(input).not.toBeNull();
+			if (!input) return;
+			input.value = value;
+			input.dispatchEvent(new Event("input"));
+			await flushPromises();
+		}
+
+		it.each([
+			["en", en],
+			["es", es],
+		] as const)(
+			"generates one bound local command and explains the browser boundary (%s)",
+			async (locale, messages) => {
+				api.getSiwcAccounts.mockResolvedValue(
+					snapshot("authorization_required", []),
+				);
+				await openDialog(locale, messages);
+				const dialog = document.querySelector('[role="dialog"]');
+				expect(dialog?.textContent).toContain(
+					messages.providers.siwc.connect.title,
+				);
+				expect(find("siwc-connect-host-id")?.textContent).toBe(HOST_ID);
+				// No command before a valid destination.
+				expect(find("siwc-connect-command")).toBeNull();
+
+				await typeTarget("admin@rook-vm");
+				expect(find("siwc-connect-command")?.textContent).toBe(
+					`rook auth siwc connect --to admin@rook-vm --expect-host-id ${HOST_ID}`,
+				);
+				const text = dialog?.textContent ?? "";
+				expect(text).toContain("Continue with ChatGPT");
+				expect(text).not.toContain("ROOK_SIWC_ENCRYPTION");
+				expect(text.toLowerCase()).not.toContain("host-specific");
+			},
+		);
+
+		it.each([
+			"host;rm -rf /",
+			"-oProxyCommand=sh",
+			"$(id)@host",
+			"user@host:22",
+			"a b",
+			"admin@rook-vm'",
+		])("denies the malformed destination %j", async (bad) => {
+			api.getSiwcAccounts.mockResolvedValue(
+				snapshot("authorization_required", []),
+			);
+			await openDialog();
+			await typeTarget(bad);
+			const input = find<HTMLInputElement>("siwc-connect-target");
+			expect(input?.getAttribute("aria-invalid")).toBe("true");
+			const error = find("siwc-connect-target-error");
+			expect(error?.textContent).toBe(en.providers.siwc.connect.targetInvalid);
+			expect(input?.getAttribute("aria-describedby")).toContain(
+				error?.id ?? "missing",
+			);
+			expect(find("siwc-connect-command")).toBeNull();
+			expect(find("siwc-connect-copy")).toBeNull();
+		});
+
+		it.each([
+			undefined,
+			"urn:uuid:NOT-A-HOST",
+			"urn:uuid:11111111-2222-4333-8444-555555555555; id",
+		])("never generates an unbound command for host ID %j", async (hostId) => {
+			api.getSiwcAccounts.mockResolvedValue({
+				...snapshot("authorization_required", []),
+				hostId,
+			});
+			await openDialog();
+			expect(find("siwc-connect-host-missing")?.textContent).toBe(
+				en.providers.siwc.connect.hostMissing,
+			);
+			expect(find("siwc-connect-target")).toBeNull();
+			expect(find("siwc-connect-command")).toBeNull();
+		});
+
+		it("copies the exact command and confirms it", async () => {
+			api.getSiwcAccounts.mockResolvedValue(
+				snapshot("authorization_required", []),
+			);
+			const writeText = vi.fn().mockResolvedValue(undefined);
+			Object.defineProperty(navigator, "clipboard", {
+				configurable: true,
+				value: { writeText },
+			});
+			await openDialog();
+			await typeTarget("admin@rook-vm");
+			find<HTMLButtonElement>("siwc-connect-copy")?.click();
+			await flushPromises();
+			expect(writeText).toHaveBeenCalledExactlyOnceWith(
+				`rook auth siwc connect --to admin@rook-vm --expect-host-id ${HOST_ID}`,
+			);
+			const status = find("siwc-connect-copy-status");
+			expect(status?.getAttribute("role")).toBe("status");
+			expect(status?.textContent).toBe(en.providers.siwc.connect.copied);
+		});
+
+		it("reports a copy failure with a manual fallback", async () => {
+			api.getSiwcAccounts.mockResolvedValue(
+				snapshot("authorization_required", []),
+			);
+			Object.defineProperty(navigator, "clipboard", {
+				configurable: true,
+				value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) },
+			});
+			await openDialog();
+			await typeTarget("admin@rook-vm");
+			find<HTMLButtonElement>("siwc-connect-copy")?.click();
+			await flushPromises();
+			expect(find("siwc-connect-copy-status")?.textContent).toBe(
+				en.providers.siwc.connect.copyFailed,
+			);
+		});
+
+		it("checks status honestly: waiting, then imported, then a failed check", async () => {
+			const imported = {
+				...account("ready"),
+				label: "Laptop sign-in",
+			};
+			api.getSiwcAccounts
+				.mockResolvedValueOnce(snapshot("authorization_required", []))
+				.mockResolvedValueOnce(snapshot("authorization_required", []))
+				.mockResolvedValueOnce(snapshot("ready", [imported]))
+				.mockRejectedValueOnce(new Error("runtime offline"));
+			await openDialog();
+			const check = () => {
+				find<HTMLButtonElement>("siwc-connect-check")?.click();
+				return flushPromises();
+			};
+
+			await check();
+			const status = () => find("siwc-connect-status");
+			expect(status()?.getAttribute("role")).toBe("status");
+			expect(status()?.textContent).toBe(en.providers.siwc.connect.waiting);
+
+			await check();
+			expect(status()?.textContent).toBe(
+				en.providers.siwc.connect.imported.replace("{label}", "Laptop sign-in"),
+			);
+
+			await check();
+			expect(status()?.textContent).toBe(en.providers.siwc.connect.checkFailed);
+			expect(api.getSiwcAccounts).toHaveBeenCalledTimes(4);
+		});
+
+		it("moves focus into the dialog and labels the destination field", async () => {
+			api.getSiwcAccounts.mockResolvedValue(
+				snapshot("authorization_required", []),
+			);
+			await openDialog();
+			const dialog = document.querySelector('[role="dialog"]');
+			expect(dialog?.contains(document.activeElement)).toBe(true);
+			const input = find<HTMLInputElement>("siwc-connect-target");
+			const label = document.querySelector(`label[for="${input?.id}"]`);
+			expect(label?.textContent?.trim()).toBe(
+				en.providers.siwc.connect.targetLabel,
+			);
+		});
 	});
 
 	it("has Spanish translations for every key", () => {

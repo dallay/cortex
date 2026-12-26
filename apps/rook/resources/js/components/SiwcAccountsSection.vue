@@ -4,14 +4,17 @@
  * private self-hosted runtime (ADR-0002).
  *
  * The runtime never hosts the browser sign-in: registrations are created with
- * the local CLI ("Continue with ChatGPT") and transferred over SSH, so this
- * section only shows instructions for that, plus per-registration
- * disable/enable, model rediscovery and disconnect. Nothing here carries
- * credential material, and only renewable-session revocation is described.
+ * the local CLI ("Continue with ChatGPT") and transferred over SSH. The
+ * guided "Connect ChatGPT" dialog only generates one validated command for
+ * the administrator's own terminal, bound to this runtime's host ID, and
+ * lets them check whether a registration has arrived. It runs nothing and
+ * fakes no progress. Per registration: disable/enable, model rediscovery and
+ * disconnect. Nothing here carries credential material, and only
+ * renewable-session revocation is described.
  */
 
-import {ExternalLink, RefreshCw} from "@lucide/vue";
-import {computed, onMounted, onScopeDispose, ref} from "vue";
+import {Copy, ExternalLink, RefreshCw} from "@lucide/vue";
+import {computed, onMounted, onScopeDispose, ref, watch} from "vue";
 import {useI18n} from "vue-i18n";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
@@ -29,11 +32,22 @@ import {
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {Input} from "@/components/ui/input";
+import {Label} from "@/components/ui/label";
+import {
   type SiwcAccountResponse,
   type SiwcAccountsResponse,
   type SiwcDisconnectOutcome,
   useApi,
 } from "@/lib/api";
+import {buildConnectCommand, isCanonicalHostId, isValidSshTarget} from "@/lib/siwcConnect";
 
 const {t} = useI18n();
 const api = useApi();
@@ -70,20 +84,83 @@ const usageUrl = computed(() => {
   }
 });
 
-async function refresh() {
-  if (disposed) return;
+/** Reload the list. Resolves `true`/`false` for success/failure, `null` if superseded. */
+async function refresh(): Promise<boolean | null> {
+  if (disposed) return null;
   controller?.abort();
   const current = new AbortController();
   controller = current;
   try {
     const result = await api.getSiwcAccounts(current.signal);
-    if (current.signal.aborted || disposed) return;
+    if (current.signal.aborted || disposed) return null;
     snapshot.value = result;
     error.value = false;
+    return true;
   } catch {
-    if (!current.signal.aborted && !disposed) error.value = true;
+    if (current.signal.aborted || disposed) return null;
+    error.value = true;
+    return false;
   } finally {
     if (!current.signal.aborted && !disposed) loading.value = false;
+  }
+}
+
+// ----- Guided "Connect ChatGPT" (local terminal command only) -----
+
+const connectOpen = ref(false);
+const target = ref("");
+const copyState = ref<"copied" | "failed" | null>(null);
+const checkState = ref<"waiting" | "imported" | "failed" | null>(null);
+const checking = ref(false);
+const importedLabel = ref("");
+// Registrations present when the dialog opened: only a new one is "imported".
+let knownIds = new Set<string>();
+
+const hostId = computed(() => snapshot.value?.hostId);
+const hostReady = computed(() => isCanonicalHostId(hostId.value));
+const targetInvalid = computed(() => target.value !== "" && !isValidSshTarget(target.value));
+const command = computed(() => buildConnectCommand(target.value, hostId.value));
+
+watch(target, () => {
+  copyState.value = null;
+});
+
+function openConnect() {
+  knownIds = new Set(snapshot.value?.accounts.map((entry) => entry.id) ?? []);
+  target.value = "";
+  copyState.value = null;
+  checkState.value = null;
+  connectOpen.value = true;
+}
+
+async function copyCommand() {
+  const value = command.value;
+  if (!value) return;
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
+    await navigator.clipboard.writeText(value);
+    copyState.value = "copied";
+  } catch {
+    copyState.value = "failed";
+  }
+}
+
+async function checkStatus() {
+  if (checking.value) return;
+  checking.value = true;
+  const result = await refresh();
+  checking.value = false;
+  if (result === null || disposed) return;
+  if (!result) {
+    checkState.value = "failed";
+    return;
+  }
+  const arrived = snapshot.value?.accounts.find((entry) => !knownIds.has(entry.id));
+  if (arrived) {
+    importedLabel.value = arrived.label;
+    checkState.value = "imported";
+  } else {
+    checkState.value = "waiting";
   }
 }
 
@@ -244,9 +321,19 @@ defineExpose({refresh});
     </div>
 
     <template v-else-if="snapshot && configured">
-      <div class="rounded-lg border bg-muted/30 p-3 text-sm space-y-1">
-        <p class="font-medium">{{ t('providers.siwc.signInTitle') }}</p>
-        <p class="text-muted-foreground">{{ t('providers.siwc.signInSteps') }}</p>
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3 text-sm">
+        <div class="space-y-1">
+          <p class="font-medium">{{ t('providers.siwc.signInTitle') }}</p>
+          <p class="text-muted-foreground">{{ t('providers.siwc.connect.summary') }}</p>
+        </div>
+        <Button
+          data-testid="siwc-connect-open"
+          size="sm"
+          type="button"
+          @click="openConnect"
+        >
+          {{ t('providers.siwc.connect.open') }}
+        </Button>
       </div>
 
       <template v-if="snapshot.accounts.length > 0">
@@ -345,4 +432,118 @@ defineExpose({refresh});
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>
+
+  <Dialog v-model:open="connectOpen">
+    <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-xl" data-testid="siwc-connect-dialog">
+      <DialogHeader>
+        <DialogTitle>{{ t('providers.siwc.connect.title') }}</DialogTitle>
+        <DialogDescription>{{ t('providers.siwc.connect.description') }}</DialogDescription>
+      </DialogHeader>
+
+      <ol class="list-decimal space-y-4 pl-5 text-sm">
+        <li>{{ t('providers.siwc.connect.stepInstall') }}</li>
+
+        <li class="space-y-2">
+          <p>{{ t('providers.siwc.connect.stepTarget') }}</p>
+          <div
+            v-if="!hostReady"
+            class="rounded-lg border bg-muted/30 p-3 text-muted-foreground"
+            data-testid="siwc-connect-host-missing"
+            role="note"
+          >{{ t('providers.siwc.connect.hostMissing') }}</div>
+          <template v-else>
+            <div class="space-y-1.5">
+              <Label for="siwc-connect-target">{{ t('providers.siwc.connect.targetLabel') }}</Label>
+              <Input
+                id="siwc-connect-target"
+                v-model="target"
+                :aria-describedby="targetInvalid ? 'siwc-connect-target-error' : 'siwc-connect-target-hint'"
+                :aria-invalid="targetInvalid ? 'true' : 'false'"
+                autocapitalize="off"
+                autocomplete="off"
+                data-testid="siwc-connect-target"
+                placeholder="admin@rook-vm"
+                spellcheck="false"
+              />
+              <p
+                v-if="targetInvalid"
+                id="siwc-connect-target-error"
+                class="text-xs text-destructive"
+                data-testid="siwc-connect-target-error"
+              >{{ t('providers.siwc.connect.targetInvalid') }}</p>
+              <p
+                v-else
+                id="siwc-connect-target-hint"
+                class="text-xs text-muted-foreground"
+              >{{ t('providers.siwc.connect.targetHint') }}</p>
+            </div>
+            <dl class="grid gap-1 text-xs text-muted-foreground sm:grid-cols-[auto_1fr] sm:gap-x-3">
+              <dt>{{ t('providers.siwc.connect.hostIdLabel') }}</dt>
+              <dd><code class="break-all" data-testid="siwc-connect-host-id">{{ hostId }}</code></dd>
+            </dl>
+          </template>
+        </li>
+
+        <li v-if="hostReady" class="space-y-2">
+          <p>{{ t('providers.siwc.connect.stepRun') }}</p>
+          <template v-if="command">
+            <div class="flex items-start gap-2 rounded-lg border bg-muted/30 p-3">
+              <code
+                :aria-label="t('providers.siwc.connect.commandLabel')"
+                class="min-w-0 flex-1 select-all break-all font-mono text-xs"
+                data-testid="siwc-connect-command"
+              >{{ command }}</code>
+              <Button
+                data-testid="siwc-connect-copy"
+                size="sm"
+                type="button"
+                variant="outline"
+                @click="copyCommand"
+              >
+                <Copy aria-hidden="true" class="mr-1 h-3.5 w-3.5"/>
+                {{ t('providers.siwc.connect.copy') }}
+              </Button>
+            </div>
+            <p
+              v-if="copyState"
+              :class="copyState === 'failed' ? 'text-destructive' : 'text-muted-foreground'"
+              class="text-xs"
+              data-testid="siwc-connect-copy-status"
+              role="status"
+            >{{ t(copyState === 'copied' ? 'providers.siwc.connect.copied' : 'providers.siwc.connect.copyFailed') }}</p>
+          </template>
+          <p v-else class="text-xs text-muted-foreground">{{ t('providers.siwc.connect.commandPending') }}</p>
+          <p class="text-muted-foreground">{{ t('providers.siwc.connect.explain') }}</p>
+        </li>
+      </ol>
+
+      <p
+        v-if="checkState"
+        :class="checkState === 'failed' ? 'border-destructive/50 text-destructive' : ''"
+        class="rounded-lg border bg-muted/30 p-3 text-sm"
+        data-testid="siwc-connect-status"
+        role="status"
+      >{{
+          checkState === 'imported'
+            ? t('providers.siwc.connect.imported', {label: importedLabel})
+            : t(checkState === 'waiting' ? 'providers.siwc.connect.waiting' : 'providers.siwc.connect.checkFailed')
+        }}</p>
+
+      <p class="text-xs text-muted-foreground">{{ t('providers.siwc.connect.advanced') }}</p>
+
+      <DialogFooter class="gap-2">
+        <Button
+          :disabled="checking"
+          data-testid="siwc-connect-check"
+          type="button"
+          variant="outline"
+          @click="checkStatus"
+        >
+          <RefreshCw aria-hidden="true" class="mr-1 h-3.5 w-3.5"/>
+          {{ t('providers.siwc.connect.check') }}
+        </Button>
+        <Button type="button" @click="connectOpen = false">{{ t('providers.siwc.connect.close') }}</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
 </template>
