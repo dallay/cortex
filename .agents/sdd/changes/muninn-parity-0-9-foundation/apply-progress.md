@@ -175,3 +175,54 @@ files and of the matrix. They stay byte-identical as the frozen 0.8.0 evidence; 
 - Pin split instead of a full repin (decision above). Tasks 4.2 (oracle requirements and image) and the `coverage.yaml` pin are
   deferred to E16 with the evidence re-certification.
 - The gate still runs only in the `parity` group: CI does not fetch the 0.9.0 checkouts yet.
+
+## Slice 5: Seeded overlay
+
+Branch `feat/muninn-parity-e0-5-seed` from `main` at `c5a257b0` (after #936).
+
+### Files
+
+| File | Change |
+|---|---|
+| `dev/muninn/seed_parity_status.py` | One-shot seeding (not in CI): TCK SPEC rows from `inventory-test-traceability.json` plus the 2026-12-19 native receipt; API rows from `api-test-traceability.json` as `parcial`; curated rules with pinned counts |
+| `dev/muninn/tests/test_seed_parity_status.py` | 9 tests; the seed never writes `implementado` or `parcial` without a resolving test |
+| `docs/muninn/specs/parity-status.json` | 165 entries: 145 `implementado` (SPEC), 20 `parcial` (API); no rules |
+| `docs/muninn/specs/parity-matrix.csv` | Regenerated with the overlay (separate data commit) |
+| `docs/muninn/README.md` | "Compatibility status": measured 7.0% and what it does and does not mean |
+| `evidence/parity-report-2026-12-26.json` | Gate report (`--report-json`) |
+
+### Manual review
+
+- The 145 SPEC entries each cite one TCK node. At `b6c72c36`, the source of every cited node declares the same SPEC id
+  (145/145), so the mapping inherited from `e60b410f` still holds. Each node's profile passed in the native receipt
+  (Bronze 93/93, Silver 38/38 and 29/29, Gold 18/18); Platinum nodes are excluded upstream.
+- Locations map the TCK module to the Muninn code it exercises through the bridge (application and Neo4j adapter files).
+- The 20 API entries stay `parcial`: the TCK reaches them only through its `ReferenceAdapter` and does not cover every
+  0.9.0 option. Their reason is written for Muninn; the oracle-only coverage notes from the traceability file are not
+  copied, because they describe the oracle baseline.
+- No `no_aplica` rule was seeded. The only candidates were Python context managers (18 rows). `MemoryClient`,
+  `integrations/*` and `integration.py` get a real `async with` in the planned Python REST client (E14), and
+  `StreamingTraceRecorder.__aexit__` closes the trace on exit, so a blanket rule would hide real gaps.
+
+### TDD evidence
+
+| Behavior | RED | GREEN |
+|---|---|---|
+| SPEC rows, partial SPEC rows, orphan links, API rows only `parcial`, unknown module, rule counts | 9 errors (`seed_parity_status.py` missing) | 9/9 OK |
+
+### Commands run
+
+- `python3 dev/muninn/seed_parity_status.py --sources <refs>`: 165 entries, 0 rules, nothing discarded.
+- Regeneration with `--report-json`: 2057 rows; implementado 145, parcial 20, no_implementado 1892; measured 7.0%.
+- `just ci-muninn-parity` and `make ci-muninn-parity` with `MUNINN_REFERENCE_ROOT` set: exit 0.
+- `python3 -m unittest` on the seed, parity_status, reference and ts_inventory tests: 95 OK.
+- `python3 -m unittest discover -s dev -p "test_*.py"`: OK. `just ci-muninn-evidence`: exit 0.
+- `.github/scripts/check-repo-invariants.py`: 7 rules passed. markdownlint on `docs/muninn/README.md`: 0 issues.
+- `PYTHONPATH=dev/muninn python3 -m unittest discover -s dev/muninn/tests -p 'test_*.py'`: 961 tests, exit 1, with 8 failures,
+  17 errors and 10 skips, in the same 11 pre-existing modules and with the same counts as before this layer.
+
+### Deviations from design
+
+- Task 5.3: no curated `no_aplica` rules (reason above). `CURATED_RULES` stays empty and is the place to add reviewed ones.
+- The design maps SPEC locations from the Bolt capability catalog; that catalog lists SPEC ranges in prose, so the seed uses
+  the TCK module → Muninn module map instead.
