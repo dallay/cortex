@@ -108,6 +108,8 @@ async function refresh(): Promise<boolean | null> {
 // ----- Guided "Connect ChatGPT" (local terminal command only) -----
 
 const connectOpen = ref(false);
+const connectOpener = ref<InstanceType<typeof Button> | null>(null);
+let copyRevision = 0;
 const target = ref("");
 const copyState = ref<"copied" | "failed" | null>(null);
 const checkState = ref<"waiting" | "imported" | "failed" | null>(null);
@@ -121,9 +123,16 @@ const hostReady = computed(() => isCanonicalHostId(hostId.value));
 const targetInvalid = computed(() => target.value !== "" && !isValidSshTarget(target.value));
 const command = computed(() => buildConnectCommand(target.value, hostId.value));
 
-watch(target, () => {
+watch([command, connectOpen], () => {
+  copyRevision += 1;
   copyState.value = null;
-});
+}, {flush: "sync"});
+
+function restoreConnectFocus(event: Event) {
+  event.preventDefault();
+  const element: unknown = connectOpener.value?.$el;
+  if (element instanceof HTMLElement) element.focus();
+}
 
 function openConnect() {
   knownIds = new Set(snapshot.value?.accounts.map((entry) => entry.id) ?? []);
@@ -135,13 +144,15 @@ function openConnect() {
 
 async function copyCommand() {
   const value = command.value;
-  if (!value) return;
+  if (!value || !connectOpen.value) return;
+  const revision = ++copyRevision;
+  const isCurrent = () => !disposed && connectOpen.value && revision === copyRevision && command.value === value;
   try {
     if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
     await navigator.clipboard.writeText(value);
-    copyState.value = "copied";
+    if (isCurrent()) copyState.value = "copied";
   } catch {
-    copyState.value = "failed";
+    if (isCurrent()) copyState.value = "failed";
   }
 }
 
@@ -327,6 +338,7 @@ defineExpose({refresh});
           <p class="text-muted-foreground">{{ t('providers.siwc.connect.summary') }}</p>
         </div>
         <Button
+          ref="connectOpener"
           data-testid="siwc-connect-open"
           size="sm"
           type="button"
@@ -434,7 +446,7 @@ defineExpose({refresh});
   </AlertDialog>
 
   <Dialog v-model:open="connectOpen">
-    <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-xl" data-testid="siwc-connect-dialog">
+    <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-xl" data-testid="siwc-connect-dialog" @close-auto-focus="restoreConnectFocus">
       <DialogHeader>
         <DialogTitle>{{ t('providers.siwc.connect.title') }}</DialogTitle>
         <DialogDescription>{{ t('providers.siwc.connect.description') }}</DialogDescription>

@@ -512,6 +512,98 @@ describe("SiwcAccountsSection", () => {
 			expect(find("siwc-connect-command")).toBeNull();
 		});
 
+		it("directs missing host recovery to Check status in both locales and can recover", async () => {
+			api.getSiwcAccounts
+				.mockResolvedValueOnce({
+					...snapshot("authorization_required", []),
+					hostId: undefined,
+				})
+				.mockResolvedValueOnce(snapshot("authorization_required", []));
+			await openDialog();
+			for (const messages of [en, es])
+				expect(messages.providers.siwc.connect.hostMissing).toContain(
+					messages.providers.siwc.connect.check,
+				);
+			find<HTMLButtonElement>("siwc-connect-check")?.click();
+			await flushPromises();
+			expect(find("siwc-connect-host-id")?.textContent).toBe(HOST_ID);
+		});
+
+		it.each([
+			["destination", false],
+			["destination", true],
+			["session", false],
+			["session", true],
+		] as const)(
+			"does not apply pending clipboard feedback to a different %s (failure=%s)",
+			async (kind, failure) => {
+				api.getSiwcAccounts.mockResolvedValue(
+					snapshot("authorization_required", []),
+				);
+				let finish!: () => void;
+				Object.defineProperty(navigator, "clipboard", {
+					configurable: true,
+					value: {
+						writeText: vi.fn(
+							() =>
+								new Promise<void>((resolve, reject) => {
+									finish = () =>
+										failure ? reject(new Error("denied")) : resolve();
+								}),
+						),
+					},
+				});
+				const wrapper = await openDialog();
+				await typeTarget("admin@rook-vm");
+				find<HTMLButtonElement>("siwc-connect-copy")?.click();
+				if (kind === "session") {
+					const close = Array.from(
+						document.querySelectorAll<HTMLButtonElement>(
+							'[role="dialog"] button',
+						),
+					).find(
+						(el) => el.textContent?.trim() === en.providers.siwc.connect.close,
+					);
+					close?.click();
+					await flushPromises();
+					await wrapper
+						.get('[data-testid="siwc-connect-open"]')
+						.trigger("click");
+					await flushPromises();
+					await typeTarget("admin@rook-vm");
+				} else await typeTarget("admin@other-vm");
+				finish();
+				await flushPromises();
+				expect(find("siwc-connect-copy-status")).toBeNull();
+			},
+		);
+
+		it.each(["close", "escape"])(
+			"returns focus to the opener after %s",
+			async (kind) => {
+				api.getSiwcAccounts.mockResolvedValue(
+					snapshot("authorization_required", []),
+				);
+				await openDialog();
+				const opener = find<HTMLElement>("siwc-connect-open");
+				const dialog = document.querySelector('[role="dialog"]');
+				if (kind === "escape")
+					document.dispatchEvent(
+						new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+					);
+				else
+					Array.from(
+						dialog?.querySelectorAll<HTMLButtonElement>("button") ?? [],
+					)
+						.find(
+							(el) =>
+								el.textContent?.trim() === en.providers.siwc.connect.close,
+						)
+						?.click();
+				await vi.waitFor(() => expect(document.activeElement).toBe(opener));
+			},
+		);
+
 		it("copies the exact command and confirms it", async () => {
 			api.getSiwcAccounts.mockResolvedValue(
 				snapshot("authorization_required", []),

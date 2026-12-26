@@ -428,11 +428,8 @@ fn build_siwc_runtime(
     };
     // The opt-in runtime owns its stable host ID: created once under the
     // store's exclusive lock, never replaced; an invalid one blocks startup.
-    store.ensure_host_id().map_err(|_| {
-        anyhow::anyhow!(
-            "the SIWC host-id file exists but is invalid; refusing to replace it \
-             (see docs/rook/deployment.md for operator recovery)"
-        )
+    store.ensure_host_id().map_err(|error| {
+        error.context("could not initialize the SIWC host ID (see docs/rook/deployment.md)")
     })?;
     let endpoints =
         endpoints.unwrap_or_else(providers_openai::siwc::oauth::SiwcEndpoints::official);
@@ -1282,6 +1279,19 @@ mod siwc_host_id_tests {
             .unwrap()
             .unwrap();
         assert_eq!(again.store().host_id(), Some(first), "never replaced");
+    }
+
+    #[test]
+    fn host_id_initialization_preserves_invalid_file_diagnostic() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = state_dir(&root);
+        let config = config(&dir, &root.path().join("rook.db"));
+        let key = key();
+        drop(build_siwc_runtime(&config, Some(&key), None).unwrap());
+        let file = dir.join("rook-siwc-v1").join("host-id");
+        std::fs::write(&file, "").unwrap();
+        let error = build_siwc_runtime(&config, Some(&key), None).err().unwrap();
+        assert!(format!("{error:#}").contains("operator recovery required"));
     }
 
     #[test]

@@ -150,7 +150,7 @@
 				"targetHint": "An alias from your SSH config, or a user and host. Its host key must already be trusted.",
 				"targetInvalid": "Use an SSH alias or a user and host joined by an at sign, with letters, digits, '.', '-' or '_' only (no options, ports, paths or shell characters).",
 				"hostIdLabel": "Runtime host ID",
-				"hostMissing": "This runtime has not reported a valid host ID, so no command can be generated. Restart Rook with Sign in with ChatGPT enabled, then reopen this dialog.",
+				"hostMissing": "This runtime has not reported a valid host ID, so no command can be generated. Restart Rook with Sign in with ChatGPT enabled, then select Check status to reload the host ID.",
 				"stepRun": "Run this command in a terminal on your own computer:",
 				"commandLabel": "Connect command",
 				"commandPending": "Enter a valid SSH destination to generate the command.",

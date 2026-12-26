@@ -57,6 +57,13 @@ fn existing_only_never_creates_anything() {
         Some(LocalKeyError::NotInitialized)
     );
     assert!(fs::symlink_metadata(&home).is_err());
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new().mode(0o700).create(&home).unwrap();
+    assert_eq!(
+        ConnectHome::open(&home, OpenMode::ExistingOnly).err(),
+        Some(LocalKeyError::NotInitialized)
+    );
+    assert_eq!(fs::read_dir(&home).unwrap().count(), 0);
 }
 
 #[test]

@@ -152,6 +152,9 @@ impl DeadlineReader {
             }
             None => self.chunks.recv().map_err(|_| FrameError::Io)?,
         };
+        if deadline.is_some_and(|by| Instant::now() >= by) {
+            return Err(FrameError::Expired);
+        }
         match received {
             Ok(chunk) if chunk.is_empty() => {
                 self.eof = true;
@@ -173,6 +176,9 @@ impl DeadlineReader {
         deadline: Instant,
     ) -> Result<Option<String>, FrameError> {
         loop {
+            if Instant::now() >= deadline {
+                return Err(FrameError::Expired);
+            }
             if let Some(at) = self.buffer.iter().position(|&b| b == b'\n') {
                 if at > max {
                     return Err(FrameError::TooLong);
@@ -206,6 +212,9 @@ impl DeadlineReader {
                 Err(error) => return Err(error),
             }
         }
+        if Instant::now() >= deadline {
+            return Err(FrameError::Expired);
+        }
         let take = n.min(self.buffer.len());
         Ok(self.buffer.drain(..take).collect())
     }
@@ -223,6 +232,9 @@ impl DeadlineReader {
     /// End of input with nothing further.
     fn expect_eof(&mut self, deadline: Instant) -> Result<(), FrameError> {
         loop {
+            if Instant::now() >= deadline {
+                return Err(FrameError::Expired);
+            }
             if !self.buffer.is_empty() {
                 return Err(FrameError::TooLong);
             }
@@ -241,6 +253,9 @@ impl DeadlineReader {
         deadline: Option<Instant>,
     ) -> Result<Vec<u8>, FrameError> {
         loop {
+            if deadline.is_some_and(|by| Instant::now() >= by) {
+                return Err(FrameError::Expired);
+            }
             if self.buffer.len() > max {
                 return Err(FrameError::TooLong);
             }
@@ -596,8 +611,10 @@ fn serve_guided(
         return reject(out, "host_id_mismatch", None);
     }
     let challenge = ProtocolToken::generate();
-    say(out, &ready_frame(&own, &nonce, &challenge));
+    // Arm the challenge deadline before publishing `ready`: even a stalled
+    // stdout consumer cannot extend its validity.
     let expires = Instant::now() + deadlines.frame;
+    say(out, &ready_frame(&own, &nonce, &challenge));
 
     let header = match reader.read_line(MAX_FRAME_LINE, expires) {
         Ok(Some(header)) => header,

@@ -674,6 +674,23 @@ fn the_importer_refuses_a_bundle_bound_to_a_previous_challenge() {
 }
 
 #[test]
+fn buffered_control_line_cannot_be_consumed_after_its_deadline() {
+    use crate::siwc::connect::{DeadlineReader, FrameError};
+    let mut reader = DeadlineReader::spawn(std::io::Cursor::new(b"first\nsecond\n"));
+    assert_eq!(
+        reader
+            .read_line(32, Instant::now() + Duration::from_secs(2))
+            .unwrap()
+            .as_deref(),
+        Some("first")
+    );
+    assert_eq!(
+        reader.read_line(32, Instant::now() - Duration::from_secs(1)),
+        Err(FrameError::Expired)
+    );
+}
+
+#[test]
 fn the_challenge_expires_and_nothing_is_imported() {
     let (_r, remote) = remote_store(true);
     let mut manual = Manual::start(

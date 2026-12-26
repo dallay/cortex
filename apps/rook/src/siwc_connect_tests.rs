@@ -144,6 +144,27 @@ fn status_and_reconciliation_never_initialize_a_store() {
 }
 
 #[test]
+fn existing_only_rejects_partially_initialized_storage_without_repairing_it() {
+    use providers_openai::siwc::local_key::ConnectHome;
+    use std::fs;
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("guided");
+    drop(ConnectHome::open(&home, OpenMode::CreateIfMissing).unwrap());
+    let root = home.join("rook-siwc-v1");
+    assert!(open_guided_store(&home, OpenMode::ExistingOnly).is_err());
+    assert!(!root.exists());
+    fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+    assert!(open_guided_store(&home, OpenMode::ExistingOnly).is_err());
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    // Consent-driven creation can repair an interrupted initialization.
+    drop(open_guided_store(&home, OpenMode::CreateIfMissing).unwrap());
+    fs::remove_dir(root.join("registrations")).unwrap();
+    assert!(open_guided_store(&home, OpenMode::ExistingOnly).is_err());
+    assert!(!root.join("registrations").exists());
+}
+
+#[test]
 fn a_replaced_key_cannot_open_existing_registrations() {
     let dir = tempfile::tempdir().unwrap();
     {

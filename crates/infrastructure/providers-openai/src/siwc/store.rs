@@ -319,15 +319,36 @@ impl SiwcStore {
     /// Open (or create) the SIWC state under an owner-only base directory and
     /// take the exclusive per-directory process lock.
     pub fn open(base: &Path, key_manager: Arc<dyn KeyManager>) -> anyhow::Result<Self> {
+        Self::open_layout(base, key_manager, true)
+    }
+
+    /// Open an initialized store without creating or repairing its layout.
+    /// Existing-only commands must not initialize interrupted local state.
+    pub fn open_existing(base: &Path, key_manager: Arc<dyn KeyManager>) -> anyhow::Result<Self> {
+        Self::open_layout(base, key_manager, false)
+    }
+
+    fn open_layout(
+        base: &Path,
+        key_manager: Arc<dyn KeyManager>,
+        create: bool,
+    ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             private_dir_ok(base)?,
             "SIWC state directory must be an owner-only (0700) directory, not a symlink"
         );
         let root = base.canonicalize()?.join(ROOT_NAME);
-        ensure_private_dir(&root)?;
+        if create {
+            ensure_private_dir(&root)?;
+        } else {
+            anyhow::ensure!(
+                private_dir_ok(&root)?,
+                "SIWC store is not an initialized private directory"
+            );
+        }
         let lock = fs::OpenOptions::new()
             .write(true)
-            .create(true)
+            .create(create)
             .truncate(false)
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
@@ -345,7 +366,14 @@ impl SiwcStore {
             )
         })?;
         let registrations = root.join(REGISTRATIONS_DIR);
-        ensure_private_dir(&registrations)?;
+        if create {
+            ensure_private_dir(&registrations)?;
+        } else {
+            anyhow::ensure!(
+                private_dir_ok(&registrations)?,
+                "SIWC registration directory is not initialized and private"
+            );
+        }
         let store = Self {
             root,
             key_manager,

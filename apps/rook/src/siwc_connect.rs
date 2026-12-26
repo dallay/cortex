@@ -95,7 +95,13 @@ pub fn open_guided_store(home: &Path, mode: OpenMode) -> anyhow::Result<GuidedSt
         AesGcmKeyManager::from_passphrase_and_salt(&material.passphrase, &material.salt)
             .map_err(|_| anyhow::anyhow!("the guided connect key could not be derived"))?;
     drop(material);
-    let store = SiwcStore::open(connect_home.path(), Arc::new(key_manager)).map_err(|_| {
+    let store = match mode {
+        OpenMode::CreateIfMissing => SiwcStore::open(connect_home.path(), Arc::new(key_manager)),
+        OpenMode::ExistingOnly => {
+            SiwcStore::open_existing(connect_home.path(), Arc::new(key_manager))
+        }
+    }
+    .map_err(|_| {
         anyhow::anyhow!(
             "the guided connect store could not be opened (in use, or it does not match its key)"
         )

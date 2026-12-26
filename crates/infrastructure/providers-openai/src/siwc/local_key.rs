@@ -150,12 +150,18 @@ impl ConnectHome {
         let path = path.canonicalize().map_err(|_| LocalKeyError::Io)?;
         let lock = fs::OpenOptions::new()
             .write(true)
-            .create(true)
+            .create(mode == OpenMode::CreateIfMissing)
             .truncate(false)
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(path.join(LOCK_FILE))
-            .map_err(|_| LocalKeyError::NotPrivate)?;
+            .map_err(|error| {
+                if mode == OpenMode::ExistingOnly && error.kind() == std::io::ErrorKind::NotFound {
+                    LocalKeyError::NotInitialized
+                } else {
+                    LocalKeyError::NotPrivate
+                }
+            })?;
         let info = lock.metadata().map_err(|_| LocalKeyError::Io)?;
         if !info.is_file() || info.permissions().mode() & 0o077 != 0 {
             return Err(LocalKeyError::NotPrivate);
