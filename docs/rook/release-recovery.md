@@ -36,9 +36,16 @@ new bytes that conflict with already-published immutable versions.
    matching versions, then publish only missing packages/images; conflicts
    fail closed. Verify the base package, both native registry indexes and all
    associated child digests before announcing completion.
-4. The restored Cargo archive is checksum-verified, **not published**.
-   First publication of `dallay-rook` still needs its separate approved
-   registry ownership/bootstrap path. See [the Cargo contract](cargo-publication.md).
+4. `dallay-rook` is already registered to the project owner. The recovery
+   additionally uses the existing protected `release-rook-crates` environment
+   and the official crates.io OIDC action (no static token). The dry run
+   validates the original Cargo upload payload offline. The live job uploads
+   the original `.crate` bytes through the documented registry API, only if
+   the exact version is absent. It verifies the public checksum after the
+   write, and fails closed on a conflict or uncertain result. Verify that
+   the trusted publisher authorizes `dallay/cortex`, `release.yml`, and
+   `release-rook-crates` before the live run. This does not enable Cargo
+   publication for other releases. See [the Cargo contract](cargo-publication.md).
 
 The recovery is deliberately pinned to this one original run; it is not a
 mechanism for selecting arbitrary artifacts. Remove the one-off input and job

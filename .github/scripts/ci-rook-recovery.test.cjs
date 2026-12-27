@@ -65,3 +65,17 @@ test('recovery context accepts only exact tag on canonical main and preserves dr
   assert.match(publish.outputs, /publish_requested=true/);
   assert.match(publish.outputs, /release_pipeline_requested=false/);
 });
+
+test('one-off crate publication uses the existing protected environment and ephemeral OIDC', () => {
+  const body = job('publish-rook-030-crate');
+  assert.match(body, /needs: \[ release-please, recover-rook-artifacts, publication-config \]/);
+  assert.match(body, /recover_rook_030 == 'true' && needs.release-please.outputs.publish_requested == 'true'/);
+  assert.match(body, /environment: release-rook-crates/);
+  assert.match(body, /id-token: write/);
+  assert.match(body, /rust-lang\/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9/);
+  assert.match(body, /CARGO_REGISTRY_TOKEN: \$\{\{ steps.crates-auth.outputs.token \}\}/);
+  assert.doesNotMatch(body, /secrets\.|packages: write|contents: write/);
+  assert.match(job('recover-rook-artifacts'), /publish-rook-030-crate\.py --verify-only/);
+  const result = spawnSync('python3', [path.join(__dirname, 'test_publish_rook_030_crate.py')], {encoding: 'utf8'});
+  assert.equal(result.status, 0, result.stderr);
+});
