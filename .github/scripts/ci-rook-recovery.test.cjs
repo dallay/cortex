@@ -9,8 +9,10 @@ const job = (id) => workflow.match(new RegExp(`^  ${id}:\\n([\\s\\S]*?)(?=^  [a-
 
 test('one-off artifact recovery requires original provenance and keeps publication gates', () => {
   assert.match(workflow, /recover_rook_030:/);
-  assert.match(job('release-please'), /rook@v0\.3\.0/);
-  assert.match(job('release-please'), /0e8331f24e96f3b4e11892790020f2792f4a3186/);
+  assert.match(job('release-please'), /resolve-rook-030-recovery\.sh/);
+  const resolver = fs.readFileSync(path.join(__dirname, 'resolve-rook-030-recovery.sh'), 'utf8');
+  assert.match(resolver, /rook@v0\.3\.0/);
+  assert.match(resolver, /0e8331f24e96f3b4e11892790020f2792f4a3186/);
   assert.match(job('recover-rook-artifacts'), /actions: read/);
   assert.doesNotMatch(job('recover-rook-artifacts'), /id-token: write|packages: write|secrets\./);
   for (const [id, validation] of [['publish-npm-platform', 'validate-npm'], ['publish-docker', 'validate-docker']]) {
@@ -39,12 +41,11 @@ test('recovery context accepts only exact tag on canonical main and preserves dr
   const sha = '0e8331f24e96f3b4e11892790020f2792f4a3186';
   fs.writeFileSync(path.join(scripts, 'resolve-published-release.sh'),
       '#!/bin/sh\nprintf \'%s\\n\' "$FIXTURE_RELEASE"\n');
-  const script = job('release-please').split('        run: |\n')[1]
-      .split('\n').map((line) => line.replace(/^ {10}/, '')).join('\n');
+  const script = path.join(__dirname, 'resolve-rook-030-recovery.sh');
   const output = path.join(directory, 'output');
   const run = (overrides = {}) => {
     fs.writeFileSync(output, '');
-    const result = spawnSync('bash', ['-c', script], {cwd: directory, encoding: 'utf8', env: {
+    const result = spawnSync('bash', [script], {cwd: directory, encoding: 'utf8', env: {
       ...process.env, GITHUB_REPOSITORY: 'dallay/cortex', GITHUB_REF: 'refs/heads/main',
       EVENT_NAME: 'workflow_dispatch', RECOVER_ROOK_030: 'true', INPUT_RELEASE_TAG: 'rook@v0.3.0',
       DRY_RUN: 'true', GITHUB_OUTPUT: output, FIXTURE_RELEASE: JSON.stringify({sha}), ...overrides,
