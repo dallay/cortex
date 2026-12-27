@@ -1,8 +1,10 @@
 # Rook source-distribution readiness
 
-Rook's **crates.io publication is not enabled**. A GitHub release or a
-publication on npm or a container registry does not imply publication on
-crates.io. See the [release contract](../releasing.md#cargo--cargo-install---git).
+Rook's **routine crates.io publication is not enabled**. The one-off
+[0.3.0 recovery](release-recovery.md#one-off-recovery-of-rook-030) uses the
+original validated archive and a protected Trusted Publishing environment.
+A GitHub release or publication on npm or a container registry does not
+imply publication on crates.io. See the [release contract](../releasing.md#cargo--cargo-install---git).
 
 ## Single-product source distribution
 

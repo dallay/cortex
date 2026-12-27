@@ -163,7 +163,7 @@ test('PR and release test native amd64 + arm64 and publication waits for both sm
     assert.doesNotMatch(body,/continue-on-error: true/);
   }
   assert.match(job(ci,'required'),/^      - rook-image$/m);
-  assert.match(job(release,'publish-docker'),/needs: \[ release-please, validate-docker, publication-config \]/);
+  assert.match(job(release,'publish-docker'),/needs: \[ release-please, validate-docker, publication-config, recover-rook-artifacts \]/);
   assert.match(job(release,'publish-docker'),/publish-rook-docker-images\.sh/);
   assert.doesNotMatch(job(release,'build-binaries'),/aarch64-unknown-linux-gnu/);
   assert.match(job(release,'publish-npm-platform'),/package: \[ rook-darwin-arm64, rook-darwin-x64, rook-linux-x64, rook-windows-x64 \]/);

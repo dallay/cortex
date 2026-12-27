@@ -235,7 +235,7 @@ test('release runs for a recovery tag share concurrency without dry runs replaci
   assert.equal((workflow.match(/node \.github\/scripts\/release-npm-package\.cjs/g) || [])
       .length, 2);
   assert.equal((workflow.match(/ref: \$\{\{ github\.workflow_sha \}\}/g) || [])
-      .length, 6);
+      .length, 8);
   assert.doesNotMatch(workflow, /ARTIFACT_DIRECTORY|\bPACKAGE_DIRECTORY/);
   const assetJob = workflow.split('\n  upload-assets:')[1].split('\n  validate-npm:')[0];
   assert.match(assetJob, /GH_TOKEN: \$\{\{ github\.token \}\}/);

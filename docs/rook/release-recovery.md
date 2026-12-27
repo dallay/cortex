@@ -14,6 +14,43 @@ flowchart LR
     F --> H["Publish exact two-platform index to GHCR and Docker Hub"]
 ```
 
+## One-off recovery of Rook 0.3.0
+
+The original release run `52095988116` verified the native binaries, five npm
+archives, both container architectures and the single Cargo source archive,
+but registry publication failed. Rebuilding at the same tag may produce
+new bytes that conflict with already-published immutable versions.
+
+1. Merge the reviewed recovery workflow on canonical `main`. Dispatch
+   **Release** with `release_tag=rook@v0.3.0`, `recover_rook_030=true`,
+   and `dry_run=true`. No registry publication runs in this mode.
+2. The recovery job accepts only the original release commit, run attempt,
+   successful build/validation job IDs, and four unexpired artifact IDs with
+   pinned SHA-256 archive digests. It restores the original bytes without
+   executing package contents, rebuilding binaries or changing release assets.
+   If any provenance or checksum check fails, stop; do not rebuild or overwrite.
+3. After the read-only run passes and publication is explicitly approved,
+   dispatch the same inputs with `dry_run=false`. The existing opt-in,
+   trusted npm publishing workflow, per-registry queue and protected Docker
+   environments still apply. The existing publishers verify and reuse exact
+   matching versions, then publish only missing packages/images; conflicts
+   fail closed. Verify the base package, both native registry indexes and all
+   associated child digests before announcing completion.
+4. `dallay-rook` is already registered to the project owner. The recovery
+   additionally uses the existing protected `release-rook-crates` environment
+   and the official crates.io OIDC action (no static token). The dry run
+   validates the original Cargo upload payload offline. The live job uploads
+   the original `.crate` bytes through the documented registry API, only if
+   the exact version is absent. It verifies the public checksum after the
+   write, and fails closed on a conflict or uncertain result. Verify that
+   the trusted publisher authorizes `dallay/cortex`, `release.yml`, and
+   `release-rook-crates` before the live run. This does not enable Cargo
+   publication for other releases. See [the Cargo contract](cargo-publication.md).
+
+The recovery is deliberately pinned to this one original run; it is not a
+mechanism for selecting arbitrary artifacts. Remove the one-off input and job
+in a reviewed follow-up after the recovery completes.
+
 ## Recover a stranded version
 
 1. Confirm the GitHub release is stable, the tag resolves to the intended
