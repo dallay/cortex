@@ -16,9 +16,9 @@ case "${REGISTRY:-}" in
 esac
 architectures=(amd64 arm64)
 
-# Verify BOTH checksum-bound artifacts, image config identities and labels
+# Verify BOTH checksum-bound artifacts, image identities and labels
 # before contacting the registry or writing any architecture staging tag.
-configs=()
+image_ids=()
 layer_counts=()
 for arch in "${architectures[@]}"; do
   archive="images/container-rook-$arch/rook-$arch.tar"
@@ -32,14 +32,14 @@ for arch in "${architectures[@]}"; do
   image="rook:release-validation-$arch"
   docker load --input "$archive"
   metadata="$(docker image inspect --platform "linux/$arch" --format '{{json .}}' "$image")"
-  config="$(jq -er --arg arch "$arch" --arg sha "$SHA" --arg version "$VERSION" '
+  image_id="$(jq -er --arg arch "$arch" --arg sha "$SHA" --arg version "$VERSION" '
     select(.Os == "linux" and .Architecture == $arch and .Config.User == "rook" and
       .Config.Labels["org.opencontainers.image.revision"] == $sha and
       .Config.Labels["org.opencontainers.image.version"] == $version and
       .Config.Labels["org.opencontainers.image.source"] == "https://github.com/dallay/cortex")
     | .Id' <<< "$metadata")" || fail "Tested $arch image metadata mismatch"
-  valid_digest "$config" || fail "Invalid $arch image config digest"
-  configs+=("$config")
+  valid_digest "$image_id" || fail "Invalid $arch image identity digest"
+  image_ids+=("$image_id")
   layer_count="$(jq -er '.RootFS.Layers | select(type == "array" and length > 0) | length' <<< "$metadata")" ||
     fail "Missing tested $arch root filesystem layers"
   layer_counts+=("$layer_count")
@@ -47,10 +47,10 @@ done
 # Ensure the second load has not replaced the first image tag.
 for i in 0 1; do
   image="rook:release-validation-${architectures[i]}"
-  test "$(docker image inspect --platform "linux/${architectures[i]}" --format '{{json .}}' "$image" | jq -er .Id)" = "${configs[i]}" ||
+  test "$(docker image inspect --platform "linux/${architectures[i]}" --format '{{json .}}' "$image" | jq -er .Id)" = "${image_ids[i]}" ||
     fail "Tested ${architectures[i]} image was replaced during load"
 done
-test "${configs[0]}" != "${configs[1]}" || fail 'Both platforms have an identical image config digest'
+test "${image_ids[0]}" != "${image_ids[1]}" || fail 'Both platforms have an identical image identity digest'
 
 # Exit 3 means the registry explicitly reported a missing manifest.
 # Never infer absence from auth, rate-limit, connection or other errors.
@@ -73,13 +73,24 @@ manifest_digest() {
   printf '%s\n' "$result"
 }
 verify_child() {
-  local raw="$1" expected="$2" layer_count="$3"
-  jq -e --arg config "$expected" --argjson layer_count "$layer_count" '
+  local raw="$1" expected="$2" layer_count="$3" digest="$4" manifest_verified=false
+  # The classic image store returns the config hash as ImageInspect.Id; the
+  # containerd store can return the requested platform's manifest hash instead.
+  # In the latter case prove the complete immutable manifest bytes, not merely
+  # the registry's claimed digest, before passing the same layer-count check.
+  if [[ "$expected" == "$digest" ]]; then
+    test "sha256:$(printf '%s' "$raw" | sha256sum | awk '{print $1}')" = "$expected" ||
+      fail 'Existing architecture manifest bytes do not match the tested digest'
+    manifest_verified=true
+  fi
+  jq -e --arg config "$expected" --argjson manifest_verified "$manifest_verified" --argjson layer_count "$layer_count" '
     .schemaVersion == 2 and
     (.mediaType == "application/vnd.oci.image.manifest.v1+json" or
      .mediaType == "application/vnd.docker.distribution.manifest.v2+json") and
-    .config.digest == $config and (.layers | type == "array" and length == $layer_count)' <<< "$raw" >/dev/null ||
-    fail 'Existing architecture manifest has different contents (config digest or layer count mismatch)'
+    (.config.digest | type == "string" and test("^sha256:[0-9a-f]{64}$")) and
+    ($manifest_verified or .config.digest == $config) and
+    (.layers | type == "array" and length == $layer_count)' <<< "$raw" >/dev/null ||
+    fail 'Existing architecture manifest has different contents (image identity or layer count mismatch)'
 }
 # BuildKit may put provenance in separate non-runnable unknown/unknown
 # manifests. Accept only the documented attestation descriptors linked to a
@@ -159,11 +170,11 @@ verified_stage() {
     verify_index_shape "$raw" "$platform"
     child="$(jq -er --arg arch "$arch" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest' <<< "$raw")"
     child_raw="$(inspect_manifest "$name@$child")" || fail "Cannot read architecture child manifest: $child"
-    verify_child "$child_raw" "$expected" "$layer_count"
+    verify_child "$child_raw" "$expected" "$layer_count" "$child"
     verify_attestations "$raw"
     entries="$(index_entries "$raw")"
   else
-    verify_child "$raw" "$expected" "$layer_count"
+    verify_child "$raw" "$expected" "$layer_count" "$digest"
     entries="image|$arch|$digest"
   fi
   test "$(manifest_digest "$ref")" = "$digest" || fail 'Architecture tag changed during verification'
@@ -182,7 +193,7 @@ verify_index() {
   for i in 0 1; do
     child="$(jq -er --arg arch "${architectures[i]}" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest' <<< "$raw")"
     child_raw="$(inspect_manifest "$name@$child")" || fail "Cannot read index child manifest: $child"
-    verify_child "$child_raw" "${configs[i]}" "${layer_counts[i]}"
+    verify_child "$child_raw" "${image_ids[i]}" "${layer_counts[i]}" "$child"
     index_children+=("$child")
   done
   verify_attestations "$raw"
@@ -200,7 +211,7 @@ if inspect_manifest "$version_image" >/dev/null; then
   for i in 0 1; do
     arch="${architectures[i]}"
     arch_image="$name:$VERSION-$arch"
-    stage="$(verified_stage "$arch_image" "$arch" "${configs[i]}" "${layer_counts[i]}")" ||
+    stage="$(verified_stage "$arch_image" "$arch" "${image_ids[i]}" "${layer_counts[i]}")" ||
       fail "Cannot verify $arch staging source for existing version index"
     stages+=("$stage")
   done
@@ -216,7 +227,7 @@ else
     arch="${architectures[i]}"
     arch_image="$name:$VERSION-$arch"
     if inspect_manifest "$arch_image" >/dev/null; then
-      stages+=("$(verified_stage "$arch_image" "$arch" "${configs[i]}" "${layer_counts[i]}")")
+      stages+=("$(verified_stage "$arch_image" "$arch" "${image_ids[i]}" "${layer_counts[i]}")")
       missing+=(false)
     else
       [[ "$?" == 3 ]] || fail "Could not establish that $arch architecture tag is absent"
@@ -231,14 +242,14 @@ else
       # Recheck absence immediately before a write; do not overwrite a tag
       # that appeared since preflight.
       if inspect_manifest "$arch_image" >/dev/null; then
-        stages[i]="$(verified_stage "$arch_image" "$arch" "${configs[i]}" "${layer_counts[i]}")"
+        stages[i]="$(verified_stage "$arch_image" "$arch" "${image_ids[i]}" "${layer_counts[i]}")"
         continue
       else
         [[ "$?" == 3 ]] || fail "Could not establish that $arch architecture tag is absent"
         docker tag "rook:release-validation-$arch" "$arch_image"
         docker push "$arch_image"
       fi
-      stages[i]="$(verified_stage "$arch_image" "$arch" "${configs[i]}" "${layer_counts[i]}")"
+      stages[i]="$(verified_stage "$arch_image" "$arch" "${image_ids[i]}" "${layer_counts[i]}")"
     fi
   done
   source_amd64="$(jq -er .source <<< "${stages[0]}")"

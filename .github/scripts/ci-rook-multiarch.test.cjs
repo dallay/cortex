@@ -347,3 +347,36 @@ test('reuses an existing immutable two-platform index with legacy and OCI-artifa
   assert.ok(!f.writes().some(w=>w.includes(name+':'+version)||w[0]==='push'));
   assert.equal(f.result().refs[name+':latest'],indexDigest);
 });
+
+// Docker's containerd store returns the platform manifest digest as its inspect ID,
+// not the image configuration digest. Model immutable raw registry bytes.
+test('containerd platform manifest identity reuses both verified stages without republishing', (t) => {
+  const f=fixture(t);
+  for (const a of arch) {
+    const manifest=f.manifest(a);
+    const digest='sha256:'+crypto.createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
+    f.state.archive[a].Id=digest;
+    f.state.manifests[digest]=manifest;
+    f.state.refs[name+':'+version+'-'+a]=digest;
+  }
+  const out=f.run();
+  assert.equal(out.status,0,out.stderr);
+  assert.ok(!f.writes().some(w=>w[0]==='push'));
+  assert.equal(f.result().refs[name+':latest'],indexDigest);
+});
+
+test('containerd identity does not accept altered bytes under a claimed manifest digest', (t) => {
+  const f=fixture(t);
+  for (const a of arch) {
+    const manifest=f.manifest(a);
+    const digest='sha256:'+crypto.createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
+    f.state.archive[a].Id=digest;
+    f.state.manifests[digest]=manifest;
+    f.state.refs[name+':'+version+'-'+a]=digest;
+    if(a==='amd64') manifest.config.digest=config.arm64;
+  }
+  const out=f.run();
+  assert.notEqual(out.status,0);
+  assert.match(out.stderr,/digest|contents/);
+  assert.deepEqual(f.writes(),[]);
+});

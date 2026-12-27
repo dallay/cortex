@@ -6,6 +6,7 @@ const {createHash} = require('node:crypto');
 const os = require('node:os');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
+const {setTimeout: delay} = require('node:timers/promises');
 
 function errorCode(output) {
   return output.match(/\bE[A-Z0-9]{3,}\b/)?.[0];
@@ -104,6 +105,7 @@ function readBundle(packageName, packageVersion) {
 function registryIntegrity(packageName, version) {
   const result = runNpm([
     'view', `${packageName}@${version}`, 'dist.integrity', '--json',
+    '--prefer-online', '--fetch-retries=0', '--fetch-timeout=10000',
   ]);
   if (result.status !== 0) {
     const output = `${result.stdout || ''}\n${result.stderr || ''}`;
@@ -125,7 +127,7 @@ function registryIntegrity(packageName, version) {
   return integrity;
 }
 
-function publishTarball(packageName, packageVersion, {integrity, tarball}) {
+async function publishTarball(packageName, packageVersion, {integrity, tarball}) {
   const existing = registryIntegrity(packageName, packageVersion);
   if (existing !== null) {
     if (existing !== integrity) {
@@ -138,13 +140,22 @@ function publishTarball(packageName, packageVersion, {integrity, tarball}) {
     'publish', tarball, '--provenance', '--access', 'public', '--ignore-scripts',
   ]);
   requireSuccess(published, 'publish');
-  if (process.env.PACKAGE_BUNDLE_DIRECTORY &&
-      registryIntegrity(packageName, packageVersion) !== integrity) {
+  if (process.env.PACKAGE_BUNDLE_DIRECTORY) {
+    // A successful publish may precede visibility at the registry read endpoint.
+    // Retry only explicit absence; mismatched integrity and other errors fail closed.
+    for (const wait of [0, 1000, 2000, 4000, 8000, 16000]) {
+      if (wait) await delay(wait);
+      const observed = registryIntegrity(packageName, packageVersion);
+      if (observed === integrity) return;
+      if (observed !== null) {
+        throw new Error(`published npm version has conflicting integrity: ${packageName}@${packageVersion}`);
+      }
+    }
     throw new Error('npm registry did not return the published tarball integrity');
   }
 }
 
-function publishPackage() {
+async function publishPackage() {
   const packageName = process.env.PACKAGE_NAME || '';
   const packageVersion = process.env.PACKAGE_VERSION || '';
   const packageDirectory = process.cwd();
@@ -156,7 +167,7 @@ function publishPackage() {
     if (process.env.PACKAGE_BUNDLE_DIRECTORY !== 'bundles') {
       throw new Error('only the fixed npm bundle directory is supported');
     }
-    publishTarball(packageName, packageVersion, readBundle(packageName, packageVersion));
+    await publishTarball(packageName, packageVersion, readBundle(packageName, packageVersion));
     return;
   }
   const localPackage = JSON.parse(
@@ -171,16 +182,14 @@ function publishPackage() {
       'pack', '--json', '--pack-destination', temporaryDirectory, packageDirectory,
     ]);
     requireSuccess(packed, 'pack');
-    publishTarball(packageName, packageVersion,
+    await publishTarball(packageName, packageVersion,
         parsePackOutput(packed.stdout, packageName, packageVersion, temporaryDirectory));
   } finally {
     fs.rmSync(temporaryDirectory, {recursive: true, force: true});
   }
 }
 
-try {
-  publishPackage();
-} catch (error) {
+publishPackage().catch((error) => {
   console.error(`npm package release failed: ${error.message}`);
   process.exitCode = 1;
-}
+});
