@@ -54,17 +54,21 @@ test "${image_ids[0]}" != "${image_ids[1]}" || fail 'Both platforms have an iden
 
 # Exit 3 means the registry explicitly reported a missing manifest.
 # Never infer absence from auth, rate-limit, connection or other errors.
+# Append a sentinel before command substitution so terminal LF bytes survive.
+# Callers retaining the JSON must remove exactly that one final sentinel.
 inspect_manifest() {
-  local reference="$1" raw
-  if raw="$(docker buildx imagetools inspect --raw "$reference" 2>&1)"; then
-    printf '%s\n' "$raw"
-  elif ! grep -Eiq 'denied|unauthorized|forbidden|rate.?limit|too many requests|timeout|connection|TLS|certificate' <<< "$raw" &&
-       grep -Eiq 'manifest unknown|name unknown|: not found$|404 Not Found' <<< "$raw"; then
-    return 3
-  else
-    printf '%s\n' "$raw" >&2
-    return 1
+  local reference="$1" raw status
+  if raw="$(docker buildx imagetools inspect --raw "$reference" 2>&1; status=$?; printf '.'; exit "$status")"; then
+    printf '%s' "$raw"
+    return 0
   fi
+  raw="${raw%.}"
+  if ! grep -Eiq 'denied|unauthorized|forbidden|rate.?limit|too many requests|timeout|connection|TLS|certificate' <<< "$raw" &&
+     grep -Eiq 'manifest unknown|name unknown|: not found[[:space:]]*$|404 Not Found' <<< "$raw"; then
+    return 3
+  fi
+  printf '%s\n' "$raw" >&2
+  return 1
 }
 manifest_digest() {
   local result
@@ -132,6 +136,7 @@ verify_attestations() {
   while IFS=$'\t' read -r digest association; do
     [[ -n "$digest" ]] || continue
     manifest="$(inspect_manifest "$name@$digest")" || fail "Cannot read attestation manifest: $digest"
+    manifest="${manifest%.}"
     jq -e --arg association "$association" '
       def digest: type == "string" and test("^sha256:[0-9a-f]{64}$");
       .schemaVersion == 2 and
@@ -165,11 +170,13 @@ verified_stage() {
   local ref="$1" arch="$2" expected="$3" layer_count="$4" digest raw platform child child_raw entries
   digest="$(manifest_digest "$ref")" || fail "Cannot resolve architecture manifest digest: $ref"
   raw="$(inspect_manifest "$name@$digest")" || fail "Cannot read immutable architecture manifest: $digest"
+  raw="${raw%.}"
   if jq -e '.manifests | type == "array"' <<< "$raw" >/dev/null; then
     platform="$(jq -cn --arg arch "$arch" '[$arch]')"
     verify_index_shape "$raw" "$platform"
     child="$(jq -er --arg arch "$arch" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest' <<< "$raw")"
     child_raw="$(inspect_manifest "$name@$child")" || fail "Cannot read architecture child manifest: $child"
+    child_raw="${child_raw%.}"
     verify_child "$child_raw" "$expected" "$layer_count" "$child"
     verify_attestations "$raw"
     entries="$(index_entries "$raw")"
@@ -188,11 +195,13 @@ verify_index() {
   local ref="$1" expected_entries="${2:?verified staging union required}" raw i child child_raw actual_entries
   index_digest="$(manifest_digest "$ref")" || fail 'Cannot resolve Rook version index digest'
   raw="$(inspect_manifest "$name@$index_digest")" || fail 'Cannot read immutable Rook version index'
+  raw="${raw%.}"
   verify_index_shape "$raw" '["amd64","arm64"]'
   index_children=()
   for i in 0 1; do
     child="$(jq -er --arg arch "${architectures[i]}" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest' <<< "$raw")"
     child_raw="$(inspect_manifest "$name@$child")" || fail "Cannot read index child manifest: $child"
+    child_raw="${child_raw%.}"
     verify_child "$child_raw" "${image_ids[i]}" "${layer_counts[i]}" "$child"
     index_children+=("$child")
   done

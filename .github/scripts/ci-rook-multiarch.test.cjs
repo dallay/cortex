@@ -111,7 +111,7 @@ if(a[0]==='load'){
   if(s.failures[ref])fail(s.failures[ref]);
   const d=digest(ref);
   if(!s.manifests[d])fail(ref+': not found');
-  if(a.includes('--raw')) console.log(JSON.stringify(s.manifests[d]));
+  if(a.includes('--raw')) process.stdout.write(JSON.stringify(s.manifests[d])+(s.trailingLf?.includes(d)?'\\n':''));
   else console.log(d);
 }else if(a[0]==='buildx'&&a[1]==='imagetools'&&a[2]==='create'){
   const dest=flag('--tag');const refs=a.slice(a.indexOf('--tag')+2);
@@ -379,4 +379,23 @@ test('containerd identity does not accept altered bytes under a claimed manifest
   assert.notEqual(out.status,0);
   assert.match(out.stderr,/digest|contents/);
   assert.deepEqual(f.writes(),[]);
+});
+
+// Real raw registry documents may legally include a terminal LF. The digest
+// covers those bytes, not a string normalized by shell command substitution.
+test('containerd manifest identity preserves a trailing LF when hashing registry bytes', (t) => {
+  const f=fixture(t);
+  f.state.trailingLf=[];
+  for (const a of arch) {
+    const manifest=f.manifest(a);
+    const digest='sha256:'+crypto.createHash('sha256').update(JSON.stringify(manifest)+'\n').digest('hex');
+    f.state.archive[a].Id=digest;
+    f.state.manifests[digest]=manifest;
+    f.state.refs[name+':'+version+'-'+a]=digest;
+    f.state.trailingLf.push(digest);
+  }
+  const out=f.run();
+  assert.equal(out.status,0,out.stderr);
+  assert.ok(!f.writes().some(w=>w[0]==='push'));
+  assert.equal(f.result().refs[name+':latest'],indexDigest);
 });
