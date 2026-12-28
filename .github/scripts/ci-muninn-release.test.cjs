@@ -38,11 +38,20 @@ test('Muninn builds its exact release and only publishes the tested artifacts',
       assert.ok(publisher.includes(
           "vars.MUNINN_RELEASE_PUBLICATION_ENABLED == 'true'"));
       assert.doesNotMatch(publisher, /value=latest|docker buildx build/);
+      assert.match(publisher,
+          /permissions:\n      contents: read\n      packages: write\n      id-token: write\n      attestations: write/);
+      assert.match(publisher, /id: publish/);
+      assert.match(publisher, /printf 'image=%s\\n' "\$target"/);
+      assert.match(publisher, /printf 'digest=%s\\n' "\$digest"/);
+      assert.match(publisher, /uses: actions\/attest-build-provenance@[0-9a-f]{40} # v4/);
+      assert.match(publisher, /subject-name: \$\{\{ steps\.publish\.outputs\.image \}\}/);
+      assert.match(publisher, /subject-digest: \$\{\{ steps\.publish\.outputs\.digest \}\}/);
+      assert.match(publisher, /push-to-registry: true/);
 
       const build = read('.github/workflows/muninn-image.yml');
       assert.match(build, /pull_request:/);
       assert.match(build, /workflow_call:/);
-      assert.doesNotMatch(build, /packages: write|docker push|secrets\./);
+      assert.doesNotMatch(build, /packages: write|docker push|secrets\.|--provenance=/);
       assert.ok(
           build.includes('docker run --rm --network none "$IMAGE" --version'));
       assert.ok(build.includes('git rev-parse HEAD'));

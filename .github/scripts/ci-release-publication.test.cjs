@@ -238,9 +238,19 @@ test('release runs for a recovery tag share concurrency without dry runs replaci
       .length, 8);
   assert.doesNotMatch(workflow, /ARTIFACT_DIRECTORY|\bPACKAGE_DIRECTORY/);
   const assetJob = workflow.split('\n  upload-assets:')[1].split('\n  validate-npm:')[0];
+  assert.match(workflow, /^permissions:\n  contents: read\n/m);
+  assert.match(assetJob,
+      /permissions:\n      contents: write\n      id-token: write\n      attestations: write/);
   assert.match(assetJob, /GH_TOKEN: \$\{\{ github\.token \}\}/);
   assert.match(assetJob, /test "\$\(gh api[^\n]*\)" = "\$RELEASE_SHA"/);
   assert.doesNotMatch(assetJob, /APP_PRIVATE_KEY/);
+  const reconcilePos = assetJob.indexOf('reconcile-release-assets.py');
+  const attestPos = assetJob.indexOf('uses: actions/attest-build-provenance@');
+  assert.ok(reconcilePos !== -1 && attestPos > reconcilePos,
+      'attest-build-provenance must run after reconcile-release-assets.py');
+  assert.match(assetJob, /uses: actions\/attest-build-provenance@[0-9a-f]{40} # v4/);
+  assert.match(assetJob, /artifacts\/rook-\*\.tar\.gz/);
+  assert.match(assetJob, /artifacts\/rook-\*\.zip/);
 });
 
 test('Cargo source verification selects the exact release and does not publish', () => {
