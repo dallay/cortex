@@ -1298,3 +1298,87 @@ it('runs E2E using the locally loaded BuildKit image', () => {
   assert.match(script,
       /if \[ "\$\{E2E_USE_PREBUILT_IMAGE:-0\}" = "1" \]; then[\s\S]+?docker image inspect rook:e2e-api-keys >\/dev\/null\nelse\n[\s\S]+?docker build /);
 });
+
+it('always runs Website / Required on pull requests and gates Frontend quality checks via dorny/paths-filter',
+    () => {
+      const websiteWorkflow = fs.readFileSync(
+          path.join(__dirname, '../workflows/website.yml'), 'utf8');
+      const websiteJob = (id) => {
+        const block = websiteWorkflow.match(
+            new RegExp(`^  ${id}:\\n([\\s\\S]*?)(?=^  [\\w-]+:|$(?![\\s\\S]))`,
+                'm'));
+        assert.ok(block, `website job ${id}`);
+        return block[1];
+      };
+
+      const onBlock = yamlBlock(websiteWorkflow, /^on:\s*$/);
+      assert.ok(onBlock);
+      const prTrigger = yamlBlock(onBlock, /^  pull_request:\s*$/);
+      assert.ok(prTrigger, 'pull_request trigger');
+      assert.doesNotMatch(prTrigger, /^\s+paths:/m,
+          'pull_request must not filter paths at workflow level');
+      const pushTrigger = yamlBlock(onBlock, /^  push:\s*$/);
+      assert.ok(pushTrigger, 'push trigger');
+      assert.match(pushTrigger, /^\s+paths:\s*$/m,
+          'push trigger must retain paths filter for Pages deploys');
+
+      const changes = websiteJob('changes');
+      assert.match(changes, pinnedAction('dorny/paths-filter', '\\d+\\.\\d+\\.\\d+'));
+      assert.match(changes, /apps\/website\/\*\*/);
+      assert.match(changes, /pnpm-lock\.yaml/);
+      assert.doesNotMatch(changes, /:\s*write\b/,
+          'changes job must not request write permissions');
+
+      const build = websiteJob('build');
+      assert.match(build, /^    name: Frontend quality checks\s*$/m);
+      assert.match(build, /^    needs: changes\s*$/m);
+      assert.match(build, /^    if: needs\.changes\.outputs\.website == 'true'\s*$/m);
+      assert.doesNotMatch(build, /:\s*write\b/,
+          'build job must not request write permissions');
+
+      const deploy = websiteJob('deploy');
+      assert.match(deploy, /pages: write/);
+      assert.match(deploy, /id-token: write/);
+
+      const required = websiteJob('required');
+      assert.match(required, /^    name: Website \/ Required\s*$/m);
+      assert.match(required, /^    if: always\(\)\s*$/m);
+      assert.match(required, /^    needs: \[ changes, build \]\s*$/m);
+      assert.doesNotMatch(required, /:\s*write\b/,
+          'required gate job must not request write permissions');
+
+      const script = required.match(/^        run: \|\n((?:          .*\n?)+)/m)?.[1];
+      assert.ok(script, 'required gate shell script');
+      const evalGate = (changesResult, websiteChanged, buildResult) =>
+        spawnSync('bash', ['-e', '-o', 'pipefail', '-s'], {
+          input: script,
+          env: {
+            PATH: process.env.PATH,
+            CHANGES_RESULT: changesResult,
+            WEBSITE_CHANGED: websiteChanged,
+            BUILD_RESULT: buildResult,
+          },
+          encoding: 'utf8',
+        });
+
+      // Legitimate pass cases
+      assert.equal(evalGate('success', 'true', 'success').status, 0);
+      assert.equal(evalGate('success', 'false', 'skipped').status, 0);
+
+      // Failure cases (fail closed)
+      assert.notEqual(evalGate('success', 'true', 'failure').status, 0);
+      assert.notEqual(evalGate('success', 'true', 'cancelled').status, 0);
+      assert.notEqual(evalGate('success', 'true', 'skipped').status, 0);
+      assert.notEqual(evalGate('failure', 'false', 'skipped').status, 0);
+      assert.notEqual(evalGate('cancelled', 'false', 'skipped').status, 0);
+      assert.notEqual(evalGate('success', '', 'skipped').status, 0);
+      assert.notEqual(evalGate('success', 'false', 'failure').status, 0);
+
+      // Pre-commit parity in lefthook.yml
+      const lefthook = fs.readFileSync(
+          path.resolve(__dirname, '../../lefthook.yml'), 'utf8');
+      const websiteBiome = yamlBlock(lefthook, /^    website-biome:\s*$/);
+      assert.ok(websiteBiome, 'website-biome hook in lefthook.yml');
+      assert.match(websiteBiome, /root:\s*"apps\/website\/"/);
+      assert.match(websiteBiome, /--error-on-warnings/);
+    });
