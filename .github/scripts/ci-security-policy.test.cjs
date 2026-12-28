@@ -123,15 +123,22 @@ it('sources Secret Service session keys and AES IVs from the operating system RN
 
 it('separates blocking controls from reporting-only controls', () => {
   const ci = read('.github/workflows/ci.yml');
+  const trivyFs = ci.split('\n  trivy-fs:\n')[1].split('\n  gitleaks-pr:\n')[0];
   const row = (name) => {
     const line = security.split('\n').find((l) => l.startsWith(`| ${name} `) ||
         l.startsWith(`| \`${name}\` `));
     assert.ok(line, `missing controls row for ${name}`);
     return line;
   };
-  // Trivy publishes SARIF but never fails the job on findings.
-  assert.match(ci, /exit-code: '0'/);
-  assert.match(row('Trivy'), /Reporting-only/);
+  // Trivy fails the job on findings while keeping SARIF upload always-on.
+  assert.match(trivyFs, /exit-code: '1'/);
+  assert.doesNotMatch(trivyFs, /exit-code: '0'/);
+  assert.match(trivyFs, /limit-severities-for-sarif: true/);
+  assert.match(trivyFs, /name: Upload Trivy SARIF\n\s+if: always\(\)/);
+  assert.match(row('Trivy'), /\*\*Blocking\*\*/);
+  assert.match(row('Trivy'), /exit-code: '1'/);
+  assert.doesNotMatch(row('Trivy'), /\*\*Reporting-only\*\*/);
+  assert.doesNotMatch(security, /`trivy-fs` and `sonar` satisfy that requirement/);
   // Semgrep and Gitleaks do fail on findings.
   assert.match(row('Semgrep'), /Blocking/);
   assert.match(row('Gitleaks'), /Blocking/);

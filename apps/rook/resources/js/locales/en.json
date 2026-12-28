@@ -756,10 +756,25 @@
 		"provider": "Provider",
 		"model": "Model",
 		"apiKey": "API key ID",
+		"connectionId": "Connection ID",
 		"start": "Start",
 		"end": "End",
 		"time": "Time",
 		"status": "Status",
+		"allStatuses": "All statuses",
+		"statuses": {
+			"success": "Success",
+			"failure": "Failure",
+			"rate_limited": "Rate limited",
+			"timeout": "Timeout"
+		},
+		"presets": {
+			"label": "Quick range",
+			"1h": "1h",
+			"24h": "24h",
+			"7d": "7d",
+			"30d": "30d"
+		},
 		"tokens": "Tokens",
 		"cost": "Cost",
 		"latency": "Latency",
@@ -773,7 +788,27 @@
 		"totalEntries": "{count} records",
 		"page": "Page {current} of {total}",
 		"byProvider": "Cost by provider",
-		"byModel": "Cost by model"
+		"byModel": "Cost by model",
+		"detail": {
+			"title": "Request details",
+			"description": "Per-request telemetry and metadata for the selected usage record.",
+			"inspectRow": "Inspect request {id}",
+			"requestId": "Request ID",
+			"requestedTier": "Requested tier",
+			"apiKeyId": "API key ID",
+			"connectionId": "Connection ID",
+			"timing": "Timing",
+			"ttft": "Time to first token",
+			"latency": "Total latency",
+			"tokens": "Token breakdown",
+			"tokensPrompt": "Prompt tokens",
+			"tokensCompletion": "Completion tokens",
+			"tokensCacheRead": "Cache read tokens",
+			"tokensCacheCreation": "Cache creation tokens",
+			"tokensReasoning": "Reasoning tokens",
+			"metadata": "Routing & identity",
+			"notAvailable": "—"
+		}
 	},
 	"resilience": {
 		"title": "Resilience",

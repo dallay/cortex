@@ -1,0 +1,11 @@
+change: muninn-buffered-memory-writer
+current_phase: verify
+completed: [ propose, tasks, apply ]
+status: blocked
+next: apply
+updated: 2026-12-28
+# Core, application, Neo4j WriteExecutor, and GM09-B01..B08 unit tests implemented & passing.
+# Live Neo4j integration execution pending Docker availability.
+# 2026-12-28 (muninn-parity-0-9-foundation slice 6): verify FAILED, not archived. The proposal's
+# success criteria require GM09-B01..B08 to pass under live Neo4j (`crates/muninn/neo4j/tests/buffered_writer.rs`,
+# `MUNINN_REQUIRE_NEO4J=1`); that test does not exist. Next: write and run it, or record an approved scope reduction.
