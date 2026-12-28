@@ -787,21 +787,35 @@
 		"noModels": "No hay modelos disponibles para este proveedor"
 	},
 	"settings": {
-		"description": "Configura tu instancia de Rook",
-		"api": "Configuración de API",
-		"baseUrl": "URL Base Personalizada",
-		"baseUrlAuto": "Usando URL auto-detectada",
-		"baseUrlCustom": "Usando URL personalizada",
-		"port": "Puerto",
-		"security": "Seguridad",
-		"auditLog": "Registro de Auditoría",
-		"auditLogDescription": "Registrar todas las solicitudes API",
-		"metrics": "Métricas",
-		"metricsDescription": "Habilitar recolección de métricas",
-		"general": "General",
-		"logLevel": "Nivel de Log",
-		"maxConcurrent": "Solicitudes Concurrentes Máx",
-		"about": "Acerca de"
+		"title": "Configuración",
+		"description": "Consulta la configuración en ejecución y los ajustes de conexión del navegador.",
+		"browserConnection": {
+			"title": "Conexión API del navegador",
+			"baseUrl": "URL base personalizada",
+			"reset": "Restablecer",
+			"scopeNote": "Se guarda solo en este navegador",
+			"savedConfirmation": "Se guardó la URL personalizada para este navegador.",
+			"resetConfirmation": "Se restableció la URL detectada automáticamente.",
+			"invalidUrl": "Introduce una URL válida con http:// o https://."
+		},
+		"runtime": {
+			"title": "Configuración en ejecución",
+			"notice": "Instantánea de solo lectura de config.toml. Edita config.toml y reinicia Rook para aplicar cambios en el servidor.",
+			"loading": "Cargando configuración en ejecución…",
+			"unavailable": "La configuración en ejecución no está disponible.",
+			"host": "Host",
+			"port": "Puerto",
+			"routingStrategy": "Estrategia de enrutamiento",
+			"responseCache": "Caché de respuestas",
+			"cacheEnabledWithTtl": "Habilitada · TTL de {ttl}s",
+			"telemetry": "Telemetría",
+			"rateLimiting": "Límite de solicitudes",
+			"apiKeyAuth": "Autenticación con clave API",
+			"enabled": "Habilitado",
+			"disabled": "Deshabilitado"
+		},
+		"about": "Acerca de",
+		"aboutSubtitle": "API Gateway · AI Router"
 	},
 	"auth": {
 		"title": "Inicio de sesión",

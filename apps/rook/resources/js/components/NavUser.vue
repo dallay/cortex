@@ -36,6 +36,15 @@ const displayName = computed(
 const email = computed(() => auth.currentUser?.email ?? "admin@rook.local");
 const logoutError = ref<string | null>(null);
 
+async function handleOpenSettings() {
+  if (props.inertiaPage) {
+    inertiaRouter.visit("/dashboard/settings");
+    return;
+  }
+
+  await router?.push({name: "Settings"});
+}
+
 async function handleLogout() {
   if (props.inertiaPage) {
     logoutError.value = null;
@@ -85,7 +94,7 @@ async function handleLogout() {
         >
           <DropdownMenuLabel>{{ t('nav.settings') }}</DropdownMenuLabel>
           <DropdownMenuSeparator/>
-          <DropdownMenuItem>
+          <DropdownMenuItem @click="handleOpenSettings">
             <Settings class="text-muted-foreground"/>
             <span>{{ t('nav.settings') }}</span>
           </DropdownMenuItem>

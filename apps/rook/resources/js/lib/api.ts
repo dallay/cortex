@@ -70,6 +70,31 @@ function stripTrailingZeros(digits: string): string {
 	return digits.slice(0, end);
 }
 
+export interface RuntimeSettingsResponse {
+	server: {
+		host: string;
+		port: number;
+	};
+	routing: {
+		strategy: string;
+	};
+	cache: {
+		enabled: boolean;
+		ttl_secs: number;
+	};
+	telemetry: {
+		enabled: boolean;
+	};
+	rate_limiting: {
+		enabled: boolean;
+	};
+	auth: {
+		api_keys: {
+			enabled: boolean;
+		};
+	};
+}
+
 export interface ApiKeyRecordResponse {
 	id: string;
 	label: string;
@@ -1000,6 +1025,10 @@ function createApiClient() {
 
 		async getHealth(): Promise<HealthResponse> {
 			return request<HealthResponse>("/health");
+		},
+
+		async getSettings(): Promise<RuntimeSettingsResponse> {
+			return request<RuntimeSettingsResponse>("/api/settings");
 		},
 
 		async getBootstrapStatus(): Promise<BootstrapStatus> {
