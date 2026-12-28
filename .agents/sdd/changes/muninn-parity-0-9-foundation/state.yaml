@@ -1,8 +1,8 @@
 change: muninn-parity-0-9-foundation
 current_phase: verify
-completed: [ explore, propose, spec, design, tasks, apply ]
+completed: [ explore, propose, spec, design, tasks, apply, verify ]
 status: working
-next: verify
+next: archive
 delivery: github-stacked-prs
 apply:
   slice_1: done
@@ -11,5 +11,6 @@ apply:
   slice_4: done
   slice_5: done
   slice_6: done
-updated: 2026-12-27
+updated: 2026-12-28
 # E0 of the Muninn ↔ agent-memory 0.9.0 parity plan: repin, generated matrix status overlay, ci-muninn-parity gate, triage of open Muninn changes.
+# 2026-12-28: verify PASS WITH WARNINGS (26/26 scenarios); see verify-report.md.
