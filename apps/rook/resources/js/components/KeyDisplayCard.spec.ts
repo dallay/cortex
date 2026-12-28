@@ -1,63 +1,62 @@
-import { flushPromises, mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { mount } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createI18n } from "vue-i18n";
-import { createMemoryHistory, createRouter } from "vue-router";
 import en from "@/locales/en.json";
 import KeyDisplayCard from "./KeyDisplayCard.vue";
 
-function makeI18n() {
-	return createI18n({
-		legacy: false,
-		locale: "en",
-		messages: { en },
-	});
-}
+const mockPush = vi.fn();
+
+vi.mock("vue-router", () => ({
+	useRouter: () => ({
+		push: mockPush,
+	}),
+}));
 
 describe("KeyDisplayCard", () => {
-	it("navigates to /playground with apiKeyId and never exposes plaintext key in the URL", async () => {
-		const router = createRouter({
-			history: createMemoryHistory(),
-			routes: [
-				{
-					path: "/api-keys",
-					name: "API Keys",
-					component: { template: "<div />" },
-				},
-				{
-					path: "/playground",
-					name: "Playground",
-					component: { template: "<div />" },
-				},
-			],
-		});
-		await router.push("/api-keys");
-		await router.isReady();
+	beforeEach(() => {
+		mockPush.mockReset();
+		localStorage.clear();
+	});
 
-		const secretKey = "rk_live_super_secret_plaintext_value";
+	it("renders a quickstart snippet and navigates to Playground with apiKeyId only", async () => {
+		const onDone = vi.fn();
+		const i18n = createI18n({
+			legacy: false,
+			locale: "en",
+			messages: { en },
+		});
+
 		const wrapper = mount(KeyDisplayCard, {
 			props: {
-				apiKey: secretKey,
-				apiKeyId: "key-abc-123",
+				apiKey: "rk_live_super_secret_plaintext",
+				apiKeyId: "key-uuid-123",
+				warning: "Save now",
+				onDone,
 			},
-			global: {
-				plugins: [makeI18n(), router],
-			},
+			global: { plugins: [i18n] },
 		});
 
 		expect(wrapper.get('[data-testid="api-key-display"]').text()).toBe(
-			secretKey,
+			"rk_live_super_secret_plaintext",
 		);
 		expect(
-			wrapper.get('[data-testid="api-key-quickstart"]').text(),
-		).not.toContain(secretKey);
+			wrapper.get('[data-testid="key-quickstart-snippet"]').text(),
+		).toContain("/v1/chat/completions");
+		expect(
+			wrapper.get('[data-testid="key-quickstart-snippet"]').text(),
+		).not.toContain("rk_live_super_secret_plaintext");
 
 		await wrapper
 			.get('[data-testid="key-test-in-playground"]')
 			.trigger("click");
-		await flushPromises();
 
-		expect(router.currentRoute.value.name).toBe("Playground");
-		expect(router.currentRoute.value.query.apiKeyId).toBe("key-abc-123");
-		expect(router.currentRoute.value.fullPath).not.toContain(secretKey);
+		expect(onDone).toHaveBeenCalledOnce();
+		expect(mockPush).toHaveBeenCalledWith({
+			name: "Playground",
+			query: { apiKeyId: "key-uuid-123" },
+		});
+		expect(JSON.stringify(mockPush.mock.calls)).not.toContain(
+			"rk_live_super_secret_plaintext",
+		);
 	});
 });

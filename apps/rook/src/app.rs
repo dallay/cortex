@@ -675,12 +675,6 @@ pub fn build_application(container: &RookContainer) -> laravel::Application {
                         Arc::clone(&api_key_rate_limiter),
                         rate_limit_rules_store.clone(),
                     );
-                    playground::register(
-                        route,
-                        usecases.clone(),
-                        Arc::clone(&session_validator),
-                        Arc::clone(&csrf_guard),
-                    );
                     messages::register(
                         route,
                         usecases.clone(),
@@ -725,6 +719,13 @@ pub fn build_application(container: &RookContainer) -> laravel::Application {
                     );
 
                     combos::register(
+                        route,
+                        usecases.clone(),
+                        Arc::clone(&session_validator),
+                        Arc::clone(&csrf_guard),
+                    );
+
+                    playground::register(
                         route,
                         usecases.clone(),
                         Arc::clone(&session_validator),

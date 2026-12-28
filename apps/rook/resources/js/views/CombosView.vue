@@ -94,17 +94,6 @@ function sortedSteps(combo: ComboResponse) {
   return [...combo.steps].sort((a, b) => a.priority - b.priority);
 }
 
-function testComboInPlayground(combo: ComboResponse) {
-  const firstAlias = aliasesByComboId.value[combo.id]?.[0]?.alias;
-  const target = firstAlias || combo.name;
-  if (router?.push) {
-    void router.push({name: "Playground", query: {model: target}});
-  } else {
-    const params = new URLSearchParams({model: target});
-    window.location.assign(`/dashboard/playground?${params.toString()}`);
-  }
-}
-
 function firstStepIssue(index: number): ComboValidationIssue | undefined {
   return issues.value.find((issue) => issue.stepIndex === index);
 }
@@ -188,6 +177,14 @@ async function submit() {
   } else {
     submitError.value = error.value ?? t("combos.saveFailed");
   }
+}
+
+async function testCombo(combo: ComboResponse) {
+  const target = aliasesByComboId.value[combo.id]?.[0]?.alias ?? combo.name;
+  await router.push({
+    name: "Playground",
+    query: {model: target},
+  });
 }
 
 async function confirmDelete(combo: ComboResponse) {
@@ -311,10 +308,10 @@ onMounted(loadAll);
               size="sm"
               type="button"
               variant="outline"
-              @click="testComboInPlayground(combo)"
+              @click="testCombo(combo)"
             >
               <Play class="mr-1 h-3.5 w-3.5"/>
-              {{ t("combos.testInPlayground") }}
+              {{ t("combos.test") }}
             </Button>
             <Button
               :data-testid="`combo-edit-${combo.id}`"

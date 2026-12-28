@@ -1,51 +1,48 @@
 <script lang="ts" setup>
-import {AlertCircle, Play} from "@lucide/vue";
-import {computed} from "vue";
-import {useI18n} from "vue-i18n";
-import {useRouter} from "vue-router";
+import { AlertCircle, Terminal } from "@lucide/vue";
+import { computed } from "vue";
+import { useI18n } from "vue-i18n";
+import { useRouter } from "vue-router";
 import CopyButton from "@/components/CopyButton.vue";
-import {Alert, AlertDescription} from "@/components/ui/alert";
-import {Button} from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
+	Card,
+	CardContent,
+	CardDescription,
+	CardFooter,
+	CardHeader,
+	CardTitle,
 } from "@/components/ui/card";
-import {useBaseUrl} from "@/composables/useBaseUrl";
+import { useBaseUrl } from "@/composables/useBaseUrl";
+import { buildCurlSnippet } from "@/lib/quickstartSnippets";
 
 const props = defineProps<{
-  apiKey: string;
-  apiKeyId?: string;
-  title?: string;
-  description?: string;
-  warning?: string;
-  onDone?: () => void;
+	apiKey: string;
+	apiKeyId?: string;
+	title?: string;
+	description?: string;
+	warning?: string;
+	warningText?: string;
+	onDone?: () => void;
 }>();
 
-const {t} = useI18n();
+const { t } = useI18n();
 const router = useRouter();
-const {fullBaseUrl} = useBaseUrl();
+const { fullBaseUrl } = useBaseUrl();
 
-const quickstartCommand = computed(
-  () =>
-    `curl ${fullBaseUrl.value}/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -H "Authorization: Bearer $ROOK_API_KEY" \\\n  -d '{"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}'`,
+const resolvedWarning = computed(() => props.warning ?? props.warningText);
+const quickstartSnippet = computed(() =>
+	buildCurlSnippet({ fullBaseUrl: fullBaseUrl.value }),
 );
 
-function handleTestInPlayground() {
-  if (!props.apiKeyId) return;
-  props.onDone?.();
-  if (router?.push) {
-    void router.push({
-      name: "Playground",
-      query: {apiKeyId: props.apiKeyId},
-    });
-  } else {
-    const params = new URLSearchParams({apiKeyId: props.apiKeyId});
-    window.location.assign(`/dashboard/playground?${params.toString()}`);
-  }
+async function openInPlayground() {
+	if (!props.apiKeyId) return;
+	props.onDone?.();
+	await router.push({
+		name: "Playground",
+		query: { apiKeyId: props.apiKeyId },
+	});
 }
 </script>
 
@@ -58,10 +55,10 @@ function handleTestInPlayground() {
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-4">
-      <Alert v-if="warning" variant="destructive">
+      <Alert v-if="resolvedWarning" variant="destructive">
         <AlertCircle class="h-4 w-4"/>
         <AlertDescription>
-          {{ warning }}
+          {{ resolvedWarning }}
         </AlertDescription>
       </Alert>
       <div class="flex items-center gap-2 p-3 bg-muted rounded-md font-mono text-sm">
@@ -70,29 +67,30 @@ function handleTestInPlayground() {
           }}</code>
         <CopyButton :value="apiKey"/>
       </div>
-
       <div class="space-y-1.5">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-medium text-muted-foreground">
-            {{ t("endpoints.quickstart.title") }}
-          </span>
-          <CopyButton :value="quickstartCommand" size="sm"/>
+        <p class="text-xs font-medium text-muted-foreground">
+          {{ t("apiKeys.quickstartTitle") }}
+        </p>
+        <div class="relative rounded-md border bg-muted/50 p-3">
+          <div class="absolute right-2 top-2">
+            <CopyButton :value="quickstartSnippet"/>
+          </div>
+          <pre
+            class="overflow-x-auto pr-10 font-mono text-xs leading-relaxed"
+            data-testid="key-quickstart-snippet"
+          ><code>{{ quickstartSnippet }}</code></pre>
         </div>
-        <pre
-          class="overflow-x-auto rounded-md border bg-muted/50 p-3 font-mono text-xs leading-relaxed"
-          data-testid="api-key-quickstart"
-        ><code>{{ quickstartCommand }}</code></pre>
       </div>
     </CardContent>
-    <CardFooter v-if="onDone || apiKeyId" class="flex items-center justify-end gap-2">
+    <CardFooter v-if="onDone || apiKeyId" class="justify-end gap-2">
       <Button
         v-if="apiKeyId"
         data-testid="key-test-in-playground"
         type="button"
         variant="outline"
-        @click="handleTestInPlayground"
+        @click="openInPlayground"
       >
-        <Play class="mr-1.5 h-3.5 w-3.5"/>
+        <Terminal class="mr-1.5 h-4 w-4"/>
         {{ t("apiKeys.testInPlayground") }}
       </Button>
       <Button v-if="onDone" type="button" @click="onDone">Done</Button>

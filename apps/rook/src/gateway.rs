@@ -110,8 +110,11 @@ async fn chat_completions(
         spending_budget: subject.spending_budget,
     };
 
-    let response = execute_chat_completion(completion, &usecases).await;
-    with_rate_limit_headers(response, rate_limit, admin_rate_limit.as_ref())
+    with_rate_limit_headers(
+        execute_chat_completion(completion, &usecases).await,
+        rate_limit,
+        admin_rate_limit.as_ref(),
+    )
 }
 
 pub(super) async fn execute_chat_completion(

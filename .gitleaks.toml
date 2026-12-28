@@ -79,6 +79,20 @@ regexes = [
 ]
 
 [[rules.allowlists]]
+description = "Synthetic plaintext API-key fixture in KeyDisplayCard unit tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/resources/js/components/KeyDisplayCard\.spec\.ts$''']
+regexes = ['''(?i)^apiKey\s*:\s*['"]rk_live_super_secret_plaintext$''']
+
+[[rules.allowlists]]
+description = "Synthetic upstream API-key fixture in Laravel playground integration tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/tests/laravel_playground\.rs$''']
+regexes = ['''^.*synthetic-playground-key$''']
+
+[[rules.allowlists]]
 description = "Synthetic provider API key used by the local gateway parity harness"
 condition = "AND"
 regexTarget = "match"

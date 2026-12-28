@@ -189,7 +189,6 @@ vi.mock("@lucide/vue", () => {
 	const icon = defineComponent({ setup: () => () => h("span") });
 	return {
 		Plus: icon,
-		Play: icon,
 		Copy: icon,
 		Key: icon,
 		AlertTriangle: icon,
@@ -201,6 +200,7 @@ vi.mock("@lucide/vue", () => {
 		ChevronLeft: icon,
 		ChevronRight: icon,
 		ChevronDownIcon: icon,
+		Terminal: icon,
 	};
 });
 

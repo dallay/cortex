@@ -508,7 +508,7 @@ function getKeyStatus(
           :api-key="newlyCreatedKey"
           :api-key-id="newlyCreatedKeyId ?? undefined"
           :on-done="closeCreateWithKey"
-          :warning="t('apiKeys.warning.saveNow') || 'Save this key now — it will not be shown again'"
+          :warning-text="t('apiKeys.warning.saveNow') || 'Save this key now — it will not be shown again'"
         >
           <template #copy>
             <CopyButton :text="newlyCreatedKey"/>
@@ -593,7 +593,7 @@ function getKeyStatus(
           :api-key="newlyRotatedKey"
           :api-key-id="newlyRotatedKeyId ?? undefined"
           :on-done="closeRotateWithKey"
-          :warning="t('apiKeys.warning.saveNow') || 'Save this key now — it will not be shown again'"
+          :warning-text="t('apiKeys.warning.saveNow') || 'Save this key now — it will not be shown again'"
         >
           <template #copy>
             <CopyButton :text="newlyRotatedKey"/>

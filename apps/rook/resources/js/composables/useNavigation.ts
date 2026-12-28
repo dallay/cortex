@@ -53,14 +53,12 @@ const iconRegistry: Record<string, () => Promise<Component>> = {
 		import("@lucide/vue/dist/esm/icons/list-ordered.mjs").then(
 			(m) => m.default,
 		),
-	MessageSquareCode: () =>
-		import("@lucide/vue/dist/esm/icons/message-square-code.mjs").then(
-			(m) => m.default,
-		),
 	Send: () =>
 		import("@lucide/vue/dist/esm/icons/send.mjs").then((m) => m.default),
 	Settings: () =>
 		import("@lucide/vue/dist/esm/icons/settings.mjs").then((m) => m.default),
+	Terminal: () =>
+		import("@lucide/vue/dist/esm/icons/terminal.mjs").then((m) => m.default),
 };
 
 function resolveIcon(name: string): Component {

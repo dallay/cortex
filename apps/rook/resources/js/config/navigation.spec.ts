@@ -13,7 +13,7 @@ describe("dashboard navigation", () => {
 			["nav.home", "/", "Home"],
 			["nav.apiKeys", "/api-keys", "Key"],
 			["nav.endpoints", "/endpoints", "ListOrdered"],
-			["nav.playground", "/playground", "MessageSquareCode"],
+			["nav.playground", "/playground", "Terminal"],
 			["nav.providers", "/providers", "Globe"],
 			["nav.freeModels", "/free-models", "ListOrdered"],
 			["nav.combos", "/combos", "CircleDot"],
@@ -45,15 +45,6 @@ describe("dashboard navigation", () => {
 			{ titleKey: "nav.providersCatalog", url: "/providers" },
 			{ titleKey: "nav.providersQuota", url: "/providers/quota" },
 		]);
-	});
-
-	it("exposes the playground route", () => {
-		expect(navigationConfig.main).toContainEqual({
-			titleKey: "nav.playground",
-			url: "/playground",
-			icon: "MessageSquareCode",
-			fullPage: true,
-		});
 	});
 
 	it("exposes the free-model catalog", () => {

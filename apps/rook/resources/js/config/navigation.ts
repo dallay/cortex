@@ -47,9 +47,7 @@ export const navigationConfig = {
 			],
 		}),
 		navigationItem("nav.endpoints", "/endpoints", "ListOrdered"),
-		navigationItem("nav.playground", "/playground", "MessageSquareCode", {
-			fullPage: true,
-		}),
+		navigationItem("nav.playground", "/playground", "Terminal"),
 		navigationItem("nav.providers", "/providers", "Globe", {
 			items: [
 				{ titleKey: "nav.providersCatalog", url: "/providers" },

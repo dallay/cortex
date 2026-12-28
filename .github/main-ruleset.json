@@ -10,6 +10,18 @@
       ]
     }
   },
+  "bypass_actors": [
+    {
+      "actor_id": null,
+      "actor_type": "OrganizationAdmin",
+      "bypass_mode": "always"
+    },
+    {
+      "actor_id": 915548,
+      "actor_type": "Integration",
+      "bypass_mode": "always"
+    }
+  ],
   "rules": [
     {
       "type": "deletion"
@@ -90,21 +102,17 @@
           {
             "context": "Audit",
             "integration_id": 15368
+          },
+          {
+            "context": "CI / Required",
+            "integration_id": 15368
+          },
+          {
+            "context": "Website / Required",
+            "integration_id": 15368
           }
         ]
       }
-    }
-  ],
-  "bypass_actors": [
-    {
-      "actor_id": null,
-      "actor_type": "OrganizationAdmin",
-      "bypass_mode": "always"
-    },
-    {
-      "actor_id": 915548,
-      "actor_type": "Integration",
-      "bypass_mode": "always"
     }
   ]
 }

@@ -1,6 +1,6 @@
 /**
  * Available API endpoints in Rook.
- * These are the paths clients can use to connect to Rook.
+ * These are the mounted gateway paths clients can use to connect to Rook.
  *
  * Based on OpenAI-compatible and Anthropic-compatible standards.
  */
