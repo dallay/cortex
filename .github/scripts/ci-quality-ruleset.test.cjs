@@ -4,8 +4,8 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {buildPayload, run, validateWorkflow, ghRequest, saveBackup} = require(
     './ci-quality-ruleset.cjs');
-const {readFileSync, statSync, rmSync} = require('node:fs');
-const {dirname} = require('node:path');
+const {existsSync, readFileSync, statSync, rmSync} = require('node:fs');
+const {dirname, join} = require('node:path');
 const approvedPolicy = require('../ci-quality-policy.json');
 
 function snapshot() {
@@ -525,4 +525,32 @@ test('backup persists the complete snapshot in a private temporary directory',
       } finally {
         rmSync(dirname(path), {recursive: true});
       }
+    });
+
+test('enforces single ruleset policy parity without main-ruleset.json drift',
+    () => {
+      const githubDir = join(__dirname, '..');
+      assert.equal(existsSync(join(githubDir, 'main-ruleset.json')), false,
+          '.github/main-ruleset.json must not exist alongside ci-quality-policy.json');
+
+      const requiredRule = approvedPolicy.rules.find(
+          (rule) => rule.type === 'required_status_checks');
+      assert.ok(requiredRule);
+      const contexts = requiredRule.parameters.required_status_checks.map(
+          (check) => check.context);
+      assert.equal(contexts.length, 12);
+      assert.ok(contexts.includes('CI / Required'));
+
+      const doc = readFileSync(
+          join(githubDir, 'branch-protection-ruleset.md'), 'utf8');
+      assert.doesNotMatch(doc, /main-ruleset\.json/);
+      assert.match(doc, /\.github\/ci-quality-policy\.json/);
+      assert.match(doc, /\.github\/scripts\/ci-quality-ruleset\.cjs/);
+
+      const ciWorkflow = readFileSync(
+          join(githubDir, 'workflows/ci.yml'), 'utf8');
+      assert.match(ciWorkflow, /^  pull_request:\s*$/m);
+      assert.doesNotMatch(ciWorkflow, /pull_request_target|sonar_exempt/);
+      assert.doesNotMatch(ciWorkflow,
+          /^\s+(?:paths|paths-ignore|branches-ignore|types):/m);
     });

@@ -40,6 +40,7 @@ jobs:
       docs: ${{ steps.filter.outputs.docs }}
       backend: ${{ (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.affected.outputs.unclassified_paths == 'true') && 'true' || steps.filter.outputs.backend }}
       frontend: ${{ (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.affected.outputs.unclassified_paths == 'true') && 'true' || steps.filter.outputs.frontend }}
+      website: ${{ (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.affected.outputs.unclassified_paths == 'true') && 'true' || steps.filter.outputs.website }}
       docker: ${{ (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.affected.outputs.unclassified_paths == 'true') && 'true' || steps.filter.outputs.docker }}
       github: ${{ steps.filter.outputs.github }}
       labeler: ${{ steps.filter.outputs.labeler }}
@@ -506,6 +507,24 @@ jobs:
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
           CODECOV_DISABLE_VERIFICATION: true
+
+  test-website:
+    name: Test (Website)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: changes
+    if: needs.changes.outputs.website == 'true' || needs.changes.outputs.github == 'true'
+    permissions:
+      contents: read
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+      CORTEX_SITE_BASE: /cortex
+      CORTEX_SITE_URL: https://dallay.github.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/website-checks
 
   test-e2e:
     name: Test (E2E)
@@ -1019,6 +1038,7 @@ jobs:
       - test-muninn-c1
       - test-huginn-seatbelt
       - test-frontend
+      - test-website
       - test-e2e
       - build-targets
       - build-windows
@@ -1040,6 +1060,7 @@ jobs:
           SONAR_TOKEN_PRESENT: ${{ secrets.SONAR_TOKEN != '' }}
           CHANGES_BACKEND: ${{ needs.changes.outputs.backend }}
           CHANGES_FRONTEND: ${{ needs.changes.outputs.frontend }}
+          CHANGES_WEBSITE: ${{ needs.changes.outputs.website }}
           CHANGES_DOCKER: ${{ needs.changes.outputs.docker }}
           CHANGES_GITHUB: ${{ needs.changes.outputs.github }}
           CHANGES_DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
@@ -1060,6 +1081,7 @@ jobs:
           RESULT_TEST_MUNINN_C1: ${{ needs.test-muninn-c1.result }}
           RESULT_TEST_HUGINN_SEATBELT: ${{ needs.test-huginn-seatbelt.result }}
           RESULT_TEST_FRONTEND: ${{ needs.test-frontend.result }}
+          RESULT_TEST_WEBSITE: ${{ needs.test-website.result }}
           RESULT_COVERAGE: ${{ needs.coverage.result }}
           RESULT_TEST_E2E: ${{ needs.test-e2e.result }}
           RESULT_BUILD_TARGETS: ${{ needs.build-targets.result }}

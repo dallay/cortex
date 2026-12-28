@@ -15,6 +15,7 @@ const EXPECTED = [
   {job: 'test-huginn-seatbelt', when: (c) => c.backend || c.github},
   {job: 'test-muninn-c1', when: (c) => c.muninnC1},
   {job: 'test-frontend', when: (c) => c.sonar},
+  {job: 'test-website', when: (c) => c.website || c.github},
   {job: 'coverage', when: (c) => c.sonar},
   {
     job: 'test-e2e',
@@ -46,7 +47,7 @@ function evaluateRequiredChecks(input) {
   const errors = [];
   const selected = {};
   for (const key of
-      ['backend', 'doctor', 'frontend', 'docker', 'github', 'docs',
+      ['backend', 'doctor', 'frontend', 'website', 'docker', 'github', 'docs',
         'labeler', 'muninn_c1', 'docs_only']) {
     if (!Object.hasOwn(changes, key) || (changes[key] !== 'true' && changes[key]
         !== 'false')) {

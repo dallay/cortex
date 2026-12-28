@@ -16,8 +16,8 @@ const rerunWorkflow = fs.readFileSync(
     path.join(__dirname, '../workflows/runner-allocation-rerun.yml'), 'utf8');
 const releaseWorkflow = fs.readFileSync(
     path.join(__dirname, '../workflows/release.yml'), 'utf8');
-const categories = ['backend', 'doctor', 'frontend', 'docker', 'github', 'docs',
-  'labeler', 'muninn_c1'];
+const categories = ['backend', 'doctor', 'frontend', 'website', 'docker',
+  'github', 'docs', 'labeler', 'muninn_c1'];
 
 function jobBlock(id) {
   const block = workflow.match(
@@ -212,9 +212,13 @@ function condition(id, selected, eventName = 'pull_request') {
 }
 
 const routeCases = [
-  ['pnpm-lock.yaml', ['frontend']],
-  ['pnpm-workspace.yaml', ['frontend']],
-  ['package.json', ['frontend', 'backend', 'docker', 'doctor']],
+  ['pnpm-lock.yaml', ['frontend', 'website']],
+  ['pnpm-workspace.yaml', ['frontend', 'website']],
+  ['package.json', ['frontend', 'website', 'backend', 'docker', 'doctor']],
+  ['apps/website/src/pages/index.astro', ['website']],
+  ['docs/assets/brand/logo.svg', ['docs', 'website']],
+  ['.github/workflows/website.yml', ['github', 'website']],
+  ['.github/actions/website-checks/action.yml', ['github', 'website']],
   ['justfile', ['frontend', 'backend', 'docker', 'doctor']],
   ['apps/rook/build.rs', ['backend']],
   ['apps/rook/tests/api.rs', ['backend']],
@@ -310,7 +314,7 @@ for (const [file, expected] of routeCases) {
         filters[key].some((pattern) => path.matchesGlob(file, pattern)))]));
     if (file === 'docs/development.md') {
       for (const key of
-          ['backend', 'frontend', 'docker', 'github']) {
+          ['backend', 'frontend', 'website', 'docker', 'github']) {
         assert.equal(
             selected[key], 'false');
       }
@@ -320,7 +324,7 @@ for (const [file, expected] of routeCases) {
       for (const id of
           ['doctor', 'build-dashboard', 'fmt', 'markdown', 'test-labeler',
             'clippy', 'check', 'test', 'test-muninn-c1', 'test-frontend',
-            'coverage',
+            'test-website', 'coverage',
             'test-e2e', 'doc', 'audit', 'trivy-fs',
             'semgrep-pr', 'sonar']) {
         const applicable = condition(id, selected, eventName);
@@ -1298,3 +1302,46 @@ it('runs E2E using the locally loaded BuildKit image', () => {
   assert.match(script,
       /if \[ "\$\{E2E_USE_PREBUILT_IMAGE:-0\}" = "1" \]; then[\s\S]+?docker image inspect rook:e2e-api-keys >\/dev\/null\nelse\n[\s\S]+?docker build /);
 });
+
+it('gates website quality checks in CI / Required and shares them with Pages deployment',
+    () => {
+      const websiteJob = jobBlock('test-website');
+      assert.match(websiteJob, /^    name: Test \(Website\)$/m);
+      assert.match(websiteJob,
+          /needs\.changes\.outputs\.website == 'true' \|\| needs\.changes\.outputs\.github == 'true'/);
+      assert.match(websiteJob, /uses: \.\/\.github\/actions\/website-checks/);
+      assert.match(jobBlock('changes'),
+          /website: \$\{\{ \(github\.event_name == 'schedule' \|\| \(github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'\) \|\| steps\.affected\.outputs\.unclassified_paths == 'true'\) && 'true' \|\| steps\.filter\.outputs\.website \}\}/);
+
+      const websiteWorkflow = fs.readFileSync(
+          path.join(__dirname, '../workflows/website.yml'), 'utf8');
+      assert.doesNotMatch(websiteWorkflow, /^  pull_request:/m,
+          'PR checks run through CI / Required, not a duplicate PR trigger');
+      assert.match(websiteWorkflow, /^  push:/m);
+      assert.match(websiteWorkflow, /^  workflow_dispatch:/m);
+      assert.match(websiteWorkflow,
+          /uses: \.\/\.github\/actions\/website-checks/);
+
+      const sharedAction = fs.readFileSync(
+          path.join(__dirname, '../actions/website-checks/action.yml'), 'utf8');
+      for (const command of [
+        'pnpm --filter @dallay/cortex-website lint',
+        'pnpm exec markdownlint-cli2 README.md apps/website/README.md',
+        'pnpm --filter @dallay/cortex-website check',
+        'pnpm --filter @dallay/cortex-website build',
+        'pnpm --filter @dallay/cortex-website test',
+        'python3 apps/website/tests/seo_test.py',
+        'pnpm --filter @dallay/cortex-website test:a11y',
+        'pnpm --filter @dallay/cortex-website test:performance',
+      ]) {
+        assert.ok(sharedAction.includes(command),
+            `shared website action runs ${command}`);
+      }
+
+      const lefthook = fs.readFileSync(
+          path.join(__dirname, '../../lefthook.yml'), 'utf8');
+      const websiteBiome = yamlBlock(lefthook, /^    website-biome:$/);
+      assert.ok(websiteBiome, 'lefthook defines website-biome');
+      assert.match(websiteBiome, /root: "apps\/website\/"/);
+      assert.match(websiteBiome, /--error-on-warnings/);
+    });

@@ -35,6 +35,12 @@ pre-commit:
       run: pnpm exec biome check --write --diagnostic-level=error --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
       stage_fixed: true
 
+    website-biome:
+      root: "apps/website/"
+      glob: "*.{js,mjs,cjs,ts,tsx,jsx,astro,html,json,css}"
+      run: pnpm exec biome check --write --error-on-warnings --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+      stage_fixed: true
+
     # Convention: .agents/contexts/dashboard.md · rule: spec-colocation,
     # locale-parity, design-tokens. Whole-tree read; the glob only decides when
     # it runs.

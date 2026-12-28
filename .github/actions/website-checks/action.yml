@@ -1,0 +1,49 @@
+name: Website quality checks
+description: Run Biome, Markdown lint, Astro check, static build, smoke/SEO tests, and Playwright accessibility/performance audits for apps/website.
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26
+        cache: pnpm
+    - name: Install website dependencies
+      shell: bash
+      run: pnpm --filter @dallay/cortex-website... install --frozen-lockfile
+    - name: Biome
+      shell: bash
+      run: pnpm --filter @dallay/cortex-website lint
+    - name: Markdown
+      shell: bash
+      run: pnpm exec markdownlint-cli2 README.md apps/website/README.md
+    - name: Astro type check
+      shell: bash
+      run: pnpm --filter @dallay/cortex-website check
+    - name: Static build and smoke tests
+      shell: bash
+      run: |
+        pnpm --filter @dallay/cortex-website build
+        pnpm --filter @dallay/cortex-website test
+        python3 apps/website/tests/seo_test.py
+    - name: Install Chromium
+      shell: bash
+      run: pnpm --filter @dallay/cortex-website exec playwright install --with-deps chromium
+    - name: Playwright and axe accessibility
+      shell: bash
+      run: pnpm --filter @dallay/cortex-website test:a11y
+    - name: Playwright mobile performance budgets
+      shell: bash
+      env:
+        PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-performance-report
+      run: pnpm --filter @dallay/cortex-website test:performance
+    - name: Save audit reports
+      if: always() && !cancelled()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: cortex-website-audits
+        path: |
+          apps/website/playwright-report/
+          apps/website/playwright-performance-report/
+        if-no-files-found: ignore

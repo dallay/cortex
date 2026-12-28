@@ -41,6 +41,11 @@ This document describes the branch protection configuration of the `main` branch
 
 - ✅ **Test (Rust)** - Full tests of the Rust workspace
 - ✅ **Test (Frontend)** - Vitest tests of the Vue.js dashboard
+- ✅ **Test (Issue Labeler)** - Issue labeler unit and contract tests
+
+#### Aggregate Gate
+
+- ✅ **CI / Required** - Aggregate merge gate evaluating every applicable path-filtered CI job, including `Test (Website)` (Biome, Markdown, Astro check, build, SEO, and Playwright audits) when website or workflow inputs change
 
 #### Security (Merge Blockers)
 
@@ -82,6 +87,11 @@ frontend-only changes (apps/rook/resources/**):
   - Test (E2E) ⚠️
   Time: ~25 min
 
+website changes (apps/website/**, docs/assets/brand/**, pnpm-lock.yaml):
+  - Test (Website) ✅ (gated by CI / Required)
+  - Security scans ✅
+  Time: ~10 min
+
 backend changes (crates/**, apps/rook/src/**):
   - Format ✅
   - Markdown ✅
@@ -111,15 +121,18 @@ They can bypass the rules:
 
 ## Apply the Ruleset
 
+`.github/ci-quality-policy.json` is the single authoritative branch-protection policy for ruleset `17001295`. Manage and validate updates through `.github/scripts/ci-quality-ruleset.cjs` (see `docs/development/ci-quality-ruleset.md` for the full preparation and activation procedure):
+
 ```bash
 # View the current ruleset
 gh api repos/dallay/cortex/rulesets/17001295 | jq .
 
-# Update the ruleset (requires admin permissions)
-gh api \
-  --method PUT \
-  repos/dallay/cortex/rulesets/17001295 \
-  --input .github/main-ruleset.json
+# Validate the local policy and preview the ruleset payload (read-only dry run)
+node --test .github/scripts/ci-quality-ruleset.test.cjs
+node .github/scripts/ci-quality-ruleset.cjs --dry-run
+
+# Update the ruleset from .github/ci-quality-policy.json (requires admin permissions)
+node .github/scripts/ci-quality-ruleset.cjs --apply
 ```
 
 ## Important Notes
