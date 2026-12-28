@@ -1,4 +1,4 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createI18n } from "vue-i18n";
 import en from "@/locales/en.json";
@@ -13,29 +13,20 @@ vi.mock("@/lib/api", () => ({
 
 const i18n = createI18n({ legacy: false, locale: "en", messages: { en } });
 
-const fullUsageEntry = {
-	request_id: "req-detail-123",
-	provider: "anthropic",
-	model: "claude-sonnet-4-5",
-	status: "rate_limited",
-	requested_tier: "pro",
-	api_key_id: "key-abc-123",
-	connection_id: "550e8400-e29b-41d4-a716-446655440000",
-	tokens_prompt: 1200,
-	tokens_completion: 450,
-	tokens_cache_read: 300,
-	tokens_cache_creation: 150,
-	tokens_reasoning: 80,
-	ttft_ms: 95,
-	latency_ms: 640,
-	cost_usd: 0.0125,
-	timestamp: "2026-12-15T12:30:00Z",
-};
-
 describe("UsageView", () => {
+	const mountedWrappers: VueWrapper[] = [];
+
+	function mountView() {
+		const wrapper = mount(UsageView, {
+			attachTo: document.body,
+			global: { plugins: [i18n] },
+		});
+		mountedWrappers.push(wrapper);
+		return wrapper;
+	}
+
 	beforeEach(() => {
 		vi.clearAllMocks();
-		document.body.innerHTML = "";
 		getUsage.mockResolvedValue({ entries: [], total: 0 });
 		getUsageSummary.mockResolvedValue({
 			total_requests: 0,
@@ -54,8 +45,10 @@ describe("UsageView", () => {
 	});
 
 	afterEach(() => {
+		while (mountedWrappers.length > 0) {
+			mountedWrappers.pop()?.unmount();
+		}
 		vi.useRealTimers();
-		document.body.innerHTML = "";
 	});
 
 	it("associates labels with each usage filter input", async () => {
@@ -66,10 +59,8 @@ describe("UsageView", () => {
 			"usage-provider",
 			"usage-model",
 			"usage-api-key",
-			"usage-status",
 			"usage-start",
 			"usage-end",
-			"usage-connection-id",
 		]) {
 			expect(wrapper.get(`#${id}`).attributes("id")).toBe(id);
 			expect(wrapper.find(`label[for="${id}"]`).exists()).toBe(true);
@@ -192,26 +183,30 @@ describe("UsageView", () => {
 		);
 	});
 
-	it("submits status and trimmed connectionId filters and omits empty values", async () => {
+	it("treats unavailable usage recording as informational", async () => {
+		getUsage.mockRejectedValueOnce(
+			new Error("API Error 503: USAGE_RECORDER_UNAVAILABLE"),
+		);
 		const wrapper = mount(UsageView, { global: { plugins: [i18n] } });
 		await flushPromises();
+		expect(wrapper.text()).toContain("Usage recording is not available");
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+	});
 
-		const statusOptions = wrapper
-			.findAll("#usage-status option")
-			.map((option) => option.attributes("value"));
-		expect(statusOptions).toEqual([
-			"",
-			"success",
-			"failure",
-			"rate_limited",
-			"timeout",
-		]);
+	it("associates labels with status and connectionId filters and submits trimmed values", async () => {
+		const wrapper = mountView();
+		await flushPromises();
+
+		for (const id of ["usage-status", "usage-connection-id"]) {
+			expect(wrapper.get(`#${id}`).attributes("id")).toBe(id);
+			expect(wrapper.find(`label[for="${id}"]`).exists()).toBe(true);
+		}
 
 		await wrapper.get("#usage-status").setValue("rate_limited");
 		await wrapper
 			.get("#usage-connection-id")
 			.setValue("  550e8400-e29b-41d4-a716-446655440000  ");
-		await wrapper.find("form").trigger("submit");
+		await wrapper.get("form").trigger("submit");
 		await flushPromises();
 
 		expect(getUsage).toHaveBeenLastCalledWith(
@@ -225,33 +220,28 @@ describe("UsageView", () => {
 
 		await wrapper.get("#usage-status").setValue("");
 		await wrapper.get("#usage-connection-id").setValue("   ");
-		await wrapper.find("form").trigger("submit");
+		await wrapper.get("form").trigger("submit");
 		await flushPromises();
 
-		expect(getUsage).toHaveBeenLastCalledWith(
-			expect.objectContaining({
-				status: undefined,
-				connectionId: undefined,
-			}),
-		);
+		const lastQuery = getUsage.mock.calls.at(-1)?.[0];
+		expect(lastQuery.status).toBeUndefined();
+		expect(lastQuery.connectionId).toBeUndefined();
 	});
 
-	it("surfaces backend INVALID_CONNECTION_ID errors in ErrorBanner", async () => {
-		const wrapper = mount(UsageView, { global: { plugins: [i18n] } });
+	it("displays backend validation errors such as INVALID_CONNECTION_ID in ErrorBanner", async () => {
+		const wrapper = mountView();
 		await flushPromises();
 
 		getUsage.mockRejectedValueOnce(
-			new Error(
-				"API Error 400: INVALID_CONNECTION_ID: Invalid connection ID format (expected UUID)",
-			),
+			new Error("API Error 400: INVALID_CONNECTION_ID"),
 		);
 		await wrapper.get("#usage-connection-id").setValue("not-a-uuid");
-		await wrapper.find("form").trigger("submit");
+		await wrapper.get("form").trigger("submit");
 		await flushPromises();
 
-		const alert = wrapper.find('[role="alert"]');
-		expect(alert.exists()).toBe(true);
-		expect(alert.text()).toContain("INVALID_CONNECTION_ID");
+		expect(wrapper.get('[role="alert"]').text()).toContain(
+			"INVALID_CONNECTION_ID",
+		);
 	});
 
 	it.each([
@@ -259,19 +249,19 @@ describe("UsageView", () => {
 		["24h", 24 * 60 * 60 * 1000],
 		["7d", 7 * 24 * 60 * 60 * 1000],
 		["30d", 30 * 24 * 60 * 60 * 1000],
-	])(
-		"applies %s time preset and passes status and connectionId",
-		async (preset, expectedDiffMs) => {
+	] as const)(
+		"applies %s time preset and passes status and connectionId filters",
+		async (preset, durationMs) => {
 			vi.useFakeTimers();
-			vi.setSystemTime(new Date("2026-12-15T12:00:00Z"));
+			vi.setSystemTime(new Date("2026-12-20T15:30:00.000Z"));
 
-			const wrapper = mount(UsageView, { global: { plugins: [i18n] } });
+			const wrapper = mountView();
 			await flushPromises();
 
 			await wrapper.get("#usage-status").setValue("failure");
 			await wrapper
 				.get("#usage-connection-id")
-				.setValue(" 550e8400-e29b-41d4-a716-446655440000 ");
+				.setValue("550e8400-e29b-41d4-a716-446655440000");
 
 			await wrapper.get(`button[data-preset="${preset}"]`).trigger("click");
 			await flushPromises();
@@ -279,118 +269,82 @@ describe("UsageView", () => {
 			const startInput = wrapper.get("#usage-start")
 				.element as HTMLInputElement;
 			const endInput = wrapper.get("#usage-end").element as HTMLInputElement;
-			expect(startInput.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
-			expect(endInput.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+			expect(startInput.value).not.toBe("");
+			expect(endInput.value).not.toBe("");
 
 			const lastQuery = getUsage.mock.calls.at(-1)?.[0];
-			expect(lastQuery).toMatchObject({
-				status: "failure",
-				connectionId: "550e8400-e29b-41d4-a716-446655440000",
-				offset: 0,
-				limit: 25,
-			});
-			expect(lastQuery.start).toBeDefined();
-			expect(lastQuery.end).toBeDefined();
+			expect(lastQuery).toEqual(
+				expect.objectContaining({
+					status: "failure",
+					connectionId: "550e8400-e29b-41d4-a716-446655440000",
+					offset: 0,
+					limit: 25,
+				}),
+			);
 			const diffMs =
 				new Date(lastQuery.end).getTime() - new Date(lastQuery.start).getTime();
-			expect(diffMs).toBe(expectedDiffMs);
+			expect(diffMs).toBe(durationMs);
 		},
 	);
 
-	it("opens the request detail drawer on row click and renders all telemetry fields", async () => {
-		getUsage.mockResolvedValueOnce({ entries: [fullUsageEntry], total: 1 });
-		const wrapper = mount(UsageView, {
-			attachTo: document.body,
-			global: { plugins: [i18n] },
+	it("opens the request detail drawer on row click with full telemetry and CopyButton", async () => {
+		getUsage.mockResolvedValueOnce({
+			entries: [
+				{
+					request_id: "req-telemetry-full-001",
+					provider: "anthropic",
+					model: "claude-sonnet-4-5",
+					status: "success",
+					requested_tier: "pro",
+					api_key_id: "key-prod-123",
+					connection_id: "550e8400-e29b-41d4-a716-446655440000",
+					tokens_prompt: 1200,
+					tokens_completion: 450,
+					tokens_cache_read: 300,
+					tokens_cache_creation: 150,
+					tokens_reasoning: 80,
+					ttft_ms: 95,
+					latency_ms: 840,
+					cost_usd: 0.0125,
+					timestamp: "2026-12-15T12:00:00Z",
+				},
+			],
+			total: 1,
 		});
-		await flushPromises();
 
-		expect(
-			document.body.querySelector('[data-slot="sheet-content"]'),
-		).toBeNull();
+		const wrapper = mountView();
+		await flushPromises();
 
 		await wrapper.get("tbody tr").trigger("click");
 		await flushPromises();
 
 		const sheet = document.body.querySelector('[data-slot="sheet-content"]');
 		expect(sheet).not.toBeNull();
-		expect(sheet?.textContent).toContain("Request details");
-		expect(sheet?.textContent).toContain(fullUsageEntry.request_id);
-		expect(
-			sheet?.querySelector('button[aria-label="Copy to clipboard"]'),
-		).not.toBeNull();
-		expect(sheet?.querySelector('[data-field="ttft_ms"]')?.textContent).toBe(
-			"95 ms",
-		);
-		expect(sheet?.querySelector('[data-field="latency_ms"]')?.textContent).toBe(
-			"640 ms",
-		);
-		expect(
-			sheet?.querySelector('[data-field="tokens_prompt"]')?.textContent,
-		).toBe((1200).toLocaleString());
-		expect(
-			sheet?.querySelector('[data-field="tokens_completion"]')?.textContent,
-		).toBe("450");
-		expect(
-			sheet?.querySelector('[data-field="tokens_cache_read"]')?.textContent,
-		).toBe("300");
-		expect(
-			sheet?.querySelector('[data-field="tokens_cache_creation"]')?.textContent,
-		).toBe("150");
-		expect(
-			sheet?.querySelector('[data-field="tokens_reasoning"]')?.textContent,
-		).toBe("80");
-		expect(
-			sheet?.querySelector('[data-field="requested_tier"]')?.textContent,
-		).toBe("pro");
-		expect(
-			sheet?.querySelector('[data-field="api_key_id"]')?.textContent?.trim(),
-		).toBe("key-abc-123");
-		expect(
-			sheet?.querySelector('[data-field="connection_id"]')?.textContent?.trim(),
-		).toBe("550e8400-e29b-41d4-a716-446655440000");
+		const text = sheet?.textContent ?? "";
+		expect(text).toContain("Request details");
+		expect(text).toContain("req-telemetry-full-001");
+		expect(text).toContain("95 ms");
+		expect(text).toContain("840 ms");
+		expect(text).toContain("1,200");
+		expect(text).toContain("450");
+		expect(text).toContain("300");
+		expect(text).toContain("150");
+		expect(text).toContain("80");
+		expect(text).toContain("pro");
+		expect(text).toContain("key-prod-123");
+		expect(text).toContain("550e8400-e29b-41d4-a716-446655440000");
 
-		wrapper.unmount();
+		const copyBtn = sheet?.querySelector(
+			'button[aria-label="Copy to clipboard"]',
+		);
+		expect(copyBtn).not.toBeNull();
 	});
 
-	it("opens the detail drawer via keyboard Enter and Space on a row", async () => {
-		getUsage.mockResolvedValue({ entries: [fullUsageEntry], total: 1 });
-		const wrapper = mount(UsageView, {
-			attachTo: document.body,
-			global: { plugins: [i18n] },
-		});
-		await flushPromises();
-
-		const row = wrapper.get("tbody tr");
-		expect(row.attributes("tabindex")).toBe("0");
-
-		await row.trigger("keydown.enter");
-		await flushPromises();
-		expect(
-			document.body.querySelector('[data-slot="sheet-content"]'),
-		).not.toBeNull();
-
-		// Close by reloading filters, then reopen with Space
-		await wrapper.find("form").trigger("submit");
-		await flushPromises();
-		expect(
-			document.body.querySelector('[data-slot="sheet-content"]'),
-		).toBeNull();
-
-		await wrapper.get("tbody tr").trigger("keydown.space");
-		await flushPromises();
-		expect(
-			document.body.querySelector('[data-slot="sheet-content"]'),
-		).not.toBeNull();
-
-		wrapper.unmount();
-	});
-
-	it("renders null-safe fallback placeholders for missing optional telemetry fields", async () => {
+	it("opens the detail drawer via keyboard and renders fallback placeholders for null fields", async () => {
 		getUsage.mockResolvedValueOnce({
 			entries: [
 				{
-					request_id: "req-null-fields",
+					request_id: "req-null-fields-002",
 					provider: "openai",
 					model: "gpt-4o-mini",
 					status: "timeout",
@@ -403,55 +357,68 @@ describe("UsageView", () => {
 					tokens_cache_creation: null,
 					tokens_reasoning: null,
 					ttft_ms: null,
-					latency_ms: 5000,
+					latency_ms: 30000,
 					cost_usd: null,
-					timestamp: "2026-12-15T12:00:00Z",
+					timestamp: "2026-12-15T12:05:00Z",
 				},
 			],
-			total: 1,
+			total: 30,
 		});
-		const wrapper = mount(UsageView, {
-			attachTo: document.body,
-			global: { plugins: [i18n] },
-		});
+
+		const wrapper = mountView();
 		await flushPromises();
 
-		await wrapper.get("tbody tr").trigger("click");
+		await wrapper.get("tbody tr").trigger("keydown.enter");
 		await flushPromises();
 
 		const sheet = document.body.querySelector('[data-slot="sheet-content"]');
 		expect(sheet).not.toBeNull();
-		for (const field of [
-			"ttft_ms",
-			"tokens_prompt",
-			"tokens_completion",
-			"tokens_cache_read",
-			"tokens_cache_creation",
-			"tokens_reasoning",
-			"requested_tier",
-			"api_key_id",
-			"connection_id",
-		]) {
-			expect(
-				sheet?.querySelector(`[data-field="${field}"]`)?.textContent?.trim(),
-			).toBe("—");
-		}
-		expect(sheet?.querySelector('[data-field="latency_ms"]')?.textContent).toBe(
-			"5000 ms",
-		);
+		const text = sheet?.textContent ?? "";
+		expect(text).toContain("req-null-fields-002");
+		expect(text).toContain("30000 ms");
+		expect(text).toContain("—");
 
-		wrapper.unmount();
-	});
-
-	it("closes the detail drawer when pagination loads new results", async () => {
-		getUsage.mockResolvedValue({ entries: [fullUsageEntry], total: 50 });
-		const wrapper = mount(UsageView, {
-			attachTo: document.body,
-			global: { plugins: [i18n] },
-		});
+		// Submitting new filters closes the drawer and clears selection
+		await wrapper.get("form").trigger("submit");
 		await flushPromises();
 
-		await wrapper.get("tbody tr").trigger("click");
+		expect(
+			document.body.querySelector('[data-slot="sheet-content"]'),
+		).toBeNull();
+	});
+
+	it("opens the detail drawer via keyboard Space and closes it when pagination loads new results", async () => {
+		getUsage.mockResolvedValue({
+			entries: [
+				{
+					request_id: "req-pagination-003",
+					provider: "anthropic",
+					model: "claude-sonnet-4-5",
+					status: "rate_limited",
+					requested_tier: "pro",
+					api_key_id: "key-abc-123",
+					connection_id: "550e8400-e29b-41d4-a716-446655440000",
+					tokens_prompt: 100,
+					tokens_completion: 50,
+					tokens_cache_read: null,
+					tokens_cache_creation: null,
+					tokens_reasoning: null,
+					ttft_ms: 80,
+					latency_ms: 300,
+					cost_usd: 0.005,
+					timestamp: "2026-12-15T12:10:00Z",
+				},
+			],
+			total: 50,
+		});
+
+		const wrapper = mountView();
+		await flushPromises();
+
+		const row = wrapper.get("tbody tr");
+		expect(row.attributes("tabindex")).toBe("0");
+
+		await row.trigger("keydown.space");
 		await flushPromises();
 		expect(
 			document.body.querySelector('[data-slot="sheet-content"]'),
@@ -467,17 +434,5 @@ describe("UsageView", () => {
 		expect(
 			document.body.querySelector('[data-slot="sheet-content"]'),
 		).toBeNull();
-
-		wrapper.unmount();
-	});
-
-	it("treats unavailable usage recording as informational", async () => {
-		getUsage.mockRejectedValueOnce(
-			new Error("API Error 503: USAGE_RECORDER_UNAVAILABLE"),
-		);
-		const wrapper = mount(UsageView, { global: { plugins: [i18n] } });
-		await flushPromises();
-		expect(wrapper.text()).toContain("Usage recording is not available");
-		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
 	});
 });

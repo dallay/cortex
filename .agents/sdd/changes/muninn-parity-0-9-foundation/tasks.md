@@ -58,7 +58,7 @@ Layer branches: `feat/muninn-parity-e0-{1-overlay,2-ts,3-gate,4-repin,5-seed,6-t
 
 ## Slice 6: Triage of the open Muninn changes
 
-- [x] 6.1 Run `sdd-verify` on `buffered-memory-writer`, `consolidation-hardening` and `existing-graph-adoption`, then archive the ones that pass.
+- [x] 6.1 Run `sdd-verify` on `buffered-memory-writer`, `consolidation-hardening` and `existing-graph-adoption`, then archive the ones that pass. *(Consolidation and existing-graph archived; buffered kept open: its proposal requires live Neo4j tests that do not exist.)*
 - [x] 6.2 Run live Neo4j for `eval-memory-api` 5B.4 and `spatial-retrieval` 5C.4 with `MUNINN_REQUIRE_NEO4J=1`. Archive only if they pass; otherwise record the blocker. *(Spatial archived; eval 5B.4 is unimplemented bridge wiring, recorded as blocked.)*
 - [x] 6.3 Hand off `mcp-production-parity` to E10 and `extraction-resolution-enrichment` to E3 in their `state.yaml`.
 - [x] 6.4 Record the blockers of `h5-acceptance-protocol` and of `integrity-ci-and-evidence-foundation` 1A.3. Leave both open. *(Deviation: OSV 1A.3 resolved from CI evidence and closed; the change stays open for its live bolt-parity run.)*

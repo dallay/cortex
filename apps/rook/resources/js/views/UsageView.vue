@@ -19,13 +19,13 @@ import type {UsageEntryResponse} from "@/lib/api";
 
 const STATUS_OPTIONS = ["success", "failure", "rate_limited", "timeout"] as const;
 const TIME_PRESETS = [
-  {id: "1h", ms: 60 * 60 * 1000},
-  {id: "24h", ms: 24 * 60 * 60 * 1000},
-  {id: "7d", ms: 7 * 24 * 60 * 60 * 1000},
-  {id: "30d", ms: 30 * 24 * 60 * 60 * 1000},
+  {key: "1h", durationMs: 60 * 60 * 1000},
+  {key: "24h", durationMs: 24 * 60 * 60 * 1000},
+  {key: "7d", durationMs: 7 * 24 * 60 * 60 * 1000},
+  {key: "30d", durationMs: 30 * 24 * 60 * 60 * 1000},
 ] as const;
 
-type TimePresetId = (typeof TIME_PRESETS)[number]["id"];
+type TimePresetKey = (typeof TIME_PRESETS)[number]["key"];
 
 const props = defineProps<{initialState?: UsageInitialState}>();
 const {t} = useI18n();
@@ -48,7 +48,7 @@ const status = ref("");
 const connectionId = ref("");
 const start = ref("");
 const end = ref("");
-const activePreset = ref<TimePresetId | null>(null);
+const activePreset = ref<TimePresetKey | null>(null);
 const selectedEntry = ref<UsageEntryResponse | null>(null);
 const pageSize = 25;
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
@@ -75,13 +75,29 @@ function toDateTimeLocalValue(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+function applyPreset(preset: (typeof TIME_PRESETS)[number]) {
+  const now = new Date();
+  const from = new Date(now.getTime() - preset.durationMs);
+  start.value = toDateTimeLocalValue(from);
+  end.value = toDateTimeLocalValue(now);
+  activePreset.value = preset.key;
+  applyFilters();
+}
+
+function clearActivePreset() {
+  activePreset.value = null;
+}
+
 function applyFilters() {
   selectedEntry.value = null;
+  const trimmedProvider = provider.value.trim();
+  const trimmedModel = model.value.trim();
+  const trimmedApiKeyId = apiKeyId.value.trim();
   const trimmedConnectionId = connectionId.value.trim();
   void fetch({
-    provider: provider.value || undefined,
-    model: model.value || undefined,
-    apiKeyId: apiKeyId.value || undefined,
+    provider: trimmedProvider || undefined,
+    model: trimmedModel || undefined,
+    apiKeyId: trimmedApiKeyId || undefined,
     status: status.value || undefined,
     connectionId: trimmedConnectionId || undefined,
     start: start.value ? new Date(start.value).toISOString() : undefined,
@@ -89,17 +105,6 @@ function applyFilters() {
     offset: 0,
     limit: pageSize
   });
-}
-
-function applyTimePreset(presetId: TimePresetId) {
-  const preset = TIME_PRESETS.find((item) => item.id === presetId);
-  if (!preset) return;
-  const now = new Date();
-  const from = new Date(now.getTime() - preset.ms);
-  start.value = toDateTimeLocalValue(from);
-  end.value = toDateTimeLocalValue(now);
-  activePreset.value = presetId;
-  applyFilters();
 }
 
 function changePage(offset: number) {
@@ -128,7 +133,7 @@ function formatOptionalMs(value: number | null | undefined): string {
 }
 
 function formatOptionalText(value: string | null | undefined): string {
-  return value ? value : t("usage.detail.notAvailable");
+  return value == null || value === "" ? t("usage.detail.notAvailable") : value;
 }
 
 if (props.initialState === undefined) onMounted(() => void fetch());
@@ -161,26 +166,26 @@ if (props.initialState === undefined) onMounted(() => void fetch());
         <p v-else-if="costStatus === 'unknown'" class="text-xs text-muted-foreground">
           {{ t("usage.unknownCost") }}</p></div>
     </div>
-    <div class="space-y-3 rounded-lg border p-4">
+    <div class="rounded-lg border p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="font-medium">{{ t("usage.filters") }}</h2>
-        <div class="flex flex-wrap items-center gap-1.5">
+        <div class="flex flex-wrap items-center gap-2">
           <span class="text-xs text-muted-foreground">{{ t("usage.presets.label") }}</span>
           <Button
             v-for="preset in TIME_PRESETS"
-            :key="preset.id"
-            :aria-pressed="activePreset === preset.id"
-            :data-preset="preset.id"
-            :variant="activePreset === preset.id ? 'default' : 'outline'"
+            :key="preset.key"
+            :aria-pressed="activePreset === preset.key"
+            :data-preset="preset.key"
+            :variant="activePreset === preset.key ? 'default' : 'outline'"
             size="sm"
             type="button"
-            @click="applyTimePreset(preset.id)"
+            @click="applyPreset(preset)"
           >
-            {{ t(`usage.presets.${preset.id}`) }}
+            {{ t(`usage.presets.${preset.key}`) }}
           </Button>
         </div>
       </div>
-      <form class="grid items-end gap-3 md:grid-cols-4" @submit.prevent="applyFilters">
+      <form class="grid gap-3 md:grid-cols-4" @submit.prevent="applyFilters">
         <div>
           <label class="sr-only" for="usage-provider">{{ t("usage.provider") }}</label>
           <Input id="usage-provider" v-model="provider" :placeholder="t('usage.provider')"/>
@@ -198,7 +203,7 @@ if (props.initialState === undefined) onMounted(() => void fetch());
           <select
             id="usage-status"
             v-model="status"
-            class="h-9 w-full rounded-md border bg-transparent px-3 text-sm"
+            class="h-9 w-full rounded-md border bg-background px-3 text-sm"
           >
             <option value="">{{ t("usage.allStatuses") }}</option>
             <option v-for="option in STATUS_OPTIONS" :key="option" :value="option">
@@ -213,7 +218,7 @@ if (props.initialState === undefined) onMounted(() => void fetch());
             v-model="start"
             class="h-9 w-full rounded-md border bg-transparent px-3 text-sm"
             type="datetime-local"
-            @input="activePreset = null"
+            @input="clearActivePreset"
           />
         </label>
         <label class="text-xs" for="usage-end">
@@ -223,18 +228,18 @@ if (props.initialState === undefined) onMounted(() => void fetch());
             v-model="end"
             class="h-9 w-full rounded-md border bg-transparent px-3 text-sm"
             type="datetime-local"
-            @input="activePreset = null"
+            @input="clearActivePreset"
           />
         </label>
-        <label class="text-xs" for="usage-connection-id">
-          {{ t("usage.connectionId") }}
+        <div class="self-end">
+          <label class="sr-only" for="usage-connection-id">{{ t("usage.connectionId") }}</label>
           <Input
             id="usage-connection-id"
             v-model="connectionId"
             :placeholder="t('usage.connectionId')"
           />
-        </label>
-        <Button class="md:justify-self-end" type="submit">
+        </div>
+        <Button class="self-end md:justify-self-end" type="submit">
           {{ t("common.search") }}
         </Button>
       </form>
@@ -258,11 +263,8 @@ if (props.initialState === undefined) onMounted(() => void fetch());
           <tr
             v-for="entry in entries"
             :key="entry.request_id"
-            :aria-label="t('usage.detail.inspectRow', { id: entry.request_id })"
-            :class="[
-              'cursor-pointer border-b transition-colors last:border-0 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-              selectedEntry?.request_id === entry.request_id ? 'bg-muted/50' : '',
-            ]"
+            :aria-label="t('usage.detail.inspectRow', {id: entry.request_id})"
+            class="border-b last:border-0 cursor-pointer transition-colors hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             tabindex="0"
             @click="selectEntry(entry)"
             @keydown.enter.prevent="selectEntry(entry)"
@@ -327,84 +329,114 @@ if (props.initialState === undefined) onMounted(() => void fetch());
         <p v-if="!Object.keys(cost.by_model).length" class="text-sm text-muted-foreground">
           {{ t("usage.noData") }}</p></section>
     </div>
+
     <Sheet v-model:open="drawerOpen">
-      <SheetContent class="overflow-y-auto sm:max-w-md" side="right">
+      <SheetContent v-if="selectedEntry" class="overflow-y-auto sm:max-w-lg" side="right">
         <SheetHeader>
           <SheetTitle>{{ t("usage.detail.title") }}</SheetTitle>
-          <SheetDescription>
-            {{
-              selectedEntry
-                ? `${selectedEntry.provider} · ${selectedEntry.model}`
-                : t("usage.detail.description")
-            }}
-          </SheetDescription>
+          <SheetDescription>{{ t("usage.detail.description") }}</SheetDescription>
         </SheetHeader>
-        <div v-if="selectedEntry" class="space-y-4 px-4 pb-6 text-sm">
-          <div class="rounded-md border p-3">
+        <div class="space-y-6 px-4 pb-6 text-sm">
+          <div class="rounded-lg border p-3 space-y-1">
             <p class="text-xs text-muted-foreground">{{ t("usage.detail.requestId") }}</p>
-            <div class="mt-1 flex items-center justify-between gap-2">
-              <code class="break-all font-mono text-xs">{{ selectedEntry.request_id }}</code>
-              <CopyButton :value="selectedEntry.request_id"/>
+            <div class="flex items-center justify-between gap-2">
+              <code class="font-mono text-xs break-all">{{ selectedEntry.request_id }}</code>
+              <CopyButton :value="selectedEntry.request_id" size="icon" variant="ghost"/>
             </div>
           </div>
-          <dl class="divide-y rounded-md border">
-            <div class="flex items-center justify-between gap-4 px-3 py-2">
-              <dt class="text-muted-foreground">{{ t("usage.status") }}</dt>
+
+          <dl class="grid grid-cols-2 gap-3 rounded-lg border p-3">
+            <div>
+              <dt class="text-xs text-muted-foreground">{{ t("usage.provider") }}</dt>
+              <dd class="font-medium">{{ selectedEntry.provider }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs text-muted-foreground">{{ t("usage.model") }}</dt>
+              <dd class="font-medium break-all">{{ selectedEntry.model }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs text-muted-foreground">{{ t("usage.status") }}</dt>
               <dd class="font-medium">{{ selectedEntry.status }}</dd>
             </div>
-            <div class="flex items-center justify-between gap-4 px-3 py-2">
-              <dt class="text-muted-foreground">{{ t("usage.time") }}</dt>
-              <dd class="text-right">{{ new Date(selectedEntry.timestamp).toLocaleString() }}</dd>
-            </div>
-            <div class="flex items-center justify-between gap-4 px-3 py-2">
-              <dt class="text-muted-foreground">{{ t("usage.cost") }}</dt>
+            <div>
+              <dt class="text-xs text-muted-foreground">{{ t("usage.cost") }}</dt>
               <dd class="font-medium">{{ currency(selectedEntry.cost_usd) }}</dd>
             </div>
-            <div class="flex items-center justify-between gap-4 px-3 py-2">
-              <dt class="text-muted-foreground">{{ t("usage.detail.ttft") }}</dt>
-              <dd data-field="ttft_ms">{{ formatOptionalMs(selectedEntry.ttft_ms) }}</dd>
-            </div>
-            <div class="flex items-center justify-between gap-4 px-3 py-2">
-              <dt class="text-muted-foreground">{{ t("usage.detail.latency") }}</dt>
-              <dd data-field="latency_ms">{{ selectedEntry.latency_ms }} ms</dd>
-            </div>
-            <div class="flex items-center justify-between gap-4 px-3 py-2">
-              <dt class="text-muted-foreground">{{ t("usage.detail.tokensPrompt") }}</dt>
-              <dd data-field="tokens_prompt">{{ formatOptionalNumber(selectedEntry.tokens_prompt) }}</dd>
-            </div>
-            <div class="flex items-center justify-between gap-4 px-3 py-2">
-              <dt class="text-muted-foreground">{{ t("usage.detail.tokensCompletion") }}</dt>
-              <dd data-field="tokens_completion">{{ formatOptionalNumber(selectedEntry.tokens_completion) }}</dd>
-            </div>
-            <div class="flex items-center justify-between gap-4 px-3 py-2">
-              <dt class="text-muted-foreground">{{ t("usage.detail.tokensCacheRead") }}</dt>
-              <dd data-field="tokens_cache_read">{{ formatOptionalNumber(selectedEntry.tokens_cache_read) }}</dd>
-            </div>
-            <div class="flex items-center justify-between gap-4 px-3 py-2">
-              <dt class="text-muted-foreground">{{ t("usage.detail.tokensCacheCreation") }}</dt>
-              <dd data-field="tokens_cache_creation">{{ formatOptionalNumber(selectedEntry.tokens_cache_creation) }}</dd>
-            </div>
-            <div class="flex items-center justify-between gap-4 px-3 py-2">
-              <dt class="text-muted-foreground">{{ t("usage.detail.tokensReasoning") }}</dt>
-              <dd data-field="tokens_reasoning">{{ formatOptionalNumber(selectedEntry.tokens_reasoning) }}</dd>
-            </div>
-            <div class="flex items-center justify-between gap-4 px-3 py-2">
-              <dt class="text-muted-foreground">{{ t("usage.detail.requestedTier") }}</dt>
-              <dd data-field="requested_tier">{{ formatOptionalText(selectedEntry.requested_tier) }}</dd>
-            </div>
-            <div class="flex items-center justify-between gap-4 px-3 py-2">
-              <dt class="text-muted-foreground">{{ t("usage.detail.apiKeyId") }}</dt>
-              <dd class="break-all text-right font-mono text-xs" data-field="api_key_id">
-                {{ formatOptionalText(selectedEntry.api_key_id) }}
-              </dd>
-            </div>
-            <div class="flex items-center justify-between gap-4 px-3 py-2">
-              <dt class="text-muted-foreground">{{ t("usage.detail.connectionId") }}</dt>
-              <dd class="break-all text-right font-mono text-xs" data-field="connection_id">
-                {{ formatOptionalText(selectedEntry.connection_id) }}
-              </dd>
+            <div class="col-span-2">
+              <dt class="text-xs text-muted-foreground">{{ t("usage.time") }}</dt>
+              <dd class="font-medium">{{ new Date(selectedEntry.timestamp).toLocaleString() }}</dd>
             </div>
           </dl>
+
+          <section class="space-y-2">
+            <h3 class="font-medium">{{ t("usage.detail.timing") }}</h3>
+            <dl class="grid grid-cols-2 gap-3 rounded-lg border p-3">
+              <div>
+                <dt class="text-xs text-muted-foreground">{{ t("usage.detail.ttft") }}</dt>
+                <dd class="font-medium">{{ formatOptionalMs(selectedEntry.ttft_ms) }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-muted-foreground">{{ t("usage.detail.latency") }}</dt>
+                <dd class="font-medium">{{ selectedEntry.latency_ms }} ms</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="space-y-2">
+            <h3 class="font-medium">{{ t("usage.detail.tokens") }}</h3>
+            <dl class="space-y-2 rounded-lg border p-3">
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{{ t("usage.detail.tokensPrompt") }}</dt>
+                <dd class="font-medium">{{ formatOptionalNumber(selectedEntry.tokens_prompt) }}</dd>
+              </div>
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{{ t("usage.detail.tokensCompletion") }}</dt>
+                <dd class="font-medium">
+                  {{ formatOptionalNumber(selectedEntry.tokens_completion) }}
+                </dd>
+              </div>
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{{ t("usage.detail.tokensCacheRead") }}</dt>
+                <dd class="font-medium">
+                  {{ formatOptionalNumber(selectedEntry.tokens_cache_read) }}
+                </dd>
+              </div>
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{{ t("usage.detail.tokensCacheCreation") }}</dt>
+                <dd class="font-medium">
+                  {{ formatOptionalNumber(selectedEntry.tokens_cache_creation) }}
+                </dd>
+              </div>
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{{ t("usage.detail.tokensReasoning") }}</dt>
+                <dd class="font-medium">
+                  {{ formatOptionalNumber(selectedEntry.tokens_reasoning) }}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="space-y-2">
+            <h3 class="font-medium">{{ t("usage.detail.metadata") }}</h3>
+            <dl class="space-y-2 rounded-lg border p-3">
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{{ t("usage.detail.requestedTier") }}</dt>
+                <dd class="font-medium">{{ formatOptionalText(selectedEntry.requested_tier) }}</dd>
+              </div>
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{{ t("usage.detail.apiKeyId") }}</dt>
+                <dd class="font-mono text-xs break-all">
+                  {{ formatOptionalText(selectedEntry.api_key_id) }}
+                </dd>
+              </div>
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted-foreground">{{ t("usage.detail.connectionId") }}</dt>
+                <dd class="font-mono text-xs break-all">
+                  {{ formatOptionalText(selectedEntry.connection_id) }}
+                </dd>
+              </div>
+            </dl>
+          </section>
         </div>
       </SheetContent>
     </Sheet>
