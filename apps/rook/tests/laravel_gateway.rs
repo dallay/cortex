@@ -2612,3 +2612,340 @@ async fn laravel_telemetry_returns_not_implemented_when_disabled() {
     let _ = server.await;
     container.shutdown().await.expect("container shuts down");
 }
+
+#[tokio::test]
+async fn laravel_playground_chat_enforces_bootstrap_session_and_csrf() {
+    let data_dir = tempfile::tempdir().expect("temporary data directory");
+    let config = test_config(&data_dir.path().join("rook.db"));
+    let container = build_fixture_container(&config)
+        .await
+        .expect("application container builds");
+    let (base_url, server) = start_server(server::build_application(&container)).await;
+    let client = loopback_client();
+
+    // Before bootstrap, BootstrapGate returns 503.
+    let bootstrap_blocked = with_host(client.post(format!("{base_url}/api/playground/chat")))
+        .json(&json!({
+            "model": "gpt-4o",
+            "messages": [{"role": "user", "content": "hello"}]
+        }))
+        .send()
+        .await
+        .expect("bootstrap-blocked request reaches Laravel");
+    assert_eq!(bootstrap_blocked.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // Complete bootstrap and sign in.
+    let (session_token, csrf_token) = authenticate(&container, &fixture_password()).await;
+
+    // Unauthenticated request returns 401.
+    let unauthenticated = with_host(client.post(format!("{base_url}/api/playground/chat")))
+        .json(&json!({
+            "model": "gpt-4o",
+            "messages": [{"role": "user", "content": "hello"}]
+        }))
+        .send()
+        .await
+        .expect("unauthenticated request reaches Laravel");
+    assert_eq!(unauthenticated.status(), StatusCode::UNAUTHORIZED);
+
+    // Authenticated request without CSRF header/cookie returns 403.
+    let missing_csrf = with_host(client.post(format!("{base_url}/api/playground/chat")))
+        .header(
+            reqwest::header::COOKIE,
+            format!("auth_token={session_token}"),
+        )
+        .json(&json!({
+            "model": "gpt-4o",
+            "messages": [{"role": "user", "content": "hello"}]
+        }))
+        .send()
+        .await
+        .expect("missing-csrf request reaches Laravel");
+    assert_eq!(missing_csrf.status(), StatusCode::FORBIDDEN);
+
+    // Validation: empty model returns 400.
+    let empty_model = with_session(
+        client
+            .post(format!("{base_url}/api/playground/chat"))
+            .header(HOST, "localhost"),
+        &session_token,
+        &csrf_token,
+    )
+    .json(&json!({
+        "model": "   ",
+        "messages": [{"role": "user", "content": "hello"}]
+    }))
+    .send()
+    .await
+    .expect("empty-model request reaches Laravel");
+    assert_eq!(empty_model.status(), StatusCode::BAD_REQUEST);
+
+    server.abort();
+    let _ = server.await;
+    container.shutdown().await.expect("container shuts down");
+}
+
+#[tokio::test]
+async fn laravel_playground_chat_streams_and_enforces_api_key_restrictions() {
+    let data_dir = tempfile::tempdir().expect("temporary data directory");
+    let upstream = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/chat/completions"))
+        .respond_with(|request: &wiremock::Request| {
+            let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+            if body["stream"] == true {
+                ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_raw(
+                    concat!(
+                        "data: {\"id\":\"chatcmpl-pg-stream\",\"object\":\"chat.completion.chunk\",\"created\":1735689600,\"model\":\"o1-preview\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"},\"finish_reason\":null}]}\n\n",
+                        "data: {\"id\":\"chatcmpl-pg-stream\",\"object\":\"chat.completion.chunk\",\"created\":1735689600,\"model\":\"o1-preview\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello from playground\"},\"finish_reason\":null}]}\n\n",
+                        "data: {\"id\":\"chatcmpl-pg-stream\",\"object\":\"chat.completion.chunk\",\"created\":1735689600,\"model\":\"o1-preview\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":3,\"total_tokens\":8}}\n\n",
+                        "data: [DONE]\n\n"
+                    ),
+                    "text/event-stream",
+                )
+            } else {
+                ResponseTemplate::new(StatusCode::OK.as_u16()).set_body_json(json!({
+                    "id": "chatcmpl-pg-json",
+                    "object": "chat.completion",
+                    "created": 1735689600,
+                    "model": "o1-preview",
+                    "choices": [{
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "Hello JSON playground"},
+                        "finish_reason": "stop"
+                    }],
+                    "usage": {"prompt_tokens": 6, "completion_tokens": 4, "total_tokens": 10}
+                }))
+            }
+        })
+        .mount(&upstream)
+        .await;
+
+    let config = test_config(&data_dir.path().join("rook.db"));
+    let container = build_fixture_container(&config)
+        .await
+        .expect("application container builds");
+    let password = fixture_password();
+    let (session_token, csrf_token) = authenticate(&container, &password).await;
+    let (base_url, server) = start_server(server::build_application(&container)).await;
+    let client = loopback_client();
+
+    let provider = with_session(
+        client
+            .post(format!("{base_url}/api/providers"))
+            .header(HOST, "localhost"),
+        &session_token,
+        &csrf_token,
+    )
+    .json(&json!({
+        "providerKind": "openai",
+        "providerRuntimeId": "openai-playground-test",
+        "authType": "apiKey",
+        "name": "Playground loopback provider",
+        "priority": 1,
+        "isActive": false,
+        "credentials": {"apiKey": "synthetic-playground-key"},
+        "config": {
+            "maxConcurrent": 4,
+            "quotaWindowThresholds": {"warning": 0.8, "error": 0.95},
+            "defaultModel": "o1-preview",
+            "baseUrl": format!("{}/v1", upstream.uri()),
+            "apiFormat": "openai"
+        }
+    }))
+    .send()
+    .await
+    .expect("provider created");
+    assert_eq!(provider.status(), StatusCode::CREATED);
+    let provider: Value = provider.json().await.expect("provider JSON");
+    let connection_id = provider["id"].as_str().expect("connection ID");
+    let updated_at = provider["updatedAt"].as_str().expect("updatedAt");
+
+    server.abort();
+    let _ = server.await;
+    container
+        .shutdown()
+        .await
+        .expect("initial container shuts down");
+
+    let config = test_config_with_endpoint_grant(
+        &data_dir.path().join("rook.db"),
+        Some((connection_id, &upstream.uri())),
+    );
+    let container = build_fixture_container(&config)
+        .await
+        .expect("container rebuilds with endpoint grant");
+    let (session_token, csrf_token) = login(&container, &password).await;
+    let (base_url, server) = start_server(server::build_application(&container)).await;
+
+    let activated = with_session(
+        client
+            .put(format!("{base_url}/api/providers/{connection_id}"))
+            .header(HOST, "localhost"),
+        &session_token,
+        &csrf_token,
+    )
+    .json(&json!({
+        "expectedUpdatedAt": updated_at,
+        "isActive": true
+    }))
+    .send()
+    .await
+    .expect("provider activated");
+    assert_eq!(activated.status(), StatusCode::OK);
+
+    // 1. Non-streaming completion succeeds with admin session + CSRF.
+    let json_resp = with_session(
+        client
+            .post(format!("{base_url}/api/playground/chat"))
+            .header(HOST, "localhost"),
+        &session_token,
+        &csrf_token,
+    )
+    .json(&json!({
+        "model": "o1-preview",
+        "messages": [{"role": "user", "content": "Say hello"}],
+        "stream": false
+    }))
+    .send()
+    .await
+    .expect("non-streaming playground chat succeeds");
+    assert_eq!(json_resp.status(), StatusCode::OK);
+    let json_body: Value = json_resp.json().await.expect("playground JSON body");
+    assert_eq!(
+        json_body["choices"][0]["message"]["content"],
+        "Hello JSON playground"
+    );
+
+    // 2. Streaming SSE completion succeeds with admin session + CSRF.
+    let sse_resp = with_session(
+        client
+            .post(format!("{base_url}/api/playground/chat"))
+            .header(HOST, "localhost"),
+        &session_token,
+        &csrf_token,
+    )
+    .json(&json!({
+        "model": "o1-preview",
+        "messages": [{"role": "user", "content": "Stream hello"}],
+        "stream": true
+    }))
+    .send()
+    .await
+    .expect("streaming playground chat succeeds");
+    assert_eq!(sse_resp.status(), StatusCode::OK);
+    assert!(sse_resp.headers()[reqwest::header::CONTENT_TYPE]
+        .to_str()
+        .unwrap_or("")
+        .contains("text/event-stream"));
+    let sse_text = sse_resp.text().await.expect("SSE body text");
+    assert!(sse_text.contains("Hello from playground"));
+    assert!(sse_text.contains("data: [DONE]"));
+
+    // 3. Create restricted API key that only allows "other-model".
+    let restricted_key = with_session(
+        client
+            .post(format!("{base_url}/api/api-keys"))
+            .header(HOST, "localhost"),
+        &session_token,
+        &csrf_token,
+    )
+    .json(&json!({
+        "label": "Restricted Playground Key",
+        "scopes": ["chat:write"],
+        "tier": "free",
+        "allowedModels": ["other-model"]
+    }))
+    .send()
+    .await
+    .expect("restricted API key created");
+    assert_eq!(restricted_key.status(), StatusCode::CREATED);
+    let restricted_key_body: Value = restricted_key.json().await.expect("key JSON");
+    let restricted_key_id = restricted_key_body["key"]["id"].as_str().expect("key id");
+
+    // Playground request with restricted key ID is denied with 403.
+    let denied = with_session(
+        client
+            .post(format!("{base_url}/api/playground/chat"))
+            .header(HOST, "localhost"),
+        &session_token,
+        &csrf_token,
+    )
+    .json(&json!({
+        "apiKeyId": restricted_key_id,
+        "model": "o1-preview",
+        "messages": [{"role": "user", "content": "Should be denied"}],
+        "stream": false
+    }))
+    .send()
+    .await
+    .expect("restricted playground request reaches Laravel");
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    let denied_body: Value = denied.json().await.expect("denied JSON");
+    assert_eq!(denied_body["error"]["code"], "model_not_allowed");
+
+    // 4. Unknown API key ID returns 404.
+    let unknown_key = with_session(
+        client
+            .post(format!("{base_url}/api/playground/chat"))
+            .header(HOST, "localhost"),
+        &session_token,
+        &csrf_token,
+    )
+    .json(&json!({
+        "apiKeyId": "non-existent-key-id",
+        "model": "o1-preview",
+        "messages": [{"role": "user", "content": "Unknown key"}],
+        "stream": false
+    }))
+    .send()
+    .await
+    .expect("unknown key request reaches Laravel");
+    assert_eq!(unknown_key.status(), StatusCode::NOT_FOUND);
+
+    // 5. Key without chat:write scope is denied with 403.
+    let read_only_key = with_session(
+        client
+            .post(format!("{base_url}/api/api-keys"))
+            .header(HOST, "localhost"),
+        &session_token,
+        &csrf_token,
+    )
+    .json(&json!({
+        "label": "Read-only Key",
+        "scopes": ["chat:read"],
+        "tier": "free"
+    }))
+    .send()
+    .await
+    .expect("read-only key created");
+    assert_eq!(read_only_key.status(), StatusCode::CREATED);
+    let read_only_id = read_only_key.json::<Value>().await.expect("key JSON")["key"]["id"]
+        .as_str()
+        .expect("read-only key id")
+        .to_owned();
+
+    let scope_denied = with_session(
+        client
+            .post(format!("{base_url}/api/playground/chat"))
+            .header(HOST, "localhost"),
+        &session_token,
+        &csrf_token,
+    )
+    .json(&json!({
+        "apiKeyId": read_only_id,
+        "model": "o1-preview",
+        "messages": [{"role": "user", "content": "No write scope"}],
+        "stream": false
+    }))
+    .send()
+    .await
+    .expect("scope denied request reaches Laravel");
+    assert_eq!(scope_denied.status(), StatusCode::FORBIDDEN);
+    let scope_denied_body: Value = scope_denied.json().await.expect("scope denied JSON");
+    assert_eq!(scope_denied_body["error"]["code"], "insufficient_scope");
+
+    server.abort();
+    let _ = server.await;
+    container.shutdown().await.expect("container shuts down");
+}

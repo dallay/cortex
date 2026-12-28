@@ -34,6 +34,8 @@ mod gateway;
 mod messages;
 #[path = "oauth.rs"]
 mod oauth;
+#[path = "playground.rs"]
+mod playground;
 #[path = "provider_quota.rs"]
 mod provider_quota;
 #[path = "providers.rs"]
@@ -672,6 +674,12 @@ pub fn build_application(container: &RookContainer) -> laravel::Application {
                         usecases.clone(),
                         Arc::clone(&api_key_rate_limiter),
                         rate_limit_rules_store.clone(),
+                    );
+                    playground::register(
+                        route,
+                        usecases.clone(),
+                        Arc::clone(&session_validator),
+                        Arc::clone(&csrf_guard),
                     );
                     messages::register(
                         route,

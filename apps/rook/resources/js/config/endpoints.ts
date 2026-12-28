@@ -8,7 +8,7 @@ export interface Endpoint {
 	path: string;
 	method: "GET" | "POST";
 	descriptionKey: string;
-	category: "core" | "media" | "utility";
+	category: "core" | "utility";
 }
 
 export const endpointsConfig = {
@@ -24,36 +24,9 @@ export const endpointsConfig = {
 			descriptionKey: "endpoints.responses",
 		},
 		{
-			path: "/completions",
-			method: "POST" as const,
-			descriptionKey: "endpoints.completions",
-		},
-		{
 			path: "/messages",
 			method: "POST" as const,
 			descriptionKey: "endpoints.messages",
-		},
-	],
-	media: [
-		{
-			path: "/embeddings",
-			method: "POST" as const,
-			descriptionKey: "endpoints.embeddings",
-		},
-		{
-			path: "/images/generations",
-			method: "POST" as const,
-			descriptionKey: "endpoints.imagesGenerations",
-		},
-		{
-			path: "/audio/transcriptions",
-			method: "POST" as const,
-			descriptionKey: "endpoints.audioTranscriptions",
-		},
-		{
-			path: "/audio/speech",
-			method: "POST" as const,
-			descriptionKey: "endpoints.audioSpeech",
 		},
 	],
 	utility: [
@@ -61,16 +34,6 @@ export const endpointsConfig = {
 			path: "/models",
 			method: "GET" as const,
 			descriptionKey: "endpoints.models",
-		},
-		{
-			path: "/files",
-			method: "POST" as const,
-			descriptionKey: "endpoints.files",
-		},
-		{
-			path: "/batches",
-			method: "POST" as const,
-			descriptionKey: "endpoints.batches",
 		},
 	],
 } as const;

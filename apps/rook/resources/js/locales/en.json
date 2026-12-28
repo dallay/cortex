@@ -5,6 +5,7 @@
 		"apiKeysList": "List",
 		"apiKeysCreate": "Create",
 		"endpoints": "Endpoints",
+		"playground": "Playground",
 		"providers": "Providers",
 		"providersCatalog": "Providers",
 		"providersQuota": "Quota",
@@ -30,6 +31,7 @@
 		"apiKeysList": "List",
 		"apiKeysCreate": "Create New Key",
 		"endpoints": "Endpoints",
+		"playground": "Playground",
 		"providers": "Providers",
 		"combos": "Combos",
 		"settings": "Settings"
@@ -90,25 +92,80 @@
 	"endpoints": {
 		"title": "Endpoints",
 		"description": "Available API endpoints for connecting to Rook",
+		"openPlayground": "Open Playground",
 		"baseUrl": "Base URL",
 		"copyUrl": "Copy URL",
 		"copied": "Copied!",
+		"baseUrlEdit": {
+			"customBadge": "custom",
+			"reset": "Reset",
+			"inputLabel": "Custom base URL",
+			"placeholder": "https://rook.example.com/v1",
+			"customHint": "Using custom URL. Clear and save, or click Reset, to revert to auto-detected.",
+			"autoDetectedHint": "Auto-detected from browser. Edit to set a custom domain."
+		},
+		"quickstart": {
+			"title": "Quickstart snippets",
+			"description": "Copy a ready-to-run request using your current base URL",
+			"tabs": {
+				"curl": "curl",
+				"python": "Python",
+				"typescript": "TypeScript",
+				"anthropic": "Anthropic SDK"
+			}
+		},
 		"categories": {
 			"core": "Core APIs",
-			"media": "Media & Multi-Modal",
 			"utility": "Utility"
 		},
 		"chatCompletions": "Chat completions",
 		"responses": "Responses API",
-		"completions": "Legacy completions",
 		"messages": "Anthropic messages",
-		"embeddings": "Embeddings creation",
-		"imagesGenerations": "Image generation",
-		"audioTranscriptions": "Whisper transcription",
-		"audioSpeech": "Text-to-speech",
-		"models": "List models catalog",
-		"files": "Files API",
-		"batches": "Batch processing"
+		"models": "List models catalog"
+	},
+	"playground": {
+		"title": "Playground",
+		"description": "Test active provider models, fallback combos, and API key restrictions live",
+		"configuration": "Request settings",
+		"configurationDescription": "Choose a target model or combo and optional API key policy",
+		"targetLabel": "Model or combo",
+		"targetPlaceholder": "Select a model or combo",
+		"combosGroup": "Combos",
+		"noTargets": "No active providers or combos found. Add a provider first.",
+		"apiKeyLabel": "Simulate API key restrictions (optional)",
+		"apiKeyNone": "None (unrestricted admin session)",
+		"apiKeyHint": "Applies the selected key's scopes, allowed models, allowed providers, and spending budget without exposing secrets.",
+		"allowedModelsCount": "{count} allowed models",
+		"allowedProvidersCount": "{count} allowed providers",
+		"budgetEnforced": "Budget enforced",
+		"systemPromptLabel": "System prompt",
+		"systemPromptPlaceholder": "Optional system instructions...",
+		"temperatureLabel": "Temperature",
+		"maxTokensLabel": "Max tokens",
+		"streamLabel": "Stream response (SSE)",
+		"promptTitle": "Message",
+		"promptLabel": "User prompt",
+		"promptPlaceholder": "Enter a prompt to test routing...",
+		"shortcutHint": "Press Ctrl+Enter (or Cmd+Enter) to send",
+		"send": "Send",
+		"stop": "Stop",
+		"clear": "Clear",
+		"responseTitle": "Response",
+		"responseDescription": "Live output returned through Rook's gateway router",
+		"streaming": "Waiting for streamed tokens...",
+		"emptyResponse": "Send a prompt to inspect the completion, latency, and token usage.",
+		"errorTitle": "Request failed",
+		"errors": {
+			"requestFailed": "The playground request could not be completed.",
+			"aborted": "Request cancelled."
+		},
+		"meta": {
+			"status": "Status",
+			"latency": "Latency",
+			"model": "Model",
+			"tokens": "Tokens",
+			"tokenSummary": "{prompt} prompt + {completion} completion = {total} total"
+		}
 	},
 	"apiKeys": {
 		"description": "Manage your API keys for accessing Rook",
@@ -122,6 +179,7 @@
 		"lastUsed": "Last Used",
 		"empty": "No API keys yet",
 		"copyKey": "Copy key",
+		"testInPlayground": "Test in Playground",
 		"budgetTitle": "Spending budget",
 		"budgetExplanation": "Amounts use USD. The budget window follows the UTC calendar. Requests remain blocked unless Rook can enforce a strict cost limit.",
 		"budgetEnabled": "Enable spending budget",
@@ -596,6 +654,7 @@
 		"addStep": "Add step",
 		"removeStep": "Remove step",
 		"save": "Save combo",
+		"testInPlayground": "Test",
 		"retry": "Retry",
 		"saveFailed": "Could not save combo",
 		"deleteConfirm": "Delete combo \"{name}\"? This action cannot be undone.",

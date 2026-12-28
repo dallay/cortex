@@ -5,6 +5,7 @@
 		"apiKeysList": "Listar",
 		"apiKeysCreate": "Crear",
 		"endpoints": "Endpoints",
+		"playground": "Playground",
 		"providers": "Proveedores",
 		"providersCatalog": "Proveedores",
 		"providersQuota": "Cuota",
@@ -30,6 +31,7 @@
 		"apiKeysList": "Listar",
 		"apiKeysCreate": "Crear Nueva Clave",
 		"endpoints": "Endpoints",
+		"playground": "Playground",
 		"providers": "Proveedores",
 		"combos": "Combos",
 		"settings": "Configuración"
@@ -172,25 +174,80 @@
 	"endpoints": {
 		"title": "Endpoints",
 		"description": "Endpoints disponibles para conectar a Rook",
+		"openPlayground": "Abrir Playground",
 		"baseUrl": "URL Base",
 		"copyUrl": "Copiar URL",
 		"copied": "¡Copiado!",
+		"baseUrlEdit": {
+			"customBadge": "personalizada",
+			"reset": "Restablecer",
+			"inputLabel": "URL base personalizada",
+			"placeholder": "https://rook.example.com/v1",
+			"customHint": "Usando URL personalizada. Déjala vacía y guarda, o pulsa Restablecer, para volver a la detección automática.",
+			"autoDetectedHint": "Detectada automáticamente desde el navegador. Edita para establecer un dominio personalizado."
+		},
+		"quickstart": {
+			"title": "Ejemplos rápidos",
+			"description": "Copia una solicitud lista para ejecutar con tu URL base actual",
+			"tabs": {
+				"curl": "curl",
+				"python": "Python",
+				"typescript": "TypeScript",
+				"anthropic": "Anthropic SDK"
+			}
+		},
 		"categories": {
 			"core": "APIs Core",
-			"media": "Media y Multi-Modal",
 			"utility": "Utilidades"
 		},
 		"chatCompletions": "Chat completions",
 		"responses": "API de respuestas",
-		"completions": "Completions legacy",
 		"messages": "Mensajes Anthropic",
-		"embeddings": "Creación de embeddings",
-		"imagesGenerations": "Generación de imágenes",
-		"audioTranscriptions": "Transcripción Whisper",
-		"audioSpeech": "Texto a voz",
-		"models": "Catálogo de modelos",
-		"files": "API de archivos",
-		"batches": "Procesamiento por lotes"
+		"models": "Catálogo de modelos"
+	},
+	"playground": {
+		"title": "Playground",
+		"description": "Prueba modelos activos, combos de respaldo y restricciones de claves API en vivo",
+		"configuration": "Configuración de solicitud",
+		"configurationDescription": "Elige un modelo o combo de destino y una política de clave API opcional",
+		"targetLabel": "Modelo o combo",
+		"targetPlaceholder": "Selecciona un modelo o combo",
+		"combosGroup": "Combos",
+		"noTargets": "No se encontraron proveedores activos ni combos. Añade un proveedor primero.",
+		"apiKeyLabel": "Simular restricciones de clave API (opcional)",
+		"apiKeyNone": "Ninguna (sesión de administrador sin restricciones)",
+		"apiKeyHint": "Aplica los permisos, modelos permitidos, proveedores permitidos y presupuesto de la clave seleccionada sin exponer secretos.",
+		"allowedModelsCount": "{count} modelos permitidos",
+		"allowedProvidersCount": "{count} proveedores permitidos",
+		"budgetEnforced": "Presupuesto aplicado",
+		"systemPromptLabel": "Prompt del sistema",
+		"systemPromptPlaceholder": "Instrucciones del sistema opcionales...",
+		"temperatureLabel": "Temperatura",
+		"maxTokensLabel": "Máximo de tokens",
+		"streamLabel": "Respuesta en streaming (SSE)",
+		"promptTitle": "Mensaje",
+		"promptLabel": "Prompt del usuario",
+		"promptPlaceholder": "Escribe un mensaje para probar el enrutamiento...",
+		"shortcutHint": "Pulsa Ctrl+Enter (o Cmd+Enter) para enviar",
+		"send": "Enviar",
+		"stop": "Detener",
+		"clear": "Limpiar",
+		"responseTitle": "Respuesta",
+		"responseDescription": "Salida en vivo devuelta por el enrutador gateway de Rook",
+		"streaming": "Esperando tokens en streaming...",
+		"emptyResponse": "Envía un mensaje para inspeccionar la respuesta, la latencia y el uso de tokens.",
+		"errorTitle": "Error en la solicitud",
+		"errors": {
+			"requestFailed": "No se pudo completar la solicitud del playground.",
+			"aborted": "Solicitud cancelada."
+		},
+		"meta": {
+			"status": "Estado",
+			"latency": "Latencia",
+			"model": "Modelo",
+			"tokens": "Tokens",
+			"tokenSummary": "{prompt} entrada + {completion} salida = {total} total"
+		}
 	},
 	"apiKeys": {
 		"description": "Gestiona tus claves API para acceder a Rook",
@@ -204,6 +261,7 @@
 		"lastUsed": "Último Uso",
 		"empty": "Sin claves API",
 		"copyKey": "Copiar clave",
+		"testInPlayground": "Probar en Playground",
 		"budgetTitle": "Presupuesto de gasto",
 		"budgetExplanation": "Los importes se expresan en USD. El período sigue el calendario UTC. Las solicitudes se rechazan si Rook no puede exigir un límite estricto de costo.",
 		"budgetEnabled": "Activar presupuesto de gasto",
@@ -748,6 +806,7 @@
 		"addStep": "Añadir paso",
 		"removeStep": "Quitar paso",
 		"save": "Guardar combo",
+		"testInPlayground": "Probar",
 		"retry": "Reintentar",
 		"saveFailed": "No se pudo guardar el combo",
 		"deleteConfirm": "¿Eliminar el combo \"{name}\"? Esta acción no se puede deshacer.",

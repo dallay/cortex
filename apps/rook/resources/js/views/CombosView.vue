@@ -1,7 +1,8 @@
 <script lang="ts" setup>
-import {CircleDot, Pencil, Plus, Trash2, X} from "@lucide/vue";
+import {CircleDot, Pencil, Play, Plus, Trash2, X} from "@lucide/vue";
 import {computed, onMounted, ref, watch} from "vue";
 import {useI18n} from "vue-i18n";
+import {useRouter} from "vue-router";
 import EmptyState from "@/components/EmptyState.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import LoadingState from "@/components/LoadingState.vue";
@@ -25,6 +26,7 @@ import {
 } from "@/lib/comboValidation";
 
 const {t} = useI18n();
+const router = useRouter();
 
 const {
   combos,
@@ -90,6 +92,17 @@ function modelsFor(providerId: string): string[] {
 
 function sortedSteps(combo: ComboResponse) {
   return [...combo.steps].sort((a, b) => a.priority - b.priority);
+}
+
+function testComboInPlayground(combo: ComboResponse) {
+  const firstAlias = aliasesByComboId.value[combo.id]?.[0]?.alias;
+  const target = firstAlias || combo.name;
+  if (router?.push) {
+    void router.push({name: "Playground", query: {model: target}});
+  } else {
+    const params = new URLSearchParams({model: target});
+    window.location.assign(`/dashboard/playground?${params.toString()}`);
+  }
 }
 
 function firstStepIssue(index: number): ComboValidationIssue | undefined {
@@ -293,6 +306,16 @@ onMounted(loadAll);
             </p>
           </div>
           <div class="flex gap-2">
+            <Button
+              :data-testid="`combo-test-${combo.id}`"
+              size="sm"
+              type="button"
+              variant="outline"
+              @click="testComboInPlayground(combo)"
+            >
+              <Play class="mr-1 h-3.5 w-3.5"/>
+              {{ t("combos.testInPlayground") }}
+            </Button>
             <Button
               :data-testid="`combo-edit-${combo.id}`"
               size="sm"

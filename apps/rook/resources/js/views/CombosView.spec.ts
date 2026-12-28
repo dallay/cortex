@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
 import { createI18n } from "vue-i18n";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { navigationConfig } from "@/config/navigation";
 import type { ComboResponse, ProviderConnectionResponse } from "@/lib/api";
 import en from "@/locales/en.json";
@@ -458,5 +459,40 @@ describe("CombosView", () => {
 		const urls = navigationConfig.main.map((item) => item.url);
 
 		expect(urls).toContain("/combos");
+	});
+
+	it("navigates to /playground with the first combo alias or combo name when clicking Test", async () => {
+		mockGetComboAliases.mockResolvedValueOnce([
+			{ alias: "rook/prod", comboId: "combo-1" },
+		]);
+		const router = createRouter({
+			history: createMemoryHistory(),
+			routes: [
+				{ path: "/combos", name: "Combos", component: { template: "<div />" } },
+				{
+					path: "/playground",
+					name: "Playground",
+					component: { template: "<div />" },
+				},
+			],
+		});
+		await router.push("/combos");
+		await router.isReady();
+
+		const wrapper = mount(CombosView, {
+			global: {
+				plugins: [
+					createI18n({ legacy: false, locale: "en", messages: { en } }),
+					router,
+				],
+			},
+		});
+		await flushPromises();
+
+		await wrapper.find('[data-testid="combo-test-combo-1"]').trigger("click");
+		await flushPromises();
+
+		expect(router.currentRoute.value.name).toBe("Playground");
+		expect(router.currentRoute.value.query.model).toBe("rook/prod");
 	});
 });

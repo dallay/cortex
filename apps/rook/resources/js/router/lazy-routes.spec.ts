@@ -65,6 +65,7 @@ const LAZY_ROUTES: ReadonlyArray<readonly [string, string]> = [
 	["/providers", "Providers"],
 	["/providers/quota", "Providers Quota"],
 	["/combos", "Combos"],
+	["/playground", "Playground"],
 	["/model-aliases", "Model Aliases"],
 	["/free-models", "Free Models"],
 	["/usage", "Usage"],

@@ -92,6 +92,12 @@ const routes: RouteRecordRaw[] = [
 			},
 			lazyPageRoute("combos", "Combos", () => import("@/views/CombosView.vue")),
 			lazyPageRoute(
+				"playground",
+				"Playground",
+				() => import("@/views/PlaygroundView.vue"),
+				{ title: "playground.title" },
+			),
+			lazyPageRoute(
 				"model-aliases",
 				"Model Aliases",
 				() => import("@/views/ModelAliasesView.vue"),

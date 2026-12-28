@@ -112,6 +112,62 @@ export interface ListModelsResponse {
 }
 
 // =============================================================================
+// Playground types
+// =============================================================================
+
+export interface PlaygroundChatMessage {
+	role: "system" | "user" | "assistant";
+	content: string;
+}
+
+export interface PlaygroundChatRequest {
+	model: string;
+	messages: PlaygroundChatMessage[];
+	stream?: boolean;
+	temperature?: number;
+	max_tokens?: number;
+	apiKeyId?: string;
+}
+
+export interface PlaygroundChatUsage {
+	prompt_tokens?: number;
+	completion_tokens?: number;
+	total_tokens?: number;
+}
+
+export interface PlaygroundChatResponse {
+	id?: string;
+	model?: string;
+	choices?: Array<{
+		index?: number;
+		message?: { role?: string; content?: string | null };
+		finish_reason?: string | null;
+	}>;
+	usage?: PlaygroundChatUsage;
+	error?: {
+		type?: string;
+		code?: string | null;
+		message?: string;
+	};
+}
+
+export interface PlaygroundStreamChunk {
+	id?: string;
+	model?: string;
+	choices?: Array<{
+		index?: number;
+		delta?: { role?: string; content?: string | null };
+		finish_reason?: string | null;
+	}>;
+	usage?: PlaygroundChatUsage;
+	error?: {
+		type?: string;
+		code?: string | null;
+		message?: string;
+	};
+}
+
+// =============================================================================
 // Combo types
 // =============================================================================
 
@@ -1485,6 +1541,65 @@ function createApiClient() {
 		 */
 		async getAvailableModels(): Promise<ListModelsResponse> {
 			return request<ListModelsResponse>("/api/models");
+		},
+
+		// Playground (requires session auth + CSRF; returns raw Response for SSE streaming)
+		async sendPlaygroundChat(
+			payload: PlaygroundChatRequest,
+			signal?: AbortSignal,
+		): Promise<Response> {
+			const url = `${baseUrl}/api/playground/chat`;
+			const headers: Record<string, string> = {
+				"Content-Type": "application/json",
+				Accept: payload.stream
+					? "text/event-stream, application/json"
+					: "application/json",
+			};
+			try {
+				headers["X-CSRF-Token"] = await getCsrfToken(signal);
+			} catch (err) {
+				console.warn("[Rook API] Failed to fetch CSRF token:", err);
+			}
+
+			const body = JSON.stringify(payload);
+			let response = await fetch(url, {
+				method: "POST",
+				headers,
+				body,
+				credentials: "include",
+				signal,
+			});
+			cacheResponseToken(response);
+
+			for (let attempt = 0; attempt < 2; attempt++) {
+				if (response.status !== 403) break;
+				const probe = await response
+					.clone()
+					.text()
+					.catch(() => "");
+				if (!probe.includes("csrf_missing") && !probe.includes("csrf_mismatch"))
+					break;
+				cachedCsrfToken = null;
+				try {
+					await new Promise((resolve) =>
+						setTimeout(resolve, 150 * (attempt + 1)),
+					);
+					headers["X-CSRF-Token"] = await getCsrfToken(signal);
+					response = await fetch(url, {
+						method: "POST",
+						headers,
+						body,
+						credentials: "include",
+						signal,
+					});
+					cacheResponseToken(response);
+				} catch (err) {
+					console.warn("[Rook API] CSRF token refresh failed:", err);
+					break;
+				}
+			}
+
+			return response;
 		},
 	};
 }
