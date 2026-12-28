@@ -51,8 +51,7 @@ test('Muninn builds its exact release and only publishes the tested artifacts',
       const build = read('.github/workflows/muninn-image.yml');
       assert.match(build, /pull_request:/);
       assert.match(build, /workflow_call:/);
-      assert.doesNotMatch(build, /packages: write|docker push|secrets\./);
-      assert.match(build, /docker build --provenance=mode=min /);
+      assert.doesNotMatch(build, /packages: write|docker push|secrets\.|--provenance=/);
       assert.ok(
           build.includes('docker run --rm --network none "$IMAGE" --version'));
       assert.ok(build.includes('git rev-parse HEAD'));

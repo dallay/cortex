@@ -68,7 +68,7 @@ jobs:
             test "$version" = "$EXPECTED_VERSION"
             test "$RELEASE_TAG" = "muninn@v$version"
           fi
-          docker build --provenance=mode=min --platform "linux/$ARCH" \
+          docker build --platform "linux/$ARCH" \
             --label "org.opencontainers.image.revision=$EXPECTED_SHA" \
             --label "org.opencontainers.image.version=$version" \
             --file apps/muninn/Dockerfile --tag "$IMAGE" .
