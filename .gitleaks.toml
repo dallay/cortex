@@ -76,6 +76,7 @@ paths = ['''^apps/rook/tests/laravel_gateway\.rs$''']
 regexes = [
   '''^.*synthetic-s04-upstream-key$''',
   '''^.*synthetic-s06-upstream-key$''',
+  '''^.*synthetic-playground-key$''',
 ]
 
 [[rules.allowlists]]
