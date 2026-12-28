@@ -1276,7 +1276,7 @@ impl Ui {
         self.dirty.notify_one();
     }
 
-    pub fn refresh_completion(&self, model_configured: bool) -> bool {
+    pub fn command_catalog(&self, model_configured: bool) -> Vec<CatalogCommand> {
         let mut commands: Vec<CatalogCommand> = self
             .contributions
             .commands()
@@ -1307,6 +1307,18 @@ impl Ui {
                 commands.push(CatalogCommand::host(name, description));
             }
         }
+        commands
+    }
+
+    pub fn help_commands(&self, model_configured: bool) -> Vec<(String, String)> {
+        self.command_catalog(model_configured)
+            .into_iter()
+            .map(|command| (command.name, command.metadata.description))
+            .collect()
+    }
+
+    pub fn refresh_completion(&self, model_configured: bool) -> bool {
+        let commands = self.command_catalog(model_configured);
         let catalog: Vec<_> = commands
             .iter()
             .map(|command| {
