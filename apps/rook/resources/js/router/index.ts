@@ -35,6 +35,12 @@ const routes: RouteRecordRaw[] = [
 				() => import("@/views/EndpointsView.vue"),
 			),
 			lazyPageRoute(
+				"playground",
+				"Playground",
+				() => import("@/views/PlaygroundView.vue"),
+				{ title: "playground.title" },
+			),
+			lazyPageRoute(
 				"api-keys",
 				"API Keys",
 				() => import("@/views/ApiKeysView.vue"),

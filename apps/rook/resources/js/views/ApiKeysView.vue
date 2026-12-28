@@ -114,6 +114,7 @@ const showCreateModal = ref(false);
 const createForm = ref<ApiKeyFormState>(buildDefaultFormState());
 const createError = ref<string | null>(null);
 const newlyCreatedKey = ref<string | null>(null);
+const newlyCreatedKeyId = ref<string | null>(null);
 
 // Edit modal state
 const showEditModal = ref(false);
@@ -132,6 +133,7 @@ const showRotateConfirm = ref(false);
 const rotatingKeyId = ref<string | null>(null);
 const rotateError = ref<string | null>(null);
 const newlyRotatedKey = ref<string | null>(null);
+const newlyRotatedKeyId = ref<string | null>(null);
 const showRotatedKey = ref(false);
 
 // Providers and available models for the form
@@ -151,6 +153,7 @@ onMounted(async () => {
 watch(showCreateModal, (isOpen) => {
   if (!isOpen) {
     newlyCreatedKey.value = null;
+    newlyCreatedKeyId.value = null;
     showNewKey.value = false;
   }
 });
@@ -159,6 +162,7 @@ watch(showCreateModal, (isOpen) => {
 watch(showRotateConfirm, (isOpen) => {
   if (!isOpen) {
     newlyRotatedKey.value = null;
+    newlyRotatedKeyId.value = null;
     showRotatedKey.value = false;
   }
 });
@@ -205,6 +209,7 @@ async function handleCreate() {
   const result = await create(submissionData);
   if (result) {
     newlyCreatedKey.value = result.plaintextKey;
+    newlyCreatedKeyId.value = result.key.id;
     showNewKey.value = true;
     createForm.value = buildDefaultFormState();
   } else {
@@ -215,6 +220,7 @@ async function handleCreate() {
 function closeCreateWithKey() {
   showCreateModal.value = false;
   newlyCreatedKey.value = null;
+  newlyCreatedKeyId.value = null;
   showNewKey.value = false;
 }
 
@@ -304,6 +310,7 @@ async function handleRotate() {
   const result = await rotate(rotatingKeyId.value);
   if (result) {
     newlyRotatedKey.value = result.plaintextKey;
+    newlyRotatedKeyId.value = result.key.id;
     showRotatedKey.value = true;
     rotatingKeyId.value = null;
   } else {
@@ -314,6 +321,7 @@ async function handleRotate() {
 function closeRotateWithKey() {
   showRotateConfirm.value = false;
   newlyRotatedKey.value = null;
+  newlyRotatedKeyId.value = null;
   showRotatedKey.value = false;
 }
 
@@ -498,6 +506,7 @@ function getKeyStatus(
         <KeyDisplayCard
           v-if="newlyCreatedKey"
           :api-key="newlyCreatedKey"
+          :api-key-id="newlyCreatedKeyId ?? undefined"
           :on-done="closeCreateWithKey"
           :warning-text="t('apiKeys.warning.saveNow') || 'Save this key now — it will not be shown again'"
         >
@@ -582,6 +591,7 @@ function getKeyStatus(
         <KeyDisplayCard
           v-if="newlyRotatedKey"
           :api-key="newlyRotatedKey"
+          :api-key-id="newlyRotatedKeyId ?? undefined"
           :on-done="closeRotateWithKey"
           :warning-text="t('apiKeys.warning.saveNow') || 'Save this key now — it will not be shown again'"
         >

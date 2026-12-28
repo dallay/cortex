@@ -110,21 +110,28 @@ async fn chat_completions(
         spending_budget: subject.spending_budget,
     };
 
+    with_rate_limit_headers(
+        execute_chat_completion(completion, &usecases).await,
+        rate_limit,
+        admin_rate_limit.as_ref(),
+    )
+}
+
+pub(super) async fn execute_chat_completion(
+    completion: CompletionRequest,
+    usecases: &RookUsecases,
+) -> Response {
     if completion.stream {
         let stream = match usecases.route_request.execute_stream(completion).await {
             Ok(stream) => stream,
             Err(error) => {
                 let (status, error_type, code) = error_response_details(&error);
-                return with_rate_limit_headers(
-                    openai_error_response(
-                        status,
-                        error_type,
-                        code,
-                        error_response_message(&error),
-                        None,
-                    ),
-                    rate_limit,
-                    admin_rate_limit.as_ref(),
+                return openai_error_response(
+                    status,
+                    error_type,
+                    code,
+                    error_response_message(&error),
+                    None,
                 );
             }
         };
@@ -154,26 +161,20 @@ async fn chat_completions(
         response
             .headers_mut()
             .insert(header::CONNECTION, HeaderValue::from_static("keep-alive"));
-        with_rate_limit_headers(response, rate_limit, admin_rate_limit.as_ref())
+        response
     } else {
         match usecases.route_request.execute(completion).await {
-            Ok(response) => with_rate_limit_headers(
-                Json(openai_adapter::OpenAIChatResponse::from(&response)).into_response(),
-                rate_limit,
-                admin_rate_limit.as_ref(),
-            ),
+            Ok(response) => {
+                Json(openai_adapter::OpenAIChatResponse::from(&response)).into_response()
+            }
             Err(error) => {
                 let (status, error_type, code) = error_response_details(&error);
-                with_rate_limit_headers(
-                    openai_error_response(
-                        status,
-                        error_type,
-                        code,
-                        error_response_message(&error),
-                        None,
-                    ),
-                    rate_limit,
-                    admin_rate_limit.as_ref(),
+                openai_error_response(
+                    status,
+                    error_type,
+                    code,
+                    error_response_message(&error),
+                    None,
                 )
             }
         }
@@ -529,7 +530,7 @@ pub(super) fn with_rate_limit_headers(
     response
 }
 
-fn openai_error_response(
+pub(super) fn openai_error_response(
     status: StatusCode,
     error_type: &str,
     code: Option<&str>,

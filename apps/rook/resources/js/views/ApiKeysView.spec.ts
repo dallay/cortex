@@ -200,6 +200,7 @@ vi.mock("@lucide/vue", () => {
 		ChevronLeft: icon,
 		ChevronRight: icon,
 		ChevronDownIcon: icon,
+		Terminal: icon,
 	};
 });
 

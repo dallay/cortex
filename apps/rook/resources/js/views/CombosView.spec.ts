@@ -16,6 +16,13 @@ const mockCreateComboAlias = vi.fn();
 const mockDeleteComboAlias = vi.fn();
 const mockGetProviders = vi.fn();
 const mockGetAvailableModels = vi.fn();
+const mockRouterPush = vi.fn();
+
+vi.mock("vue-router", () => ({
+	useRouter: () => ({
+		push: mockRouterPush,
+	}),
+}));
 
 vi.mock("@/lib/api", () => ({
 	useApi: () => ({
@@ -452,6 +459,22 @@ describe("CombosView", () => {
 
 		expect(mockGetCombos).toHaveBeenCalledTimes(2);
 		expect(wrapper.text()).toContain("Production fallback");
+	});
+
+	it("navigates to Playground with the first combo alias or combo name", async () => {
+		mockRouterPush.mockReset();
+		mockGetComboAliases.mockResolvedValueOnce([
+			{ alias: "rook/prod", comboId: "combo-1" },
+		]);
+		const wrapper = mountView();
+		await flushPromises();
+
+		await wrapper.find('[data-testid="combo-test-combo-1"]').trigger("click");
+
+		expect(mockRouterPush).toHaveBeenCalledWith({
+			name: "Playground",
+			query: { model: "rook/prod" },
+		});
 	});
 
 	it("keeps the /combos route in the main navigation", () => {
