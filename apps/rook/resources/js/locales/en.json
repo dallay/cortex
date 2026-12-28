@@ -680,21 +680,35 @@
 		}
 	},
 	"settings": {
-		"description": "Configure your Rook instance",
-		"api": "API Settings",
-		"baseUrl": "Custom Base URL",
-		"baseUrlAuto": "Using auto-detected URL",
-		"baseUrlCustom": "Using custom URL",
-		"port": "Port",
-		"security": "Security",
-		"auditLog": "Audit Log",
-		"auditLogDescription": "Log all API requests",
-		"metrics": "Metrics",
-		"metricsDescription": "Enable metrics collection",
-		"general": "General",
-		"logLevel": "Log Level",
-		"maxConcurrent": "Max Concurrent Requests",
-		"about": "About"
+		"title": "Settings",
+		"description": "Inspect runtime configuration and browser connection settings.",
+		"browserConnection": {
+			"title": "Browser API Connection",
+			"baseUrl": "Custom Base URL",
+			"reset": "Reset",
+			"scopeNote": "Stored only in this browser",
+			"savedConfirmation": "Saved browser override.",
+			"resetConfirmation": "Reset to auto-detected URL.",
+			"invalidUrl": "Enter a valid http:// or https:// URL."
+		},
+		"runtime": {
+			"title": "Runtime Configuration",
+			"notice": "Read-only snapshot from config.toml. Edit config.toml and restart Rook to apply server changes.",
+			"loading": "Loading runtime configuration…",
+			"unavailable": "Runtime configuration is unavailable.",
+			"host": "Host",
+			"port": "Port",
+			"routingStrategy": "Routing Strategy",
+			"responseCache": "Response Cache",
+			"cacheEnabledWithTtl": "Enabled · {ttl}s TTL",
+			"telemetry": "Telemetry",
+			"rateLimiting": "Rate Limiting",
+			"apiKeyAuth": "API Key Auth",
+			"enabled": "Enabled",
+			"disabled": "Disabled"
+		},
+		"about": "About",
+		"aboutSubtitle": "API Gateway · AI Router"
 	},
 	"auth": {
 		"title": "Admin login",

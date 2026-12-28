@@ -1,169 +1,268 @@
 <script lang="ts" setup>
-import {Bell, Globe, Key, Shield} from "@lucide/vue";
-import {ref} from "vue";
-import {useI18n} from "vue-i18n";
-import {Button} from "@/components/ui/button";
-import {Input} from "@/components/ui/input";
-import {useBaseUrl} from "@/composables/useBaseUrl";
-import {useHealth} from "@/composables/useHealth";
-import type {HealthResponse} from "@/lib/api";
+import { CheckCircle2, Info } from "@lucide/vue";
+import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useBaseUrl } from "@/composables/useBaseUrl";
+import { useHealth } from "@/composables/useHealth";
+import { useRuntimeSettings } from "@/composables/useRuntimeSettings";
+import type { HealthResponse, RuntimeSettingsResponse } from "@/lib/api";
 
-const props = defineProps<{initialHealth?: HealthResponse | null}>();
-const {t} = useI18n();
-const {baseUrl, fullBaseUrl, isOverridden, setOverride, clearOverride} =
-  useBaseUrl();
-const {appName, version} = useHealth(props.initialHealth);
+const props = defineProps<{
+	initialHealth?: HealthResponse | null;
+	initialRuntimeSettings?: RuntimeSettingsResponse | null;
+}>();
 
-// Settings state
-const settings = ref({
-  customBaseUrl: isOverridden.value ? baseUrl.value : "",
-  port: "8080",
-  logLevel: "info",
-  maxConcurrentRequests: 100,
-  enableAuditLog: true,
-  enableMetrics: true,
-});
+const { t } = useI18n();
+const { baseUrl, fullBaseUrl, isOverridden, setOverride, clearOverride } =
+	useBaseUrl();
+const { appName, version } = useHealth(props.initialHealth);
+const {
+	data: runtimeSettings,
+	loading: runtimeLoading,
+	error: runtimeError,
+} = useRuntimeSettings(props.initialRuntimeSettings);
+
+const customBaseUrl = ref(isOverridden.value ? baseUrl.value : "");
+const urlError = ref<string | null>(null);
+const confirmationMessage = ref<string | null>(null);
+
+function normalizeHttpUrl(raw: string): string | null {
+	const trimmed = raw.trim();
+	if (!trimmed) {
+		return "";
+	}
+	try {
+		const parsed = new URL(trimmed);
+		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+			return null;
+		}
+		return trimmed.replace(/\/+$/, "");
+	} catch {
+		return null;
+	}
+}
+
+function handleBaseUrlInput() {
+	if (urlError.value) {
+		urlError.value = null;
+	}
+	if (confirmationMessage.value) {
+		confirmationMessage.value = null;
+	}
+}
 
 function saveApiSettings() {
-  if (settings.value.customBaseUrl) {
-    setOverride(settings.value.customBaseUrl);
-  } else {
-    clearOverride();
-  }
+	urlError.value = null;
+	const normalized = normalizeHttpUrl(customBaseUrl.value);
+	if (normalized === null) {
+		confirmationMessage.value = null;
+		urlError.value = t("settings.browserConnection.invalidUrl");
+		return;
+	}
+	if (normalized === "") {
+		customBaseUrl.value = "";
+		clearOverride();
+		confirmationMessage.value = t(
+			"settings.browserConnection.resetConfirmation",
+		);
+		return;
+	}
+	customBaseUrl.value = normalized;
+	setOverride(normalized);
+	confirmationMessage.value = t("settings.browserConnection.savedConfirmation");
 }
 
-function saveGeneralSettings() {
-  // NOTE: settings persistence will call the API once the backend endpoint lands.
+function resetApiSettings() {
+	urlError.value = null;
+	customBaseUrl.value = "";
+	clearOverride();
+	confirmationMessage.value = t("settings.browserConnection.resetConfirmation");
 }
+
+const runtimeRows = computed(() => {
+	const snapshot = runtimeSettings.value;
+	if (!snapshot) {
+		return [];
+	}
+	const cacheValue = snapshot.cache.enabled
+		? t("settings.runtime.cacheEnabledWithTtl", {
+				ttl: snapshot.cache.ttl_secs,
+			})
+		: t("settings.runtime.disabled");
+	return [
+		{
+			key: "host",
+			label: t("settings.runtime.host"),
+			value: snapshot.server.host,
+		},
+		{
+			key: "port",
+			label: t("settings.runtime.port"),
+			value: String(snapshot.server.port),
+		},
+		{
+			key: "routingStrategy",
+			label: t("settings.runtime.routingStrategy"),
+			value: snapshot.routing.strategy,
+		},
+		{
+			key: "responseCache",
+			label: t("settings.runtime.responseCache"),
+			value: cacheValue,
+		},
+		{
+			key: "telemetry",
+			label: t("settings.runtime.telemetry"),
+			value: snapshot.telemetry.enabled
+				? t("settings.runtime.enabled")
+				: t("settings.runtime.disabled"),
+		},
+		{
+			key: "rateLimiting",
+			label: t("settings.runtime.rateLimiting"),
+			value: snapshot.rate_limiting.enabled
+				? t("settings.runtime.enabled")
+				: t("settings.runtime.disabled"),
+		},
+		{
+			key: "apiKeyAuth",
+			label: t("settings.runtime.apiKeyAuth"),
+			value: snapshot.auth.api_keys.enabled
+				? t("settings.runtime.enabled")
+				: t("settings.runtime.disabled"),
+		},
+	];
+});
 </script>
 
 <template>
-  <div class="space-y-6 max-w-2xl">
-    <!-- Page Header -->
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight">{{ t('nav.settings') }}</h1>
-      <p class="text-muted-foreground">{{ t('settings.description') }}</p>
-    </div>
+	<div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
+		<!-- Page Header -->
+		<header class="flex flex-col gap-1">
+			<h1 class="text-2xl font-semibold tracking-tight">
+				{{ t('settings.title') }}
+			</h1>
+			<p class="text-sm text-muted-foreground">
+				{{ t('settings.description') }}
+			</p>
+		</header>
 
-    <!-- API Settings -->
-    <section class="rounded-lg border bg-card">
-      <div class="px-4 py-3 border-b flex items-center gap-2">
-        <Globe class="h-4 w-4 text-muted-foreground"/>
-        <h2 class="font-medium">{{ t('settings.api') }}</h2>
-      </div>
-      <div class="p-4 space-y-4">
-        <div>
-          <label class="text-sm font-medium block mb-1.5" for="settings-base-url">
-            {{ t('settings.baseUrl') }}
-          </label>
-          <div class="flex gap-2">
-            <Input
-              id="settings-base-url"
-              v-model="settings.customBaseUrl"
-              :placeholder="fullBaseUrl"
-              class="flex-1"
-            />
-            <Button @click="saveApiSettings">{{ t('common.save') }}</Button>
-          </div>
-          <p class="text-xs text-muted-foreground mt-1.5">
-            {{ isOverridden ? t('settings.baseUrlCustom') : t('settings.baseUrlAuto') }}
-          </p>
-        </div>
-        <div>
-          <label class="text-sm font-medium block mb-1.5" for="settings-port">
-            {{ t('settings.port') }}
-          </label>
-          <Input id="settings-port" v-model="settings.port" class="w-32"/>
-        </div>
-      </div>
-    </section>
+		<!-- Card 1: Browser API Connection -->
+		<section class="flex flex-col gap-4 rounded-xl border bg-card p-6">
+			<h2 class="text-base font-semibold">
+				{{ t('settings.browserConnection.title') }}
+			</h2>
 
-    <!-- Security Settings -->
-    <section class="rounded-lg border bg-card">
-      <div class="px-4 py-3 border-b flex items-center gap-2">
-        <Shield class="h-4 w-4 text-muted-foreground"/>
-        <h2 class="font-medium">{{ t('settings.security') }}</h2>
-      </div>
-      <div class="p-4 space-y-4">
-        <div class="flex items-center justify-between">
-          <div>
-            <label class="text-sm font-medium block"
-                   for="settings-audit-log">{{ t('settings.auditLog') }}</label>
-            <p class="text-xs text-muted-foreground">{{ t('settings.auditLogDescription') }}</p>
-          </div>
-          <input
-            id="settings-audit-log"
-            v-model="settings.enableAuditLog"
-            class="h-4 w-4 rounded border-input"
-            type="checkbox"
-          />
-        </div>
-        <div class="flex items-center justify-between">
-          <div>
-            <label class="text-sm font-medium block" for="settings-metrics">{{
-                t('settings.metrics')
-              }}</label>
-            <p class="text-xs text-muted-foreground">{{ t('settings.metricsDescription') }}</p>
-          </div>
-          <input
-            id="settings-metrics"
-            v-model="settings.enableMetrics"
-            class="h-4 w-4 rounded border-input"
-            type="checkbox"
-          />
-        </div>
-      </div>
-    </section>
+			<div class="flex flex-col gap-2">
+				<label class="text-sm font-medium" for="settings-base-url">
+					{{ t('settings.browserConnection.baseUrl') }}
+				</label>
+				<Input
+					id="settings-base-url"
+					v-model="customBaseUrl"
+					:aria-describedby="urlError ? 'settings-base-url-error' : 'settings-base-url-scope'"
+					:aria-invalid="urlError ? 'true' : undefined"
+					:placeholder="fullBaseUrl"
+					class="font-mono text-sm"
+					type="url"
+					@input="handleBaseUrlInput"
+				/>
+				<p
+					v-if="urlError"
+					id="settings-base-url-error"
+					class="text-xs text-destructive"
+					role="alert"
+				>
+					{{ urlError }}
+				</p>
+			</div>
 
-    <!-- General Settings -->
-    <section class="rounded-lg border bg-card">
-      <div class="px-4 py-3 border-b flex items-center gap-2">
-        <Bell class="h-4 w-4 text-muted-foreground"/>
-        <h2 class="font-medium">{{ t('settings.general') }}</h2>
-      </div>
-      <div class="p-4 space-y-4">
-        <div>
-          <label class="text-sm font-medium block mb-1.5" for="settings-log-level">
-            {{ t('settings.logLevel') }}
-          </label>
-          <select
-            id="settings-log-level"
-            v-model="settings.logLevel"
-            class="w-full h-9 rounded-md border border-input bg-transparent px-3 text-sm"
-          >
-            <option value="debug">Debug</option>
-            <option value="info">Info</option>
-            <option value="warn">Warn</option>
-            <option value="error">Error</option>
-          </select>
-        </div>
-        <div>
-          <label class="text-sm font-medium block mb-1.5" for="settings-max-concurrent">
-            {{ t('settings.maxConcurrent') }}
-          </label>
-          <Input id="settings-max-concurrent" v-model.number="settings.maxConcurrentRequests"
-                 class="w-32" type="number"/>
-        </div>
-        <div class="pt-2">
-          <Button @click="saveGeneralSettings">{{ t('common.save') }}</Button>
-        </div>
-      </div>
-    </section>
+			<div class="flex flex-wrap items-center justify-between gap-4 pt-1">
+				<div class="flex items-center gap-2">
+					<Button type="button" @click="saveApiSettings">
+						{{ t('common.save') }}
+					</Button>
+					<Button type="button" variant="outline" @click="resetApiSettings">
+						{{ t('settings.browserConnection.reset') }}
+					</Button>
+				</div>
 
-    <!-- About -->
-    <section class="rounded-lg border bg-card">
-      <div class="px-4 py-3 border-b flex items-center gap-2">
-        <Key class="h-4 w-4 text-muted-foreground"/>
-        <h2 class="font-medium">{{ t('settings.about') }}</h2>
-      </div>
-      <div class="p-4">
-        <div class="text-sm space-y-1">
-          <p><span class="text-muted-foreground">{{ appName }}</span>
-            <template v-if="version"> {{ version }}</template>
-          </p>
-          <p><span class="text-muted-foreground">API Gateway</span> · AI Router</p>
-        </div>
-      </div>
-    </section>
-  </div>
+				<div class="flex flex-wrap items-center gap-3">
+					<span id="settings-base-url-scope" class="text-xs text-muted-foreground">
+						{{ t('settings.browserConnection.scopeNote') }}
+					</span>
+					<span
+						v-if="confirmationMessage"
+						class="inline-flex items-center gap-1.5 rounded-lg border bg-muted/50 px-2.5 py-1 text-xs font-medium text-foreground"
+						role="status"
+						aria-live="polite"
+					>
+						<CheckCircle2 class="size-3.5 shrink-0" aria-hidden="true" />
+						<span>{{ confirmationMessage }}</span>
+					</span>
+				</div>
+			</div>
+		</section>
+
+		<!-- Card 2: Runtime Configuration -->
+		<section class="flex flex-col gap-4 rounded-xl border bg-card p-6">
+			<h2 class="text-base font-semibold">
+				{{ t('settings.runtime.title') }}
+			</h2>
+
+			<div
+				class="flex items-start gap-2.5 rounded-lg border bg-muted/50 px-3.5 py-2.5 text-xs text-muted-foreground"
+			>
+				<Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+				<p>{{ t('settings.runtime.notice') }}</p>
+			</div>
+
+			<p
+				v-if="runtimeLoading"
+				class="py-3 text-sm text-muted-foreground"
+			>
+				{{ t('settings.runtime.loading') }}
+			</p>
+			<p
+				v-else-if="runtimeError || !runtimeSettings"
+				class="py-3 text-sm text-destructive"
+				role="alert"
+			>
+				{{ t('settings.runtime.unavailable') }}
+			</p>
+			<dl v-else class="divide-y border-t">
+				<div
+					v-for="row in runtimeRows"
+					:key="row.key"
+					class="grid grid-cols-1 items-center gap-1 py-3 sm:grid-cols-3 sm:gap-2"
+				>
+					<dt class="text-sm font-medium text-muted-foreground">
+						{{ row.label }}
+					</dt>
+					<dd class="font-mono text-sm text-foreground sm:col-span-2">
+						{{ row.value }}
+					</dd>
+				</div>
+			</dl>
+		</section>
+
+		<!-- Card 3: About -->
+		<section
+			class="flex items-center justify-between gap-4 rounded-xl border bg-card px-6 py-4"
+		>
+			<div class="flex flex-col gap-0.5">
+				<h2 class="text-sm font-semibold">{{ t('settings.about') }}</h2>
+				<p class="text-xs text-muted-foreground">
+					{{ t('settings.aboutSubtitle') }}
+				</p>
+			</div>
+			<span
+				class="rounded-lg border bg-muted/50 px-2.5 py-1 font-mono text-xs text-foreground"
+			>
+				{{ version ? `${appName} ${version}` : appName }}
+			</span>
+		</section>
+	</div>
 </template>

@@ -844,6 +844,170 @@ async fn laravel_dashboard_serves_deep_links_assets_and_preserves_api_404() {
     container.shutdown().await.expect("container shuts down");
 }
 
+#[tokio::test]
+async fn laravel_settings_api_and_inertia_page_expose_sanitized_runtime_config() {
+    let data_dir = tempfile::tempdir().expect("temporary data directory");
+    let config: RookConfig = toml::from_str(&format!(
+        r#"
+[server]
+host = "127.0.0.1"
+port = 3773
+[routing]
+strategy = "round-robin"
+[cache]
+enabled = true
+ttl_secs = 420
+[telemetry]
+enabled = true
+[provider_crud]
+enabled = false
+[rate_limiting]
+enabled = false
+[auth.api_keys]
+enabled = true
+[database]
+db_path = {:?}
+"#,
+        data_dir.path().join("rook.db").display().to_string()
+    ))
+    .expect("settings test config parses");
+
+    let container = RookContainer::build(&config)
+        .await
+        .expect("application container builds");
+    let setup_token = container
+        .usecases
+        .setup_token
+        .read()
+        .await
+        .clone()
+        .expect("fresh database creates a setup token");
+    let application = server::build_application(&container);
+    let (base_url, server) = start_server(application).await;
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("HTTP client builds");
+    let password = format!("Aa1!{}", uuid::Uuid::new_v4().simple());
+
+    // Complete bootstrap setup
+    let csrf_token = client
+        .get(format!("{base_url}/login"))
+        .header("host", "localhost")
+        .send()
+        .await
+        .expect("CSRF token request")
+        .json::<serde_json::Value>()
+        .await
+        .expect("CSRF JSON")["csrf_token"]
+        .as_str()
+        .expect("CSRF token string")
+        .to_owned();
+    let setup_response = client
+        .post(format!("{base_url}/api/bootstrap/setup"))
+        .header("host", "localhost")
+        .header("cookie", format!("csrf_token={csrf_token}"))
+        .header("x-csrf-token", &csrf_token)
+        .json(&serde_json::json!({"setup_token": setup_token, "password": &password}))
+        .send()
+        .await
+        .expect("bootstrap setup reaches Laravel");
+    assert_eq!(setup_response.status(), reqwest::StatusCode::OK);
+    let csrf_token = response_cookie(&setup_response, "csrf_token");
+
+    // Unauthenticated GET /api/settings returns 401
+    let unauth_response = client
+        .get(format!("{base_url}/api/settings"))
+        .header("host", "localhost")
+        .send()
+        .await
+        .expect("unauthenticated settings request");
+    assert_eq!(unauth_response.status(), reqwest::StatusCode::UNAUTHORIZED);
+
+    // Log in as admin
+    let login_response = client
+        .post(format!("{base_url}/login"))
+        .header("host", "localhost")
+        .header("cookie", format!("csrf_token={csrf_token}"))
+        .header("x-csrf-token", &csrf_token)
+        .json(&serde_json::json!({"username": "admin", "password": password}))
+        .send()
+        .await
+        .expect("login reaches Laravel");
+    assert_eq!(login_response.status(), reqwest::StatusCode::OK);
+    let auth_token = response_cookie(&login_response, "auth_token");
+    let csrf_token = response_cookie(&login_response, "csrf_token");
+
+    // Authenticated GET /api/settings returns 200 with sanitized RookConfig fields
+    let settings_response = client
+        .get(format!("{base_url}/api/settings"))
+        .header("host", "localhost")
+        .header("cookie", format!("auth_token={auth_token}"))
+        .send()
+        .await
+        .expect("authenticated settings request");
+    assert_eq!(settings_response.status(), reqwest::StatusCode::OK);
+    let snapshot = settings_response
+        .json::<serde_json::Value>()
+        .await
+        .expect("settings JSON body");
+    assert_eq!(
+        snapshot,
+        serde_json::json!({
+            "server": { "host": "127.0.0.1", "port": 3773 },
+            "routing": { "strategy": "round-robin" },
+            "cache": { "enabled": true, "ttl_secs": 420 },
+            "telemetry": { "enabled": true },
+            "rate_limiting": { "enabled": false },
+            "auth": { "api_keys": { "enabled": true } }
+        })
+    );
+    for forbidden_key in [
+        "database",
+        "db_path",
+        "siwc",
+        "codex_accounts",
+        "credentials",
+    ] {
+        assert!(
+            snapshot.get(forbidden_key).is_none(),
+            "settings snapshot must omit {forbidden_key}"
+        );
+    }
+
+    // Authenticated /dashboard/settings Inertia request includes runtimeSettings alongside health
+    let cookie_header = format!("auth_token={auth_token}; csrf_token={csrf_token}");
+    let version = inertia_version::from_initial_page(
+        client
+            .get(format!("{base_url}/dashboard/settings"))
+            .header("host", "localhost")
+            .header("cookie", &cookie_header),
+    )
+    .await;
+    let inertia_response = client
+        .get(format!("{base_url}/dashboard/settings"))
+        .header("host", "localhost")
+        .header("accept", "text/html")
+        .header("x-inertia", "true")
+        .header("x-inertia-version", &version)
+        .header("cookie", &cookie_header)
+        .send()
+        .await
+        .expect("Inertia settings page request");
+    assert_eq!(inertia_response.status(), reqwest::StatusCode::OK);
+    let page = inertia_response
+        .json::<serde_json::Value>()
+        .await
+        .expect("Inertia settings page JSON");
+    assert_eq!(page["component"], "Settings");
+    assert!(page["props"]["health"].is_object());
+    assert_eq!(page["props"]["runtimeSettings"], snapshot);
+
+    server.abort();
+    let _ = server.await;
+    container.shutdown().await.expect("container shuts down");
+}
+
 fn response_cookie(response: &reqwest::Response, name: &str) -> String {
     response
         .headers()

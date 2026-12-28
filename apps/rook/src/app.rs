@@ -42,6 +42,8 @@ mod provider_quota;
 mod providers;
 #[path = "rate_limits.rs"]
 pub(crate) mod rate_limits;
+#[path = "settings.rs"]
+mod settings;
 #[path = "siwc.rs"]
 mod siwc;
 #[path = "telemetry.rs"]
@@ -91,6 +93,7 @@ pub fn build_application(container: &RookContainer) -> laravel::Application {
     let login_rate_limiter = Arc::clone(&container.laravel_login_rate_limiter);
     let api_key_rate_limiter = Arc::clone(&container.laravel_api_key_rate_limiter);
     let rate_limit_rules_store = container.laravel_rate_limit_rules_store.clone();
+    let runtime_settings = Arc::new(container.runtime_settings.clone());
     laravel::Application::configure()
         .with_views(|views, _| {
             views.namespace("rook", laravel::embed!("resources/views"));
@@ -107,6 +110,7 @@ pub fn build_application(container: &RookContainer) -> laravel::Application {
             let session_validator = Arc::clone(&session_validator);
             let login_rate_limiter = Arc::clone(&login_rate_limiter);
             let api_key_rate_limiter = Arc::clone(&api_key_rate_limiter);
+            let runtime_settings = Arc::clone(&runtime_settings);
             routing.routes(move |route: &mut Router| {
                 let health_usecases = usecases.clone();
                 route.get("/health", move || {
@@ -392,10 +396,12 @@ pub fn build_application(container: &RookContainer) -> laravel::Application {
                     ))));
                 let settings_page_usecases = usecases.clone();
                 let settings_page_validator = Arc::clone(&session_validator);
+                let settings_page_runtime = Arc::clone(&runtime_settings);
                 route
                     .get("/dashboard/settings", move |request: Request| {
                         let usecases = settings_page_usecases.clone();
                         let validator = Arc::clone(&settings_page_validator);
+                        let runtime_settings = Arc::clone(&settings_page_runtime);
                         async move {
                             if !is_inertia_page_request(&request) {
                                 return serve_dashboard_asset("index.html");
@@ -408,7 +414,10 @@ pub fn build_application(container: &RookContainer) -> laravel::Application {
                                     .await;
                             laravel::inertia::render(
                                 "Settings",
-                                laravel::inertia::props! { health => health },
+                                laravel::inertia::props! {
+                                    health => health,
+                                    runtimeSettings => runtime_settings.as_ref()
+                                },
                             )
                             .into_response()
                         }
@@ -728,6 +737,13 @@ pub fn build_application(container: &RookContainer) -> laravel::Application {
                     playground::register(
                         route,
                         usecases.clone(),
+                        Arc::clone(&session_validator),
+                        Arc::clone(&csrf_guard),
+                    );
+
+                    settings::register(
+                        route,
+                        Arc::clone(&runtime_settings),
                         Arc::clone(&session_validator),
                         Arc::clone(&csrf_guard),
                     );
