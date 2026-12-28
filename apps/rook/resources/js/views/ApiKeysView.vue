@@ -1,7 +1,9 @@
 <script lang="ts" setup>
+import {router as inertiaRouter} from "@inertiajs/vue3";
 import {Key, Pencil, Plus, RefreshCw, Trash2} from "@lucide/vue";
 import {computed, onMounted, ref, watch} from "vue";
 import {useI18n} from "vue-i18n";
+import {useRoute, useRouter} from "vue-router";
 import ApiKeyForm, {type ApiKeyFormState} from "@/components/ApiKeyForm.vue";
 import CopyButton from "@/components/CopyButton.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
@@ -43,11 +45,19 @@ import {
 
 const {t} = useI18n();
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  inertiaPage?: boolean;
   initialApiKeys?: ApiKeyRecordResponse[];
   initialPagination?: ApiKeysInitialState["pagination"];
   initialLoadError?: string | null;
-}>();
+  initialOpenCreateModal?: boolean;
+}>(), {
+  inertiaPage: false,
+  initialOpenCreateModal: false,
+});
+
+const route = props.inertiaPage ? null : useRoute();
+const router = props.inertiaPage ? null : useRouter();
 
 const {
   apiKeys,
@@ -110,7 +120,10 @@ function budgetFromForm(state: ApiKeyFormState): SpendingBudgetRequest | null | 
 }
 
 // Create modal state
-const showCreateModal = ref(false);
+const isCreateRoute = () =>
+  route?.path.replace(/\/+$/, "") === "/api-keys/new" ||
+  route?.name === "API Keys Create";
+const showCreateModal = ref(Boolean(props.initialOpenCreateModal || isCreateRoute()));
 const createForm = ref<ApiKeyFormState>(buildDefaultFormState());
 const createError = ref<string | null>(null);
 const newlyCreatedKey = ref<string | null>(null);
@@ -149,12 +162,47 @@ onMounted(async () => {
   await Promise.all(requests);
 });
 
-// Clear ephemeral key state whenever the create modal closes via any path.
+// Open the create modal when navigating to /api-keys/new or receiving initialOpenCreateModal.
+watch(
+  () => props.initialOpenCreateModal,
+  (shouldOpen) => {
+    if (shouldOpen) {
+      showCreateModal.value = true;
+    }
+  },
+);
+
+if (route) {
+  watch(
+    () => [route.path, route.name],
+    () => {
+      if (isCreateRoute()) {
+        showCreateModal.value = true;
+      }
+    },
+  );
+}
+
+// Clear ephemeral key state and reset the URL whenever the create modal closes via any path.
 watch(showCreateModal, (isOpen) => {
   if (!isOpen) {
     newlyCreatedKey.value = null;
     newlyCreatedKeyId.value = null;
     showNewKey.value = false;
+    if (props.inertiaPage) {
+      if (
+        typeof window !== "undefined" &&
+        window.location.pathname.replace(/\/+$/, "") === "/dashboard/api-keys/new"
+      ) {
+        inertiaRouter.visit("/dashboard/api-keys", {
+          replace: true,
+          preserveState: true,
+          preserveScroll: true,
+        });
+      }
+    } else if (isCreateRoute()) {
+      void router?.replace("/api-keys");
+    }
   }
 });
 

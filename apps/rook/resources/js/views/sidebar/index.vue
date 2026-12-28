@@ -84,8 +84,13 @@ function sectionCrumbLabel(): string {
 }
 
 const breadcrumbs = computed<Crumb[]>(() => {
-  // Root page — no breadcrumb at all.
+  // Root page — no breadcrumb at all when no child route is matched.
   if (route.matched.length <= 1) return [];
+
+  // Home route — 1-level breadcrumb so `/` never renders `Home > Home`.
+  if (route.name === "Home" || route.path === "/") {
+    return [{label: t("nav.home"), to: {name: "Home"}, isCurrent: true}];
+  }
 
   const wantsThreeLevels =
     route.matched.length >= 3 && route.meta.breadcrumb === true;

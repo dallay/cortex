@@ -25,6 +25,8 @@ const iconRegistry: Record<string, () => Promise<Component>> = {
 		),
 	Activity: () =>
 		import("@lucide/vue/dist/esm/icons/activity.mjs").then((m) => m.default),
+	BookOpen: () =>
+		import("@lucide/vue/dist/esm/icons/book-open.mjs").then((m) => m.default),
 	Database: () =>
 		import("@lucide/vue/dist/esm/icons/database.mjs").then((m) => m.default),
 	ChartNoAxesCombined: () =>
