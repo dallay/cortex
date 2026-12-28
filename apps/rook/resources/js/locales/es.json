@@ -94,10 +94,25 @@
 		"provider": "Proveedor",
 		"model": "Modelo",
 		"apiKey": "ID de clave API",
+		"connectionId": "ID de conexión",
 		"start": "Desde",
 		"end": "Hasta",
 		"time": "Fecha",
 		"status": "Estado",
+		"allStatuses": "Todos los estados",
+		"statuses": {
+			"success": "Exitoso",
+			"failure": "Fallido",
+			"rate_limited": "Límite de tasa",
+			"timeout": "Tiempo agotado"
+		},
+		"presets": {
+			"label": "Rango de tiempo",
+			"1h": "1h",
+			"24h": "24h",
+			"7d": "7d",
+			"30d": "30d"
+		},
 		"tokens": "Tokens",
 		"cost": "Costo",
 		"latency": "Latencia",
@@ -111,7 +126,24 @@
 		"totalEntries": "{count} registros",
 		"page": "Página {current} de {total}",
 		"byProvider": "Costo por proveedor",
-		"byModel": "Costo por modelo"
+		"byModel": "Costo por modelo",
+		"detail": {
+			"title": "Detalles de la solicitud",
+			"description": "Telemetría por solicitud, uso de tokens e identificadores.",
+			"requestId": "ID de solicitud",
+			"ttft": "Tiempo al primer token",
+			"latency": "Latencia",
+			"tokensPrompt": "Tokens de entrada",
+			"tokensCompletion": "Tokens de salida",
+			"tokensCacheRead": "Tokens de lectura de caché",
+			"tokensCacheCreation": "Tokens de creación de caché",
+			"tokensReasoning": "Tokens de razonamiento",
+			"requestedTier": "Nivel solicitado",
+			"apiKeyId": "ID de clave API",
+			"connectionId": "ID de conexión",
+			"notAvailable": "—",
+			"inspectRow": "Inspeccionar solicitud {id}"
+		}
 	},
 	"freeModels": {
 		"title": "Modelos gratuitos",
