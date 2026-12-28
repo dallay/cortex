@@ -60,6 +60,7 @@ const openaiDescriptor: ProviderDescriptorResponse = {
 const LAZY_ROUTES: ReadonlyArray<readonly [string, string]> = [
 	["/", "Home"],
 	["/endpoints", "Endpoints"],
+	["/playground", "Playground"],
 	["/api-keys", "API Keys"],
 	["/api-keys/new", "API Keys Create"],
 	["/providers", "Providers"],

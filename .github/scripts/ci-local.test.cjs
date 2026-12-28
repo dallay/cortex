@@ -206,16 +206,21 @@ describe('threshold parity', () => {
 describe('security gates', () => {
   it('scans the same Trivy surface locally and in CI', () => {
     const script = stepScript(steps.get('ci-trivy'));
+    const trivyFs = workflow.split('\n  trivy-fs:\n')[1]
+        .split('\n  gitleaks-pr:\n')[0];
     for (const token of ['--severity HIGH,CRITICAL', '--ignore-unfixed',
       '--skip-dirs tmp', '--skip-dirs .opencode',
       '--skip-dirs .claude/worktrees', '--skip-dirs node_modules']) {
       assert.ok(script.includes(token), `trivy.sh includes ${token}`);
     }
-    assert.match(workflow, /scanners: vuln,misconfig/);
-    assert.match(workflow, /severity: HIGH,CRITICAL/);
-    assert.match(workflow, /ignore-unfixed: true/);
-    // The workflow uploads SARIF and leaves the verdict to the alert triage;
-    // the local gate fails the run so a developer sees it before pushing.
+    assert.match(trivyFs, /scanners: vuln,misconfig/);
+    assert.match(trivyFs, /severity: HIGH,CRITICAL/);
+    assert.match(trivyFs, /limit-severities-for-sarif: true/);
+    assert.match(trivyFs, /ignore-unfixed: true/);
+    // Both the local script and the CI trivy-fs job enforce exit code 1 on
+    // fixable HIGH/CRITICAL findings while keeping SARIF upload always-on.
+    assert.match(trivyFs, /exit-code: '1'/);
+    assert.match(trivyFs, /name: Upload Trivy SARIF\n\s+if: always\(\)/);
     assert.match(script, /--exit-code 1/);
     assert.ok(!/\|\|\s*true/.test(script), 'the gate never swallows failure');
   });

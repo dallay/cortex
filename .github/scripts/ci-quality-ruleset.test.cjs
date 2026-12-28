@@ -27,7 +27,7 @@ test('adds exact App identities without mutating any existing policy or input',
       assert.deepEqual(original, before);
       assert.equal(original.rules.length, 5);
       assert.equal(original.rules[4].parameters.required_status_checks.length,
-          12);
+          13);
       const checks = payload.rules[4].parameters.required_status_checks;
       assert.deepEqual(checks.slice(-2), [
         {context: 'CodeQL', integration_id: 57789},
@@ -293,7 +293,7 @@ test('CLI defaults to GET-only dry-run with payload and additions', () => {
   assert.equal(result.mode, 'dry-run');
   assert.deepEqual(result.added, ['CodeQL', 'SonarCloud Code Analysis']);
   assert.equal(result.payload.rules[4].parameters.required_status_checks.length,
-      14);
+      15);
   assert.ok(h.calls.every((call) => call.method === 'GET'));
   assert.equal(run(['--dry-run'], harness().deps).mode, 'dry-run');
 });
@@ -525,4 +525,19 @@ test('backup persists the complete snapshot in a private temporary directory',
       } finally {
         rmSync(dirname(path), {recursive: true});
       }
+    });
+
+test('main-ruleset.json and ci-quality-policy.json remain identical and include Website / Required',
+    () => {
+      const mainRuleset = JSON.parse(
+          readFileSync(require.resolve('../main-ruleset.json'), 'utf8'));
+      assert.deepEqual(mainRuleset, approvedPolicy);
+      const checks = approvedPolicy.rules.find(
+          (rule) => rule.type === 'required_status_checks')
+          .parameters.required_status_checks;
+      assert.ok(checks.some((check) =>
+          check.context === 'CI / Required' && check.integration_id === 15368));
+      assert.ok(checks.some((check) =>
+          check.context === 'Website / Required'
+          && check.integration_id === 15368));
     });

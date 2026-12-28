@@ -2,13 +2,6 @@ name: Cortex website
 
 on:
   pull_request:
-    paths:
-      - 'apps/website/**'
-      - 'docs/assets/brand/**'
-      - 'package.json'
-      - 'pnpm-workspace.yaml'
-      - 'pnpm-lock.yaml'
-      - '.github/workflows/website.yml'
   push:
     branches: [ main ]
     paths:
@@ -28,8 +21,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Detect website changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      website: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.website }}
+    steps:
+      - name: Check website paths
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            website:
+              - 'apps/website/**'
+              - 'docs/assets/brand/**'
+              - 'package.json'
+              - 'pnpm-workspace.yaml'
+              - 'pnpm-lock.yaml'
+              - '.github/workflows/website.yml'
+
   build:
     name: Frontend quality checks
+    needs: changes
+    if: needs.changes.outputs.website == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -110,3 +129,37 @@ jobs:
       - name: Deploy website
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  required:
+    name: Website / Required
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: always()
+    needs: [ changes, build ]
+    permissions:
+      contents: read
+    steps:
+      - name: Validate website gate outcome
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          WEBSITE_CHANGED: ${{ needs.changes.outputs.website }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "::error::Website path-filter job did not succeed (result: ${CHANGES_RESULT:-unknown})."
+            exit 1
+          fi
+          if [ "$WEBSITE_CHANGED" = "true" ]; then
+            if [ "$BUILD_RESULT" = "success" ]; then
+              echo "Website / Required passed: Frontend quality checks succeeded."
+              exit 0
+            fi
+            echo "::error::Website / Required failed: Frontend quality checks result was '${BUILD_RESULT:-unknown}' when website paths changed."
+            exit 1
+          fi
+          if [ "$WEBSITE_CHANGED" = "false" ] && [ "$BUILD_RESULT" = "skipped" ]; then
+            echo "Website / Required passed: no website paths changed; Frontend quality checks legitimately skipped."
+            exit 0
+          fi
+          echo "::error::Website / Required failed: unexpected state (website=${WEBSITE_CHANGED:-unset}, build=${BUILD_RESULT:-unknown})."
+          exit 1

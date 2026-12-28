@@ -338,6 +338,13 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/rook:laravel_playground",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.3.0",
+      "target": "laravel_playground"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/rook:laravel_providers",
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.3.0",
