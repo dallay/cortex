@@ -235,7 +235,7 @@ test('release runs for a recovery tag share concurrency without dry runs replaci
   assert.equal((workflow.match(/node \.github\/scripts\/release-npm-package\.cjs/g) || [])
       .length, 2);
   assert.equal((workflow.match(/ref: \$\{\{ github\.workflow_sha \}\}/g) || [])
-      .length, 6);
+      .length, 8);
   assert.doesNotMatch(workflow, /ARTIFACT_DIRECTORY|\bPACKAGE_DIRECTORY/);
   const assetJob = workflow.split('\n  upload-assets:')[1].split('\n  validate-npm:')[0];
   assert.match(assetJob, /GH_TOKEN: \$\{\{ github\.token \}\}/);
@@ -416,4 +416,46 @@ test('an npm registry error other than not found fails closed', (t) => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /ECONNRESET|registry.*fail/i);
   assert.deepEqual(data.published(), []);
+});
+function makeDelayedBundleFixture(t, finalState) {
+  const directory=fixture(t);
+  const bundles=path.join(directory,'bundles'); fs.mkdirSync(bundles);
+  const name='@dallay/rook-linux-x64', version='1.2.3', filename='dallay-rook-linux-x64-1.2.3.tgz';
+  const bytes=Buffer.from('validated synthetic tarball');
+  const integrity='sha512-'+crypto.createHash('sha512').update(bytes).digest('base64');
+  fs.writeFileSync(path.join(bundles,filename),bytes);
+  fs.writeFileSync(path.join(bundles,'rook-linux-x64.json'),JSON.stringify([{name,version,filename,integrity}]));
+  const bin=path.join(directory,'bin'); fs.mkdirSync(bin);
+  const events=path.join(directory,'events');
+  fs.writeFileSync(path.join(bin,'npm'), `#!/usr/bin/env node
+const fs=require('node:fs');
+const event=process.argv[2];
+const old=fs.existsSync(process.env.TEST_EVENTS)?fs.readFileSync(process.env.TEST_EVENTS,'utf8').trim().split('\\n'):[];
+fs.appendFileSync(process.env.TEST_EVENTS,event+'\\n');
+if(event==='publish')process.exit(0);
+if(event!=='view')process.exit(2);
+if(!old.includes('publish')|| (process.env.TEST_FINAL==='matching' && old.filter(x=>x==='view').length===1)) {
+  console.error('npm error code E404');process.exit(1);
+}
+if(process.env.TEST_FINAL==='unavailable') {console.error('npm error code ECONNRESET');process.exit(1);}
+console.log(JSON.stringify(process.env.TEST_FINAL==='conflict'?'sha512-conflicting':process.env.TEST_INTEGRITY));
+`,{mode:0o755});
+  const run=()=>spawnSync(process.execPath,[npmScript],{cwd:directory,encoding:'utf8',env:{...process.env,PATH:bin+path.delimiter+process.env.PATH,PACKAGE_NAME:name,PACKAGE_VERSION:version,PACKAGE_BUNDLE_DIRECTORY:'bundles',TEST_EVENTS:events,TEST_INTEGRITY:integrity,TEST_FINAL:finalState}});
+  return {run,events:()=>fs.readFileSync(events,'utf8').trim().split('\n')};
+}
+
+test('npm publication waits for initially absent metadata then verifies without publishing again', (t) => {
+  const fixture=makeDelayedBundleFixture(t,'matching');
+  const result=fixture.run();
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(fixture.events(),['view','publish','view','view']);
+});
+
+test('npm publication fails immediately on conflicting integrity or registry error', (t) => {
+  for (const state of ['conflict','unavailable']) {
+    const fixture=makeDelayedBundleFixture(t,state);
+    const result=fixture.run();
+    assert.notEqual(result.status,0,result.stderr);
+    assert.deepEqual(fixture.events(),['view','publish','view']);
+  }
 });
