@@ -133,6 +133,7 @@ it('separates blocking controls from reporting-only controls', () => {
   // Trivy fails the job on findings while keeping SARIF upload always-on.
   assert.match(trivyFs, /exit-code: '1'/);
   assert.doesNotMatch(trivyFs, /exit-code: '0'/);
+  assert.match(trivyFs, /limit-severities-for-sarif: true/);
   assert.match(trivyFs, /name: Upload Trivy SARIF\n\s+if: always\(\)/);
   assert.match(row('Trivy'), /\*\*Blocking\*\*/);
   assert.match(row('Trivy'), /exit-code: '1'/);

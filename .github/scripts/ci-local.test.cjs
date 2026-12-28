@@ -215,6 +215,7 @@ describe('security gates', () => {
     }
     assert.match(trivyFs, /scanners: vuln,misconfig/);
     assert.match(trivyFs, /severity: HIGH,CRITICAL/);
+    assert.match(trivyFs, /limit-severities-for-sarif: true/);
     assert.match(trivyFs, /ignore-unfixed: true/);
     // Both the local script and the CI trivy-fs job enforce exit code 1 on
     // fixable HIGH/CRITICAL findings while keeping SARIF upload always-on.
