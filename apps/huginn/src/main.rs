@@ -95,7 +95,7 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Commands {
-    /// Configure provider credentials without starting a conversation.
+    /// Configure provider credentials and active model without starting a conversation.
     Auth {
         #[command(subcommand)]
         command: AuthCommands,
@@ -141,8 +141,10 @@ enum SkillsCommand {
 
 #[derive(Subcommand)]
 enum AuthCommands {
-    /// Connect a provider using secure interactive forms (requires a terminal).
+    /// Connect a provider and select a model using secure interactive forms (requires a terminal).
     Login,
+    /// Select the active model for a configured provider (requires a terminal).
+    Model,
 }
 
 fn prepare_config(cli: &Cli) -> anyhow::Result<Config> {
@@ -649,9 +651,17 @@ async fn main() -> anyhow::Result<()> {
     if matches!(cli.command, Some(Commands::Skills { .. })) {
         return print_skills_report(&cli);
     }
-    if matches!(cli.command, Some(Commands::Auth { .. })) {
-        auth::require_interactive(cli.json, cli.line_mode)?;
-        return auth::login(prepare_config(&cli)?, cli.workspace.clone()).await;
+    if let Some(Commands::Auth { command }) = &cli.command {
+        return match command {
+            AuthCommands::Login => {
+                auth::require_interactive(cli.json, cli.line_mode, "login")?;
+                auth::login(prepare_config(&cli)?, cli.workspace.clone()).await
+            }
+            AuthCommands::Model => {
+                auth::require_interactive(cli.json, cli.line_mode, "model")?;
+                auth::model(prepare_config(&cli)?, cli.workspace.clone()).await
+            }
+        };
     }
     let config = prepare_config(&cli)?;
     let run_prompt = resolve_run_prompt(&cli).await?;
@@ -1256,7 +1266,7 @@ async fn tui_chat(
                 let message = if tui_context.selected_provider_unavailable {
                     UNAVAILABLE_PROVIDER_GUIDANCE
                 } else {
-                    "No model configured. Use /login, then /model. No restart needed."
+                    huginn::config::UNCONFIGURED_MODEL_TUI_GUIDANCE
                 };
                 ui.notification(message.into());
                 ui.synchronize(session);

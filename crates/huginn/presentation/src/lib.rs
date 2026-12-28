@@ -16,7 +16,7 @@ pub mod settings;
 pub mod state;
 pub mod status_bar;
 mod terminal;
-pub use terminal::login;
+pub use terminal::{login, run_standalone_workflow};
 mod workflow;
 
 use async_trait::async_trait;
