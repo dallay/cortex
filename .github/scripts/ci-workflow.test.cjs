@@ -966,7 +966,11 @@ it('scopes Laravel migration fixtures to exact files and synthetic values',
         {
           rule: 'generic_api_key',
           path: String.raw`^apps/rook/tests/laravel_gateway\.rs$`,
-          values: ['synthetic-s04-upstream-key', 'synthetic-s06-upstream-key'],
+          values: [
+            'synthetic-s04-upstream-key',
+            'synthetic-s06-upstream-key',
+            'synthetic-playground-key',
+          ],
         },
         {
           rule: 'generic_api_key',
