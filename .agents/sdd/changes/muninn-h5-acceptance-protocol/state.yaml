@@ -3,6 +3,7 @@ current_phase: tasks
 completed: [ explore, propose, spec, design, tasks ]
 status: working
 next: apply
-updated: 2026-11-13
+updated: 2026-12-27
 # La enmienda ANN-only reabre las fases posteriores a propose.
 # Los informes históricos de verify y qa se conservan; la aceptación H5 sigue bloqueada.
+# 2026-12-27 (muninn-parity-0-9-foundation slice 6): left open. Blocker: B.1/B.2 need the maintainer to complete and approve the concrete protocol-run fields; not a functional-parity dependency.

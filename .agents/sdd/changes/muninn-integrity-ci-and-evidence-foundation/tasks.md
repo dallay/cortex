@@ -4,7 +4,7 @@
 
 - [x] **1A.1 (F-11):** Gate `PinnedMiniLmManifest::synthetic_oversized_for_tests` and `synthetic_for_tests` in `crates/muninn/c1-exporter/src/model_manifest.rs` with `#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]`. Verified with `cargo clippy --locked -p muninn-c1-exporter --all-targets -- -D warnings` and `model_manifest` unit tests (12/12 PASS).
 - [x] **1A.2 (F-10):** Add `docker_supports_linux_containers` check + `auth.flush()` + safe exit-status diagnostics in `crates/muninn/neo4j/tests/common/fixture.rs` with unit tests (`fixture_tests` 2/2 PASS in `consolidation` and `durability_reconnect`).
-- [ ] **1A.3 (F-21):** Triage OSV-Scanner GitHub Actions log once network/CI log access is available (blocked locally: `osv-scanner` not installed and no network in sandbox).
+- [x] **1A.3 (F-21):** Triaged OSV-Scanner on main: the last 5 runs (2026-12-25..27, latest 52095953701 at 0e8331f2) concluded `success`, reported `No issues found`, and filtered 14 vulnerabilities through the reviewed `osv-scanner.toml` ignores. No new finding.
 
 ## Unit 1B — Evidence & Traceability Integrity (`F-18`, `F-19`, `F-20`)
 

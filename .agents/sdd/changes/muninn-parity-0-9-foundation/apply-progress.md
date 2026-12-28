@@ -226,3 +226,50 @@ Branch `feat/muninn-parity-e0-5-seed` from `main` at `c5a257b0` (after #936).
 - Task 5.3: no curated `no_aplica` rules (reason above). `CURATED_RULES` stays empty and is the place to add reviewed ones.
 - The design maps SPEC locations from the Bolt capability catalog; that catalog lists SPEC ranges in prose, so the seed uses
   the TCK module → Muninn module map instead.
+
+## Slice 6: Triage of the open Muninn changes (2026-12-27)
+
+Branch `chore/muninn-parity-e0-6-triage` from `main` at `0e8331f2`. Documentation and SDD state only; no product code.
+
+### Live runs
+
+Ignored live targets ran on a fresh disposable `neo4j:5.26-community` container per test (loopback port,
+random password in a mode-600 env file, container removed afterwards) with `MUNINN_REQUIRE_NEO4J=1`,
+`--include-ignored --exact <test> --test-threads=1`. `just muninn-bolt-parity-target` cannot run these
+targets: it does not provide `MUNINN_SCHEMA_*` or `MUNINN_FIXTURE_*`, and no CI job runs them.
+
+| Target | Result |
+|---|---|
+| `spatial_locations::spatial_queries_support_session_and_coordinate_filters` | PASS |
+| `schema_migrations::graph_adoption_plan_matches_apply_with_overlapping_labels` (GM-10) | PASS |
+| `consolidation::consolidation_persists_mutations_and_audit_nodes` (GM09-C11) | PASS |
+| `preference_superseded::superseded_preferences_are_hidden_from_every_live_read_path` | PASS |
+| `schema_migrations::schema_migration_contract` | FAIL 3/3: `DDL is unfinished` (version 2, expected 0) |
+| `preference_superseded::a_changed_preference_value_is_stored_and_supersedes_the_old_record` | FAIL 3/3: `Storage("unknown message b\"\\xb0~\"")` |
+
+Both failures are pre-existing (no Rust change on this branch) and outside the triaged changes' tasks.
+Tracked in #942 (`schema_migration_contract`) and #943 (changed preference, Bolt `IGNORED`).
+
+### Final states
+
+| Change | State |
+|---|---|
+| `muninn-buffered-memory-writer` | Archived (`archive/2026-12-27-…`); warning: no live `WriteExecutor` test exists |
+| `muninn-consolidation-hardening` | Archived; warning: failing atomic-preference live test above |
+| `muninn-existing-graph-adoption` | Archived; warning: failing migration-contract live test above |
+| `muninn-spatial-retrieval` | Archived; 5C.4 passed live |
+| `muninn-eval-memory-api` | Open, `status: blocked`: 5B.4 needs a `client.eval.run` bridge route (code, not environment) |
+| `muninn-mcp-production-parity` | Handed off to E10 |
+| `muninn-extraction-resolution-enrichment` | Handed off to E3 |
+| `muninn-h5-acceptance-protocol` | Open, blocker: B.1/B.2 protocol-run approval |
+| `muninn-integrity-ci-and-evidence-foundation` | Open for verify; 1A.3 closed from OSV CI evidence (5/5 green on main, `No issues found`) |
+
+Not in the original list and left untouched: `muninn-memory-evaluation-benchmarking` (tasks complete,
+`next: apply`, its own notes say no PR is intended).
+
+### Commands run
+
+- `cargo test --locked -p muninn-core -p muninn-application -p muninn-neo4j --lib`: exit 0 (92 + 94 + 104 passed, 5 ignored).
+- `cargo test --locked -p muninn-neo4j --test consolidation --test consolidation_queries` (DockerFixture): exit 0.
+- Live targets above.
+- `just ci-muninn-evidence`: exit 0 after repointing three paths in `docs/muninn/specs/bolt-parity-final-closure.md`.

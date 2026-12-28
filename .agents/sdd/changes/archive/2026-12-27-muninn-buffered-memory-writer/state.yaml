@@ -1,0 +1,9 @@
+change: muninn-buffered-memory-writer
+current_phase: archive
+completed: [ propose, tasks, apply, verify, archive ]
+status: archived
+next: none
+updated: 2026-12-27
+# Core, application, Neo4j WriteExecutor, and GM09-B01..B08 unit tests implemented & passing.
+# Live Neo4j integration execution pending Docker availability.
+# 2026-12-27: verified and archived by muninn-parity-0-9-foundation slice 6; see verify-report.md.

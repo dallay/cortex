@@ -1,0 +1,9 @@
+change: muninn-existing-graph-adoption
+current_phase: archive
+completed: [ propose, tasks, apply, verify, archive ]
+status: archived
+next: none
+updated: 2026-12-27
+# Validate -> Plan -> Apply -> Verify implemented in core, neo4j, and application.
+# Live Neo4j GM-10 execution pending Docker availability.
+# 2026-12-27: verified and archived by muninn-parity-0-9-foundation slice 6; see verify-report.md.

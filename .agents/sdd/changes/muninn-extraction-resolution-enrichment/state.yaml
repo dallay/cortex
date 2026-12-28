@@ -1,6 +1,7 @@
 change: muninn-extraction-resolution-enrichment
 current_phase: propose
 completed: [ propose ]
-status: proposed
-next: spec
-updated: 2026-11-24
+status: handed-off
+next: none
+updated: 2026-12-27
+# 2026-12-27 (muninn-parity-0-9-foundation slice 6): handed off to parity epic E3 (extraction, resolution, enrichment). E3 restarts from this proposal at spec phase.
