@@ -830,9 +830,9 @@ fn assert_revoked_selection(mode: &str, enter: &str, approval: bool) {
     pty.send(enter);
     // A subsequent different command proves the event queue was processed.
     pty.send("\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7f/help\r");
-    pty.wait_for("Enter sends;");
+    pty.wait_for("Composer");
     pty.send("\x1b");
-    pty.wait_until_screen_not_contains("Enter sends;");
+    pty.wait_until_screen_not_contains("Composer");
     pty.send("\x03");
     let output = pty.finish(true);
     assert!(
@@ -967,7 +967,7 @@ fn overlays_keep_status_visible_at_minimum_inline_size() {
         let mut pty = Pty::start_sized(command, true, rows, cols);
         pty.wait_for("Huginn");
         for (input, marker, close_marker) in [
-            ("/help\r", "Enter sends;", "┌Help"),
+            ("/help\r", "Composer", "┌Help"),
             ("/settings\r", "┌Settings", "┌Settings"),
             ("/bar-provider\r", "Bar Provider", "┌Bar Provider"),
             ("/bar-login\r", "Bar Login", "┌Bar Login"),
