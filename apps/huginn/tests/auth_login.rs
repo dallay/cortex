@@ -213,7 +213,7 @@ fn auth_model_selects_model_standalone_and_enforces_interactive_terminal() {
     let data = tempfile::tempdir().unwrap();
 
     // Non-interactive invocation must be rejected.
-    let non_interactive = std::process::Command::new(binary_path::huginn())
+    let non_interactive = std::process::Command::new(env!("CARGO_BIN_EXE_huginn"))
         .args([
             "--db",
             data.path().join("sessions.db").to_str().unwrap(),
