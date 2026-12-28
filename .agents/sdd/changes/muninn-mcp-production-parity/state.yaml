@@ -1,8 +1,9 @@
 change: muninn-mcp-production-parity
 current_phase: verify
 completed: [ propose, tasks, apply ]
-status: working
-next: verify
-updated: 2026-11-24
+status: handed-off
+next: none
+updated: 2026-12-27
 # Core 6-tool profile, OAuth 2.1 + loopback bearer auth policy, Streamable HTTP router, and CLI flags implemented.
 # ScopedRetrieval preserved untouched for Huginn Milestone 5.
+# 2026-12-27 (muninn-parity-0-9-foundation slice 6): handed off to parity epic E10 (full MCP). 5A.4 (extended profile, JWKS/introspection TokenVerifier, live GM-12) continues there; Catalog::ScopedRetrieval stays untouched.

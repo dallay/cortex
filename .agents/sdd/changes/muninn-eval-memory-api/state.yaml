@@ -1,7 +1,8 @@
 change: muninn-eval-memory-api
 current_phase: verify
 completed: [ propose, tasks, apply ]
-status: working
+status: blocked
 next: verify
-updated: 2026-11-24
+updated: 2026-12-27
 # EvalMemory product API and unit tests implemented, strictly separate from H5 and Huginn benchmarking.
+# 2026-12-27 (muninn-parity-0-9-foundation slice 6): blocked on 5B.4 implementation: muninn-bridge has no `client.eval.run` route, so there is no live target to run. This is code, not an environment gap. Re-plan inside the parity epics (bridge surface in E1/E16) before archiving.

@@ -1,0 +1,17 @@
+# Verify Report: muninn-buffered-memory-writer
+
+**Date**: 2026-12-27 · **Verdict**: PASS WITH WARNINGS · **Context**: E0 slice 6 triage (`muninn-parity-0-9-foundation`)
+
+All tasks in `tasks.md` are complete. No live Neo4j target exists for the buffered writer; `GM09-B01..B08` are unit-level (`buffered::tests`).
+
+Ignored live targets ran on a fresh disposable `neo4j:5.26-community` container per test (loopback-only port, random password in a mode-600 env file, removed after the run), with `MUNINN_REQUIRE_NEO4J=1`, `--include-ignored --exact <test> --test-threads=1`.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Unit suite incl. `buffered::tests` | PASS | `cargo test --locked -p muninn-core -p muninn-application -p muninn-neo4j --lib`: exit 0 (92 + 94 + 104 passed, 0 failed, 5 ignored). |
+
+## Warnings
+
+- No live integration test exercises `WriteExecutor for Neo4jClient`; the earlier note "live execution pending Docker" had no matching test. Tracked as a parity gap for E2/E16, not as a blocker of this change.
+
+No operator acceptance is asserted; there is no `qa-report.md` for this change.

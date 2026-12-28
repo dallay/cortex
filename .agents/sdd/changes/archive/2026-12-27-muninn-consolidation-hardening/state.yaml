@@ -1,0 +1,8 @@
+change: muninn-consolidation-hardening
+current_phase: archive
+completed: [ propose, tasks, apply, verify, archive ]
+status: archived
+next: none
+updated: 2026-12-27
+# F-05, F-06, F-07, F-08, F-09 implemented in core, application, neo4j, and apps/muninn.
+# 2026-12-27: verified and archived by muninn-parity-0-9-foundation slice 6; see verify-report.md.
