@@ -434,7 +434,7 @@ pub fn build_application(container: &RookContainer) -> laravel::Application {
                         let validator = Arc::clone(&api_keys_page_validator);
                         let csrf = Arc::clone(&api_keys_page_csrf);
                         async move {
-                            api_keys_page_response(request, usecases, validator, csrf).await
+                            api_keys_page_response(request, usecases, validator, csrf, false).await
                         }
                     })
                     .middleware(laravel::inertia::middleware(RookInertia::new(Arc::clone(
@@ -449,7 +449,7 @@ pub fn build_application(container: &RookContainer) -> laravel::Application {
                         let validator = Arc::clone(&api_keys_new_validator);
                         let csrf = Arc::clone(&api_keys_new_csrf);
                         async move {
-                            api_keys_page_response(request, usecases, validator, csrf).await
+                            api_keys_page_response(request, usecases, validator, csrf, true).await
                         }
                     })
                     .middleware(laravel::inertia::middleware(RookInertia::new(Arc::clone(
@@ -1481,6 +1481,7 @@ async fn api_keys_page_response(
     usecases: Arc<rook_usecases::RookUsecases>,
     validator: Arc<rook_usecases::ValidateSession>,
     csrf: Arc<CsrfGuard>,
+    open_create_modal: bool,
 ) -> Response {
     if !is_inertia_page_request(&request) {
         return serve_dashboard_asset("index.html");
@@ -1535,7 +1536,8 @@ async fn api_keys_page_response(
         laravel::inertia::props! {
             apiKeys => api_keys,
             pagination => pagination,
-            loadError => load_error
+            loadError => load_error,
+            openCreateModal => open_create_modal
         },
     )
     .into_response()

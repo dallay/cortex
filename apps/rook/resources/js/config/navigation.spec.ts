@@ -31,10 +31,14 @@ describe("dashboard navigation", () => {
 				icon,
 			]),
 		).toEqual([
-			["nav.support", "#", "LifeBuoy"],
 			["nav.issues", "https://github.com/dallay/cortex/issues", "FileSliders"],
-			["nav.feedback", "#", "Send"],
+			["nav.deepwiki", "https://deepwiki.com/dallay/cortex", "BookOpen"],
 		]);
+		expect(
+			navigationConfig.secondary.every((item) =>
+				item.url.startsWith("https://"),
+			),
+		).toBe(true);
 		expect(navigationConfig.main[0].isActive).toBe(true);
 		expect(navigationConfig.main[1].items).toEqual([
 			{ titleKey: "nav.apiKeysList", url: "/api-keys" },

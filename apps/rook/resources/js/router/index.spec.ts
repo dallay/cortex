@@ -305,4 +305,54 @@ describe("router route definitions", () => {
 		await beforeEnter({ params: { providerKind: "openai" } });
 		expect(mockDescriptorState.fetch).not.toHaveBeenCalled();
 	});
+
+	it("defines localized meta.title keys on all sidebar child routes", async () => {
+		const [{ default: router }, { default: en }, { default: es }] =
+			await Promise.all([
+				import("./index"),
+				import("@/locales/en.json"),
+				import("@/locales/es.json"),
+			]);
+
+		const lookup = (messages: Record<string, unknown>, key: string): unknown =>
+			key
+				.split(".")
+				.reduce<unknown>(
+					(acc, part) =>
+						acc && typeof acc === "object"
+							? (acc as Record<string, unknown>)[part]
+							: undefined,
+					messages,
+				);
+
+		const sidebarChildren = [
+			"Home",
+			"Endpoints",
+			"API Keys",
+			"API Keys Create",
+			"Combos",
+			"Model Aliases",
+			"Usage",
+			"Rate Limits",
+			"Cache",
+			"Resilience",
+			"Telemetry",
+			"Settings",
+		];
+
+		for (const routeName of sidebarChildren) {
+			const record = router.getRoutes().find((r) => r.name === routeName);
+			expect(record, `route ${routeName} should exist`).toBeDefined();
+			const titleKey = record?.meta.title;
+			expect(typeof titleKey, `route ${routeName} meta.title`).toBe("string");
+			expect(
+				typeof lookup(en as Record<string, unknown>, titleKey as string),
+				`en.json should contain ${String(titleKey)}`,
+			).toBe("string");
+			expect(
+				typeof lookup(es as Record<string, unknown>, titleKey as string),
+				`es.json should contain ${String(titleKey)}`,
+			).toBe("string");
+		}
+	});
 });

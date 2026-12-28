@@ -9,6 +9,14 @@ import type { ApiKeyRecordResponse } from "@/lib/api";
 import en from "@/locales/en.json";
 import ApiKeysView from "./ApiKeysView.vue";
 
+const mockInertiaVisit = vi.hoisted(() => vi.fn());
+
+vi.mock("@inertiajs/vue3", () => ({
+	router: {
+		visit: mockInertiaVisit,
+	},
+}));
+
 // Mock API client methods to prevent real HTTP calls.
 // The real module is kept for the pure spending-budget conversion helpers so
 // the view exercises the same USD → micro-USD conversion as production.
@@ -263,7 +271,8 @@ const router = createRouter({
 	history: createMemoryHistory(),
 	routes: [
 		{ path: "/", name: "Home", component: { template: "<div/>" } },
-		{ path: "/api-keys", name: "ApiKeys", component: ApiKeysView },
+		{ path: "/api-keys", name: "API Keys", component: ApiKeysView },
+		{ path: "/api-keys/new", name: "API Keys Create", component: ApiKeysView },
 	],
 });
 
@@ -809,6 +818,85 @@ describe("ApiKeysView", () => {
 			const wrapper = makeWrapper();
 
 			expect(wrapper.text()).toContain(en.apiKeys.empty);
+		});
+	});
+
+	describe("Create route and Inertia initialOpenCreateModal", () => {
+		it("opens the create dialog on load for /api-keys/new and resets URL to /api-keys on close", async () => {
+			await router.push("/api-keys/new");
+			await router.isReady();
+
+			const wrapper = makeWrapper();
+			await flushPromises();
+
+			const createDialog = wrapper
+				.findAllComponents(Dialog)
+				.find((dialog) => dialog.text().includes("Create API Key"));
+			expect(createDialog?.props("open")).toBe(true);
+
+			// Close via Cancel button inside ApiKeyForm
+			const cancelButton = createDialog
+				?.findAll("button")
+				.find((button) => button.text() === "Cancel");
+			expect(cancelButton).toBeDefined();
+			await cancelButton?.trigger("click");
+			await flushPromises();
+
+			expect(createDialog?.props("open")).toBe(false);
+			expect(router.currentRoute.value.path).toBe("/api-keys");
+		});
+
+		it("opens the create dialog when navigating from /api-keys to /api-keys/new", async () => {
+			await router.push("/api-keys");
+			await router.isReady();
+
+			const wrapper = makeWrapper();
+			await flushPromises();
+
+			const createDialog = wrapper
+				.findAllComponents(Dialog)
+				.find((dialog) => dialog.text().includes("Create API Key"));
+			expect(createDialog?.props("open")).toBe(false);
+
+			await router.push("/api-keys/new");
+			await flushPromises();
+
+			expect(createDialog?.props("open")).toBe(true);
+		});
+
+		it("opens the create dialog in Inertia mode when initialOpenCreateModal is true and resets URL on close", async () => {
+			window.history.replaceState({}, "", "/dashboard/api-keys/new");
+			const pinia = createPinia();
+			setActivePinia(pinia);
+			const wrapper = mount(ApiKeysView, {
+				props: {
+					inertiaPage: true,
+					initialApiKeys: [],
+					initialPagination: { total: 0, limit: 20, offset: 0 },
+					initialLoadError: null,
+					initialOpenCreateModal: true,
+				},
+				global: { plugins: [pinia, i18n] },
+			});
+			await flushPromises();
+
+			const createDialog = wrapper
+				.findAllComponents(Dialog)
+				.find((dialog) => dialog.text().includes("Create API Key"));
+			expect(createDialog?.props("open")).toBe(true);
+
+			const cancelButton = createDialog
+				?.findAll("button")
+				.find((button) => button.text() === "Cancel");
+			await cancelButton?.trigger("click");
+			await flushPromises();
+
+			expect(createDialog?.props("open")).toBe(false);
+			expect(mockInertiaVisit).toHaveBeenCalledWith("/dashboard/api-keys", {
+				replace: true,
+				preserveState: true,
+				preserveScroll: true,
+			});
 		});
 	});
 });
