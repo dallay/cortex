@@ -1,10 +1,12 @@
 <script lang="ts" setup>
 import {Link as InertiaLink} from "@inertiajs/vue3";
 import {Activity, AlertCircle, CheckCircle2, CircleDot, Globe, Key, TrendingUp,} from "@lucide/vue";
-import {computed, onMounted} from "vue";
+import {computed, onMounted, unref} from "vue";
 import {useI18n} from "vue-i18n";
 import {RouterLink} from "vue-router";
 import BrandBanner from "@/components/BrandBanner.vue";
+import ErrorBanner from "@/components/ErrorBanner.vue";
+import {Skeleton} from "@/components/ui/skeleton";
 import {useHealth} from "@/composables/useHealth";
 import {type HomeMetricsInitialState, useHomeMetrics} from "@/composables/useHomeMetrics";
 import type {HealthResponse} from "@/lib/api";
@@ -21,9 +23,13 @@ const linkComponent = computed(() => props.inertiaPage ? InertiaLink : RouterLin
 const dashboardLink = (path: string) => props.inertiaPage
   ? {href: `/dashboard${path}`}
   : {to: path};
-const {apiKeyCount, usage, cost, fetch: fetchMetrics} = useHomeMetrics(
-  props.initialMetrics,
-);
+const {
+  apiKeyCount,
+  usage,
+  cost,
+  loading: metricsLoading,
+  fetch: fetchMetrics,
+} = useHomeMetrics(props.initialMetrics);
 if (props.initialMetrics === undefined) onMounted(() => void fetchMetrics());
 const displayedCost = () => {
   if (!cost.value) return null;
@@ -47,9 +53,29 @@ const {
   data: health,
   loading,
   error,
+  fetch: fetchHealth,
   averageLatency,
   healthyProviders,
 } = useHealth(props.initialHealth);
+
+const systemStatusLabel = computed(() => {
+  const currentHealth = unref(health);
+  if (!currentHealth?.status) {
+    return unref(loading) ? "..." : t("home.metricUnavailable");
+  }
+  switch (currentHealth.status) {
+    case "healthy":
+      return t("home.status.healthy");
+    case "degraded":
+      return t("home.status.degraded");
+    case "no_providers_configured":
+      return t("home.status.no_providers_configured");
+  }
+});
+
+function retryHome() {
+  void Promise.all([fetchHealth(), fetchMetrics()]);
+}
 </script>
 
 <template>
@@ -64,13 +90,7 @@ const {
     </div>
 
     <!-- Error State -->
-    <div v-if="error" class="rounded-lg border border-destructive/50 bg-destructive/10 p-4">
-      <div class="flex items-center gap-2 text-destructive">
-        <AlertCircle class="h-5 w-5"/>
-        <span class="font-medium">{{ t('common.error') }}</span>
-      </div>
-      <p class="mt-1 text-sm text-muted-foreground">{{ error }}</p>
-    </div>
+    <ErrorBanner v-if="error" :message="error" :on-retry="retryHome"/>
 
     <!-- Stats Grid -->
     <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -85,8 +105,8 @@ const {
               <CheckCircle2 v-if="health?.status === 'healthy'" class="h-4 w-4 text-green-500"/>
               <AlertCircle v-else-if="health?.status === 'degraded'"
                            class="h-4 w-4 text-yellow-500"/>
-              <span class="text-lg font-semibold capitalize">
-                {{ health?.status || (loading ? '...' : t('home.metricUnavailable')) }}
+              <span class="text-lg font-semibold">
+                {{ systemStatusLabel }}
               </span>
             </div>
           </div>
@@ -134,7 +154,8 @@ const {
           </div>
           <div>
             <p class="text-sm text-muted-foreground">{{ t('home.apiKeys') }}</p>
-            <p class="text-2xl font-semibold">{{ metricValue(apiKeyCount) }}</p>
+            <Skeleton v-if="metricsLoading" class="mt-1 h-8 w-16" data-testid="home-metric-skeleton"/>
+            <p v-else class="text-2xl font-semibold">{{ metricValue(apiKeyCount) }}</p>
           </div>
         </div>
       </div>
@@ -143,15 +164,18 @@ const {
     <section :aria-label="t('home.usageSummary')" class="grid gap-4 md:grid-cols-3">
       <div class="rounded-lg border bg-card p-4"><p class="text-sm text-muted-foreground">
         {{ t('home.requests24h') }}</p>
-        <p class="text-2xl font-semibold">{{ metricValue(usage?.total_requests) }}</p></div>
+        <Skeleton v-if="metricsLoading" class="mt-1 h-8 w-20" data-testid="home-metric-skeleton"/>
+        <p v-else class="text-2xl font-semibold">{{ metricValue(usage?.total_requests) }}</p></div>
       <div class="rounded-lg border bg-card p-4"><p class="text-sm text-muted-foreground">
         {{ t('home.tokens24h') }}</p>
-        <p class="text-2xl font-semibold">{{
+        <Skeleton v-if="metricsLoading" class="mt-1 h-8 w-24" data-testid="home-metric-skeleton"/>
+        <p v-else class="text-2xl font-semibold">{{
             metricValue(usage ? usage.total_prompt_tokens + usage.total_completion_tokens : null)
           }}</p></div>
       <div class="rounded-lg border bg-card p-4"><p class="text-sm text-muted-foreground">
         {{ t('home.cost7d') }}</p>
-        <p class="text-2xl font-semibold">{{ displayedCost() ?? t('home.costUnknown') }}</p></div>
+        <Skeleton v-if="metricsLoading" class="mt-1 h-8 w-24" data-testid="home-metric-skeleton"/>
+        <p v-else class="text-2xl font-semibold">{{ displayedCost() ?? t('home.costUnknown') }}</p></div>
     </section>
 
     <!-- Quick Actions -->

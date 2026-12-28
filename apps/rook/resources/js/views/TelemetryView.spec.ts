@@ -66,4 +66,20 @@ describe("TelemetryView", () => {
 		expect(wrapper.text()).toContain("Telemetry is not enabled");
 		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
 	});
+	it("retries loading telemetry summary when clicking Retry on ErrorBanner", async () => {
+		getTelemetrySummary.mockRejectedValueOnce(
+			new Error("Telemetry backend failed"),
+		);
+		const wrapper = mount(TelemetryView, { global: { plugins: [i18n] } });
+		await flushPromises();
+
+		expect(wrapper.text()).toContain("Telemetry backend failed");
+		await wrapper.get('[data-testid="error-banner-retry"]').trigger("click");
+		await flushPromises();
+
+		expect(getTelemetrySummary).toHaveBeenCalledTimes(2);
+		expect(wrapper.find('[data-testid="error-banner-retry"]').exists()).toBe(
+			false,
+		);
+	});
 });

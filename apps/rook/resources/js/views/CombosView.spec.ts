@@ -459,4 +459,75 @@ describe("CombosView", () => {
 
 		expect(urls).toContain("/combos");
 	});
+
+	it("retries loading combo aliases when clicking Retry on the alias load error banner", async () => {
+		mockGetComboAliases.mockRejectedValueOnce(
+			new Error("Alias service unavailable"),
+		);
+		const wrapper = mountView();
+		await flushPromises();
+
+		expect(wrapper.text()).toContain("Alias service unavailable");
+		await wrapper.get('[data-testid="error-banner-retry"]').trigger("click");
+		await flushPromises();
+
+		expect(mockGetComboAliases).toHaveBeenCalledTimes(2);
+		expect(wrapper.find('[data-testid="error-banner-retry"]').exists()).toBe(
+			false,
+		);
+	});
+
+	it("dismisses alias mutation errors without triggering a fetch or write", async () => {
+		mockCreateComboAlias.mockRejectedValueOnce(
+			new Error("Alias already taken"),
+		);
+		const wrapper = mountView();
+		await flushPromises();
+
+		await wrapper
+			.find('[data-testid="combo-alias-input-combo-1"]')
+			.setValue("rook/fast");
+		await wrapper
+			.find('[data-testid="combo-alias-form-combo-1"]')
+			.trigger("submit");
+		await flushPromises();
+
+		expect(wrapper.text()).toContain("Alias already taken");
+		expect(wrapper.find('[data-testid="error-banner-retry"]').exists()).toBe(
+			false,
+		);
+
+		const getAliasesBefore = mockGetComboAliases.mock.calls.length;
+		const createAliasBefore = mockCreateComboAlias.mock.calls.length;
+		await wrapper.get('[data-testid="error-banner-dismiss"]').trigger("click");
+		await flushPromises();
+
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+		expect(mockGetComboAliases).toHaveBeenCalledTimes(getAliasesBefore);
+		expect(mockCreateComboAlias).toHaveBeenCalledTimes(createAliasBefore);
+	});
+
+	it("dismisses combo form submit errors without triggering a fetch or write", async () => {
+		mockUpdateCombo.mockRejectedValueOnce(new Error("Save conflict"));
+		const wrapper = mountView();
+		await flushPromises();
+
+		await wrapper.find('[data-testid="combo-edit-combo-1"]').trigger("click");
+		await wrapper.find('[data-testid="combo-form"]').trigger("submit");
+		await flushPromises();
+
+		expect(wrapper.text()).toContain("Save conflict");
+		expect(wrapper.find('[data-testid="error-banner-retry"]').exists()).toBe(
+			false,
+		);
+
+		const getCombosBefore = mockGetCombos.mock.calls.length;
+		const updateComboBefore = mockUpdateCombo.mock.calls.length;
+		await wrapper.get('[data-testid="error-banner-dismiss"]').trigger("click");
+		await flushPromises();
+
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+		expect(mockGetCombos).toHaveBeenCalledTimes(getCombosBefore);
+		expect(mockUpdateCombo).toHaveBeenCalledTimes(updateComboBefore);
+	});
 });

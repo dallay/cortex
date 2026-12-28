@@ -234,7 +234,7 @@ defineExpose({start, refresh});
       {{ t('providers.codex.description') }}
     </p>
 
-    <ErrorBanner v-if="error" :message="t('providers.codex.error')" @retry="retry"/>
+    <ErrorBanner v-if="error" :message="t('providers.codex.error')" :on-retry="retry"/>
 
     <LoadingState v-if="!snapshot && !error"/>
 

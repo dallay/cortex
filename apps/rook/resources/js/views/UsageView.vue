@@ -70,7 +70,7 @@ if (props.initialState === undefined) onMounted(() => void fetch());
     <output v-if="availability === 'unavailable'" class="block rounded-lg border bg-muted p-4">
       {{ t("usage.unavailable") }}
     </output>
-    <ErrorBanner v-else-if="errorMessage" :message="errorMessage"/>
+    <ErrorBanner v-else-if="errorMessage" :message="errorMessage" :on-retry="() => void fetch()"/>
     <div v-if="summary && availability === 'available'" class="grid gap-4 md:grid-cols-4">
       <div class="rounded-lg border p-4"><p class="text-sm text-muted-foreground">
         {{ t("usage.requests") }}</p>

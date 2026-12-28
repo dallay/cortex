@@ -222,6 +222,18 @@ async function loadComboAliases(comboId: string) {
   await fetchAliases(comboId);
 }
 
+function dismissAliasOperationError(comboId: string) {
+  if (aliasError.value[comboId] === aliasOperationErrors.value[comboId]) {
+    aliasError.value[comboId] = null;
+  }
+  aliasOperationErrors.value[comboId] = null;
+}
+
+function dismissSubmitError() {
+  if (error.value === submitError.value) error.value = null;
+  submitError.value = null;
+}
+
 watch(
   combos,
   async (items) => {
@@ -341,10 +353,12 @@ onMounted(loadAll);
           <ErrorBanner
             v-if="aliasOperationErrors[combo.id]"
             :message="aliasOperationErrors[combo.id] ?? ''"
+            :on-dismiss="() => dismissAliasOperationError(combo.id)"
           />
           <ErrorBanner
             v-if="aliasError[combo.id] && !aliasOperationErrors[combo.id]"
             :message="aliasError[combo.id] ?? t('combos.aliasLoadFailed')"
+            :on-retry="() => loadComboAliases(combo.id)"
           />
 
           <ul
@@ -574,7 +588,7 @@ onMounted(loadAll);
         </Button>
       </fieldset>
 
-      <ErrorBanner v-if="submitError" :message="submitError"/>
+      <ErrorBanner v-if="submitError" :message="submitError" :on-dismiss="dismissSubmitError"/>
 
       <div class="flex justify-end gap-2">
         <Button type="button" variant="outline" @click="resetForm">

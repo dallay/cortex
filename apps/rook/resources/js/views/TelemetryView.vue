@@ -17,7 +17,7 @@ onMounted(() => void fetch());
     <output v-if="availability === 'unavailable'" class="block rounded-lg border bg-muted p-4">
       {{ t("telemetry.unavailable") }}
     </output>
-    <ErrorBanner v-else-if="error" :message="error"/>
+    <ErrorBanner v-else-if="error" :message="error" :on-retry="fetch"/>
     <LoadingState v-if="loading" :message="t('common.loading')"/>
     <div v-else-if="availability === 'available'" class="overflow-x-auto rounded-lg border">
       <table class="w-full text-sm">

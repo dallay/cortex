@@ -41,5 +41,30 @@ describe("useHomeMetrics", () => {
 		expect(state.apiKeyCount.value).toBe(0);
 		expect(state.usage.value).toBeNull();
 		expect(state.cost.value?.known_cost_entries).toBe(0);
+		expect(state.loading.value).toBe(false);
+	});
+	it("starts in loading state without initialState and settles after fetch", async () => {
+		getApiKeyCount.mockResolvedValue(1);
+		getUsageSummary.mockResolvedValue({ total_requests: 5 });
+		getUsageCost.mockResolvedValue({
+			total_cost_usd: 0,
+			known_cost_entries: 0,
+			unknown_cost_entries: 0,
+		});
+		const { useHomeMetrics } = await import("./useHomeMetrics");
+		const state = useHomeMetrics();
+		expect(state.loading.value).toBe(true);
+		await state.fetch();
+		expect(state.loading.value).toBe(false);
+	});
+	it("starts settled when initialState is provided for SSR hydration", async () => {
+		const { useHomeMetrics } = await import("./useHomeMetrics");
+		const state = useHomeMetrics({
+			apiKeyCount: 3,
+			usage: null,
+			cost: null,
+		});
+		expect(state.loading.value).toBe(false);
+		expect(state.apiKeyCount.value).toBe(3);
 	});
 });

@@ -263,11 +263,11 @@ function onDeleted() {
       :title="t('providers.catalog.title')"
     />
 
-    <ErrorBanner v-if="error" :message="error" @retry="fetch"/>
+    <ErrorBanner v-if="error" :message="error" :on-retry="fetch"/>
     <ErrorBanner
       v-if="codexAccountsError"
       :message="t('providers.codex.error')"
-      @retry="fetchCodexAccounts"
+      :on-retry="fetchCodexAccounts"
     />
 
     <ProviderCatalogFilter
@@ -277,7 +277,7 @@ function onDeleted() {
 
     <LoadingState v-if="(descriptorsLoading || loading) && items.length === 0"/>
     <template v-else>
-      <ErrorBanner v-if="descriptorsError" :message="descriptorsError" @retry="fetchDescriptors"/>
+      <ErrorBanner v-if="descriptorsError" :message="descriptorsError" :on-retry="fetchDescriptors"/>
 
       <SiwcAccountsSection v-if="showSiwc"/>
 

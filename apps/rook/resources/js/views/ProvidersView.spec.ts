@@ -286,7 +286,7 @@ describe("ProvidersView descriptor requests", () => {
 			.findAllComponents({ name: "ErrorBanner" })
 			.find((b) => b.props("message") === en.providers.siwc.error);
 		expect(banner).toBeDefined();
-		banner?.vm.$emit("retry");
+		(banner?.props("onRetry") as (() => void) | undefined)?.();
 		await flushPromises();
 		// The configured path (with its guided Connect action) is back.
 		expect(view.find('[data-testid="siwc-connect-open"]').exists()).toBe(true);
@@ -396,7 +396,7 @@ describe("ProvidersView descriptor requests", () => {
 		const banner = wrapper.findComponent({ name: "ErrorBanner" });
 		expect(banner.props("message")).toBe(mockError.value);
 		state.fetch.mockClear();
-		banner.vm.$emit("retry");
+		(banner.props("onRetry") as (() => void) | undefined)?.();
 		await flushPromises();
 		expect(state.fetch).toHaveBeenCalledOnce();
 	});
@@ -421,7 +421,7 @@ describe("ProvidersView descriptor requests", () => {
 		const wrapper = mountView();
 		const banners = wrapper.findAllComponents({ name: "ErrorBanner" });
 		expect(banners.length).toBeGreaterThan(0);
-		banners[0].vm.$emit("retry");
+		(banners[0].props("onRetry") as (() => void) | undefined)?.();
 		await flushPromises();
 		expect(state.providersFetch).toHaveBeenCalledTimes(2); // once on mount, once on retry
 	});

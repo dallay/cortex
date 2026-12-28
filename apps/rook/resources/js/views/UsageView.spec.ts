@@ -174,4 +174,21 @@ describe("UsageView", () => {
 		expect(wrapper.text()).toContain("Usage recording is not available");
 		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
 	});
+
+	it("retries loading usage data when clicking Retry on ErrorBanner", async () => {
+		getUsage.mockRejectedValueOnce(new Error("API Error 500: Internal error"));
+		const wrapper = mount(UsageView, { global: { plugins: [i18n] } });
+		await flushPromises();
+
+		const retryBtn = wrapper.get('[data-testid="error-banner-retry"]');
+		expect(retryBtn.text()).toBe(en.common.retry);
+
+		await retryBtn.trigger("click");
+		await flushPromises();
+
+		expect(getUsage).toHaveBeenCalledTimes(2);
+		expect(wrapper.find('[data-testid="error-banner-retry"]').exists()).toBe(
+			false,
+		);
+	});
 });

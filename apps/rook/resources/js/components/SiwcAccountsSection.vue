@@ -300,12 +300,12 @@ defineExpose({refresh});
     <ErrorBanner
       v-if="actionError === 'disconnect'"
       :message="t('providers.siwc.disconnectFailed')"
-      @retry="retry"
+      :on-retry="retry"
     />
     <ErrorBanner
       v-else-if="error || actionError"
       :message="t('providers.siwc.error')"
-      @retry="retry"
+      :on-retry="retry"
     />
 
     <p

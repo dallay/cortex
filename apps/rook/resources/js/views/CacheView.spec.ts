@@ -65,4 +65,18 @@ describe("CacheView", () => {
 		await wrapper.find('[data-testid="cache-clear"]').trigger("click");
 		expect(clearCache).not.toHaveBeenCalled();
 	});
+	it("retries loading cache data when clicking Retry on ErrorBanner", async () => {
+		getCacheStats.mockRejectedValueOnce(new Error("Cache unreachable"));
+		const wrapper = mount(CacheView, { global: { plugins: [i18n] } });
+		await flushPromises();
+
+		expect(wrapper.text()).toContain("Cache unreachable");
+		await wrapper.get('[data-testid="error-banner-retry"]').trigger("click");
+		await flushPromises();
+
+		expect(getCacheStats).toHaveBeenCalledTimes(2);
+		expect(wrapper.find('[data-testid="error-banner-retry"]').exists()).toBe(
+			false,
+		);
+	});
 });

@@ -116,10 +116,9 @@ vi.mock("@/components/LoadingState.vue", () => ({
 vi.mock("@/components/ErrorBanner.vue", () => ({
 	default: defineComponent({
 		name: "ErrorBanner",
-		props: ["message"],
-		emits: ["retry"],
+		props: ["message", "onRetry", "onDismiss"],
 		template:
-			'<div data-testid="error-banner"><button data-testid="retry-button" @click="$emit(\'retry\')" /></div>',
+			'<div data-testid="error-banner"><button v-if="onRetry" data-testid="retry-button" @click="onRetry()" /></div>',
 	}),
 }));
 vi.mock("@/components/EmptyState.vue", () => ({

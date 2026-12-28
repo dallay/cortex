@@ -504,7 +504,7 @@ const statusFilterOptions: readonly { value: ConnectionStatusFilter; labelKey: s
     />
 
     <template v-else>
-      <ErrorBanner v-if="error" :message="error" @retry="fetch"/>
+      <ErrorBanner v-if="error" :message="error" :on-retry="fetch"/>
 
       <LoadingState v-if="loading && connections.length === 0"/>
 
@@ -665,6 +665,6 @@ const statusFilterOptions: readonly { value: ConnectionStatusFilter; labelKey: s
   <ErrorBanner
     v-else-if="descriptorsError"
     :message="descriptorsError"
-    @retry="fetchDescriptors"
+    :on-retry="fetchDescriptors"
   />
 </template>

@@ -52,7 +52,9 @@
 		"logout": "Log out",
 		"actions": "Actions",
 		"previous": "Previous",
-		"next": "Next"
+		"next": "Next",
+		"retry": "Retry",
+		"dismiss": "Dismiss"
 	},
 	"errors": {
 		"requestFailed": "Request failed"
@@ -72,6 +74,11 @@
 		"avgLatency": "Avg Latency",
 		"apiKeys": "API Keys",
 		"systemStatus": "System Status",
+		"status": {
+			"healthy": "Healthy",
+			"degraded": "Degraded",
+			"no_providers_configured": "No providers configured"
+		},
 		"providerStatus": "Provider Status",
 		"viewEndpoints": "View Endpoints",
 		"viewEndpointsDescription": "See all available API endpoints",
