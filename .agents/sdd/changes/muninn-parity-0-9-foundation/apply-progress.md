@@ -254,7 +254,7 @@ Tracked in #942 (`schema_migration_contract`) and #943 (changed preference, Bolt
 
 | Change | State |
 |---|---|
-| `muninn-buffered-memory-writer` | Archived (`archive/2026-12-27-…`); warning: no live `WriteExecutor` test exists |
+| `muninn-buffered-memory-writer` | Kept open (`verify`, blocked): the proposal requires live Neo4j tests for `GM09-B01..B08` and `crates/muninn/neo4j/tests/buffered_writer.rs` does not exist |
 | `muninn-consolidation-hardening` | Archived; warning: failing atomic-preference live test above |
 | `muninn-existing-graph-adoption` | Archived; warning: failing migration-contract live test above |
 | `muninn-spatial-retrieval` | Archived; 5C.4 passed live |
