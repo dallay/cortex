@@ -42,7 +42,7 @@ them.
 
 The component statuses are informational: `project` with `target: auto` and `patch` with an 80%
 target, both with `informational: true`. They measure without blocking merges. In addition,
-`.github/main-ruleset.json` does not require any Codecov context, so a failing component status does
+`.github/ci-quality-policy.json` does not require any Codecov context, so a failing component status does
 not block the merge either. When enough history exists, the per-product targets can be tightened.
 
 The flags, their carryforward and the `coverage.status` checks do not change: components add

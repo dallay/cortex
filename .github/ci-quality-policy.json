@@ -106,10 +106,6 @@
           {
             "context": "CI / Required",
             "integration_id": 15368
-          },
-          {
-            "context": "Website / Required",
-            "integration_id": 15368
           }
         ]
       }
