@@ -150,6 +150,12 @@ The default schema policy (`SetupAll`) creates the schema and then validates the
 - WHEN `connect` runs
 - THEN it fails with `SdkError::Connection`
 
+#### Scenario: Embedder dimensions differ from the stored indexes
+
+- GIVEN a database whose vector indexes were created with 8 dimensions
+- WHEN a client connects with a 16-dimension embedder
+- THEN it fails with `SdkError::DimensionMismatch`, not an operational kind, and the message names the index
+
 ### Requirement: Memory statistics
 
 `get_stats()` MUST return the counts of `Conversation`, `Message`, `Entity`, `Preference`, `Fact` and
