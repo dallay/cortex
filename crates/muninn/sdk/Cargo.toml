@@ -21,6 +21,7 @@ thiserror.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 tokio.workspace = true
+# The shared Neo4j fixture names its containers with UUIDs.
 uuid.workspace = true
 
 [lints]

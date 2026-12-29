@@ -1,0 +1,9 @@
+change: muninn-sdk
+current_phase: apply
+completed: [ explore, propose, spec, design, tasks, apply ]
+status: working
+next: verify
+delivery: single-pr
+updated: 2026-12-29
+# E1 of the Muninn ↔ agent-memory 0.9.0 parity plan: muninn-sdk crate with typed settings, typed errors and the Bolt backend.
+# 2026-12-29: user asked to finish all pending work and open one PR at the end, even if large; phases run without stops.
