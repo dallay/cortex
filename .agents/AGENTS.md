@@ -118,7 +118,7 @@ If documentation and implementation disagree, verify the behavior against code, 
 - Run focused checks during iteration:
     - Rust: `cargo test -p <package>` and relevant integration targets.
     - Dashboard: `pnpm --filter @dallay/rook-dashboard exec vitest run [file]`.
-    - Website: `pnpm --filter @dallay/cortex-website lint`, `pnpm --filter @dallay/cortex-website check`, `pnpm --filter @dallay/cortex-website build`, and `pnpm --filter @dallay/cortex-website test`.
+    - Website: `pnpm --filter @dallay/cortex-website lint`, `pnpm --filter @dallay/cortex-website check`, `pnpm --filter @dallay/cortex-website build`, `pnpm --filter @dallay/cortex-website test`, and `python3 apps/website/tests/seo_test.py` (plus `pnpm --filter @dallay/cortex-website test:a11y` and `pnpm --filter @dallay/cortex-website test:performance` for Playwright audits).
     - Markdown: `pnpm exec markdownlint-cli2 ".agents/AGENTS.md" ".agents/contexts/*.md"` for canonical instructions.
 - Run `just ci-local` for full pre-PR validation when its documented requirements are available. `just ci-ci` skips E2E and is not equivalent.
 - Check `docs/development.md` and `dev/README.md` for validation prerequisites. E2E requires its documented dependencies and the `just test-e2e-build` image.

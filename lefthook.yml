@@ -37,7 +37,7 @@ pre-commit:
 
     website-biome:
       root: "apps/website/"
-      glob: "*.{js,mjs,ts,astro,html,json,css}"
+      glob: "*.{js,mjs,cjs,ts,tsx,jsx,astro,html,json,css}"
       run: pnpm exec biome check --write --error-on-warnings --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
       stage_fixed: true
 

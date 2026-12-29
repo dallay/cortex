@@ -98,6 +98,15 @@
     ".github/scripts/check-dashboard-conventions.cjs",
     ".github/scripts/dashboard-conventions-baseline.json"
   ],
+  "website": [
+    "apps/website/**",
+    "docs/assets/brand/**",
+    "package.json",
+    "pnpm-workspace.yaml",
+    "pnpm-lock.yaml",
+    ".github/actions/website-checks/**",
+    ".github/workflows/website.yml"
+  ],
   "docker": [
     "**/Dockerfile*",
     ".dockerignore",
@@ -109,6 +118,7 @@
   ],
   "github": [
     ".github/workflows/**",
+    ".github/actions/**",
     ".github/code-scanning/**",
     "sonar-project.properties",
     ".semgrepignore",

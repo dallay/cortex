@@ -65,7 +65,11 @@ async function openInPlayground() {
         <code class="flex-1 break-words overflow-x-auto" data-testid="api-key-display">{{
             apiKey
           }}</code>
-        <CopyButton :value="apiKey"/>
+        <CopyButton
+          :value="apiKey"
+          :copy-label="t('apiKeys.copyKey')"
+          :copied-label="t('apiKeys.keyCopied')"
+        />
       </div>
       <div class="space-y-1.5">
         <p class="text-xs font-medium text-muted-foreground">
@@ -73,7 +77,11 @@ async function openInPlayground() {
         </p>
         <div class="relative rounded-md border bg-muted/50 p-3">
           <div class="absolute right-2 top-2">
-            <CopyButton :value="quickstartSnippet"/>
+            <CopyButton
+              :value="quickstartSnippet"
+              :copy-label="t('apiKeys.copyQuickstart')"
+              :copied-label="t('apiKeys.quickstartCopied')"
+            />
           </div>
           <pre
             class="overflow-x-auto pr-10 font-mono text-xs leading-relaxed"

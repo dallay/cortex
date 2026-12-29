@@ -7,6 +7,8 @@ const props = withDefaults(
   defineProps<{
     value?: string;
     text?: string;
+    copyLabel?: string;
+    copiedLabel?: string;
     variant?: "default" | "ghost" | "outline";
     size?: "default" | "sm" | "lg" | "icon";
   }>(),
@@ -60,7 +62,7 @@ const copyToClipboard = async () => {
 
 <template>
   <Button
-    :aria-label="copied ? 'Copied' : 'Copy to clipboard'"
+    :aria-label="copied ? (copiedLabel ?? 'Copied') : (copyLabel ?? 'Copy to clipboard')"
     :size="size || 'icon'"
     :variant="variant || 'ghost'"
     @click="copyToClipboard"

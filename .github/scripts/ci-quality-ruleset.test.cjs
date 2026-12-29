@@ -4,8 +4,8 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {buildPayload, run, validateWorkflow, ghRequest, saveBackup} = require(
     './ci-quality-ruleset.cjs');
-const {readFileSync, statSync, rmSync} = require('node:fs');
-const {dirname} = require('node:path');
+const {existsSync, readFileSync, statSync, rmSync} = require('node:fs');
+const {dirname, join} = require('node:path');
 const approvedPolicy = require('../ci-quality-policy.json');
 
 function snapshot() {
@@ -27,7 +27,7 @@ test('adds exact App identities without mutating any existing policy or input',
       assert.deepEqual(original, before);
       assert.equal(original.rules.length, 5);
       assert.equal(original.rules[4].parameters.required_status_checks.length,
-          13);
+          12);
       const checks = payload.rules[4].parameters.required_status_checks;
       assert.deepEqual(checks.slice(-2), [
         {context: 'CodeQL', integration_id: 57789},
@@ -293,7 +293,7 @@ test('CLI defaults to GET-only dry-run with payload and additions', () => {
   assert.equal(result.mode, 'dry-run');
   assert.deepEqual(result.added, ['CodeQL', 'SonarCloud Code Analysis']);
   assert.equal(result.payload.rules[4].parameters.required_status_checks.length,
-      15);
+      14);
   assert.ok(h.calls.every((call) => call.method === 'GET'));
   assert.equal(run(['--dry-run'], harness().deps).mode, 'dry-run');
 });
@@ -527,17 +527,30 @@ test('backup persists the complete snapshot in a private temporary directory',
       }
     });
 
-test('main-ruleset.json and ci-quality-policy.json remain identical and include Website / Required',
+test('enforces single ruleset policy parity without main-ruleset.json drift',
     () => {
-      const mainRuleset = JSON.parse(
-          readFileSync(require.resolve('../main-ruleset.json'), 'utf8'));
-      assert.deepEqual(mainRuleset, approvedPolicy);
-      const checks = approvedPolicy.rules.find(
-          (rule) => rule.type === 'required_status_checks')
-          .parameters.required_status_checks;
-      assert.ok(checks.some((check) =>
-          check.context === 'CI / Required' && check.integration_id === 15368));
-      assert.ok(checks.some((check) =>
-          check.context === 'Website / Required'
-          && check.integration_id === 15368));
+      const githubDir = join(__dirname, '..');
+      assert.equal(existsSync(join(githubDir, 'main-ruleset.json')), false,
+          '.github/main-ruleset.json must not exist alongside ci-quality-policy.json');
+
+      const requiredRule = approvedPolicy.rules.find(
+          (rule) => rule.type === 'required_status_checks');
+      assert.ok(requiredRule);
+      const contexts = requiredRule.parameters.required_status_checks.map(
+          (check) => check.context);
+      assert.equal(contexts.length, 12);
+      assert.ok(contexts.includes('CI / Required'));
+
+      const doc = readFileSync(
+          join(githubDir, 'branch-protection-ruleset.md'), 'utf8');
+      assert.doesNotMatch(doc, /main-ruleset\.json/);
+      assert.match(doc, /\.github\/ci-quality-policy\.json/);
+      assert.match(doc, /\.github\/scripts\/ci-quality-ruleset\.cjs/);
+
+      const ciWorkflow = readFileSync(
+          join(githubDir, 'workflows/ci.yml'), 'utf8');
+      assert.match(ciWorkflow, /^  pull_request:\s*$/m);
+      assert.doesNotMatch(ciWorkflow, /pull_request_target|sonar_exempt/);
+      assert.doesNotMatch(ciWorkflow,
+          /^\s+(?:paths|paths-ignore|branches-ignore|types):/m);
     });
