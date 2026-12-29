@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::str::FromStr;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -19,7 +19,7 @@ const MODELS_JSON_SIZE_ERROR: &str = "models JSON exceeds maximum allowed size";
 const PROVIDERS_JSON_SIZE_ERROR: &str = "providers JSON exceeds maximum allowed size";
 
 pub struct SqliteApiKeyRepository {
-    conn: Mutex<Connection>,
+    conn: Arc<Mutex<Connection>>,
 }
 
 impl SqliteApiKeyRepository {
@@ -30,14 +30,49 @@ impl SqliteApiKeyRepository {
             db_migration::run_on_connection(&mut conn)?;
         }
         Ok(Self {
-            conn: Mutex::new(conn),
+            conn: Arc::new(Mutex::new(conn)),
         })
     }
 
+    #[cfg(test)]
     fn lock(&self) -> Result<MutexGuard<'_, Connection>, ApiKeyRepositoryError> {
         self.conn
             .lock()
             .map_err(|_| ApiKeyRepositoryError::Database("sqlite mutex poisoned".to_string()))
+    }
+
+    async fn with_api_key_conn<T, F>(&self, op: F) -> Result<T, ApiKeyRepositoryError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<T, ApiKeyRepositoryError> + Send + 'static,
+    {
+        let conn = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let mut guard = conn.lock().map_err(|_| {
+                ApiKeyRepositoryError::Database("sqlite mutex poisoned".to_string())
+            })?;
+            op(&mut guard)
+        })
+        .await
+        .map_err(|error| ApiKeyRepositoryError::Database(format!("sqlite task failed: {error}")))?
+    }
+
+    async fn with_spending_conn<T, F>(&self, op: F) -> Result<T, SpendingBudgetReservationError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<T, SpendingBudgetReservationError> + Send + 'static,
+    {
+        let conn = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let mut guard = conn.lock().map_err(|_| {
+                SpendingBudgetReservationError::Database("sqlite mutex poisoned".to_string())
+            })?;
+            op(&mut guard)
+        })
+        .await
+        .map_err(|error| {
+            SpendingBudgetReservationError::Database(format!("sqlite task failed: {error}"))
+        })?
     }
 
     #[cfg(test)]
@@ -151,88 +186,89 @@ impl SpendingBudgetLedgerPort for SqliteApiKeyRepository {
             return Err(SpendingBudgetReservationError::InvalidReservation);
         }
 
-        let mut conn = self.conn.lock().map_err(|_| {
-            SpendingBudgetReservationError::Database("sqlite mutex poisoned".to_string())
-        })?;
-        let tx = conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(spending_reservation_db_error)?;
-        let existing = tx
-            .query_row(
-                "SELECT window_start, window_end, reserved_micros_usd, budget_micros_usd
-                 FROM api_key_spending_reservations
-                 WHERE api_key_id = ?1 AND request_id = ?2",
+        let reservation = reservation.clone();
+        self.with_spending_conn(move |conn| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(spending_reservation_db_error)?;
+            let existing = tx
+                .query_row(
+                    "SELECT window_start, window_end, reserved_micros_usd, budget_micros_usd
+                     FROM api_key_spending_reservations
+                     WHERE api_key_id = ?1 AND request_id = ?2",
+                    params![
+                        reservation.api_key_id.to_string(),
+                        reservation.request_id.to_string()
+                    ],
+                    |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, i64>(2)?,
+                            row.get::<_, i64>(3)?,
+                        ))
+                    },
+                )
+                .optional()
+                .map_err(spending_reservation_db_error)?;
+
+            let window_start = reservation.window_start.to_rfc3339();
+            let window_end = reservation.window_end.to_rfc3339();
+            if let Some((existing_start, existing_end, reserved, budget)) = existing {
+                let identical = existing_start == window_start
+                    && existing_end == window_end
+                    && reserved == reservation.reserved_micros_usd as i64
+                    && budget == reservation.budget_micros_usd as i64;
+                if identical {
+                    return Ok(SpendingReservationOutcome::Existing);
+                }
+                return Err(SpendingBudgetReservationError::IdempotencyConflict);
+            }
+
+            let committed: i64 = tx
+                .query_row(
+                    "SELECT
+                        COALESCE(SUM(CASE
+                            WHEN state IN ('reserved', 'unresolved') THEN reserved_micros_usd
+                            WHEN state = 'settled' THEN settled_micros_usd
+                            ELSE 0 END), 0)
+                     FROM api_key_spending_reservations
+                     WHERE api_key_id = ?1 AND window_start = ?2 AND window_end = ?3",
+                    params![reservation.api_key_id.to_string(), window_start, window_end],
+                    |row| row.get(0),
+                )
+                .map_err(spending_reservation_db_error)?;
+            let next = committed
+                .checked_add(reservation.reserved_micros_usd as i64)
+                .ok_or(SpendingBudgetReservationError::BudgetExceeded)?;
+            // The accepted budget governs new admission. Earlier reservations keep
+            // their original bounds and remain charged until settled or released.
+            if next > reservation.budget_micros_usd as i64 {
+                return Err(SpendingBudgetReservationError::BudgetExceeded);
+            }
+
+            let now = Utc::now().to_rfc3339();
+            tx.execute(
+                "INSERT INTO api_key_spending_reservations (
+                    api_key_id, request_id, window_start, window_end,
+                    reserved_micros_usd, budget_micros_usd, state,
+                    settled_micros_usd, created_at, updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'reserved', NULL, ?7, ?7)",
                 params![
                     reservation.api_key_id.to_string(),
-                    reservation.request_id.to_string()
+                    reservation.request_id.to_string(),
+                    window_start,
+                    window_end,
+                    reservation.reserved_micros_usd as i64,
+                    reservation.budget_micros_usd as i64,
+                    now,
                 ],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, i64>(2)?,
-                        row.get::<_, i64>(3)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(spending_reservation_db_error)?;
-
-        let window_start = reservation.window_start.to_rfc3339();
-        let window_end = reservation.window_end.to_rfc3339();
-        if let Some((existing_start, existing_end, reserved, budget)) = existing {
-            let identical = existing_start == window_start
-                && existing_end == window_end
-                && reserved == reservation.reserved_micros_usd as i64
-                && budget == reservation.budget_micros_usd as i64;
-            if identical {
-                return Ok(SpendingReservationOutcome::Existing);
-            }
-            return Err(SpendingBudgetReservationError::IdempotencyConflict);
-        }
-
-        let committed: i64 = tx
-            .query_row(
-                "SELECT
-                    COALESCE(SUM(CASE
-                        WHEN state IN ('reserved', 'unresolved') THEN reserved_micros_usd
-                        WHEN state = 'settled' THEN settled_micros_usd
-                        ELSE 0 END), 0)
-                 FROM api_key_spending_reservations
-                 WHERE api_key_id = ?1 AND window_start = ?2 AND window_end = ?3",
-                params![reservation.api_key_id.to_string(), window_start, window_end],
-                |row| row.get(0),
             )
             .map_err(spending_reservation_db_error)?;
-        let next = committed
-            .checked_add(reservation.reserved_micros_usd as i64)
-            .ok_or(SpendingBudgetReservationError::BudgetExceeded)?;
-        // The accepted budget governs new admission. Earlier reservations keep
-        // their original bounds and remain charged until settled or released.
-        if next > reservation.budget_micros_usd as i64 {
-            return Err(SpendingBudgetReservationError::BudgetExceeded);
-        }
-
-        let now = Utc::now().to_rfc3339();
-        tx.execute(
-            "INSERT INTO api_key_spending_reservations (
-                api_key_id, request_id, window_start, window_end,
-                reserved_micros_usd, budget_micros_usd, state,
-                settled_micros_usd, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'reserved', NULL, ?7, ?7)",
-            params![
-                reservation.api_key_id.to_string(),
-                reservation.request_id.to_string(),
-                window_start,
-                window_end,
-                reservation.reserved_micros_usd as i64,
-                reservation.budget_micros_usd as i64,
-                now,
-            ],
-        )
-        .map_err(spending_reservation_db_error)?;
-        tx.commit().map_err(spending_reservation_db_error)?;
-        Ok(SpendingReservationOutcome::Reserved)
+            tx.commit().map_err(spending_reservation_db_error)?;
+            Ok(SpendingReservationOutcome::Reserved)
+        })
+        .await
     }
 
     async fn settle_spending(
@@ -247,48 +283,50 @@ impl SpendingBudgetLedgerPort for SqliteApiKeyRepository {
                     .map_err(|_| SpendingBudgetReservationError::CostExceedsReservation)
             })
             .transpose()?;
-        let mut conn = self.conn.lock().map_err(|_| {
-            SpendingBudgetReservationError::Database("sqlite mutex poisoned".to_string())
-        })?;
-        let tx = conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(spending_reservation_db_error)?;
-        let row = tx
-            .query_row(
-                "SELECT state, reserved_micros_usd, settled_micros_usd
-                 FROM api_key_spending_reservations WHERE api_key_id = ?1 AND request_id = ?2",
-                params![api_key_id.to_string(), request_id.to_string()],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?,
-                        row.get::<_, Option<i64>>(2)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(spending_reservation_db_error)?
-            .ok_or(SpendingBudgetReservationError::NotFound)?;
+        let api_key_id = api_key_id.to_string();
+        let request_id = request_id.to_string();
+        self.with_spending_conn(move |conn| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(spending_reservation_db_error)?;
+            let row = tx
+                .query_row(
+                    "SELECT state, reserved_micros_usd, settled_micros_usd
+                     FROM api_key_spending_reservations WHERE api_key_id = ?1 AND request_id = ?2",
+                    params![api_key_id, request_id],
+                    |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, i64>(1)?,
+                            row.get::<_, Option<i64>>(2)?,
+                        ))
+                    },
+                )
+                .optional()
+                .map_err(spending_reservation_db_error)?
+                .ok_or(SpendingBudgetReservationError::NotFound)?;
 
-        let (state, reserved, settled) = row;
-        let (next_state, next_cost) = match (state.as_str(), cost) {
-            ("reserved", Some(cost)) if cost <= reserved => ("settled", Some(cost)),
-            ("reserved", Some(_)) => {
-                return Err(SpendingBudgetReservationError::CostExceedsReservation)
-            }
-            ("reserved", None) => ("unresolved", None),
-            ("settled", Some(cost)) if settled == Some(cost) => return Ok(()),
-            ("unresolved", None) => return Ok(()),
-            _ => return Err(SpendingBudgetReservationError::InvalidTransition),
-        };
-        tx.execute(
-            "UPDATE api_key_spending_reservations SET state = ?1, settled_micros_usd = ?2, updated_at = ?3
-             WHERE api_key_id = ?4 AND request_id = ?5",
-            params![next_state, next_cost, Utc::now().to_rfc3339(), api_key_id.to_string(), request_id.to_string()],
-        )
+            let (state, reserved, settled) = row;
+            let (next_state, next_cost) = match (state.as_str(), cost) {
+                ("reserved", Some(cost)) if cost <= reserved => ("settled", Some(cost)),
+                ("reserved", Some(_)) => {
+                    return Err(SpendingBudgetReservationError::CostExceedsReservation)
+                }
+                ("reserved", None) => ("unresolved", None),
+                ("settled", Some(cost)) if settled == Some(cost) => return Ok(()),
+                ("unresolved", None) => return Ok(()),
+                _ => return Err(SpendingBudgetReservationError::InvalidTransition),
+            };
+            tx.execute(
+                "UPDATE api_key_spending_reservations SET state = ?1, settled_micros_usd = ?2, updated_at = ?3
+                 WHERE api_key_id = ?4 AND request_id = ?5",
+                params![next_state, next_cost, Utc::now().to_rfc3339(), api_key_id, request_id],
+            )
             .map_err(spending_reservation_db_error)?;
-        tx.commit().map_err(spending_reservation_db_error)?;
-        Ok(())
+            tx.commit().map_err(spending_reservation_db_error)?;
+            Ok(())
+        })
+        .await
     }
 
     async fn release_spending_before_upstream(
@@ -296,37 +334,35 @@ impl SpendingBudgetLedgerPort for SqliteApiKeyRepository {
         api_key_id: &rook_core::ApiKeyId,
         request_id: &shared_kernel::RequestId,
     ) -> Result<(), SpendingBudgetReservationError> {
-        let conn = self.conn.lock().map_err(|_| {
-            SpendingBudgetReservationError::Database("sqlite mutex poisoned".to_string())
-        })?;
-        let changed = conn
-            .execute(
-                "UPDATE api_key_spending_reservations SET state = 'released', updated_at = ?1
-                 WHERE api_key_id = ?2 AND request_id = ?3 AND state = 'reserved'",
-                params![
-                    Utc::now().to_rfc3339(),
-                    api_key_id.to_string(),
-                    request_id.to_string()
-                ],
-            )
-            .map_err(spending_reservation_db_error)?;
-        if changed == 1 {
-            return Ok(());
-        }
-        let state = conn
-            .query_row(
-                "SELECT state FROM api_key_spending_reservations WHERE api_key_id = ?1 AND request_id = ?2",
-                params![api_key_id.to_string(), request_id.to_string()],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-            .map_err(spending_reservation_db_error)?
-            .ok_or(SpendingBudgetReservationError::NotFound)?;
-        if state == "released" {
-            Ok(())
-        } else {
-            Err(SpendingBudgetReservationError::InvalidTransition)
-        }
+        let api_key_id = api_key_id.to_string();
+        let request_id = request_id.to_string();
+        self.with_spending_conn(move |conn| {
+            let changed = conn
+                .execute(
+                    "UPDATE api_key_spending_reservations SET state = 'released', updated_at = ?1
+                     WHERE api_key_id = ?2 AND request_id = ?3 AND state = 'reserved'",
+                    params![Utc::now().to_rfc3339(), api_key_id, request_id],
+                )
+                .map_err(spending_reservation_db_error)?;
+            if changed == 1 {
+                return Ok(());
+            }
+            let state = conn
+                .query_row(
+                    "SELECT state FROM api_key_spending_reservations WHERE api_key_id = ?1 AND request_id = ?2",
+                    params![api_key_id, request_id],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()
+                .map_err(spending_reservation_db_error)?
+                .ok_or(SpendingBudgetReservationError::NotFound)?;
+            if state == "released" {
+                Ok(())
+            } else {
+                Err(SpendingBudgetReservationError::InvalidTransition)
+            }
+        })
+        .await
     }
 }
 
@@ -336,20 +372,23 @@ impl ApiKeyRepositoryPort for SqliteApiKeyRepository {
         &self,
         hash: &str,
     ) -> Result<Option<ApiKeySubject>, ApiKeyRepositoryError> {
-        let conn = self.lock()?;
-        let now = Utc::now().to_rfc3339();
-        conn.query_row(
-            "SELECT id, label, scopes_json, tier, allowed_models_json, allowed_providers_json, spending_budget_json
-             FROM api_keys
-             WHERE key_hash = ?1
-               AND is_active = 1
-               AND revoked_at IS NULL
-               AND (expires_at IS NULL OR expires_at > ?2)",
-            params![hash, now],
-            row_to_subject,
-        )
+        let hash = hash.to_string();
+        self.with_api_key_conn(move |conn| {
+            let now = Utc::now().to_rfc3339();
+            conn.query_row(
+                "SELECT id, label, scopes_json, tier, allowed_models_json, allowed_providers_json, spending_budget_json
+                 FROM api_keys
+                 WHERE key_hash = ?1
+                   AND is_active = 1
+                   AND revoked_at IS NULL
+                   AND (expires_at IS NULL OR expires_at > ?2)",
+                params![hash, now],
+                row_to_subject,
+            )
             .optional()
             .map_err(db_error)
+        })
+        .await
     }
 
     async fn record_last_used(
@@ -357,110 +396,81 @@ impl ApiKeyRepositoryPort for SqliteApiKeyRepository {
         id: &ApiKeyId,
         used_at: DateTime<Utc>,
     ) -> Result<(), ApiKeyRepositoryError> {
-        let conn = self.lock()?;
-        let rows = conn
-            .execute(
-                "UPDATE api_keys SET last_used_at = ?1 WHERE id = ?2",
-                params![used_at.to_rfc3339(), id.to_string()],
-            )
-            .map_err(db_error)?;
-        if rows == 0 {
-            return Err(ApiKeyRepositoryError::NotFound(id.clone()));
-        }
-        Ok(())
+        let id = id.clone();
+        self.with_api_key_conn(move |conn| {
+            let rows = conn
+                .execute(
+                    "UPDATE api_keys SET last_used_at = ?1 WHERE id = ?2",
+                    params![used_at.to_rfc3339(), id.to_string()],
+                )
+                .map_err(db_error)?;
+            if rows == 0 {
+                return Err(ApiKeyRepositoryError::NotFound(id));
+            }
+            Ok(())
+        })
+        .await
     }
 
     async fn list(&self) -> Result<Vec<ApiKeyRecord>, ApiKeyRepositoryError> {
-        let conn = self.lock()?;
-        let mut stmt = conn
-            .prepare(
+        self.with_api_key_conn(move |conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, label, key_hash, key_prefix, scopes_json, tier, is_active,
+                            revoked_at, expires_at, created_at, last_used_at,
+                            allowed_models_json, allowed_providers_json, spending_budget_json
+                     FROM api_keys
+                     ORDER BY created_at DESC",
+                )
+                .map_err(db_error)?;
+            let records = stmt
+                .query_map([], row_to_record)
+                .map_err(db_error)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(db_error)?;
+            Ok(records)
+        })
+        .await
+    }
+
+    async fn find(&self, id: &ApiKeyId) -> Result<Option<ApiKeyRecord>, ApiKeyRepositoryError> {
+        let id = id.to_string();
+        self.with_api_key_conn(move |conn| {
+            conn.query_row(
                 "SELECT id, label, key_hash, key_prefix, scopes_json, tier, is_active,
                         revoked_at, expires_at, created_at, last_used_at,
                         allowed_models_json, allowed_providers_json, spending_budget_json
                  FROM api_keys
-                 ORDER BY created_at DESC",
+                 WHERE id = ?1",
+                params![id],
+                row_to_record,
             )
-            .map_err(db_error)?;
-        let records = stmt
-            .query_map([], row_to_record)
-            .map_err(db_error)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(db_error)?;
-        Ok(records)
-    }
-
-    async fn find(&self, id: &ApiKeyId) -> Result<Option<ApiKeyRecord>, ApiKeyRepositoryError> {
-        let conn = self.lock()?;
-        conn.query_row(
-            "SELECT id, label, key_hash, key_prefix, scopes_json, tier, is_active,
-                    revoked_at, expires_at, created_at, last_used_at,
-                    allowed_models_json, allowed_providers_json, spending_budget_json
-             FROM api_keys
-             WHERE id = ?1",
-            params![id.to_string()],
-            row_to_record,
-        )
-        .optional()
-        .map_err(db_error)
+            .optional()
+            .map_err(db_error)
+        })
+        .await
     }
 
     async fn create(&self, record: &ApiKeyRecord) -> Result<(), ApiKeyRepositoryError> {
-        let conn = self.lock()?;
-        conn.execute(
-            "INSERT INTO api_keys (
-                id, label, key_hash, key_prefix, scopes_json, tier, is_active,
-                revoked_at, expires_at, created_at, last_used_at,
-                allowed_models_json, allowed_providers_json, spending_budget_json
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-            params![
-                record.id.to_string(),
-                record.label,
-                record.key_hash,
-                record.key_prefix,
-                scopes_to_json(&record.scopes)?,
-                record.tier.as_str(),
-                bool_to_i64(record.is_active),
-                optional_datetime(record.revoked_at),
-                optional_datetime(record.expires_at),
-                record.created_at.to_rfc3339(),
-                optional_datetime(record.last_used_at),
-                models_to_json(&record.allowed_models)?,
-                providers_to_json(&record.allowed_providers)?,
-                record
-                    .spending_budget
-                    .as_ref()
-                    .map(serde_json::to_string)
-                    .transpose()
-                    .map_err(|error| ApiKeyRepositoryError::Database(error.to_string()))?,
-            ],
-        )
-        .map_err(db_error)?;
-        Ok(())
-    }
-
-    async fn update(&self, record: &ApiKeyRecord) -> Result<(), ApiKeyRepositoryError> {
-        let conn = self.lock()?;
-        let rows = conn
-            .execute(
-                "UPDATE api_keys SET
-                    label = ?1,
-                    scopes_json = ?2,
-                    tier = ?3,
-                    is_active = ?4,
-                    revoked_at = ?5,
-                    expires_at = ?6,
-                    last_used_at = ?7,
-                    allowed_models_json = ?8,
-                    allowed_providers_json = ?9,
-                    spending_budget_json = ?10
-                 WHERE id = ?11",
+        let record = record.clone();
+        self.with_api_key_conn(move |conn| {
+            conn.execute(
+                "INSERT INTO api_keys (
+                    id, label, key_hash, key_prefix, scopes_json, tier, is_active,
+                    revoked_at, expires_at, created_at, last_used_at,
+                    allowed_models_json, allowed_providers_json, spending_budget_json
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                 params![
+                    record.id.to_string(),
                     record.label,
+                    record.key_hash,
+                    record.key_prefix,
                     scopes_to_json(&record.scopes)?,
                     record.tier.as_str(),
                     bool_to_i64(record.is_active),
                     optional_datetime(record.revoked_at),
                     optional_datetime(record.expires_at),
+                    record.created_at.to_rfc3339(),
                     optional_datetime(record.last_used_at),
                     models_to_json(&record.allowed_models)?,
                     providers_to_json(&record.allowed_providers)?,
@@ -470,28 +480,74 @@ impl ApiKeyRepositoryPort for SqliteApiKeyRepository {
                         .map(serde_json::to_string)
                         .transpose()
                         .map_err(|error| ApiKeyRepositoryError::Database(error.to_string()))?,
-                    record.id.to_string(),
                 ],
             )
             .map_err(db_error)?;
-        if rows == 0 {
-            return Err(ApiKeyRepositoryError::NotFound(record.id.clone()));
-        }
-        Ok(())
+            Ok(())
+        })
+        .await
+    }
+
+    async fn update(&self, record: &ApiKeyRecord) -> Result<(), ApiKeyRepositoryError> {
+        let record = record.clone();
+        self.with_api_key_conn(move |conn| {
+            let rows = conn
+                .execute(
+                    "UPDATE api_keys SET
+                        label = ?1,
+                        scopes_json = ?2,
+                        tier = ?3,
+                        is_active = ?4,
+                        revoked_at = ?5,
+                        expires_at = ?6,
+                        last_used_at = ?7,
+                        allowed_models_json = ?8,
+                        allowed_providers_json = ?9,
+                        spending_budget_json = ?10
+                     WHERE id = ?11",
+                    params![
+                        record.label,
+                        scopes_to_json(&record.scopes)?,
+                        record.tier.as_str(),
+                        bool_to_i64(record.is_active),
+                        optional_datetime(record.revoked_at),
+                        optional_datetime(record.expires_at),
+                        optional_datetime(record.last_used_at),
+                        models_to_json(&record.allowed_models)?,
+                        providers_to_json(&record.allowed_providers)?,
+                        record
+                            .spending_budget
+                            .as_ref()
+                            .map(serde_json::to_string)
+                            .transpose()
+                            .map_err(|error| ApiKeyRepositoryError::Database(error.to_string()))?,
+                        record.id.to_string(),
+                    ],
+                )
+                .map_err(db_error)?;
+            if rows == 0 {
+                return Err(ApiKeyRepositoryError::NotFound(record.id));
+            }
+            Ok(())
+        })
+        .await
     }
 
     async fn delete(&self, id: &ApiKeyId) -> Result<(), ApiKeyRepositoryError> {
-        let conn = self.lock()?;
-        let rows = conn
-            .execute(
-                "DELETE FROM api_keys WHERE id = ?1",
-                params![id.to_string()],
-            )
-            .map_err(db_error)?;
-        if rows == 0 {
-            return Err(ApiKeyRepositoryError::NotFound(id.clone()));
-        }
-        Ok(())
+        let id = id.clone();
+        self.with_api_key_conn(move |conn| {
+            let rows = conn
+                .execute(
+                    "DELETE FROM api_keys WHERE id = ?1",
+                    params![id.to_string()],
+                )
+                .map_err(db_error)?;
+            if rows == 0 {
+                return Err(ApiKeyRepositoryError::NotFound(id));
+            }
+            Ok(())
+        })
+        .await
     }
 
     async fn revoke(
@@ -499,29 +555,31 @@ impl ApiKeyRepositoryPort for SqliteApiKeyRepository {
         id: &ApiKeyId,
         revoked_at: DateTime<Utc>,
     ) -> Result<(), ApiKeyRepositoryError> {
-        let conn = self.lock()?;
+        let id = id.clone();
+        self.with_api_key_conn(move |conn| {
+            // First check if the key exists
+            let exists: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM api_keys WHERE id = ?1)",
+                    params![id.to_string()],
+                    |row| row.get(0),
+                )
+                .map_err(db_error)?;
 
-        // First check if the key exists
-        let exists: bool = conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM api_keys WHERE id = ?1)",
-                params![id.to_string()],
-                |row| row.get(0),
+            if !exists {
+                return Err(ApiKeyRepositoryError::NotFound(id));
+            }
+
+            // Use COALESCE to preserve original revoked_at if already set (idempotent)
+            conn.execute(
+                "UPDATE api_keys SET is_active = 0, revoked_at = COALESCE(revoked_at, ?1) WHERE id = ?2",
+                params![revoked_at.to_rfc3339(), id.to_string()],
             )
             .map_err(db_error)?;
 
-        if !exists {
-            return Err(ApiKeyRepositoryError::NotFound(id.clone()));
-        }
-
-        // Use COALESCE to preserve original revoked_at if already set (idempotent)
-        conn.execute(
-            "UPDATE api_keys SET is_active = 0, revoked_at = COALESCE(revoked_at, ?1) WHERE id = ?2",
-            params![revoked_at.to_rfc3339(), id.to_string()],
-        )
-            .map_err(db_error)?;
-
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     async fn rotate_hash(
@@ -530,17 +588,22 @@ impl ApiKeyRepositoryPort for SqliteApiKeyRepository {
         new_hash: &str,
         new_prefix: &str,
     ) -> Result<(), ApiKeyRepositoryError> {
-        let conn = self.lock()?;
-        let rows = conn
-            .execute(
-                "UPDATE api_keys SET key_hash = ?1, key_prefix = ?2 WHERE id = ?3",
-                params![new_hash, new_prefix, id.to_string()],
-            )
-            .map_err(db_error)?;
-        if rows == 0 {
-            return Err(ApiKeyRepositoryError::NotFound(id.clone()));
-        }
-        Ok(())
+        let id = id.clone();
+        let new_hash = new_hash.to_string();
+        let new_prefix = new_prefix.to_string();
+        self.with_api_key_conn(move |conn| {
+            let rows = conn
+                .execute(
+                    "UPDATE api_keys SET key_hash = ?1, key_prefix = ?2 WHERE id = ?3",
+                    params![new_hash, new_prefix, id.to_string()],
+                )
+                .map_err(db_error)?;
+            if rows == 0 {
+                return Err(ApiKeyRepositoryError::NotFound(id));
+            }
+            Ok(())
+        })
+        .await
     }
 
     async fn list_paginated(
@@ -548,34 +611,38 @@ impl ApiKeyRepositoryPort for SqliteApiKeyRepository {
         limit: i64,
         offset: i64,
     ) -> Result<Vec<ApiKeyRecord>, ApiKeyRepositoryError> {
-        let conn = self.lock()?;
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, label, key_hash, key_prefix, scopes_json, tier, is_active,
-                    revoked_at, expires_at, created_at, last_used_at,
-                    allowed_models_json, allowed_providers_json, spending_budget_json
-             FROM api_keys
-             WHERE is_active = 1
-             ORDER BY created_at DESC
-             LIMIT ?1 OFFSET ?2",
-            )
-            .map_err(db_error)?;
-        let records = stmt
-            .query_map(params![limit, offset], row_to_record)
-            .map_err(db_error)?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(db_error)?;
-        Ok(records)
+        self.with_api_key_conn(move |conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, label, key_hash, key_prefix, scopes_json, tier, is_active,
+                        revoked_at, expires_at, created_at, last_used_at,
+                        allowed_models_json, allowed_providers_json, spending_budget_json
+                 FROM api_keys
+                 WHERE is_active = 1
+                 ORDER BY created_at DESC
+                 LIMIT ?1 OFFSET ?2",
+                )
+                .map_err(db_error)?;
+            let records = stmt
+                .query_map(params![limit, offset], row_to_record)
+                .map_err(db_error)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(db_error)?;
+            Ok(records)
+        })
+        .await
     }
 
     async fn count(&self) -> Result<i64, ApiKeyRepositoryError> {
-        let conn = self.lock()?;
-        conn.query_row(
-            "SELECT COUNT(*) FROM api_keys WHERE is_active = 1",
-            [],
-            |row| row.get(0),
-        )
-        .map_err(db_error)
+        self.with_api_key_conn(move |conn| {
+            conn.query_row(
+                "SELECT COUNT(*) FROM api_keys WHERE is_active = 1",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(db_error)
+        })
+        .await
     }
 }
 

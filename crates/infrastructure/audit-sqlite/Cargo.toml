@@ -6,6 +6,7 @@ edition = "2021"
 [dependencies]
 shared-kernel = { path = "../../domain/shared-kernel" }
 rook-core = { path = "../../domain/rook-core" }
+db-migration = { path = "../db-migration" }
 
 # Async
 async-trait = "0.1"
@@ -30,7 +31,6 @@ anyhow = "1"
 
 [dev-dependencies]
 tempfile = "=3.27.0"
-db-migration = { path = "../db-migration" }
 
 [lints]
 workspace = true
