@@ -79,4 +79,41 @@ describe("RateLimitsView", () => {
 		expect(wrapper.text()).toContain("Rate limit management is not available");
 		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
 	});
+	it("retries loading rate limits when clicking Retry on ErrorBanner", async () => {
+		getRateLimits.mockRejectedValueOnce(new Error("API Error 500: Failed"));
+		const wrapper = mount(RateLimitsView, { global: { plugins: [i18n] } });
+		await flushPromises();
+
+		expect(wrapper.text()).toContain("API Error 500: Failed");
+		await wrapper.get('[data-testid="error-banner-retry"]').trigger("click");
+		await flushPromises();
+
+		expect(getRateLimits).toHaveBeenCalledTimes(2);
+		expect(wrapper.find('[data-testid="error-banner-retry"]').exists()).toBe(
+			false,
+		);
+	});
+	it("dismisses mutation errors without triggering a fetch or write", async () => {
+		createRateLimit.mockRejectedValueOnce(new Error("Duplicate rate limit"));
+		const wrapper = mount(RateLimitsView, { global: { plugins: [i18n] } });
+		await flushPromises();
+
+		await wrapper.get("#rate-limit-target").setValue("key-1");
+		await wrapper.find("form").trigger("submit");
+		await flushPromises();
+
+		expect(wrapper.text()).toContain("Duplicate rate limit");
+		expect(wrapper.find('[data-testid="error-banner-retry"]').exists()).toBe(
+			false,
+		);
+
+		const getCallsBefore = getRateLimits.mock.calls.length;
+		const createCallsBefore = createRateLimit.mock.calls.length;
+		await wrapper.get('[data-testid="error-banner-dismiss"]').trigger("click");
+		await flushPromises();
+
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+		expect(getRateLimits).toHaveBeenCalledTimes(getCallsBefore);
+		expect(createRateLimit).toHaveBeenCalledTimes(createCallsBefore);
+	});
 });

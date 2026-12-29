@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createI18n } from "vue-i18n";
 import en from "@/locales/en.json";
+import es from "@/locales/es.json";
 import HomeView from "./HomeView.vue";
 
 const getHealth = vi.fn();
@@ -11,8 +12,10 @@ const getApiKeyCount = vi.fn();
 vi.mock("@/lib/api", () => ({
 	useApi: () => ({ getHealth, getUsageSummary, getUsageCost, getApiKeyCount }),
 }));
+const fetchMetrics = vi.fn();
 const homeMetrics = vi.hoisted(() => ({
 	unavailable: false,
+	loading: false,
 	zeroCost: false,
 	partialCost: false,
 	noEntriesCost: false,
@@ -48,33 +51,49 @@ vi.mock("@/composables/useHomeMetrics", async () => {
 										: 0,
 						},
 			),
-			loading: ref(false),
-			fetch: vi.fn(),
+			loading: ref(homeMetrics.loading),
+			fetch: fetchMetrics,
 		}),
 	};
 });
-const healthState = vi.hoisted(() => ({ unavailable: false }));
+const fetchHealth = vi.fn();
+const healthState = vi.hoisted(() => ({
+	unavailable: false,
+	status: "healthy" as "healthy" | "degraded" | "no_providers_configured",
+	error: null as string | null,
+}));
 vi.mock("@/composables/useHealth", () => ({
 	useHealth: () => ({
 		data: healthState.unavailable
 			? null
 			: {
-					status: "healthy",
+					status: healthState.status,
 					providers: [
 						{ id: "openai", healthy: true, latency_ms: 82, last_error: null },
 					],
 				},
 		loading: false,
-		error: null,
+		error: healthState.error,
+		fetch: fetchHealth,
 		averageLatency: healthState.unavailable ? null : 82,
 		healthyProviders: healthState.unavailable ? [] : [{ id: "openai" }],
 	}),
 }));
 vi.mock("vue-router", () => ({ RouterLink: { template: "<a><slot /></a>" } }));
-const i18n = createI18n({ legacy: false, locale: "en", messages: { en } });
+const i18n = createI18n({
+	legacy: false,
+	locale: "en",
+	messages: { en, es },
+});
 describe("HomeView", () => {
 	beforeEach(() => {
+		vi.clearAllMocks();
 		homeMetrics.unavailable = false;
+		homeMetrics.loading = false;
+		healthState.unavailable = false;
+		healthState.status = "healthy";
+		healthState.error = null;
+		i18n.global.locale.value = "en";
 	});
 	it("renders backend health and usage summaries as real metrics", async () => {
 		const wrapper = mount(HomeView, { global: { plugins: [i18n] } });
@@ -128,5 +147,46 @@ describe("HomeView", () => {
 		await flushPromises();
 		expect(wrapper.text()).toContain("Unavailable");
 		expect(wrapper.text()).not.toContain("/ 0");
+	});
+	it("shows skeleton placeholders while metrics load instead of flashing Unavailable or Unknown", () => {
+		homeMetrics.unavailable = true;
+		homeMetrics.loading = true;
+		const wrapper = mount(HomeView, { global: { plugins: [i18n] } });
+		expect(
+			wrapper.findAll('[data-testid="home-metric-skeleton"]'),
+		).toHaveLength(4);
+		expect(wrapper.text()).not.toContain(en.home.metricUnavailable);
+		expect(wrapper.text()).not.toContain(en.home.costUnknown);
+	});
+	it("renders localized system status labels in English and Spanish without raw enum strings", async () => {
+		for (const status of [
+			"healthy",
+			"degraded",
+			"no_providers_configured",
+		] as const) {
+			healthState.status = status;
+			i18n.global.locale.value = "en";
+			const enWrapper = mount(HomeView, { global: { plugins: [i18n] } });
+			expect(enWrapper.text()).toContain(en.home.status[status]);
+			expect(enWrapper.text()).not.toContain("no_providers_configured");
+
+			i18n.global.locale.value = "es";
+			const esWrapper = mount(HomeView, { global: { plugins: [i18n] } });
+			expect(esWrapper.text()).toContain(es.home.status[status]);
+		}
+	});
+	it("renders ErrorBanner on health error and retries both health and metrics fetches", async () => {
+		healthState.error = "Gateway unreachable";
+		const wrapper = mount(HomeView, { global: { plugins: [i18n] } });
+		await flushPromises();
+		fetchHealth.mockClear();
+		fetchMetrics.mockClear();
+
+		expect(wrapper.text()).toContain("Gateway unreachable");
+		await wrapper.get('[data-testid="error-banner-retry"]').trigger("click");
+		await flushPromises();
+
+		expect(fetchHealth).toHaveBeenCalledOnce();
+		expect(fetchMetrics).toHaveBeenCalledOnce();
 	});
 });

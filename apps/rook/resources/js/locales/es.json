@@ -55,7 +55,9 @@
 		"logout": "Cerrar sesión",
 		"actions": "Acciones",
 		"previous": "Anterior",
-		"next": "Siguiente"
+		"next": "Siguiente",
+		"retry": "Reintentar",
+		"dismiss": "Descartar"
 	},
 	"errors": {
 		"requestFailed": "No se pudo completar la solicitud"
@@ -75,6 +77,11 @@
 		"avgLatency": "Latencia Prom.",
 		"apiKeys": "Claves API",
 		"systemStatus": "Estado del Sistema",
+		"status": {
+			"healthy": "Saludable",
+			"degraded": "Degradado",
+			"no_providers_configured": "Sin proveedores configurados"
+		},
 		"providerStatus": "Estado de Proveedores",
 		"viewEndpoints": "Ver Endpoints",
 		"viewEndpointsDescription": "Ver todos los endpoints disponibles",

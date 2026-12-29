@@ -13,7 +13,7 @@ export function useHomeMetrics(initialState?: HomeMetricsInitialState) {
 	const apiKeyCount = ref<number | null>(initialState?.apiKeyCount ?? null);
 	const usage = ref<UsageSummaryResponse | null>(initialState?.usage ?? null);
 	const cost = ref<UsageCostResponse | null>(initialState?.cost ?? null);
-	const loading = ref(false);
+	const loading = ref(initialState === undefined);
 
 	async function fetch() {
 		loading.value = true;

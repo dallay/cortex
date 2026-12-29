@@ -65,4 +65,23 @@ describe("ResilienceView", () => {
 		expect(wrapper.get("tbody tr").text()).toContain("closed");
 		expect(wrapper.get("tbody tr").text()).toContain("0");
 	});
+
+	it("renders ErrorBanner on load failure and retries fetch on click", async () => {
+		getResilience.mockReset();
+		getResilience
+			.mockRejectedValueOnce(new Error("Resilience service unavailable"))
+			.mockResolvedValueOnce({ circuit_states: [] });
+
+		const wrapper = mount(ResilienceView, { global: { plugins: [i18n] } });
+		await flushPromises();
+
+		expect(wrapper.text()).toContain("Resilience service unavailable");
+		await wrapper.get('[data-testid="error-banner-retry"]').trigger("click");
+		await flushPromises();
+
+		expect(getResilience).toHaveBeenCalledTimes(2);
+		expect(wrapper.find('[data-testid="error-banner-retry"]').exists()).toBe(
+			false,
+		);
+	});
 });

@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import {onMounted} from "vue";
 import {useI18n} from "vue-i18n";
+import ErrorBanner from "@/components/ErrorBanner.vue";
 import LoadingState from "@/components/LoadingState.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import {Button} from "@/components/ui/button";
@@ -18,9 +19,7 @@ onMounted(() => void fetch());
 <template>
   <div class="space-y-6">
     <PageHeader :description="t('resilience.description')" :title="t('resilience.title')"/>
-    <div v-if="error" class="rounded-lg border border-destructive/50 bg-destructive/10 p-4"
-         role="alert">{{ error }}
-    </div>
+    <ErrorBanner v-if="error" :message="error" :on-retry="fetch"/>
     <LoadingState v-if="loading" :message="t('common.loading')"/>
     <div v-else class="overflow-x-auto rounded-lg border">
       <table class="w-full text-sm">

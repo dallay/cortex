@@ -102,4 +102,32 @@ describe("ModelAliasesView", () => {
 		await flushPromises();
 		expect(deleteModelAlias).toHaveBeenCalledWith("chat-fast");
 	});
+	it("dismisses mutation errors without triggering a fetch or write", async () => {
+		createModelAlias.mockRejectedValueOnce(new Error("Alias already exists"));
+		const wrapper = mount(ModelAliasesView, { global: { plugins: [i18n] } });
+		await flushPromises();
+
+		await wrapper
+			.find('[data-testid="model-alias-input"]')
+			.setValue("chat-fast");
+		await wrapper
+			.find('[data-testid="model-alias-canonical"]')
+			.setValue("gpt-4o");
+		await wrapper.find('[data-testid="model-alias-form"]').trigger("submit");
+		await flushPromises();
+
+		expect(wrapper.text()).toContain("Alias already exists");
+		expect(wrapper.find('[data-testid="error-banner-retry"]').exists()).toBe(
+			false,
+		);
+
+		const getCallsBefore = getModelAliases.mock.calls.length;
+		const createCallsBefore = createModelAlias.mock.calls.length;
+		await wrapper.get('[data-testid="error-banner-dismiss"]').trigger("click");
+		await flushPromises();
+
+		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+		expect(getModelAliases).toHaveBeenCalledTimes(getCallsBefore);
+		expect(createModelAlias).toHaveBeenCalledTimes(createCallsBefore);
+	});
 });

@@ -36,7 +36,7 @@ onMounted(() => void fetch());
 <template>
   <div class="space-y-6">
     <PageHeader :description="t('cache.description')" :title="t('cache.title')"/>
-    <ErrorBanner v-if="error" :message="error"/>
+    <ErrorBanner v-if="error" :message="error" :on-retry="fetch"/>
     <LoadingState v-if="loading" :message="t('common.loading')"/>
     <template v-else-if="stats">
       <div class="flex items-center justify-between">

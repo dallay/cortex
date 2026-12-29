@@ -177,7 +177,7 @@ onScopeDispose(() => {
         <DialogTitle>{{ t('providers.codex.title') }}</DialogTitle>
         <DialogDescription>{{ t('providers.codex.description') }}</DialogDescription>
       </DialogHeader>
-      <ErrorBanner v-if="error" :message="t('providers.codex.error')" @retry="retry"/>
+      <ErrorBanner v-if="error" :message="t('providers.codex.error')" :on-retry="retry"/>
       <LoadingState v-if="!snapshot && !error"/>
       <template v-if="snapshot">
         <p v-if="!snapshot.enabled" class="text-sm text-muted-foreground">

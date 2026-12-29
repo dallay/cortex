@@ -76,6 +76,11 @@ async function changeRule(id: string, current: number) {
   if (!(await update(id, {requests_per_minute: numeric}))) actionError.value = error.value;
 }
 
+function dismissActionError() {
+  if (error.value === actionError.value) error.value = null;
+  actionError.value = null;
+}
+
 onMounted(() => {
   void fetch().then(() => {
     const first = rules.value[0];
@@ -90,8 +95,8 @@ onMounted(() => {
     <output v-if="availability === 'unavailable'" class="block rounded-lg border bg-muted p-4">
       {{ t("rateLimits.unavailable") }}
     </output>
-    <ErrorBanner v-else-if="error && !actionError" :message="error"/>
-    <ErrorBanner v-if="actionError" :message="actionError"/>
+    <ErrorBanner v-else-if="error && !actionError" :message="error" :on-retry="fetch"/>
+    <ErrorBanner v-if="actionError" :message="actionError" :on-dismiss="dismissActionError"/>
     <LoadingState v-if="loading" :message="t('common.loading')"/>
     <div v-else-if="availability === 'available'" class="space-y-6">
       <div class="overflow-x-auto rounded-lg border">

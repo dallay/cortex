@@ -48,6 +48,11 @@ async function deleteAlias(value: string) {
   if (!(await remove(value))) operationError.value = error.value;
 }
 
+function dismissOperationError() {
+  if (error.value === operationError.value) error.value = null;
+  operationError.value = null;
+}
+
 onMounted(() => void Promise.all([fetch(), fetchProviders()]));
 </script>
 
@@ -57,7 +62,7 @@ onMounted(() => void Promise.all([fetch(), fetchProviders()]));
     <ErrorBanner v-if="error && !operationError" :message="error">
       <Button type="button" variant="outline" @click="fetch">{{ t("combos.retry") }}</Button>
     </ErrorBanner>
-    <ErrorBanner v-if="operationError" :message="operationError"/>
+    <ErrorBanner v-if="operationError" :message="operationError" :on-dismiss="dismissOperationError"/>
     <LoadingState v-if="loading && aliases.length === 0" :message="t('common.loading')"/>
     <EmptyState v-else-if="aliases.length === 0" :title="t('modelAliases.empty')"/>
     <div v-else class="overflow-x-auto rounded-lg border">

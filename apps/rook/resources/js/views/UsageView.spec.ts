@@ -193,6 +193,23 @@ describe("UsageView", () => {
 		expect(wrapper.find('[role="alert"]').exists()).toBe(false);
 	});
 
+	it("retries loading usage data when clicking Retry on ErrorBanner", async () => {
+		getUsage.mockRejectedValueOnce(new Error("API Error 500: Internal error"));
+		const wrapper = mount(UsageView, { global: { plugins: [i18n] } });
+		await flushPromises();
+
+		const retryBtn = wrapper.get('[data-testid="error-banner-retry"]');
+		expect(retryBtn.text()).toBe(en.common.retry);
+
+		await retryBtn.trigger("click");
+		await flushPromises();
+
+		expect(getUsage).toHaveBeenCalledTimes(2);
+		expect(wrapper.find('[data-testid="error-banner-retry"]').exists()).toBe(
+			false,
+		);
+	});
+
 	it("associates labels with status and connectionId filters and submits trimmed values", async () => {
 		const wrapper = mountView();
 		await flushPromises();

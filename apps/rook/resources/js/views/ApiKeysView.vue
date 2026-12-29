@@ -403,7 +403,7 @@ function getKeyStatus(
     </PageHeader>
 
     <!-- Error State -->
-    <ErrorBanner v-if="error" :message="error" @retry="fetch">
+    <ErrorBanner v-if="error" :message="error" :on-retry="fetch">
       <template #default>
         <Button size="sm" variant="ghost" @click="fetch">
           <RefreshCw class="h-4 w-4 mr-1"/>
