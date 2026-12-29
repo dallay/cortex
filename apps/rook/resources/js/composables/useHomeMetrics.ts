@@ -14,9 +14,11 @@ export function useHomeMetrics(initialState?: HomeMetricsInitialState) {
 	const usage = ref<UsageSummaryResponse | null>(initialState?.usage ?? null);
 	const cost = ref<UsageCostResponse | null>(initialState?.cost ?? null);
 	const loading = ref(initialState === undefined);
+	const error = ref<string | null>(null);
 
 	async function fetch() {
 		loading.value = true;
+		error.value = null;
 		try {
 			const results = await Promise.allSettled([
 				api.getApiKeyCount(),
@@ -31,10 +33,19 @@ export function useHomeMetrics(initialState?: HomeMetricsInitialState) {
 				results[0].status === "fulfilled" ? results[0].value : null;
 			usage.value = results[1].status === "fulfilled" ? results[1].value : null;
 			cost.value = results[2].status === "fulfilled" ? results[2].value : null;
+			const rejected = results.filter(
+				(result): result is PromiseRejectedResult =>
+					result.status === "rejected",
+			);
+			if (rejected.length > 0) {
+				const reason = rejected[0]?.reason;
+				error.value =
+					reason instanceof Error ? reason.message : "Failed to fetch metrics";
+			}
 		} finally {
 			loading.value = false;
 		}
 	}
 
-	return { apiKeyCount, usage, cost, loading, fetch };
+	return { apiKeyCount, usage, cost, loading, error, fetch };
 }

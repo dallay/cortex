@@ -16,6 +16,7 @@ const fetchMetrics = vi.fn();
 const homeMetrics = vi.hoisted(() => ({
 	unavailable: false,
 	loading: false,
+	error: null as string | null,
 	zeroCost: false,
 	partialCost: false,
 	noEntriesCost: false,
@@ -52,6 +53,7 @@ vi.mock("@/composables/useHomeMetrics", async () => {
 						},
 			),
 			loading: ref(homeMetrics.loading),
+			error: ref(homeMetrics.error),
 			fetch: fetchMetrics,
 		}),
 	};
@@ -59,6 +61,7 @@ vi.mock("@/composables/useHomeMetrics", async () => {
 const fetchHealth = vi.fn();
 const healthState = vi.hoisted(() => ({
 	unavailable: false,
+	loading: false,
 	status: "healthy" as "healthy" | "degraded" | "no_providers_configured",
 	error: null as string | null,
 }));
@@ -72,7 +75,7 @@ vi.mock("@/composables/useHealth", () => ({
 						{ id: "openai", healthy: true, latency_ms: 82, last_error: null },
 					],
 				},
-		loading: false,
+		loading: healthState.loading,
 		error: healthState.error,
 		fetch: fetchHealth,
 		averageLatency: healthState.unavailable ? null : 82,
@@ -90,7 +93,9 @@ describe("HomeView", () => {
 		vi.clearAllMocks();
 		homeMetrics.unavailable = false;
 		homeMetrics.loading = false;
+		homeMetrics.error = null;
 		healthState.unavailable = false;
+		healthState.loading = false;
 		healthState.status = "healthy";
 		healthState.error = null;
 		i18n.global.locale.value = "en";
@@ -188,5 +193,28 @@ describe("HomeView", () => {
 
 		expect(fetchHealth).toHaveBeenCalledOnce();
 		expect(fetchMetrics).toHaveBeenCalledOnce();
+	});
+	it("shows skeleton placeholders on health cards while useHealth is loading", () => {
+		healthState.unavailable = true;
+		healthState.loading = true;
+		const wrapper = mount(HomeView, { global: { plugins: [i18n] } });
+		expect(
+			wrapper.findAll('[data-testid="home-health-skeleton"]'),
+		).toHaveLength(3);
+		expect(wrapper.text()).not.toContain("...");
+	});
+	it("renders a retryable ErrorBanner when useHomeMetrics fails while health succeeds", async () => {
+		homeMetrics.error = "Metrics service unavailable";
+		const wrapper = mount(HomeView, { global: { plugins: [i18n] } });
+		await flushPromises();
+		fetchMetrics.mockClear();
+
+		expect(wrapper.text()).toContain("Metrics service unavailable");
+		expect(wrapper.text()).toContain(en.home.status.healthy);
+		await wrapper.get('[data-testid="error-banner-retry"]').trigger("click");
+		await flushPromises();
+
+		expect(fetchMetrics).toHaveBeenCalledOnce();
+		expect(fetchHealth).not.toHaveBeenCalled();
 	});
 });

@@ -28,6 +28,7 @@ const {
   usage,
   cost,
   loading: metricsLoading,
+  error: metricsError,
   fetch: fetchMetrics,
 } = useHomeMetrics(props.initialMetrics);
 if (props.initialMetrics === undefined) onMounted(() => void fetchMetrics());
@@ -74,7 +75,7 @@ const systemStatusLabel = computed(() => {
 });
 
 function retryHome() {
-  void Promise.all([fetchHealth(), fetchMetrics()]);
+  return Promise.all([fetchHealth(), fetchMetrics()]);
 }
 </script>
 
@@ -89,8 +90,14 @@ function retryHome() {
       <p class="text-muted-foreground">{{ t('home.subtitle') }}</p>
     </div>
 
-    <!-- Error State -->
+    <!-- Error States -->
     <ErrorBanner v-if="error" :message="error" :on-retry="retryHome"/>
+    <ErrorBanner
+      v-else-if="metricsError"
+      :message="t('home.metricsLoadFailed', { error: metricsError })"
+      :on-retry="fetchMetrics"
+      data-testid="home-metrics-error"
+    />
 
     <!-- Stats Grid -->
     <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -101,7 +108,8 @@ function retryHome() {
           </div>
           <div>
             <p class="text-sm text-muted-foreground">{{ t('home.systemStatus') }}</p>
-            <div class="flex items-center gap-1.5">
+            <Skeleton v-if="loading" class="mt-1 h-7 w-24" data-testid="home-health-skeleton"/>
+            <div v-else class="flex items-center gap-1.5">
               <CheckCircle2 v-if="health?.status === 'healthy'" class="h-4 w-4 text-green-500"/>
               <AlertCircle v-else-if="health?.status === 'degraded'"
                            class="h-4 w-4 text-yellow-500"/>
@@ -120,9 +128,10 @@ function retryHome() {
           </div>
           <div>
             <p class="text-sm text-muted-foreground">{{ t('home.activeProviders') }}</p>
-            <p class="text-2xl font-semibold">
+            <Skeleton v-if="loading" class="mt-1 h-8 w-16" data-testid="home-health-skeleton"/>
+            <p v-else class="text-2xl font-semibold">
               {{
-                loading ? '...' : health ? metricValue(healthyProviders.length) : t('home.metricUnavailable')
+                health ? metricValue(healthyProviders.length) : t('home.metricUnavailable')
               }}
               <span v-if="health" class="text-sm font-normal text-muted-foreground">
                 / {{ metricValue(health.providers.length) }}
@@ -139,8 +148,9 @@ function retryHome() {
           </div>
           <div>
             <p class="text-sm text-muted-foreground">{{ t('home.avgLatency') }}</p>
-            <p class="text-2xl font-semibold">
-              {{ loading ? '...' : metricValue(averageLatency) }}
+            <Skeleton v-if="loading" class="mt-1 h-8 w-20" data-testid="home-health-skeleton"/>
+            <p v-else class="text-2xl font-semibold">
+              {{ metricValue(averageLatency) }}
               <span v-if="averageLatency != null" class="text-sm font-normal text-muted-foreground">ms</span>
             </p>
           </div>

@@ -71,6 +71,7 @@
 		"costUnknown": "Unknown",
 		"costPartial": "partial",
 		"metricUnavailable": "Unavailable",
+		"metricsLoadFailed": "Some dashboard metrics failed to load: {error}",
 		"subtitle": "Overview of your Rook instance",
 		"requestsToday": "Requests Today",
 		"activeProviders": "Active Providers",

@@ -3,9 +3,8 @@ import {CircleDot, Pencil, Play, Plus, Trash2, X} from "@lucide/vue";
 import {computed, onMounted, ref, watch} from "vue";
 import {useI18n} from "vue-i18n";
 import {useRouter} from "vue-router";
-import EmptyState from "@/components/EmptyState.vue";
+import AsyncViewState from "@/components/AsyncViewState.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
-import LoadingState from "@/components/LoadingState.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
@@ -276,31 +275,17 @@ onMounted(loadAll);
       {{ t("combos.noProviders") }}
     </p>
 
-    <ErrorBanner v-if="error && !showForm" :message="error">
-      <Button
-        data-testid="combos-retry"
-        size="sm"
-        type="button"
-        variant="outline"
-        @click="loadAll"
-      >
-        {{ t("combos.retry") }}
-      </Button>
-    </ErrorBanner>
-
-    <LoadingState
-      v-if="loading && combos.length === 0"
-      :message="t('common.loading')"
-    />
-
-    <EmptyState
-      v-else-if="combos.length === 0 && !showForm"
-      :description="t('combos.emptyDescription')"
-      :icon="CircleDot"
-      :title="t('combos.empty')"
-    />
-
-    <div v-else class="space-y-4">
+    <AsyncViewState
+      :empty="combos.length === 0 && !showForm"
+      :empty-description="t('combos.emptyDescription')"
+      :empty-icon="CircleDot"
+      :empty-title="t('combos.empty')"
+      :error="showForm ? null : error"
+      :loading="loading && combos.length === 0"
+      :on-retry="loadAll"
+      retry-test-id="combos-retry"
+    >
+      <div class="space-y-4">
       <article
         v-for="combo in combos"
         :key="combo.id"
@@ -441,7 +426,8 @@ onMounted(loadAll);
           </form>
         </section>
       </article>
-    </div>
+      </div>
+    </AsyncViewState>
 
     <form
       v-if="showForm"
