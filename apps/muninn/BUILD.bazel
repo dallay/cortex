@@ -16,7 +16,7 @@ rust_library(
     crate_name = "muninn",
     crate_root = "src/lib.rs",
     edition = crate_edition(),
-    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/bridge:muninn_bridge", "//crates/muninn/core:muninn_core", "//crates/muninn/mcp:muninn_mcp", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/observability:muninn_observability", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers"] + all_crate_deps(normal = True),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/bridge:muninn_bridge", "//crates/muninn/core:muninn_core", "//crates/muninn/mcp:muninn_mcp", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/observability:muninn_observability", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", "//crates/muninn/sdk:muninn_sdk"] + all_crate_deps(normal = True),
     proc_macro_deps = all_crate_deps(proc_macro = True),
 )
 
@@ -25,7 +25,7 @@ rust_test(
     crate = ":muninn",
     aliases = aliases(normal_dev = True, proc_macro_dev = True),
     edition = crate_edition(),
-    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/bridge:muninn_bridge", "//crates/muninn/core:muninn_core", "//crates/muninn/mcp:muninn_mcp", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/observability:muninn_observability", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/bridge:muninn_bridge", "//crates/muninn/core:muninn_core", "//crates/muninn/mcp:muninn_mcp", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/observability:muninn_observability", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", "//crates/muninn/sdk:muninn_sdk"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -34,7 +34,7 @@ rust_binary(
     srcs = ["src/main.rs", "src/mcp_command.rs"],
     crate_name = "muninn",
     edition = crate_edition(),
-    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/bridge:muninn_bridge", "//crates/muninn/core:muninn_core", "//crates/muninn/mcp:muninn_mcp", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/observability:muninn_observability", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", ":muninn"] + all_crate_deps(normal = True),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/bridge:muninn_bridge", "//crates/muninn/core:muninn_core", "//crates/muninn/mcp:muninn_mcp", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/observability:muninn_observability", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", "//crates/muninn/sdk:muninn_sdk", ":muninn"] + all_crate_deps(normal = True),
     proc_macro_deps = all_crate_deps(proc_macro = True),
 )
 
@@ -44,7 +44,7 @@ rust_test(
     crate_name = "muninn_test",
     crate_root = "src/main.rs",
     edition = crate_edition(),
-    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/bridge:muninn_bridge", "//crates/muninn/core:muninn_core", "//crates/muninn/mcp:muninn_mcp", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/observability:muninn_observability", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", ":muninn"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/bridge:muninn_bridge", "//crates/muninn/core:muninn_core", "//crates/muninn/mcp:muninn_mcp", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/observability:muninn_observability", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", "//crates/muninn/sdk:muninn_sdk", ":muninn"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -53,7 +53,7 @@ rust_test(
     crate_name = "banner",
     srcs = ["tests/banner.rs"],
     edition = crate_edition(),
-    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/bridge:muninn_bridge", "//crates/muninn/core:muninn_core", "//crates/muninn/mcp:muninn_mcp", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/observability:muninn_observability", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", ":muninn"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/bridge:muninn_bridge", "//crates/muninn/core:muninn_core", "//crates/muninn/mcp:muninn_mcp", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/observability:muninn_observability", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", "//crates/muninn/sdk:muninn_sdk", ":muninn"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -62,7 +62,7 @@ rust_test(
     crate_name = "cli",
     srcs = ["tests/cli.rs"],
     edition = crate_edition(),
-    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/bridge:muninn_bridge", "//crates/muninn/core:muninn_core", "//crates/muninn/mcp:muninn_mcp", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/observability:muninn_observability", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", ":muninn", ":muninn_bin"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/bridge:muninn_bridge", "//crates/muninn/core:muninn_core", "//crates/muninn/mcp:muninn_mcp", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/observability:muninn_observability", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", "//crates/muninn/sdk:muninn_sdk", ":muninn", ":muninn_bin"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
     env = {"CARGO_BIN_EXE_muninn": "$(execpath :muninn_bin)"},
     rustc_env = {"CARGO_BIN_EXE_muninn": "apps/muninn/muninn_bin"},

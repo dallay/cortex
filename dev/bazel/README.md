@@ -5,7 +5,7 @@ compares the declared Cargo workspace inventory with explicit Bazel target mappi
 exclusions. A matching package/target count is not evidence of coverage.
 
 Cargo metadata is the source of truth for package and declared-target inventory. The current
-workspace has 53 packages and 340 declared targets.
+workspace has 54 packages and 345 declared targets.
 
 ```sh
 cargo metadata --locked --no-deps --format-version 1
@@ -132,10 +132,10 @@ older than the version the tooling supports.
 `python3 dev/bazel/check_inventory.py` reports the current state:
 
 ```text
-Inventory coverage: 334/340 mapped; 6 reviewed exclusions.
+Inventory coverage: 339/345 mapped; 6 reviewed exclusions.
 ```
 
-- 228 non-Huginn Cargo targets: 225 map to Bazel labels and 3 carry reviewed exclusions.
+- 233 non-Huginn Cargo targets: 230 map to Bazel labels and 3 carry reviewed exclusions.
 - 112 Huginn Cargo targets, including `apps/huginn`: 109 map to Bazel labels and 3 carry reviewed
   exclusions.
 
@@ -158,7 +158,7 @@ the tests.
 
 ## Historical test parity snapshot
 
-The following case-count comparison predates the current 340-target inventory and was not rerun
+The following case-count comparison predates the current 345-target inventory and was not rerun
 for S08/S09 or the protocol adapter extraction. It is historical evidence only, not a current parity claim.
 
 Parity was measured by running both build systems over the non-Huginn packages:
