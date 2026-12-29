@@ -1,7 +1,8 @@
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createI18n } from "vue-i18n";
 import en from "@/locales/en.json";
+import es from "@/locales/es.json";
 import KeyDisplayCard from "./KeyDisplayCard.vue";
 
 const mockPush = vi.fn();
@@ -59,4 +60,61 @@ describe("KeyDisplayCard", () => {
 			"rk_live_super_secret_plaintext",
 		);
 	});
+
+	it.each([
+		[
+			"en",
+			"Copy key",
+			"Key copied",
+			"Copy quickstart command",
+			"Quickstart command copied",
+		],
+		[
+			"es",
+			"Copiar clave",
+			"Clave copiada",
+			"Copiar comando de inicio rápido",
+			"Comando de inicio rápido copiado",
+		],
+	])(
+		"distinguishes and copies the key and quickstart in %s",
+		async (locale, keyLabel, keyCopied, snippetLabel, snippetCopied) => {
+			const i18n = createI18n({ legacy: false, locale, messages: { en, es } });
+			const key = "example-key-for-test";
+			const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+			const writeText = vi.fn().mockResolvedValue(undefined);
+			Object.defineProperty(navigator, "clipboard", {
+				value: { writeText },
+				configurable: true,
+			});
+			const wrapper = mount(KeyDisplayCard, {
+				props: { apiKey: key },
+				global: { plugins: [i18n] },
+			});
+			try {
+				const keyButton = wrapper.get(`button[aria-label="${keyLabel}"]`);
+				const snippetButton = wrapper.get(
+					`button[aria-label="${snippetLabel}"]`,
+				);
+				const snippet = wrapper
+					.get('[data-testid="key-quickstart-snippet"]')
+					.text();
+				expect(snippet).not.toContain(key);
+				await keyButton.trigger("click");
+				await flushPromises();
+				expect(writeText).toHaveBeenNthCalledWith(1, key);
+				expect(keyButton.attributes("aria-label")).toBe(keyCopied);
+				expect(snippetButton.attributes("aria-label")).toBe(snippetLabel);
+				await snippetButton.trigger("click");
+				await flushPromises();
+				expect(writeText).toHaveBeenNthCalledWith(2, snippet);
+				expect(writeText).toHaveBeenCalledTimes(2);
+				expect(snippetButton.attributes("aria-label")).toBe(snippetCopied);
+			} finally {
+				wrapper.unmount();
+				if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+				else Reflect.deleteProperty(navigator, "clipboard");
+			}
+		},
+	);
 });
