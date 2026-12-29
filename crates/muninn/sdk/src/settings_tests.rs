@@ -1,0 +1,233 @@
+use serde_json::json;
+
+use super::{Backend, EmbeddingProvider, MemorySettings};
+use crate::SdkError;
+
+fn vars(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+    pairs
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+        .collect()
+}
+
+fn read(pairs: &[(&str, &str)]) -> Result<MemorySettings, SdkError> {
+    MemorySettings::from_vars(vars(pairs))
+}
+
+fn epic(error: &SdkError) -> &'static str {
+    match error {
+        SdkError::NotImplemented { epic, .. } => epic,
+        other => panic!("expected NotImplemented, got {other:?}"),
+    }
+}
+
+fn configuration_message(error: SdkError) -> String {
+    match error {
+        SdkError::Configuration(message) => message,
+        other => panic!("expected Configuration, got {other:?}"),
+    }
+}
+
+#[test]
+fn defaults_match_upstream_where_muninn_has_the_field() {
+    let settings = MemorySettings::default();
+    assert_eq!(settings.backend, Backend::Bolt);
+    assert_eq!(settings.neo4j.uri, "bolt://localhost:7687");
+    assert_eq!(settings.neo4j.username, "neo4j");
+    assert!(settings.neo4j.password.is_empty());
+    assert_eq!(settings.neo4j.database, None);
+    assert_eq!(settings.neo4j.max_connection_pool_size, 16);
+    assert_eq!(settings.embedding.provider, EmbeddingProvider::OpenAi);
+    assert_eq!(settings.embedding.model, "text-embedding-3-small");
+    assert_eq!(settings.embedding.dimensions, 1536);
+    assert_eq!(settings.embedding.base_url, "https://api.openai.com/v1");
+    assert!(settings.embedding.api_key.is_none());
+    assert!(!settings.memory.multi_tenant);
+}
+
+#[test]
+fn honored_variables_override_only_their_fields() {
+    let settings = read(&[
+        ("NAM_NEO4J__URI", "bolt://db:7687"),
+        ("NAM_EMBEDDING__PROVIDER", "hash"),
+        ("NAM_EMBEDDING__DIMENSIONS", "8"),
+    ])
+    .unwrap();
+    assert_eq!(settings.neo4j.uri, "bolt://db:7687");
+    assert_eq!(settings.embedding.provider, EmbeddingProvider::Hash);
+    assert_eq!(settings.embedding.dimensions, 8);
+    assert_eq!(settings.neo4j.username, "neo4j");
+    assert_eq!(settings.embedding.model, "text-embedding-3-small");
+}
+
+#[test]
+fn every_honored_variable_is_read_case_insensitively() {
+    let settings = read(&[
+        ("nam_neo4j__username", "reader"),
+        ("NAM_NEO4J__PASSWORD", "pw"),
+        ("NAM_NEO4J__DATABASE", "memory"),
+        ("NAM_NEO4J__MAX_CONNECTION_POOL_SIZE", "4"),
+        ("NAM_EMBEDDING__MODEL", "m"),
+        ("NAM_EMBEDDING__API_KEY", "k"),
+        ("NAM_EMBEDDING__BASE_URL", "http://localhost:11434/v1"),
+        ("NAM_EMBEDDING__IDENTITY", "m@rev1"),
+        ("NAM_EMBEDDING__BUNDLE_PATH", "/opt/minilm"),
+        ("NAM_EMBEDDING__BUNDLE_ID", "minilm-l6"),
+        ("NAM_MEMORY__MULTI_TENANT", "TRUE"),
+        ("NAM_BACKEND", "Bolt"),
+    ])
+    .unwrap();
+    assert_eq!(settings.neo4j.username, "reader");
+    assert_eq!(settings.neo4j.password.expose(), "pw");
+    assert_eq!(settings.neo4j.database.as_deref(), Some("memory"));
+    assert_eq!(settings.neo4j.max_connection_pool_size, 4);
+    assert_eq!(settings.embedding.model, "m");
+    assert_eq!(settings.embedding.api_key.as_ref().unwrap().expose(), "k");
+    assert_eq!(settings.embedding.base_url, "http://localhost:11434/v1");
+    assert_eq!(settings.embedding.identity.as_deref(), Some("m@rev1"));
+    assert_eq!(
+        settings.embedding.bundle_path.as_deref(),
+        Some(std::path::Path::new("/opt/minilm"))
+    );
+    assert_eq!(settings.embedding.bundle_id.as_deref(), Some("minilm-l6"));
+    assert!(settings.memory.multi_tenant);
+    assert_eq!(settings.backend, Backend::Bolt);
+}
+
+#[test]
+fn unrelated_variables_are_ignored() {
+    let settings = read(&[
+        ("OPENAI_API_KEY", "x"),
+        ("NEO4J_URI", "y"),
+        ("PATH", "/bin"),
+    ])
+    .unwrap();
+    assert_eq!(settings.neo4j.uri, "bolt://localhost:7687");
+}
+
+#[test]
+fn unknown_nam_variable_is_rejected_by_name() {
+    for name in ["NAM_NEO4J__URL", "NAM_COLOUR", "NAM_STORAGE__PATH"] {
+        let message = configuration_message(read(&[(name, "bolt://db:7687")]).unwrap_err());
+        assert!(message.contains(name), "{message}");
+    }
+}
+
+#[test]
+fn invalid_values_are_rejected_by_name() {
+    for (name, value) in [
+        ("NAM_EMBEDDING__DIMENSIONS", "zero"),
+        ("NAM_EMBEDDING__DIMENSIONS", "0"),
+        ("NAM_EMBEDDING__PROVIDER", "cohere"),
+        ("NAM_NEO4J__MAX_CONNECTION_POOL_SIZE", "-1"),
+        ("NAM_MEMORY__MULTI_TENANT", "sometimes"),
+        ("NAM_BACKEND", "sqlite"),
+    ] {
+        let message = configuration_message(read(&[(name, value)]).unwrap_err());
+        assert!(message.contains(name), "{message}");
+    }
+}
+
+#[test]
+fn deferred_sections_name_their_epic() {
+    let cases = [
+        ("NAM_EXTRACTION__EXTRACTOR_TYPE", "E3"),
+        ("NAM_RESOLUTION__STRATEGY", "E3"),
+        ("NAM_ENRICHMENT__ENABLED", "E3"),
+        ("NAM_GEOCODING__ENABLED", "E3"),
+        ("NAM_LLM__MODEL", "E4"),
+        ("NAM_LLM", "E4"),
+        ("NAM_EMBEDDING", "E4"),
+        ("NAM_EMBEDDING__AWS_REGION", "E4"),
+        ("NAM_JUDGE", "E6"),
+        ("NAM_SEARCH__DEFAULT_LIMIT", "E8"),
+        ("NAM_SCHEMA_CONFIG__MODEL", "E9"),
+        ("NAM_MEMORY__WRITE_MODE", "E2"),
+    ];
+    for (name, expected) in cases {
+        let error = read(&[(name, "x")]).unwrap_err();
+        assert!(error.is_not_implemented(), "{name}: {error}");
+        assert_eq!(epic(&error), expected, "{name}");
+    }
+}
+
+#[test]
+fn neo4j_driver_tuning_is_not_implemented() {
+    for name in [
+        "NAM_NEO4J__CONNECTION_TIMEOUT",
+        "NAM_NEO4J__MAX_TRANSACTION_RETRY_TIME",
+        "NAM_NEO4J__MAX_CONNECTION_LIFETIME",
+        "NAM_NEO4J__LIVENESS_CHECK_TIMEOUT",
+        "NAM_NEO4J__KEEP_ALIVE",
+    ] {
+        assert!(
+            read(&[(name, "1")]).unwrap_err().is_not_implemented(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn nams_backend_is_not_implemented() {
+    assert_eq!(epic(&read(&[("NAM_BACKEND", "nams")]).unwrap_err()), "E12");
+    assert_eq!(
+        epic(&read(&[("NAM_NAMS__API_KEY", "k")]).unwrap_err()),
+        "E12"
+    );
+    assert_eq!(
+        epic(&read(&[("NAM_BACKEND", "bolt"), ("NAM_NAMS__ENDPOINT", "https://x")]).unwrap_err()),
+        "E12"
+    );
+}
+
+#[test]
+fn errors_never_echo_values() {
+    let error = read(&[("NAM_EMBEDDING__DIMENSIONS", "hunter2-secret")]).unwrap_err();
+    assert!(!error.to_string().contains("hunter2-secret"));
+    let error = read(&[("NAM_NEO4J__PASSWRD", "hunter2-secret")]).unwrap_err();
+    assert!(!error.to_string().contains("hunter2-secret"));
+}
+
+#[test]
+fn debug_output_redacts_secrets() {
+    let settings = read(&[
+        ("NAM_NEO4J__PASSWORD", "hunter2-secret"),
+        ("NAM_EMBEDDING__API_KEY", "sk-very-secret"),
+    ])
+    .unwrap();
+    let printed = format!("{settings:?}");
+    assert!(!printed.contains("hunter2-secret"), "{printed}");
+    assert!(!printed.contains("sk-very-secret"), "{printed}");
+}
+
+#[test]
+fn from_dict_reads_nested_sections() {
+    let settings = MemorySettings::from_dict(&json!({
+        "neo4j": {"password": "s", "max_connection_pool_size": 2, "database": null},
+        "memory": {"multi_tenant": true},
+        "embedding": {"provider": "none", "dimensions": 384},
+        "backend": "bolt"
+    }))
+    .unwrap();
+    assert_eq!(settings.neo4j.password.expose(), "s");
+    assert_eq!(settings.neo4j.max_connection_pool_size, 2);
+    assert!(settings.memory.multi_tenant);
+    assert_eq!(settings.embedding.provider, EmbeddingProvider::None);
+    assert_eq!(settings.embedding.dimensions, 384);
+    assert_eq!(settings.neo4j.uri, "bolt://localhost:7687");
+}
+
+#[test]
+fn from_dict_applies_the_same_rules() {
+    let message =
+        configuration_message(MemorySettings::from_dict(&json!({"schema": {}})).unwrap_err());
+    assert!(message.contains("schema"), "{message}");
+    let error =
+        MemorySettings::from_dict(&json!({"extraction": {"enable_gliner": false}})).unwrap_err();
+    assert_eq!(epic(&error), "E3");
+    let message = configuration_message(
+        MemorySettings::from_dict(&json!({"neo4j": {"uri": {"nested": 1}}})).unwrap_err(),
+    );
+    assert!(message.contains("neo4j.uri"), "{message}");
+    assert!(MemorySettings::from_dict(&json!(["not", "an", "object"])).is_err());
+}

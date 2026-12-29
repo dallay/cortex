@@ -17,6 +17,7 @@ pub mod reasoning;
 pub mod schema;
 pub mod short_term;
 pub mod spatial;
+pub mod stats;
 
 pub use client::{Neo4jClient, Neo4jConfig};
 pub use consolidation::Neo4jConsolidationStore;
