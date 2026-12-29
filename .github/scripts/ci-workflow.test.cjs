@@ -16,8 +16,8 @@ const rerunWorkflow = fs.readFileSync(
     path.join(__dirname, '../workflows/runner-allocation-rerun.yml'), 'utf8');
 const releaseWorkflow = fs.readFileSync(
     path.join(__dirname, '../workflows/release.yml'), 'utf8');
-const categories = ['backend', 'doctor', 'frontend', 'docker', 'github', 'docs',
-  'labeler', 'muninn_c1'];
+const categories = ['backend', 'doctor', 'frontend', 'website', 'docker',
+  'github', 'docs', 'labeler', 'muninn_c1'];
 
 function jobBlock(id) {
   const block = workflow.match(
@@ -212,9 +212,13 @@ function condition(id, selected, eventName = 'pull_request') {
 }
 
 const routeCases = [
-  ['pnpm-lock.yaml', ['frontend']],
-  ['pnpm-workspace.yaml', ['frontend']],
-  ['package.json', ['frontend', 'backend', 'docker', 'doctor']],
+  ['pnpm-lock.yaml', ['frontend', 'website']],
+  ['pnpm-workspace.yaml', ['frontend', 'website']],
+  ['package.json', ['frontend', 'website', 'backend', 'docker', 'doctor']],
+  ['apps/website/src/pages/index.astro', ['website']],
+  ['docs/assets/brand/logo.svg', ['docs', 'website']],
+  ['.github/workflows/website.yml', ['github', 'website']],
+  ['.github/actions/website-checks/action.yml', ['github', 'website']],
   ['justfile', ['frontend', 'backend', 'docker', 'doctor']],
   ['apps/rook/build.rs', ['backend']],
   ['apps/rook/tests/api.rs', ['backend']],
@@ -310,7 +314,7 @@ for (const [file, expected] of routeCases) {
         filters[key].some((pattern) => path.matchesGlob(file, pattern)))]));
     if (file === 'docs/development.md') {
       for (const key of
-          ['backend', 'frontend', 'docker', 'github']) {
+          ['backend', 'frontend', 'website', 'docker', 'github']) {
         assert.equal(
             selected[key], 'false');
       }
@@ -320,7 +324,7 @@ for (const [file, expected] of routeCases) {
       for (const id of
           ['doctor', 'build-dashboard', 'fmt', 'markdown', 'test-labeler',
             'clippy', 'check', 'test', 'test-muninn-c1', 'test-frontend',
-            'coverage',
+            'test-website', 'coverage',
             'test-e2e', 'doc', 'audit', 'trivy-fs',
             'semgrep-pr', 'sonar']) {
         const applicable = condition(id, selected, eventName);
@@ -1303,86 +1307,45 @@ it('runs E2E using the locally loaded BuildKit image', () => {
       /if \[ "\$\{E2E_USE_PREBUILT_IMAGE:-0\}" = "1" \]; then[\s\S]+?docker image inspect rook:e2e-api-keys >\/dev\/null\nelse\n[\s\S]+?docker build /);
 });
 
-it('always runs Website / Required on pull requests and gates Frontend quality checks via dorny/paths-filter',
+it('gates website quality checks in CI / Required and shares them with Pages deployment',
     () => {
+      const websiteJob = jobBlock('test-website');
+      assert.match(websiteJob, /^    name: Test \(Website\)$/m);
+      assert.match(websiteJob,
+          /needs\.changes\.outputs\.website == 'true' \|\| needs\.changes\.outputs\.github == 'true'/);
+      assert.match(websiteJob, /uses: \.\/\.github\/actions\/website-checks/);
+      assert.match(jobBlock('changes'),
+          /website: \$\{\{ \(github\.event_name == 'schedule' \|\| \(github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'\) \|\| steps\.affected\.outputs\.unclassified_paths == 'true'\) && 'true' \|\| steps\.filter\.outputs\.website \}\}/);
+
       const websiteWorkflow = fs.readFileSync(
           path.join(__dirname, '../workflows/website.yml'), 'utf8');
-      const websiteJob = (id) => {
-        const block = websiteWorkflow.match(
-            new RegExp(`^  ${id}:\\n([\\s\\S]*?)(?=^  [\\w-]+:|$(?![\\s\\S]))`,
-                'm'));
-        assert.ok(block, `website job ${id}`);
-        return block[1];
-      };
+      assert.doesNotMatch(websiteWorkflow, /^  pull_request:/m,
+          'PR checks run through CI / Required, not a duplicate PR trigger');
+      assert.match(websiteWorkflow, /^  push:/m);
+      assert.match(websiteWorkflow, /^  workflow_dispatch:/m);
+      assert.match(websiteWorkflow,
+          /uses: \.\/\.github\/actions\/website-checks/);
 
-      const onBlock = yamlBlock(websiteWorkflow, /^on:\s*$/);
-      assert.ok(onBlock);
-      const prTrigger = yamlBlock(onBlock, /^  pull_request:\s*$/);
-      assert.ok(prTrigger, 'pull_request trigger');
-      assert.doesNotMatch(prTrigger, /^\s+paths:/m,
-          'pull_request must not filter paths at workflow level');
-      const pushTrigger = yamlBlock(onBlock, /^  push:\s*$/);
-      assert.ok(pushTrigger, 'push trigger');
-      assert.match(pushTrigger, /^\s+paths:\s*$/m,
-          'push trigger must retain paths filter for Pages deploys');
+      const sharedAction = fs.readFileSync(
+          path.join(__dirname, '../actions/website-checks/action.yml'), 'utf8');
+      for (const command of [
+        'pnpm --filter @dallay/cortex-website lint',
+        'pnpm exec markdownlint-cli2 README.md apps/website/README.md',
+        'pnpm --filter @dallay/cortex-website check',
+        'pnpm --filter @dallay/cortex-website build',
+        'pnpm --filter @dallay/cortex-website test',
+        'python3 apps/website/tests/seo_test.py',
+        'pnpm --filter @dallay/cortex-website test:a11y',
+        'pnpm --filter @dallay/cortex-website test:performance',
+      ]) {
+        assert.ok(sharedAction.includes(command),
+            `shared website action runs ${command}`);
+      }
 
-      const changes = websiteJob('changes');
-      assert.match(changes, pinnedAction('dorny/paths-filter', '\\d+\\.\\d+\\.\\d+'));
-      assert.match(changes, /apps\/website\/\*\*/);
-      assert.match(changes, /pnpm-lock\.yaml/);
-      assert.doesNotMatch(changes, /:\s*write\b/,
-          'changes job must not request write permissions');
-
-      const build = websiteJob('build');
-      assert.match(build, /^    name: Frontend quality checks\s*$/m);
-      assert.match(build, /^    needs: changes\s*$/m);
-      assert.match(build, /^    if: needs\.changes\.outputs\.website == 'true'\s*$/m);
-      assert.doesNotMatch(build, /:\s*write\b/,
-          'build job must not request write permissions');
-
-      const deploy = websiteJob('deploy');
-      assert.match(deploy, /pages: write/);
-      assert.match(deploy, /id-token: write/);
-
-      const required = websiteJob('required');
-      assert.match(required, /^    name: Website \/ Required\s*$/m);
-      assert.match(required, /^    if: always\(\)\s*$/m);
-      assert.match(required, /^    needs: \[ changes, build \]\s*$/m);
-      assert.doesNotMatch(required, /:\s*write\b/,
-          'required gate job must not request write permissions');
-
-      const script = required.match(/^        run: \|\n((?:          .*\n?)+)/m)?.[1];
-      assert.ok(script, 'required gate shell script');
-      const evalGate = (changesResult, websiteChanged, buildResult) =>
-        spawnSync('bash', ['-e', '-o', 'pipefail', '-s'], {
-          input: script,
-          env: {
-            PATH: process.env.PATH,
-            CHANGES_RESULT: changesResult,
-            WEBSITE_CHANGED: websiteChanged,
-            BUILD_RESULT: buildResult,
-          },
-          encoding: 'utf8',
-        });
-
-      // Legitimate pass cases
-      assert.equal(evalGate('success', 'true', 'success').status, 0);
-      assert.equal(evalGate('success', 'false', 'skipped').status, 0);
-
-      // Failure cases (fail closed)
-      assert.notEqual(evalGate('success', 'true', 'failure').status, 0);
-      assert.notEqual(evalGate('success', 'true', 'cancelled').status, 0);
-      assert.notEqual(evalGate('success', 'true', 'skipped').status, 0);
-      assert.notEqual(evalGate('failure', 'false', 'skipped').status, 0);
-      assert.notEqual(evalGate('cancelled', 'false', 'skipped').status, 0);
-      assert.notEqual(evalGate('success', '', 'skipped').status, 0);
-      assert.notEqual(evalGate('success', 'false', 'failure').status, 0);
-
-      // Pre-commit parity in lefthook.yml
       const lefthook = fs.readFileSync(
-          path.resolve(__dirname, '../../lefthook.yml'), 'utf8');
-      const websiteBiome = yamlBlock(lefthook, /^    website-biome:\s*$/);
-      assert.ok(websiteBiome, 'website-biome hook in lefthook.yml');
-      assert.match(websiteBiome, /root:\s*"apps\/website\/"/);
+          path.join(__dirname, '../../lefthook.yml'), 'utf8');
+      const websiteBiome = yamlBlock(lefthook, /^    website-biome:$/);
+      assert.ok(websiteBiome, 'lefthook defines website-biome');
+      assert.match(websiteBiome, /root: "apps\/website\/"/);
       assert.match(websiteBiome, /--error-on-warnings/);
     });

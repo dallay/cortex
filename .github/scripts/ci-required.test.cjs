@@ -5,8 +5,8 @@ const assert = require('node:assert/strict');
 const {spawnSync} = require('node:child_process');
 const {evaluateRequiredChecks} = require('./ci-required.cjs');
 
-const categories = ['backend', 'doctor', 'frontend', 'docker', 'github', 'docs',
-  'labeler', 'muninn_c1', 'docs_only'];
+const categories = ['backend', 'doctor', 'frontend', 'website', 'docker',
+  'github', 'docs', 'labeler', 'muninn_c1', 'docs_only'];
 const noChanges = Object.fromEntries(categories.map((key) => [key, 'false']));
 
 const successResults = {
@@ -21,6 +21,7 @@ const successResults = {
   test: 'success',
   'test-huginn-seatbelt': 'success',
   'test-frontend': 'success',
+  'test-website': 'success',
   'test-e2e': 'success',
   'build-targets': 'success',
   'build-windows': 'success',
@@ -284,6 +285,7 @@ describe('category contract', () => {
       RESULT_CHECK: 'success',
       RESULT_TEST: 'success',
       RESULT_TEST_FRONTEND: 'success',
+      RESULT_TEST_WEBSITE: 'success',
       RESULT_COVERAGE: 'success',
       RESULT_TEST_E2E: 'success',
       RESULT_DOC: 'success',
@@ -324,4 +326,35 @@ describe('doctor test check', () => {
         input({docs: 'true'}, {...successResults, doctor: 'skipped'}));
     assert.equal(result.ok, true);
   });
+});
+
+describe('required website quality check', () => {
+  it('requires test-website when website or github inputs change', () => {
+    for (const change of ['website', 'github']) {
+      assert.equal(evaluateRequiredChecks(input({[change]: 'true'})).ok, true);
+      for (const status of ['failure', 'skipped', undefined]) {
+        const results = {...successResults, 'test-website': status};
+        if (status === undefined) {
+          delete results['test-website'];
+        }
+        const outcome = evaluateRequiredChecks(
+            input({[change]: 'true'}, results));
+        assert.equal(outcome.ok, false);
+        assert.ok(outcome.errors.includes(
+            `test-website: expected success, got ${status || 'missing'}`));
+      }
+    }
+  });
+
+  it('allows test-website to skip when neither website nor github changed',
+      () => {
+        for (const changes of [
+          {docs: 'true', docs_only: 'true'},
+          {backend: 'true'},
+        ]) {
+          const outcome = evaluateRequiredChecks(
+              input(changes, {...successResults, 'test-website': 'skipped'}));
+          assert.equal(outcome.ok, true);
+        }
+      });
 });
