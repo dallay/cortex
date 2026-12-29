@@ -307,8 +307,17 @@ test.describe("API Keys - Create Flow", () => {
 		const keyText = await keyDisplay.textContent();
 		expect(keyText).toMatch(/^rk-/);
 
-		// Copy button should be visible
-		await expect(page.getByRole("button", { name: /copy/i })).toBeVisible();
+		// Both copy actions should have distinct accessible names.
+		const dialog = page.getByRole("dialog");
+		await expect(
+			dialog.getByRole("button", { name: "Copy key", exact: true }),
+		).toBeVisible();
+		await expect(
+			dialog.getByRole("button", {
+				name: "Copy quickstart command",
+				exact: true,
+			}),
+		).toBeVisible();
 
 		// Click Done to close (wait for it to be actionable first — Firefox can be slow)
 		await page
