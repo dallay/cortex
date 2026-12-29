@@ -47,7 +47,9 @@ export const navigationConfig = {
 			],
 		}),
 		navigationItem("nav.endpoints", "/endpoints", "ListOrdered"),
-		navigationItem("nav.playground", "/playground", "Terminal"),
+		navigationItem("nav.playground", "/playground", "Terminal", {
+			fullPage: true,
+		}),
 		navigationItem("nav.providers", "/providers", "Globe", {
 			items: [
 				{ titleKey: "nav.providersCatalog", url: "/providers" },
@@ -57,13 +59,25 @@ export const navigationConfig = {
 		navigationItem("nav.freeModels", "/free-models", "ListOrdered", {
 			fullPage: true,
 		}),
-		navigationItem("nav.combos", "/combos", "CircleDot"),
-		navigationItem("nav.modelAliases", "/model-aliases", "Tags"),
+		navigationItem("nav.combos", "/combos", "CircleDot", {
+			fullPage: true,
+		}),
+		navigationItem("nav.modelAliases", "/model-aliases", "Tags", {
+			fullPage: true,
+		}),
 		navigationItem("nav.usage", "/usage", "ChartNoAxesCombined"),
-		navigationItem("nav.rateLimits", "/rate-limits", "Gauge"),
-		navigationItem("nav.cache", "/cache", "Database"),
-		navigationItem("nav.telemetry", "/telemetry", "Activity"),
-		navigationItem("nav.resilience", "/resilience", "ShieldCheck"),
+		navigationItem("nav.rateLimits", "/rate-limits", "Gauge", {
+			fullPage: true,
+		}),
+		navigationItem("nav.cache", "/cache", "Database", {
+			fullPage: true,
+		}),
+		navigationItem("nav.telemetry", "/telemetry", "Activity", {
+			fullPage: true,
+		}),
+		navigationItem("nav.resilience", "/resilience", "ShieldCheck", {
+			fullPage: true,
+		}),
 		navigationItem("nav.settings", "/settings", "Settings"),
 	] satisfies NavItem[],
 

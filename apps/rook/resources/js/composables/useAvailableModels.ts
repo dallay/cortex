@@ -32,7 +32,11 @@ export interface ModelsByProvider {
 
 export function useAvailableModels() {
 	const api = useApi();
-	const { providers, fetch: fetchProviders } = useProviders();
+	const {
+		providers,
+		error: providersError,
+		fetch: fetchProviders,
+	} = useProviders();
 
 	const groups = ref<ProviderModelsGroup[]>([]);
 	const loading = ref(false);
@@ -85,6 +89,9 @@ export function useAvailableModels() {
 		modelsByProvider,
 		loading: loading as Ref<boolean>,
 		error: error as Ref<string | null>,
+		providersError: (providersError ?? ref<string | null>(null)) as Ref<
+			string | null
+		>,
 		fetched: fetched as Ref<boolean>,
 		fetch,
 		// Re-exported so callers can pre-fetch providers in parallel.
