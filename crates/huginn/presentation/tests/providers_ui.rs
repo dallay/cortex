@@ -286,7 +286,7 @@ async fn setup_with_mode(
         supervisor
             .register(Box::new(
                 huginn_presentation::providers::StandaloneProvidersUiPlugin(Arc::new(
-                    AtomicBool::new(false),
+                    huginn_presentation::providers::StandaloneOutcome::default(),
                 )),
             ))
             .unwrap();
@@ -1952,4 +1952,53 @@ async fn reasoning_command_configures_verified_openai_models_and_rejects_unsuppo
         .status
         .notice
         .contains("Reasoning effort is not supported or verified"));
+}
+
+#[tokio::test]
+async fn standalone_login_keeps_step_4_and_tracks_connection_and_model_outcomes() {
+    let contributions = Arc::new(Contributions::default());
+    let manager = Arc::new(Manager::default());
+    let outcome = Arc::new(huginn_presentation::providers::StandaloneOutcome::default());
+    let mut supervisor = Supervisor::default();
+    supervisor
+        .register(Box::new(Host {
+            contributions: contributions.clone(),
+            manager: manager.clone(),
+            authentication: vec![AuthenticationMethod::None],
+            extra_adapters: Vec::new(),
+        }))
+        .unwrap();
+    supervisor
+        .register(Box::new(
+            huginn_presentation::providers::StandaloneProvidersUiPlugin(outcome.clone()),
+        ))
+        .unwrap();
+    supervisor.start().await.unwrap();
+    let ui = Ui::new(
+        &Session::new(".".into()),
+        contributions,
+        CancellationToken::new(),
+        Arc::new(huginn_presentation::settings::UiConfig::defaults()),
+        Arc::new(|_: &huginn_presentation::settings::UiConfig| Ok(())),
+    )
+    .0;
+
+    ui.dispatch_command("/login");
+    settle(&ui).await;
+    submit(&ui).await; // Provider -> Step 2 (Auth)
+    submit(&ui).await; // Auth -> Step 3 (Settings)
+    submit(&ui).await; // Save connection -> Step 4
+
+    assert!(outcome.connection_saved());
+    assert_eq!(outcome.selected_model(), None);
+    let step4 = ui.lock().workflow().unwrap().snapshot();
+    assert_eq!(step4.0, "Connection configured — Step 4 of 4");
+
+    submit(&ui).await; // Step 4: Select model (/model) -> Connections list
+    submit(&ui).await; // Connection -> Model picker
+    submit(&ui).await; // Select model -> Notice & close
+
+    assert!(outcome.connection_saved());
+    assert_eq!(outcome.selected_model().as_deref(), Some("alpha"));
+    assert!(ui.lock().workflow().is_none());
 }

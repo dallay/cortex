@@ -25,6 +25,8 @@ const iconRegistry: Record<string, () => Promise<Component>> = {
 		),
 	Activity: () =>
 		import("@lucide/vue/dist/esm/icons/activity.mjs").then((m) => m.default),
+	BookOpen: () =>
+		import("@lucide/vue/dist/esm/icons/book-open.mjs").then((m) => m.default),
 	Database: () =>
 		import("@lucide/vue/dist/esm/icons/database.mjs").then((m) => m.default),
 	ChartNoAxesCombined: () =>
@@ -57,6 +59,8 @@ const iconRegistry: Record<string, () => Promise<Component>> = {
 		import("@lucide/vue/dist/esm/icons/send.mjs").then((m) => m.default),
 	Settings: () =>
 		import("@lucide/vue/dist/esm/icons/settings.mjs").then((m) => m.default),
+	Terminal: () =>
+		import("@lucide/vue/dist/esm/icons/terminal.mjs").then((m) => m.default),
 };
 
 function resolveIcon(name: string): Component {

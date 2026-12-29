@@ -173,6 +173,10 @@ impl Default for Config {
         }
     }
 }
+pub const UNCONFIGURED_MODEL_CLI_GUIDANCE: &str = "No model configured. Run `huginn auth login` for interactive setup, or set HUGINN_BASE_URL and HUGINN_MODEL for headless environments.";
+
+pub const UNCONFIGURED_MODEL_TUI_GUIDANCE: &str = "No model configured. Use /login, then /model. No restart needed. (Or run `huginn auth login` from the CLI.)";
+
 impl Config {
     pub fn headroom_policy(&self) -> HeadroomPolicy {
         self.context_headroom_tokens
@@ -273,9 +277,7 @@ impl Config {
     pub fn require_model(&self) -> anyhow::Result<()> {
         match self.model_readiness() {
             ModelReadiness::Ready => Ok(()),
-            ModelReadiness::Unconfigured => anyhow::bail!(
-                "No model configured. Set HUGINN_BASE_URL and HUGINN_MODEL in your Huginn configuration."
-            ),
+            ModelReadiness::Unconfigured => anyhow::bail!("{UNCONFIGURED_MODEL_CLI_GUIDANCE}"),
             ModelReadiness::Invalid => self.validate_model(),
         }
     }

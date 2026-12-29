@@ -13,6 +13,7 @@ describe("dashboard navigation", () => {
 			["nav.home", "/", "Home"],
 			["nav.apiKeys", "/api-keys", "Key"],
 			["nav.endpoints", "/endpoints", "ListOrdered"],
+			["nav.playground", "/playground", "Terminal"],
 			["nav.providers", "/providers", "Globe"],
 			["nav.freeModels", "/free-models", "ListOrdered"],
 			["nav.combos", "/combos", "CircleDot"],
@@ -31,16 +32,20 @@ describe("dashboard navigation", () => {
 				icon,
 			]),
 		).toEqual([
-			["nav.support", "#", "LifeBuoy"],
 			["nav.issues", "https://github.com/dallay/cortex/issues", "FileSliders"],
-			["nav.feedback", "#", "Send"],
+			["nav.deepwiki", "https://deepwiki.com/dallay/cortex", "BookOpen"],
 		]);
+		expect(
+			navigationConfig.secondary.every((item) =>
+				item.url.startsWith("https://"),
+			),
+		).toBe(true);
 		expect(navigationConfig.main[0].isActive).toBe(true);
 		expect(navigationConfig.main[1].items).toEqual([
 			{ titleKey: "nav.apiKeysList", url: "/api-keys" },
 			{ titleKey: "nav.apiKeysCreate", url: "/api-keys/new" },
 		]);
-		expect(navigationConfig.main[3].items).toEqual([
+		expect(navigationConfig.main[4].items).toEqual([
 			{ titleKey: "nav.providersCatalog", url: "/providers" },
 			{ titleKey: "nav.providersQuota", url: "/providers/quota" },
 		]);

@@ -47,6 +47,7 @@ export const navigationConfig = {
 			],
 		}),
 		navigationItem("nav.endpoints", "/endpoints", "ListOrdered"),
+		navigationItem("nav.playground", "/playground", "Terminal"),
 		navigationItem("nav.providers", "/providers", "Globe", {
 			items: [
 				{ titleKey: "nav.providersCatalog", url: "/providers" },
@@ -67,12 +68,15 @@ export const navigationConfig = {
 	] satisfies NavItem[],
 
 	secondary: [
-		navigationItem("nav.support", "#", "LifeBuoy"),
 		navigationItem(
 			"nav.issues",
 			"https://github.com/dallay/cortex/issues",
 			"FileSliders",
 		),
-		navigationItem("nav.feedback", "#", "Send"),
+		navigationItem(
+			"nav.deepwiki",
+			"https://deepwiki.com/dallay/cortex",
+			"BookOpen",
+		),
 	] satisfies NavItem[],
 } as const;

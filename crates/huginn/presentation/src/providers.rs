@@ -21,7 +21,39 @@ use std::sync::{Arc, Mutex};
 
 pub struct ProvidersUiPlugin;
 
-pub struct StandaloneProvidersUiPlugin(pub Arc<std::sync::atomic::AtomicBool>);
+#[derive(Default)]
+pub struct StandaloneOutcome {
+    connection_saved: std::sync::atomic::AtomicBool,
+    selected_model: Mutex<Option<String>>,
+}
+
+impl StandaloneOutcome {
+    pub fn connection_saved(&self) -> bool {
+        self.connection_saved
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub fn selected_model(&self) -> Option<String> {
+        self.selected_model
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn record_connection_saved(&self) {
+        self.connection_saved
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn record_model_selected(&self, model: String) {
+        *self
+            .selected_model
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(model);
+    }
+}
+
+pub struct StandaloneProvidersUiPlugin(pub Arc<StandaloneOutcome>);
 #[async_trait]
 impl Plugin for StandaloneProvidersUiPlugin {
     fn manifest(&self) -> Manifest {
@@ -35,7 +67,7 @@ impl Plugin for StandaloneProvidersUiPlugin {
 struct Management {
     connections: Arc<dyn ConnectionManagement>,
     catalog: Arc<dyn ProviderCatalog>,
-    saved: Option<Arc<std::sync::atomic::AtomicBool>>,
+    standalone: Option<Arc<StandaloneOutcome>>,
 }
 
 fn catalog_id() -> ServiceId {
@@ -54,13 +86,10 @@ impl Plugin for ProvidersUiPlugin {
         register_ui(ctx, None)
     }
 }
-fn register_ui(
-    ctx: &mut PluginContext,
-    saved: Option<Arc<std::sync::atomic::AtomicBool>>,
-) -> Result<()> {
+fn register_ui(ctx: &mut PluginContext, standalone: Option<Arc<StandaloneOutcome>>) -> Result<()> {
     let ui = ctx.resolve::<UiService>(&contributions_id())?.0.clone();
     let management = Management {
-        saved,
+        standalone,
         connections: ctx
             .resolve::<ConnectionsService>(&connections_id())?
             .0
@@ -275,7 +304,7 @@ impl Management {
                             Ok(records) => records,
                             Err(error) => return Ok(failure(error)),
                         };
-                        if management.saved.is_none()
+                        if management.standalone.is_none()
                             && records.iter().any(|r| r.settings.provider == descriptor.id)
                         {
                             management.existing_provider(registration, descriptor, records)
@@ -737,9 +766,8 @@ impl Management {
         }
     }
     fn configured_result(&self) -> Result<CommandResult> {
-        if let Some(saved) = &self.saved {
-            saved.store(true, std::sync::atomic::Ordering::SeqCst);
-            return Ok(CommandResult::Dismiss);
+        if let Some(standalone) = &self.standalone {
+            standalone.record_connection_saved();
         }
         let owner = self.clone();
         Ok(CommandResult::Workflow(Workflow::new(
@@ -968,10 +996,15 @@ impl Management {
                         let Some(model) = selected else {
                             return Ok(failure(ConnectionError::InvalidSelection));
                         };
-                        Ok(match management.connections.select_model(id, model).await {
-                            Ok(_) => notice(
-                                "Model selected for the NEXT turn. An active turn keeps its pinned model; no restart needed.",
-                            ),
+                        Ok(match management.connections.select_model(id, model.clone()).await {
+                            Ok(_) => {
+                                if let Some(standalone) = &management.standalone {
+                                    standalone.record_model_selected(model);
+                                }
+                                notice(
+                                    "Model selected for the NEXT turn. An active turn keeps its pinned model; no restart needed.",
+                                )
+                            }
                             Err(error) => failure(error),
                         })
                     })
@@ -1094,10 +1127,15 @@ impl Management {
                     let management = management.clone();
                     Box::pin(async move {
                         let model = value(&mut input, "model");
-                        Ok(match management.connections.select_model(id, model).await {
-                            Ok(_) => notice(
-                                "Model selected for the NEXT turn. An active turn keeps its pinned model; no restart needed.",
-                            ),
+                        Ok(match management.connections.select_model(id, model.clone()).await {
+                            Ok(_) => {
+                                if let Some(standalone) = &management.standalone {
+                                    standalone.record_model_selected(model);
+                                }
+                                notice(
+                                    "Model selected for the NEXT turn. An active turn keeps its pinned model; no restart needed.",
+                                )
+                            }
                             Err(error) => failure(error),
                         })
                     })

@@ -403,4 +403,53 @@ describe("UsageView", () => {
 			document.body.querySelector('[data-slot="sheet-content"]'),
 		).toBeNull();
 	});
+
+	it("opens the detail drawer via keyboard Space and closes it when pagination loads new results", async () => {
+		getUsage.mockResolvedValue({
+			entries: [
+				{
+					request_id: "req-pagination-003",
+					provider: "anthropic",
+					model: "claude-sonnet-4-5",
+					status: "rate_limited",
+					requested_tier: "pro",
+					api_key_id: "key-abc-123",
+					connection_id: "550e8400-e29b-41d4-a716-446655440000",
+					tokens_prompt: 100,
+					tokens_completion: 50,
+					tokens_cache_read: null,
+					tokens_cache_creation: null,
+					tokens_reasoning: null,
+					ttft_ms: 80,
+					latency_ms: 300,
+					cost_usd: 0.005,
+					timestamp: "2026-12-15T12:10:00Z",
+				},
+			],
+			total: 50,
+		});
+
+		const wrapper = mountView();
+		await flushPromises();
+
+		const row = wrapper.get("tbody tr");
+		expect(row.attributes("tabindex")).toBe("0");
+
+		await row.trigger("keydown.space");
+		await flushPromises();
+		expect(
+			document.body.querySelector('[data-slot="sheet-content"]'),
+		).not.toBeNull();
+
+		const nextButton = wrapper
+			.findAll("button")
+			.find((btn) => btn.text().includes("Next"));
+		expect(nextButton).toBeDefined();
+		await nextButton?.trigger("click");
+		await flushPromises();
+
+		expect(
+			document.body.querySelector('[data-slot="sheet-content"]'),
+		).toBeNull();
+	});
 });

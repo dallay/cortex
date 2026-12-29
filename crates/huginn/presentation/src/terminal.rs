@@ -23,7 +23,7 @@ use ratatui::{
     backend::{Backend, ClearType, CrosstermBackend, WindowSize},
     buffer::Cell,
     layout::{Constraint, Layout, Position, Rect, Size},
-    style::{Color, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, List, ListItem, ListState, Paragraph},
     Frame, Terminal, TerminalOptions, Viewport,
@@ -49,7 +49,73 @@ static MODIFY_OTHER_KEYS_ACTIVE: AtomicBool = AtomicBool::new(false);
 static KITTY_KEYBOARD_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Lines the transcript moves per page when scrolling the history.
 const HISTORY_PAGE: usize = 10;
-const HELP: &str = "Enter sends; Alt+Enter queues a follow-up while busy; Shift+Enter (on compatible terminals) or Ctrl+J inserts a newline. PgUp/PgDn scroll the transcript. Arrows/Home/End edit. Esc cancels. Ctrl+C cancels a turn or exits when idle. /compact asks before summarizing; /quit exits. Approvals are inline: Left/Right selects, Enter confirms the visible choice once the request is armed, Esc rejects, Ctrl+F opens details; incomplete summaries require reviewing details through the end, and Enter on an unreviewed request keeps it open until you do; Up/Down or PgUp/PgDn scrolls the preview. Plugin dialogs use arrows/Enter; Esc dismisses and never grants permissions. / opens commands; @ searches workspace filenames. Tab completes; Enter runs commands but only completes files and arguments; Esc closes suggestions. Settings: Up/Down select; Tab changes section; Space changes value; Enter saves; Left/Right changes toast values. Help: Up/Down or PgUp/PgDn scroll. File references are text, not attachments.";
+const HELP_HEADINGS: &[&str] = &[
+    "Composer",
+    "Navigation",
+    "Approvals",
+    "Dialogs and Settings",
+    "Slash Commands",
+];
+const HELP: &str = "\
+Composer
+  Enter                  Send prompt (runs slash commands; completes files and arguments)
+  Alt+Enter              Queue a follow-up while busy
+  Shift+Enter / Ctrl+J   Insert a newline (Shift+Enter on compatible terminals)
+  Arrows / Home / End    Edit draft text
+  /                      Open slash commands
+  @                      Search workspace filenames (file references are text, not attachments)
+  Tab                    Complete suggestion
+  Esc                    Cancel or close suggestions
+  Ctrl+C                 Cancel a turn or exit when idle
+
+Navigation
+  PgUp / PgDn            Scroll the transcript
+  Up / Down / PgUp/PgDn  Scroll the help overlay
+
+Approvals
+  Left / Right           Select inline approval choice
+  Enter                  Confirm the visible choice once the request is armed; incomplete summaries require reviewing details through the end, and Enter on an unreviewed request keeps it open until you do
+  Esc                    Reject approval request
+  Ctrl+F                 Open approval details
+  Up / Down / PgUp/PgDn  Scroll the approval preview
+
+Dialogs and Settings
+  Arrows / Enter         Navigate and confirm plugin dialogs
+  Esc                    Dismiss dialog (never grants permissions)
+  Up / Down              Select setting
+  Tab                    Change settings section
+  Space                  Change setting value
+  Left / Right           Change toast values
+  Enter                  Save settings";
+
+fn help_document(commands: &[(String, String)]) -> String {
+    if commands.is_empty() {
+        return HELP.to_string();
+    }
+    let mut doc = String::from(HELP);
+    doc.push_str("\n\nSlash Commands");
+    let pad = commands
+        .iter()
+        .map(|(name, _)| safe_single_line(name).chars().count())
+        .max()
+        .unwrap_or(0)
+        .clamp(12, 22);
+    for (name, description) in commands {
+        let name = safe_single_line(name);
+        let description = safe_single_line(description);
+        doc.push('\n');
+        if description.is_empty() {
+            doc.push_str(&format!("  {name}"));
+        } else {
+            doc.push_str(&format!("  {name:<pad$}  {description}"));
+        }
+    }
+    doc
+}
+
+fn is_help_heading(line: &str) -> bool {
+    HELP_HEADINGS.contains(&line)
+}
 
 #[cfg(unix)]
 fn begin_keyboard_protocol() -> std::io::Result<()> {
@@ -579,18 +645,18 @@ impl Ratatui {
 }
 
 /// Wrap by display width without discarding any action/diff content.
-pub async fn login(
+pub async fn run_standalone_workflow(
     contributions: Arc<Contributions>,
-    saved: Arc<AtomicBool>,
+    command_name: &str,
     workspace: std::path::PathBuf,
-) -> Result<bool> {
-    let command = contributions
-        .command("/login")
-        .ok_or_else(|| AgentError::Composition("Provider login is unavailable".into()))?;
+) -> Result<()> {
+    let command = contributions.command(command_name).ok_or_else(|| {
+        AgentError::Composition(format!("Workflow {command_name} is unavailable"))
+    })?;
     let huginn_plugin_api::v1::CommandResult::Workflow(workflow) = command.run("")? else {
-        return Err(AgentError::Composition(
-            "Provider login did not open a workflow".into(),
-        ));
+        return Err(AgentError::Composition(format!(
+            "Workflow {command_name} did not open a workflow"
+        )));
     };
     let terminal = Ratatui {
         connection: None,
@@ -609,12 +675,20 @@ pub async fn login(
         .open_workflow(&Session::new(workspace), Some(workflow))
         .await?;
     let driver = connection.task.as_mut().expect("terminal driver");
-    let result = driver
-        .await
-        .map_err(|_| AgentError::Composition("Provider login terminal task failed".into()))?;
+    let result = driver.await.map_err(|_| {
+        AgentError::Composition(format!("Workflow {command_name} terminal task failed"))
+    })?;
     connection.task.take();
-    result?;
-    Ok(saved.load(Ordering::SeqCst))
+    result
+}
+
+pub async fn login(
+    contributions: Arc<Contributions>,
+    outcome: Arc<crate::providers::StandaloneOutcome>,
+    workspace: std::path::PathBuf,
+) -> Result<bool> {
+    run_standalone_workflow(contributions, "/login", workspace).await?;
+    Ok(outcome.connection_saved())
 }
 
 pub fn wrapped(text: &str, width: u16) -> Vec<String> {
@@ -715,6 +789,8 @@ struct View {
     overlay_identity: Option<crate::overlay::OverlaySnapshot>,
     /// An acceptance was refused because the approval was not fully reviewed.
     review_notice: bool,
+    /// Live slash commands rendered in the Help overlay.
+    help_commands: Vec<(String, String)>,
 }
 impl View {
     fn snapshot(state: &crate::state::UiState) -> Self {
@@ -729,6 +805,7 @@ impl View {
             busy: state.busy,
             overlay_identity: state.overlays.snapshot(),
             review_notice: state.modal().is_some_and(|modal| modal.review_notice),
+            help_commands: Vec::new(),
             overlay: state
                 .overlays
                 .active()
@@ -910,8 +987,14 @@ impl Driver {
         // in DALLAY-665 with the load/latency measurements; the coalesced
         // 33 ms tick only bounds how often this runs, not the work per run.
         let view = {
-            let state = self.ui.lock();
-            View::snapshot(&state)
+            let mut view = {
+                let state = self.ui.lock();
+                View::snapshot(&state)
+            };
+            if matches!(view.overlay, Some(OverlayView::Help(_))) {
+                view.help_commands = self.ui.help_commands(self.model_configured());
+            }
+            view
         };
         let progress = self.draw_frame(&view)?;
         Self::update_modal_scroll(&self.ui, &view, progress);
@@ -922,6 +1005,10 @@ impl Driver {
         Ok(())
     }
 
+    fn help_lines(commands: &[(String, String)], width: u16) -> Vec<String> {
+        wrapped(&help_document(commands), width)
+    }
+
     fn update_help_scroll(ui: &Ui, view: &View, size: Size) {
         if !matches!(view.overlay, Some(OverlayView::Help(_))) || !viewport_is_viable(size) {
             return;
@@ -930,7 +1017,7 @@ impl Driver {
         if view.overlay_identity.is_some() && state.overlays.snapshot() == view.overlay_identity {
             if let Some(active) = state.overlays.active_mut() {
                 if matches!(active.payload(), crate::overlay::Payload::Help) {
-                    let max = wrapped(HELP, size.width.saturating_sub(2))
+                    let max = Self::help_lines(&view.help_commands, size.width.saturating_sub(2))
                         .len()
                         .saturating_sub(usize::from(size.height.saturating_sub(3)));
                     active.help_scroll = active.help_scroll.min(max);
@@ -995,7 +1082,7 @@ impl Driver {
             status,
         );
         if let Some(overlay @ OverlayView::Help(..)) = &view.overlay {
-            Self::render_help(frame, area, overlay);
+            Self::render_help(frame, area, view, overlay);
             return FrameProgress::default();
         }
         if let Some(overlay @ OverlayView::Approval(..)) = &view.overlay {
@@ -1018,21 +1105,28 @@ impl Driver {
     }
 
     /// Renders the help overlay and returns the scroll position it owns.
-    fn render_help(frame: &mut Frame, area: Rect, overlay: &OverlayView) -> usize {
+    fn render_help(frame: &mut Frame, area: Rect, view: &View, overlay: &OverlayView) -> usize {
         let OverlayView::Help(scroll) = overlay else {
             return 0;
         };
 
-        let lines = wrapped(HELP, area.width.saturating_sub(2));
+        let lines = Self::help_lines(&view.help_commands, area.width.saturating_sub(2));
         let height = usize::from(area.height.saturating_sub(2));
         let scroll = (*scroll).min(lines.len().saturating_sub(height));
         let visible = lines
             .into_iter()
             .skip(scroll)
             .take(height)
+            .map(|line| {
+                if is_help_heading(&line) {
+                    Line::styled(line, Style::default().add_modifier(Modifier::BOLD))
+                } else {
+                    Line::from(line)
+                }
+            })
             .collect::<Vec<_>>();
         frame.render_widget(
-            Paragraph::new(visible.join("\n")).block(Block::bordered().title("Help — Esc closes")),
+            Paragraph::new(visible).block(Block::bordered().title("Help — Esc closes")),
             area,
         );
         0
@@ -2743,6 +2837,7 @@ mod tests {
             overlay: Some(overlay),
             overlay_identity: None,
             review_notice: false,
+            help_commands: Vec::new(),
             completion: Suggestions::default(),
         }
     }
@@ -3123,6 +3218,162 @@ mod tests {
     fn help_explains_that_details_are_optional_for_approval() {
         assert!(HELP.contains("visible choice once the request is armed"));
         assert!(HELP.contains("incomplete summaries require reviewing details through the end"));
+    }
+
+    #[tokio::test]
+    async fn help_renders_sections_and_dynamic_slash_commands() {
+        let contributions = Arc::new(Contributions::default());
+        let mut supervisor = huginn_core::kernel::Supervisor::default();
+        struct TestContributions(Arc<Contributions>);
+        #[async_trait]
+        impl huginn_core::kernel::Plugin for TestContributions {
+            fn manifest(&self) -> huginn_core::kernel::Manifest {
+                huginn_core::kernel::Manifest {
+                    id: "test.contributions".into(),
+                    provides: vec![huginn_plugin_api::v1::contributions_id()],
+                    requires: vec![],
+                }
+            }
+            async fn activate(
+                &mut self,
+                ctx: &mut huginn_core::kernel::PluginContext,
+            ) -> huginn_core::Result<()> {
+                ctx.provide(
+                    huginn_plugin_api::v1::contributions_id(),
+                    huginn_plugin_api::v1::UiService(self.0.clone()),
+                )
+            }
+        }
+        supervisor
+            .register(Box::new(TestContributions(contributions.clone())))
+            .unwrap();
+        supervisor
+            .register(Box::new(crate::contributions::ConversationPlugin))
+            .unwrap();
+        supervisor.start().await.unwrap();
+        let ui = Ui::new(
+            &Session::new(".".into()),
+            contributions.clone(),
+            CancellationToken::new(),
+            Arc::new(crate::settings::UiConfig::defaults()),
+            Arc::new(|_| Ok(())),
+        )
+        .0;
+
+        let mut view = test_view(OverlayView::Help(0));
+        let mut commands = ui.help_commands(true);
+        for (name, desc) in [
+            ("/login", "Search providers and connect"),
+            ("/providers", "Manage connections"),
+            ("/model", "Choose the model"),
+            ("/reasoning", "Configure reasoning effort"),
+            ("/logout", "Revoke a connection"),
+        ] {
+            commands.push((name.into(), desc.into()));
+        }
+        view.help_commands = commands;
+        let output = frame_text(&view, 100, 80);
+        for heading in [
+            "Composer",
+            "Navigation",
+            "Approvals",
+            "Dialogs and Settings",
+            "Slash Commands",
+        ] {
+            assert!(
+                output.contains(heading),
+                "missing heading {heading}: {output}"
+            );
+        }
+        for cmd in [
+            "/help",
+            "/login",
+            "/providers",
+            "/model",
+            "/reasoning",
+            "/logout",
+            "/settings",
+            "/compact",
+            "/quit",
+        ] {
+            assert!(output.contains(cmd), "missing command {cmd}: {output}");
+        }
+
+        let unconfigured_commands = ui.help_commands(false);
+        assert!(
+            !unconfigured_commands
+                .iter()
+                .any(|(name, _)| name == "/compact"),
+            "unconfigured help catalog must omit /compact"
+        );
+        assert!(
+            unconfigured_commands
+                .iter()
+                .any(|(name, _)| name == "/settings")
+                && unconfigured_commands
+                    .iter()
+                    .any(|(name, _)| name == "/quit"),
+            "unconfigured help catalog must retain /settings and /quit"
+        );
+    }
+
+    #[tokio::test]
+    async fn help_scroll_clamps_with_dynamic_commands_across_sizes() {
+        use crate::overlay::{OpenRequest, Origin, OverlayKind, Payload};
+        let ui = Ui::new(
+            &Session::new(".".into()),
+            Arc::new(Contributions::default()),
+            CancellationToken::new(),
+            Arc::new(crate::settings::UiConfig::defaults()),
+            Arc::new(|_| Ok(())),
+        )
+        .0;
+        let identity = {
+            let mut state = ui.lock();
+            let ticket = state.overlays.ticket();
+            state.overlays.open(OpenRequest {
+                kind: OverlayKind::Help,
+                origin: Origin::Host,
+                operation: crate::event::OperationId::default(),
+                payload: Payload::Help,
+                ticket,
+            });
+            state.overlays.snapshot().unwrap()
+        };
+        let ticket = ui.lock().overlays.ticket();
+        let commands = ui.help_commands(true);
+        for size in [Size::new(20, 8), Size::new(80, 20)] {
+            for _ in 0..200 {
+                ui.overlay_input(
+                    Event::Key(crossterm::event::KeyEvent::new(
+                        KeyCode::PageDown,
+                        KeyModifiers::NONE,
+                    )),
+                    ticket,
+                    identity.focus,
+                );
+            }
+            let mut view = View::snapshot(&ui.lock());
+            view.help_commands = commands.clone();
+            let bottom = frame_text(&view, size.width, size.height);
+            let expected_last = Driver::help_lines(&commands, size.width.saturating_sub(2))
+                .pop()
+                .unwrap();
+            assert!(bottom.contains(&expected_last), "{bottom}");
+            Driver::update_help_scroll(&ui, &view, size);
+            ui.overlay_input(
+                Event::Key(crossterm::event::KeyEvent::new(
+                    KeyCode::Up,
+                    KeyModifiers::NONE,
+                )),
+                ticket,
+                identity.focus,
+            );
+            let mut after_view = View::snapshot(&ui.lock());
+            after_view.help_commands = commands.clone();
+            let after_up = frame_text(&after_view, size.width, size.height);
+            assert_ne!(bottom, after_up, "Up must move immediately at {size:?}");
+        }
     }
 
     #[test]

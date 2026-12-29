@@ -80,6 +80,8 @@ pub struct RookContainer {
     pub quota_observation_recorder: Arc<dyn QuotaObservationRecorderPort>,
     /// Usage config — retention_days and sweep_interval_hours for retention sweep.
     pub usage_config: crate::config::UsageConfig,
+    /// Sanitized read-only runtime settings snapshot for the settings dashboard.
+    pub runtime_settings: crate::config::RuntimeSettingsSnapshot,
 }
 
 pub fn build_cache_port(config: &RookConfig) -> Arc<dyn CachePort> {
@@ -952,6 +954,7 @@ impl RookContainer {
             usage_repository: sqlite_usage,
             quota_observation_recorder,
             usage_config: config.usage.clone(),
+            runtime_settings: crate::config::RuntimeSettingsSnapshot::from(config),
         })
     }
 }

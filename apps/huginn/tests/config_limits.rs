@@ -68,7 +68,10 @@ fn runtime_limits_reject_values_outside_supported_ranges() {
 #[test]
 fn model_readiness_distinguishes_unconfigured_and_invalid_settings() {
     let unconfigured = parse_config("").unwrap();
-    assert!(unconfigured.require_model().is_err());
+    let error = unconfigured.require_model().unwrap_err().to_string();
+    assert!(error.contains("huginn auth login"), "{error}");
+    assert!(error.contains("HUGINN_BASE_URL"), "{error}");
+    assert!(error.contains("HUGINN_MODEL"), "{error}");
 
     let ready = parse_config("provider = 'mock'\n").unwrap();
     ready.require_model().unwrap();

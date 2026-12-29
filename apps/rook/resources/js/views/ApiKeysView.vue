@@ -1,7 +1,9 @@
 <script lang="ts" setup>
+import {router as inertiaRouter} from "@inertiajs/vue3";
 import {Key, Pencil, Plus, RefreshCw, Trash2} from "@lucide/vue";
 import {computed, onMounted, ref, watch} from "vue";
 import {useI18n} from "vue-i18n";
+import {useRoute, useRouter} from "vue-router";
 import ApiKeyForm, {type ApiKeyFormState} from "@/components/ApiKeyForm.vue";
 import CopyButton from "@/components/CopyButton.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
@@ -43,11 +45,19 @@ import {
 
 const {t} = useI18n();
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  inertiaPage?: boolean;
   initialApiKeys?: ApiKeyRecordResponse[];
   initialPagination?: ApiKeysInitialState["pagination"];
   initialLoadError?: string | null;
-}>();
+  initialOpenCreateModal?: boolean;
+}>(), {
+  inertiaPage: false,
+  initialOpenCreateModal: false,
+});
+
+const route = props.inertiaPage ? null : useRoute();
+const router = props.inertiaPage ? null : useRouter();
 
 const {
   apiKeys,
@@ -110,10 +120,14 @@ function budgetFromForm(state: ApiKeyFormState): SpendingBudgetRequest | null | 
 }
 
 // Create modal state
-const showCreateModal = ref(false);
+const isCreateRoute = () =>
+  route?.path.replace(/\/+$/, "") === "/api-keys/new" ||
+  route?.name === "API Keys Create";
+const showCreateModal = ref(Boolean(props.initialOpenCreateModal || isCreateRoute()));
 const createForm = ref<ApiKeyFormState>(buildDefaultFormState());
 const createError = ref<string | null>(null);
 const newlyCreatedKey = ref<string | null>(null);
+const newlyCreatedKeyId = ref<string | null>(null);
 
 // Edit modal state
 const showEditModal = ref(false);
@@ -132,6 +146,7 @@ const showRotateConfirm = ref(false);
 const rotatingKeyId = ref<string | null>(null);
 const rotateError = ref<string | null>(null);
 const newlyRotatedKey = ref<string | null>(null);
+const newlyRotatedKeyId = ref<string | null>(null);
 const showRotatedKey = ref(false);
 
 // Providers and available models for the form
@@ -147,11 +162,47 @@ onMounted(async () => {
   await Promise.all(requests);
 });
 
-// Clear ephemeral key state whenever the create modal closes via any path.
+// Open the create modal when navigating to /api-keys/new or receiving initialOpenCreateModal.
+watch(
+  () => props.initialOpenCreateModal,
+  (shouldOpen) => {
+    if (shouldOpen) {
+      showCreateModal.value = true;
+    }
+  },
+);
+
+if (route) {
+  watch(
+    () => [route.path, route.name],
+    () => {
+      if (isCreateRoute()) {
+        showCreateModal.value = true;
+      }
+    },
+  );
+}
+
+// Clear ephemeral key state and reset the URL whenever the create modal closes via any path.
 watch(showCreateModal, (isOpen) => {
   if (!isOpen) {
     newlyCreatedKey.value = null;
+    newlyCreatedKeyId.value = null;
     showNewKey.value = false;
+    if (props.inertiaPage) {
+      if (
+        typeof window !== "undefined" &&
+        window.location.pathname.replace(/\/+$/, "") === "/dashboard/api-keys/new"
+      ) {
+        inertiaRouter.visit("/dashboard/api-keys", {
+          replace: true,
+          preserveState: true,
+          preserveScroll: true,
+        });
+      }
+    } else if (isCreateRoute()) {
+      void router?.replace("/api-keys");
+    }
   }
 });
 
@@ -159,6 +210,7 @@ watch(showCreateModal, (isOpen) => {
 watch(showRotateConfirm, (isOpen) => {
   if (!isOpen) {
     newlyRotatedKey.value = null;
+    newlyRotatedKeyId.value = null;
     showRotatedKey.value = false;
   }
 });
@@ -205,6 +257,7 @@ async function handleCreate() {
   const result = await create(submissionData);
   if (result) {
     newlyCreatedKey.value = result.plaintextKey;
+    newlyCreatedKeyId.value = result.key.id;
     showNewKey.value = true;
     createForm.value = buildDefaultFormState();
   } else {
@@ -215,6 +268,7 @@ async function handleCreate() {
 function closeCreateWithKey() {
   showCreateModal.value = false;
   newlyCreatedKey.value = null;
+  newlyCreatedKeyId.value = null;
   showNewKey.value = false;
 }
 
@@ -304,6 +358,7 @@ async function handleRotate() {
   const result = await rotate(rotatingKeyId.value);
   if (result) {
     newlyRotatedKey.value = result.plaintextKey;
+    newlyRotatedKeyId.value = result.key.id;
     showRotatedKey.value = true;
     rotatingKeyId.value = null;
   } else {
@@ -314,6 +369,7 @@ async function handleRotate() {
 function closeRotateWithKey() {
   showRotateConfirm.value = false;
   newlyRotatedKey.value = null;
+  newlyRotatedKeyId.value = null;
   showRotatedKey.value = false;
 }
 
@@ -498,6 +554,7 @@ function getKeyStatus(
         <KeyDisplayCard
           v-if="newlyCreatedKey"
           :api-key="newlyCreatedKey"
+          :api-key-id="newlyCreatedKeyId ?? undefined"
           :on-done="closeCreateWithKey"
           :warning-text="t('apiKeys.warning.saveNow') || 'Save this key now — it will not be shown again'"
         >
@@ -582,6 +639,7 @@ function getKeyStatus(
         <KeyDisplayCard
           v-if="newlyRotatedKey"
           :api-key="newlyRotatedKey"
+          :api-key-id="newlyRotatedKeyId ?? undefined"
           :on-done="closeRotateWithKey"
           :warning-text="t('apiKeys.warning.saveNow') || 'Save this key now — it will not be shown again'"
         >

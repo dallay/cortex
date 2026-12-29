@@ -371,9 +371,30 @@ async fn laravel_inertia_api_keys_page_requires_a_session_and_omits_plaintext() 
     assert_eq!(page["component"], "ApiKeys");
     assert_eq!(page["props"]["apiKeys"], json!([]));
     assert_eq!(page["props"]["pagination"]["total"], 0);
+    assert_eq!(page["props"]["openCreateModal"], json!(false));
     for key in ["plaintextKey", "apiKey", "credentials"] {
         assert!(page["props"].get(key).is_none(), "props omit {key}");
     }
+
+    let create_response = with_session(
+        client
+            .get(format!("{base_url}/dashboard/api-keys/new"))
+            .header("accept", "text/html")
+            .header("x-inertia", "true")
+            .header("x-inertia-version", &version),
+        &session_token,
+        &csrf_token,
+    )
+    .send()
+    .await
+    .expect("authenticated API keys create page request reaches Laravel");
+    assert_eq!(create_response.status(), StatusCode::OK);
+    let create_page = create_response
+        .json::<Value>()
+        .await
+        .expect("Inertia API keys create page response");
+    assert_eq!(create_page["component"], "ApiKeys");
+    assert_eq!(create_page["props"]["openCreateModal"], json!(true));
 
     server.abort();
     let _ = server.await;

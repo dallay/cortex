@@ -28,21 +28,32 @@ const routes: RouteRecordRaw[] = [
 		component: () => import("@/views/sidebar/index.vue"),
 		meta: { requiresAuth: true },
 		children: [
-			lazyPageRoute("", "Home", () => import("@/views/HomeView.vue")),
+			lazyPageRoute("", "Home", () => import("@/views/HomeView.vue"), {
+				title: "nav.home",
+			}),
 			lazyPageRoute(
 				"endpoints",
 				"Endpoints",
 				() => import("@/views/EndpointsView.vue"),
+				{ title: "nav.endpoints" },
+			),
+			lazyPageRoute(
+				"playground",
+				"Playground",
+				() => import("@/views/PlaygroundView.vue"),
+				{ title: "playground.title" },
 			),
 			lazyPageRoute(
 				"api-keys",
 				"API Keys",
 				() => import("@/views/ApiKeysView.vue"),
+				{ title: "nav.apiKeys" },
 			),
 			lazyPageRoute(
 				"api-keys/new",
 				"API Keys Create",
 				() => import("@/views/ApiKeysView.vue"),
+				{ title: "breadcrumb.apiKeysCreate" },
 			),
 			{
 				// Provider section — nested so `route.matched.length === 3` on
@@ -90,11 +101,19 @@ const routes: RouteRecordRaw[] = [
 					},
 				],
 			},
-			lazyPageRoute("combos", "Combos", () => import("@/views/CombosView.vue")),
+			lazyPageRoute(
+				"combos",
+				"Combos",
+				() => import("@/views/CombosView.vue"),
+				{
+					title: "nav.combos",
+				},
+			),
 			lazyPageRoute(
 				"model-aliases",
 				"Model Aliases",
 				() => import("@/views/ModelAliasesView.vue"),
+				{ title: "nav.modelAliases" },
 			),
 			lazyPageRoute(
 				"free-models",
@@ -102,27 +121,35 @@ const routes: RouteRecordRaw[] = [
 				() => import("@/views/FreeModelsView.vue"),
 				{ title: "freeModels.title" },
 			),
-			lazyPageRoute("usage", "Usage", () => import("@/views/UsageView.vue")),
+			lazyPageRoute("usage", "Usage", () => import("@/views/UsageView.vue"), {
+				title: "nav.usage",
+			}),
 			lazyPageRoute(
 				"rate-limits",
 				"Rate Limits",
 				() => import("@/views/RateLimitsView.vue"),
+				{ title: "nav.rateLimits" },
 			),
-			lazyPageRoute("cache", "Cache", () => import("@/views/CacheView.vue")),
+			lazyPageRoute("cache", "Cache", () => import("@/views/CacheView.vue"), {
+				title: "nav.cache",
+			}),
 			lazyPageRoute(
 				"resilience",
 				"Resilience",
 				() => import("@/views/ResilienceView.vue"),
+				{ title: "nav.resilience" },
 			),
 			lazyPageRoute(
 				"telemetry",
 				"Telemetry",
 				() => import("@/views/TelemetryView.vue"),
+				{ title: "nav.telemetry" },
 			),
 			lazyPageRoute(
 				"settings",
 				"Settings",
 				() => import("@/views/SettingsView.vue"),
+				{ title: "nav.settings" },
 			),
 		],
 	},

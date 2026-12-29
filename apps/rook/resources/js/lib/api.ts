@@ -70,6 +70,31 @@ function stripTrailingZeros(digits: string): string {
 	return digits.slice(0, end);
 }
 
+export interface RuntimeSettingsResponse {
+	server: {
+		host: string;
+		port: number;
+	};
+	routing: {
+		strategy: string;
+	};
+	cache: {
+		enabled: boolean;
+		ttl_secs: number;
+	};
+	telemetry: {
+		enabled: boolean;
+	};
+	rate_limiting: {
+		enabled: boolean;
+	};
+	auth: {
+		api_keys: {
+			enabled: boolean;
+		};
+	};
+}
+
 export interface ApiKeyRecordResponse {
 	id: string;
 	label: string;
@@ -863,20 +888,15 @@ function createApiClient() {
 		});
 	}
 
-	async function performRequest<T>(
+	async function fetchWithCsrf(
 		path: string,
 		options: RequestInit = {},
 		signal?: AbortSignal,
-	): Promise<T> {
+	): Promise<Response> {
 		const url = `${baseUrl}${path}`;
 		const method = (options.method || "GET").toUpperCase();
 		const isStateChanging = ["POST", "PUT", "DELETE", "PATCH"].includes(method);
 
-		// Extract CSRF token for state-changing requests.
-		// The csrf_token cookie is HttpOnly (XSS protection), so it cannot be read
-		// from document.cookie. Instead, fetch a fresh token from GET /login which
-		// returns it in the response body. The backend validates the double-submit
-		// cookie pattern: X-CSRF-Token header must match csrf_token cookie.
 		const headers: Record<string, string> = {
 			"Content-Type": "application/json",
 			...(options.headers as Record<string, string>),
@@ -884,35 +904,22 @@ function createApiClient() {
 
 		if (isStateChanging) {
 			try {
-				// Resolve inside the serialized mutation operation. This also refreshes
-				// tokens supplied explicitly by login/logout/setupBootstrap helpers.
 				const token = await getCsrfToken(signal);
 				headers["X-CSRF-Token"] = token;
 			} catch (err) {
-				// Surface the failure so it shows up in DevTools — the request will
-				// likely fail with csrf_missing next, but operators need the root
-				// cause (e.g. backend 5xx) to diagnose the real issue. See issue #82.
 				console.warn("[Rook API] Failed to fetch CSRF token:", err);
-				// Proceed without CSRF token — request will fail with 403 if required
 			}
 		}
 
 		let response = await fetch(url, {
 			...options,
 			headers,
-			credentials: "include", // Include cookies for session auth
+			credentials: "include",
 			signal,
 		});
 
 		cacheResponseToken(response);
 
-		// Retry on CSRF failure with backoff: the cached token may be stale or
-		// the cookie may not have landed in the jar yet (WebKit delayed
-		// Set-Cookie described in issue #82). GET /login now reuses a valid
-		// incoming cookie, so waiting briefly before refetching lets the jar
-		// sync and avoids rotating to a new token. On a real authz error
-		// (e.g. 403 from a route's permission check) the body will not mention
-		// csrf_missing or csrf_mismatch, so we leave the response alone.
 		for (let attempt = 0; attempt < 2; attempt++) {
 			if (!isStateChanging || response.status !== 403) break;
 			const probe = await response
@@ -936,10 +943,19 @@ function createApiClient() {
 				cacheResponseToken(response);
 			} catch (err) {
 				console.warn("[Rook API] CSRF token refresh failed:", err);
-				// Fall through to the error path with the 403 response
 				break;
 			}
 		}
+
+		return response;
+	}
+
+	async function performRequest<T>(
+		path: string,
+		options: RequestInit = {},
+		signal?: AbortSignal,
+	): Promise<T> {
+		const response = await fetchWithCsrf(path, options, signal);
 
 		if (!response.ok) {
 			const error = await response.text().catch(() => "Unknown error");
@@ -1000,6 +1016,10 @@ function createApiClient() {
 
 		async getHealth(): Promise<HealthResponse> {
 			return request<HealthResponse>("/health");
+		},
+
+		async getSettings(): Promise<RuntimeSettingsResponse> {
+			return request<RuntimeSettingsResponse>("/api/settings");
 		},
 
 		async getBootstrapStatus(): Promise<BootstrapStatus> {
@@ -1486,6 +1506,122 @@ function createApiClient() {
 		async getAvailableModels(): Promise<ListModelsResponse> {
 			return request<ListModelsResponse>("/api/models");
 		},
+
+		// Chat playground (requires session auth + CSRF)
+		async playgroundChat(
+			payload: PlaygroundChatRequest,
+			signal?: AbortSignal,
+		): Promise<PlaygroundChatResult> {
+			const startedAt = performance.now();
+			const response = await fetchWithCsrf(
+				"/api/playground/chat",
+				{
+					method: "POST",
+					body: JSON.stringify({ ...payload, stream: false }),
+				},
+				signal,
+			);
+			const latencyMs = Math.round(performance.now() - startedAt);
+			const text = await response.text();
+			if (!response.ok) {
+				throw parsePlaygroundError(response.status, text, latencyMs);
+			}
+			const parsed = JSON.parse(text) as PlaygroundChatResponse;
+			return {
+				status: response.status,
+				latencyMs,
+				response: parsed,
+			};
+		},
+
+		async playgroundChatStream(
+			payload: PlaygroundChatRequest,
+			callbacks: PlaygroundStreamCallbacks,
+			signal?: AbortSignal,
+		): Promise<PlaygroundStreamSummary> {
+			const startedAt = performance.now();
+			const response = await fetchWithCsrf(
+				"/api/playground/chat",
+				{
+					method: "POST",
+					body: JSON.stringify({ ...payload, stream: true }),
+				},
+				signal,
+			);
+			if (!response.ok) {
+				const text = await response.text().catch(() => "");
+				const latencyMs = Math.round(performance.now() - startedAt);
+				throw parsePlaygroundError(response.status, text, latencyMs);
+			}
+
+			const reader = response.body?.getReader();
+			if (!reader) {
+				throw new PlaygroundApiError(
+					response.status,
+					"Streaming response body is unavailable.",
+					null,
+					Math.round(performance.now() - startedAt),
+				);
+			}
+
+			const decoder = new TextDecoder();
+			let buffer = "";
+			let resolvedModel: string | null = null;
+			let usage: PlaygroundTokenUsage | null = null;
+
+			const processLine = (rawLine: string) => {
+				const line = rawLine.trim();
+				if (!line.startsWith("data:")) return;
+				const data = line.slice(5).trim();
+				if (!data || data === "[DONE]") return;
+				const parsed = JSON.parse(data) as
+					| PlaygroundStreamChunk
+					| {
+							error?: { message?: string; code?: string | null; type?: string };
+					  };
+				if ("error" in parsed && parsed.error) {
+					throw new PlaygroundApiError(
+						response.status,
+						parsed.error.message || "Streaming error",
+						parsed.error.code ?? parsed.error.type ?? null,
+						Math.round(performance.now() - startedAt),
+					);
+				}
+				const chunk = parsed as PlaygroundStreamChunk;
+				if (chunk.model) resolvedModel = chunk.model;
+				if (chunk.usage) usage = chunk.usage;
+				const delta = chunk.choices?.[0]?.delta?.content;
+				if (typeof delta === "string" && delta.length > 0) {
+					callbacks.onDelta(delta);
+				}
+			};
+
+			try {
+				while (true) {
+					const { done, value } = await reader.read();
+					if (done) break;
+					buffer += decoder.decode(value, { stream: true });
+					const lines = buffer.split("\n");
+					buffer = lines.pop() ?? "";
+					for (const line of lines) {
+						processLine(line);
+					}
+				}
+				buffer += decoder.decode();
+				if (buffer.trim().length > 0) {
+					processLine(buffer);
+				}
+			} finally {
+				reader.releaseLock();
+			}
+
+			return {
+				status: response.status,
+				latencyMs: Math.round(performance.now() - startedAt),
+				model: resolvedModel,
+				usage,
+			};
+		},
 	};
 }
 
@@ -1568,6 +1704,124 @@ export interface TestConnectionResponse {
 	 * Optional: providers that don't probe return `null`.
 	 */
 	method: string | null;
+}
+
+export interface PlaygroundChatMessage {
+	role: "system" | "user" | "assistant";
+	content: string;
+}
+
+export interface PlaygroundChatRequest {
+	model: string;
+	messages: PlaygroundChatMessage[];
+	stream?: boolean;
+	temperature?: number;
+	max_tokens?: number;
+	apiKeyId?: string | null;
+	comboId?: string | null;
+}
+
+export interface PlaygroundTokenUsage {
+	prompt_tokens?: number;
+	completion_tokens?: number;
+	total_tokens?: number;
+}
+
+export interface PlaygroundChatResponse {
+	id: string;
+	model: string;
+	choices: Array<{
+		index: number;
+		message?: { role?: string; content?: string | null };
+		finish_reason?: string | null;
+	}>;
+	usage?: PlaygroundTokenUsage | null;
+}
+
+export interface PlaygroundStreamChunk {
+	id?: string;
+	model?: string;
+	choices?: Array<{
+		index: number;
+		delta?: { role?: string; content?: string | null };
+		finish_reason?: string | null;
+	}>;
+	usage?: PlaygroundTokenUsage | null;
+}
+
+export interface PlaygroundChatResult {
+	status: number;
+	latencyMs: number;
+	response: PlaygroundChatResponse;
+}
+
+export interface PlaygroundStreamCallbacks {
+	onDelta: (delta: string) => void;
+}
+
+export interface PlaygroundStreamSummary {
+	status: number;
+	latencyMs: number;
+	model: string | null;
+	usage: PlaygroundTokenUsage | null;
+}
+
+export class PlaygroundApiError extends Error {
+	readonly status: number;
+	readonly code: string | null;
+	readonly latencyMs: number;
+
+	constructor(
+		status: number,
+		message: string,
+		code: string | null,
+		latencyMs: number,
+	) {
+		super(message);
+		this.name = "PlaygroundApiError";
+		this.status = status;
+		this.code = code;
+		this.latencyMs = latencyMs;
+	}
+}
+
+function parsePlaygroundError(
+	status: number,
+	bodyText: string,
+	latencyMs: number,
+): PlaygroundApiError {
+	try {
+		const parsed = JSON.parse(bodyText) as {
+			error?:
+				| string
+				| { message?: string; code?: string | null; type?: string };
+			message?: string;
+		};
+		if (typeof parsed.error === "object" && parsed.error !== null) {
+			return new PlaygroundApiError(
+				status,
+				parsed.error.message || `HTTP ${status}`,
+				parsed.error.code ?? parsed.error.type ?? null,
+				latencyMs,
+			);
+		}
+		if (typeof parsed.message === "string") {
+			return new PlaygroundApiError(
+				status,
+				parsed.message,
+				typeof parsed.error === "string" ? parsed.error : null,
+				latencyMs,
+			);
+		}
+	} catch {
+		// Non-JSON error body
+	}
+	return new PlaygroundApiError(
+		status,
+		bodyText.trim() || `HTTP ${status}`,
+		null,
+		latencyMs,
+	);
 }
 
 // Singleton instance

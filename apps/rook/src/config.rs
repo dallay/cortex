@@ -363,7 +363,7 @@ impl RoutingConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StrategyConfig {
     Priority,
@@ -567,6 +567,74 @@ impl Default for IpRateLimitConfig {
 
 const fn default_ip_requests_per_minute() -> u32 {
     30
+}
+
+/// Sanitized, read-only snapshot of active runtime configuration safe to expose
+/// to authenticated administrators. Contains no secrets, credentials, or file paths.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeSettingsSnapshot {
+    pub server: ServerSettingsSnapshot,
+    pub routing: RoutingSettingsSnapshot,
+    pub cache: CacheSettingsSnapshot,
+    pub telemetry: ToggleSettingsSnapshot,
+    pub rate_limiting: ToggleSettingsSnapshot,
+    pub auth: AuthSettingsSnapshot,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ServerSettingsSnapshot {
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RoutingSettingsSnapshot {
+    pub strategy: StrategyConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CacheSettingsSnapshot {
+    pub enabled: bool,
+    pub ttl_secs: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ToggleSettingsSnapshot {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AuthSettingsSnapshot {
+    pub api_keys: ToggleSettingsSnapshot,
+}
+
+impl From<&RookConfig> for RuntimeSettingsSnapshot {
+    fn from(config: &RookConfig) -> Self {
+        Self {
+            server: ServerSettingsSnapshot {
+                host: config.server.host.clone(),
+                port: config.server.port,
+            },
+            routing: RoutingSettingsSnapshot {
+                strategy: config.routing.strategy,
+            },
+            cache: CacheSettingsSnapshot {
+                enabled: config.cache.enabled,
+                ttl_secs: config.cache.ttl_secs,
+            },
+            telemetry: ToggleSettingsSnapshot {
+                enabled: config.telemetry.enabled,
+            },
+            rate_limiting: ToggleSettingsSnapshot {
+                enabled: config.rate_limiting.enabled,
+            },
+            auth: AuthSettingsSnapshot {
+                api_keys: ToggleSettingsSnapshot {
+                    enabled: config.auth.api_keys.enabled,
+                },
+            },
+        }
+    }
 }
 
 impl RookConfig {
