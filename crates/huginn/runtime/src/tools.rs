@@ -2488,17 +2488,34 @@ mod run_shell_seatbelt_tests {
     #[tokio::test]
     async fn run_shell_bounds_captured_output_while_draining_both_streams() {
         let workspace = tempfile::tempdir().unwrap();
+        // Emit the same 100,000 bytes per stream in chunks rather than
+        // 200,000 individual shell builtins, which are slow on loaded runners.
+        let command = format!(
+            "i=0; while [ $i -lt 1000 ]; do printf '{}'; i=$((i+1)); done; i=0; while [ $i -lt 1000 ]; do printf '{}' >&2; i=$((i+1)); done",
+            "O".repeat(100),
+            "E".repeat(100),
+        );
         let output = run_shell(
-            "i=0; while [ $i -lt 100000 ]; do printf O; i=$((i+1)); done; i=0; while [ $i -lt 100000 ]; do printf E >&2; i=$((i+1)); done",
+            &command,
             &context(workspace.path().canonicalize().unwrap()),
             10,
         )
-            .await
-            .unwrap();
+        .await
+        .unwrap();
 
         assert!(output.len() <= super::MAX_OUTPUT_BYTES);
-        assert!(output.contains("stdout:\nO"));
-        assert!(output.contains("stderr:\nE"));
+        assert!(output.starts_with("Exit: exit status: 0\n"));
+        let (_, streams) = output.split_once("\nstdout:\n").unwrap();
+        let (stdout, stderr) = streams.split_once("\nstderr:\n").unwrap();
+        let stream_cap = super::MAX_OUTPUT_BYTES.saturating_sub(1024) / 2;
+        assert_eq!(stdout, "O".repeat(stream_cap));
+        assert_eq!(stderr.len(), stream_cap);
+        // macOS may report the denied shell-selector read before running sh.
+        // Account for those exact bytes without accepting arbitrary diagnostics.
+        let marker = "Error opening /private/var/select/sh: Operation not permitted\n";
+        let payload = stderr.strip_prefix(marker).unwrap_or(stderr);
+        assert_eq!(payload, "E".repeat(payload.len()));
+        assert!(payload.len() >= stream_cap - marker.len());
     }
 
     #[tokio::test]
