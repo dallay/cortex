@@ -206,113 +206,12 @@ pub struct TestConnectionResponse {
     pub method: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProvidersQuotaResponse {
-    pub generated_at: DateTime<Utc>,
-    pub items: Vec<ProviderQuotaSummaryResponse>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderQuotaSummaryResponse {
-    pub provider_kind: String,
-    pub connection_count: u32,
-    pub active_connection_count: u32,
-    pub coverage: &'static str,
-    pub usage_availability: &'static str,
-    pub account_quota: ProviderAccountQuotaResponse,
-    pub local_thresholds: Vec<ProviderQuotaThresholdResponse>,
-    pub rate_limit_observation: ProviderRateLimitObservationResponse,
-    pub upstream_observations: ProviderUpstreamObservationsResponse,
-    pub local_warning_level: &'static str,
-    pub all_time: ProviderQuotaWindowResponse,
-    pub last_24h: ProviderQuotaWindowResponse,
-    pub last_7d: ProviderQuotaWindowResponse,
-    pub trend: Vec<ProviderQuotaTrendPointResponse>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderAccountQuotaResponse {
-    pub availability: &'static str,
-}
-
-/// Actual upstream response observations; this is separate from Cortex-routed
-/// rate-limited request counts and from local threshold configuration.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderUpstreamObservationsResponse {
-    /// `available`, `not_reported`, or `unavailable`.
-    pub availability: &'static str,
-    pub observations: Vec<ProviderUpstreamObservationResponse>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderUpstreamObservationResponse {
-    pub connection_id: Option<String>,
-    pub metric: String,
-    pub source: String,
-    pub scope: Option<String>,
-    pub window: Option<String>,
-    pub limit: Option<f64>,
-    pub remaining: Option<f64>,
-    pub observed_at: DateTime<Utc>,
-    pub age_seconds: i64,
-    /// Effective reset from the absolute or observed-at-anchored duration.
-    pub reset_at: Option<DateTime<Utc>>,
-    /// `fresh`, `stale`, or `unknown_expiry`.
-    pub freshness: &'static str,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderQuotaThresholdResponse {
-    pub warning: f32,
-    pub error: f32,
-    pub connection_count: u32,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderRateLimitObservationResponse {
-    pub source: &'static str,
-    pub availability: &'static str,
-    pub window: &'static str,
-    pub rate_limited_requests: Option<u64>,
-    pub requests: Option<u64>,
-    pub ratio: Option<f32>,
-}
-
-#[derive(Debug, Default, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderQuotaWindowResponse {
-    pub availability: &'static str,
-    pub rate_limit_availability: &'static str,
-    pub requests: Option<u64>,
-    pub rate_limited_requests: Option<u64>,
-    pub prompt_tokens: Option<u64>,
-    pub completion_tokens: Option<u64>,
-    pub cache_read_tokens: Option<u64>,
-    pub cache_creation_tokens: Option<u64>,
-    pub reasoning_tokens: Option<u64>,
-    pub total_tokens: Option<u64>,
-    pub cost_usd: Option<f64>,
-    pub cost_availability: &'static str,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProviderQuotaTrendPointResponse {
-    pub date: String,
-    pub usage_availability: &'static str,
-    pub requests: Option<u64>,
-    pub rate_limited_requests: Option<u64>,
-    pub total_tokens: Option<u64>,
-    pub cost_usd: Option<f64>,
-    pub cost_availability: &'static str,
-}
+pub use rook_usecases::provider_quota::{
+    ProviderAccountQuotaResponse, ProviderQuotaSummaryResponse, ProviderQuotaThresholdResponse,
+    ProviderQuotaTrendPointResponse, ProviderQuotaWindowResponse,
+    ProviderRateLimitObservationResponse, ProviderUpstreamObservationResponse,
+    ProviderUpstreamObservationsResponse, ProvidersQuotaResponse,
+};
 
 impl TryFrom<&CreateProviderRequest> for CreateConnectionRequest {
     type Error = String;

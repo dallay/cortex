@@ -622,6 +622,129 @@ pub struct CostBreakdown {
     pub by_api_key: HashMap<ApiKeyId, f64>,
 }
 
+/// Aggregated usage and cost counters for a single quota time window.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QuotaWindowRollup {
+    pub requests: u64,
+    pub rate_limited_requests: u64,
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_creation_tokens: u64,
+    pub reasoning_tokens: u64,
+    pub cost_usd: f64,
+    pub known_cost_entries: u64,
+    pub unknown_cost_entries: u64,
+    /// False when usage summary lookup failed for this window.
+    pub usage_available: bool,
+    /// False when rate-limit count lookup failed for this window.
+    pub rate_limit_available: bool,
+    /// False when cost lookup failed for this window.
+    pub cost_available: bool,
+}
+
+impl Default for QuotaWindowRollup {
+    fn default() -> Self {
+        Self {
+            requests: 0,
+            rate_limited_requests: 0,
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            cache_read_tokens: 0,
+            cache_creation_tokens: 0,
+            reasoning_tokens: 0,
+            cost_usd: 0.0,
+            known_cost_entries: 0,
+            unknown_cost_entries: 0,
+            usage_available: true,
+            rate_limit_available: true,
+            cost_available: true,
+        }
+    }
+}
+
+impl QuotaWindowRollup {
+    /// Window representing a failed/unavailable backend lookup.
+    pub fn unavailable() -> Self {
+        Self {
+            usage_available: false,
+            rate_limit_available: false,
+            cost_available: false,
+            ..Self::default()
+        }
+    }
+
+    pub fn total_tokens(&self) -> u64 {
+        self.prompt_tokens
+            + self.completion_tokens
+            + self.cache_read_tokens
+            + self.cache_creation_tokens
+            + self.reasoning_tokens
+    }
+}
+
+/// Aggregated usage and cost counters for one UTC day in the 7-day trend.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QuotaTrendPointRollup {
+    pub date: String,
+    pub requests: u64,
+    pub rate_limited_requests: u64,
+    pub total_tokens: u64,
+    pub cost_usd: f64,
+    pub known_cost_entries: u64,
+    pub unknown_cost_entries: u64,
+    /// False when usage summary lookup failed for this day.
+    pub usage_available: bool,
+    /// False when rate-limit count lookup failed for this day.
+    pub rate_limit_available: bool,
+    /// False when cost lookup failed for this day.
+    pub cost_available: bool,
+}
+
+impl QuotaTrendPointRollup {
+    pub fn empty(date: String) -> Self {
+        Self {
+            date,
+            requests: 0,
+            rate_limited_requests: 0,
+            total_tokens: 0,
+            cost_usd: 0.0,
+            known_cost_entries: 0,
+            unknown_cost_entries: 0,
+            usage_available: true,
+            rate_limit_available: true,
+            cost_available: true,
+        }
+    }
+
+    pub fn unavailable(date: String) -> Self {
+        Self {
+            usage_available: false,
+            rate_limit_available: false,
+            cost_available: false,
+            ..Self::empty(date)
+        }
+    }
+}
+
+/// Complete quota rollup for a single provider connection across all windows.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ConnectionQuotaRollup {
+    pub all_time: QuotaWindowRollup,
+    pub last_24h: QuotaWindowRollup,
+    pub last_7d: QuotaWindowRollup,
+    pub trend: Vec<QuotaTrendPointRollup>,
+}
+
+/// Batched quota rollup keyed by provider connection ID.
+///
+/// Connections with no recorded usage rows may be omitted from `by_connection`
+/// and are treated as having zero usage across all windows.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct QuotaRollup {
+    pub by_connection: HashMap<ConnectionId, ConnectionQuotaRollup>,
+}
+
 // ============================================================================
 // Circuit Breaker State — read-only snapshot for observability
 // ============================================================================

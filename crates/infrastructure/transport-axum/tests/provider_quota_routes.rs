@@ -677,6 +677,237 @@ async fn get_provider_quota_returns_service_unavailable_without_usage_recorder()
     assert_eq!(json["code"], "USAGE_RECORDER_UNAVAILABLE");
 }
 
+#[derive(Default)]
+struct CountingQuotaObservationReader {
+    latest_calls: Arc<AtomicUsize>,
+    list_calls: Arc<AtomicUsize>,
+}
+
+#[async_trait]
+impl QuotaObservationRecorderPort for CountingQuotaObservationReader {
+    async fn record_observation(&self, _: QuotaObservation) -> CortexResult<()> {
+        Ok(())
+    }
+    async fn list_observations(
+        &self,
+        _: Option<shared_kernel::ProviderId>,
+    ) -> CortexResult<Vec<QuotaObservation>> {
+        self.list_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(Vec::new())
+    }
+    async fn latest_observations(
+        &self,
+        _: &QuotaObservationQuery,
+    ) -> CortexResult<Vec<QuotaObservation>> {
+        self.latest_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(Vec::new())
+    }
+}
+
+#[derive(Default)]
+struct BatchedCountingUsageRecorder {
+    rollup_calls: Arc<AtomicUsize>,
+    legacy_calls: Arc<AtomicUsize>,
+    fail_rollup: bool,
+    rollup: rook_core::QuotaRollup,
+}
+
+#[async_trait]
+impl UsageRecorderPort for BatchedCountingUsageRecorder {
+    async fn record(&self, _: UsageEntry) -> CortexResult<()> {
+        Ok(())
+    }
+    async fn list(&self, _: UsageFilters, _: Pagination) -> CortexResult<Vec<UsageEntry>> {
+        self.legacy_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(Vec::new())
+    }
+    async fn count(&self, _: UsageFilters) -> CortexResult<u64> {
+        self.legacy_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(0)
+    }
+    async fn summary(&self, _: UsageFilters) -> CortexResult<UsageSummary> {
+        self.legacy_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(UsageSummary::default())
+    }
+    async fn cost_breakdown(&self, _: UsageFilters) -> CortexResult<CostBreakdown> {
+        self.legacy_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(CostBreakdown::default())
+    }
+    async fn quota_rollup(
+        &self,
+        _: &[shared_kernel::ConnectionId],
+        _: chrono::DateTime<Utc>,
+    ) -> CortexResult<rook_core::QuotaRollup> {
+        self.rollup_calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail_rollup {
+            Err(rook_core::CortexError::provider("batched rollup failure"))
+        } else {
+            Ok(self.rollup.clone())
+        }
+    }
+}
+
+#[tokio::test]
+async fn get_provider_quota_executes_at_most_two_queries_across_multiple_connections() {
+    let connections = vec![
+        api_key_connection(
+            rook_core::descriptor_by_id("openai").expect("openai descriptor"),
+            "openai-1",
+        ),
+        api_key_connection(
+            rook_core::descriptor_by_id("openai").expect("openai descriptor"),
+            "openai-2",
+        ),
+        api_key_connection(
+            rook_core::descriptor_by_id("anthropic").expect("anthropic descriptor"),
+            "anthropic-1",
+        ),
+        api_key_connection(
+            rook_core::descriptor_by_id("anthropic").expect("anthropic descriptor"),
+            "anthropic-2",
+        ),
+        api_key_connection(
+            rook_core::descriptor_by_id("ollama").expect("ollama descriptor"),
+            "ollama-1",
+        ),
+    ];
+    let conn0_id = connections[0].id;
+    let mut usecases = test_usecases(connections);
+
+    let rollup_calls = Arc::new(AtomicUsize::new(0));
+    let legacy_calls = Arc::new(AtomicUsize::new(0));
+    let latest_obs_calls = Arc::new(AtomicUsize::new(0));
+    let list_obs_calls = Arc::new(AtomicUsize::new(0));
+
+    let mut by_connection = std::collections::HashMap::new();
+    by_connection.insert(
+        conn0_id,
+        rook_core::ConnectionQuotaRollup {
+            all_time: rook_core::QuotaWindowRollup {
+                requests: 10,
+                rate_limited_requests: 2,
+                prompt_tokens: 100,
+                completion_tokens: 50,
+                cost_usd: 0.42,
+                known_cost_entries: 10,
+                unknown_cost_entries: 0,
+                ..rook_core::QuotaWindowRollup::default()
+            },
+            last_24h: rook_core::QuotaWindowRollup {
+                requests: 4,
+                rate_limited_requests: 1,
+                prompt_tokens: 40,
+                completion_tokens: 20,
+                cost_usd: 0.16,
+                known_cost_entries: 4,
+                unknown_cost_entries: 0,
+                ..rook_core::QuotaWindowRollup::default()
+            },
+            last_7d: rook_core::QuotaWindowRollup {
+                requests: 10,
+                rate_limited_requests: 9,
+                prompt_tokens: 100,
+                completion_tokens: 50,
+                cost_usd: 0.42,
+                known_cost_entries: 10,
+                unknown_cost_entries: 0,
+                ..rook_core::QuotaWindowRollup::default()
+            },
+            trend: Vec::new(),
+        },
+    );
+
+    Arc::get_mut(&mut usecases).unwrap().usage_recorder =
+        Some(Arc::new(BatchedCountingUsageRecorder {
+            rollup_calls: Arc::clone(&rollup_calls),
+            legacy_calls: Arc::clone(&legacy_calls),
+            fail_rollup: false,
+            rollup: rook_core::QuotaRollup { by_connection },
+        }));
+    Arc::get_mut(&mut usecases)
+        .unwrap()
+        .quota_observation_reader = Some(Arc::new(CountingQuotaObservationReader {
+        latest_calls: Arc::clone(&latest_obs_calls),
+        list_calls: Arc::clone(&list_obs_calls),
+    }));
+
+    let json = quota_json(usecases).await;
+
+    assert_eq!(rollup_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        legacy_calls.load(Ordering::SeqCst),
+        0,
+        "batched quota endpoint must not invoke per-window summary/count/cost queries"
+    );
+    assert_eq!(latest_obs_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(list_obs_calls.load(Ordering::SeqCst), 0);
+    let total_queries = rollup_calls.load(Ordering::SeqCst)
+        + legacy_calls.load(Ordering::SeqCst)
+        + latest_obs_calls.load(Ordering::SeqCst)
+        + list_obs_calls.load(Ordering::SeqCst);
+    assert!(
+        total_queries <= 2,
+        "expected at most 2 total queries across 5 connections, executed {total_queries}"
+    );
+
+    let openai = provider_item(
+        &json,
+        rook_core::descriptor_by_id("openai").expect("openai descriptor"),
+    );
+    assert_eq!(openai["allTime"]["requests"], 10);
+    assert_eq!(openai["allTime"]["costAvailability"], "complete");
+    assert_eq!(openai["allTime"]["costUsd"], 0.42);
+    assert_eq!(openai["rateLimitObservation"]["availability"], "available");
+    assert_eq!(openai["rateLimitObservation"]["rateLimitedRequests"], 9);
+    // conn0 has 9/10 = 0.90 >= warning (0.8), < error (0.95)
+    assert_eq!(openai["localWarningLevel"], "warning");
+}
+
+#[tokio::test]
+async fn get_provider_quota_degrades_gracefully_when_batched_rollup_fails() {
+    let connections = vec![api_key_connection(
+        rook_core::descriptor_by_id("openai").expect("openai descriptor"),
+        "openai-1",
+    )];
+    let mut usecases = test_usecases(connections);
+    Arc::get_mut(&mut usecases).unwrap().usage_recorder =
+        Some(Arc::new(BatchedCountingUsageRecorder {
+            fail_rollup: true,
+            ..BatchedCountingUsageRecorder::default()
+        }));
+
+    let json = quota_json(usecases).await;
+    let openai = provider_item(
+        &json,
+        rook_core::descriptor_by_id("openai").expect("openai descriptor"),
+    );
+    assert_eq!(openai["usageAvailability"], "unavailable");
+    assert_eq!(openai["allTime"]["availability"], "unavailable");
+    assert!(openai["allTime"]["requests"].is_null());
+    assert_eq!(openai["allTime"]["costAvailability"], "unavailable");
+    assert_eq!(openai["last7d"]["availability"], "unavailable");
+    assert_eq!(
+        openai["rateLimitObservation"]["availability"],
+        "unavailable"
+    );
+    assert_eq!(openai["localWarningLevel"], "unknown");
+    assert_eq!(openai["trend"].as_array().unwrap().len(), 7);
+    assert!(openai["trend"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|point| point["usageAvailability"] == "unavailable"
+            && point["costAvailability"] == "unavailable"));
+
+    // Unconfigured providers still report no_data / not_configured.
+    let anthropic = provider_item(
+        &json,
+        rook_core::descriptor_by_id("anthropic").expect("anthropic descriptor"),
+    );
+    assert_eq!(anthropic["allTime"]["availability"], "no_data");
+    assert_eq!(anthropic["localWarningLevel"], "not_configured");
+}
+
 async fn quota_json(usecases: Arc<rook_usecases::RookUsecases>) -> serde_json::Value {
     let response = Router::new()
         .route(

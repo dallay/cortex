@@ -385,4 +385,46 @@ mod migration_tests {
 
         assert!(db_path.is_file());
     }
+
+    #[test]
+    fn v17_creates_usage_history_connection_timestamp_composite_index() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        run_on_connection(&mut conn).expect("fresh migrations apply cleanly");
+
+        let index_sql: String = conn
+            .query_row(
+                "SELECT sql FROM sqlite_master
+                 WHERE type = 'index' AND name = 'idx_usage_history_connection_id_timestamp'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("composite index exists on fresh database");
+        assert!(
+            index_sql.contains("usage_history")
+                && index_sql.contains("connection_id")
+                && index_sql.contains("timestamp"),
+            "unexpected index definition: {index_sql}"
+        );
+
+        // Simulate an existing pre-V17 database by removing V17 from history and dropping the index.
+        conn.execute("DROP INDEX idx_usage_history_connection_id_timestamp", [])
+            .unwrap();
+        conn.execute("DELETE FROM _migrations WHERE version = 17", [])
+            .unwrap();
+
+        let applied = run_on_connection(&mut conn).expect("upgrade to V17 applies cleanly");
+        assert_eq!(applied, 1);
+
+        let exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM sqlite_master
+                    WHERE type = 'index' AND name = 'idx_usage_history_connection_id_timestamp'
+                )",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(exists, "composite index exists after upgrading to V17");
+    }
 }

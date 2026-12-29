@@ -15,9 +15,10 @@ use shared_kernel::{
 };
 
 use super::{
-    ApiFormat, AuditEntry, CacheStats, CompletionRequest, CompletionResponse, CostBreakdown,
-    HealthStatus, Pagination, PolicyKind, QuotaObservation, SignatureEntry, StreamChunk,
-    UsageEntry, UsageFilters, UsageSummary,
+    ApiFormat, AuditEntry, CacheStats, CompletionRequest, CompletionResponse,
+    ConnectionQuotaRollup, CostBreakdown, HealthStatus, Pagination, PolicyKind, QuotaObservation,
+    QuotaRollup, QuotaTrendPointRollup, QuotaWindowRollup, RequestStatus, SignatureEntry,
+    StreamChunk, UsageEntry, UsageFilters, UsageSummary,
 };
 use super::{
     ApiKeyId, ApiKeyRecord, ApiKeyRepositoryError, ApiKeySubject, CircuitStateSnapshot, Combo,
@@ -308,6 +309,129 @@ pub trait UsageRecorderPort: Send + Sync {
     async fn summary(&self, filters: UsageFilters) -> CortexResult<UsageSummary>;
 
     async fn cost_breakdown(&self, filters: UsageFilters) -> CortexResult<CostBreakdown>;
+
+    /// Return batched quota rollups for the given connections relative to `generated_at`.
+    ///
+    /// Implementations with a persistence backend should override this method with a
+    /// single batched query instead of the default per-window fallback.
+    async fn quota_rollup(
+        &self,
+        connection_ids: &[ConnectionId],
+        generated_at: DateTime<Utc>,
+    ) -> CortexResult<QuotaRollup> {
+        if connection_ids.is_empty() {
+            return Ok(QuotaRollup::default());
+        }
+
+        let last_24h_start = generated_at - chrono::Duration::hours(24);
+        let last_7d_start = generated_at - chrono::Duration::days(7);
+        let mut by_connection = std::collections::HashMap::with_capacity(connection_ids.len());
+
+        for &connection_id in connection_ids {
+            if by_connection.contains_key(&connection_id) {
+                continue;
+            }
+            let all_time = fallback_window_rollup(self, connection_id, None, None).await;
+            let last_24h =
+                fallback_window_rollup(self, connection_id, Some(last_24h_start), None).await;
+            let last_7d =
+                fallback_window_rollup(self, connection_id, Some(last_7d_start), None).await;
+            let mut trend = Vec::with_capacity(7);
+            for days_ago in (0..7).rev() {
+                let day = (generated_at - chrono::Duration::days(days_ago)).date_naive();
+                let start = day.and_hms_opt(0, 0, 0).expect("midnight").and_utc();
+                let end = (day + chrono::Duration::days(1))
+                    .and_hms_opt(0, 0, 0)
+                    .expect("midnight")
+                    .and_utc();
+                let window =
+                    fallback_window_rollup(self, connection_id, Some(start), Some(end)).await;
+                trend.push(QuotaTrendPointRollup {
+                    date: day.format("%Y-%m-%d").to_string(),
+                    requests: window.requests,
+                    rate_limited_requests: window.rate_limited_requests,
+                    total_tokens: window.total_tokens(),
+                    cost_usd: window.cost_usd,
+                    known_cost_entries: window.known_cost_entries,
+                    unknown_cost_entries: window.unknown_cost_entries,
+                    usage_available: window.usage_available,
+                    rate_limit_available: window.rate_limit_available,
+                    cost_available: window.cost_available,
+                });
+            }
+            by_connection.insert(
+                connection_id,
+                ConnectionQuotaRollup {
+                    all_time,
+                    last_24h,
+                    last_7d,
+                    trend,
+                },
+            );
+        }
+
+        Ok(QuotaRollup { by_connection })
+    }
+}
+
+async fn fallback_window_rollup<R: UsageRecorderPort + ?Sized>(
+    recorder: &R,
+    connection_id: ConnectionId,
+    start: Option<DateTime<Utc>>,
+    end: Option<DateTime<Utc>>,
+) -> QuotaWindowRollup {
+    let filters = UsageFilters {
+        connection_id: Some(connection_id),
+        start,
+        end,
+        ..UsageFilters::default()
+    };
+    let summary = recorder.summary(filters.clone()).await;
+    let rate_count = recorder
+        .count(UsageFilters {
+            status: Some(RequestStatus::RateLimited),
+            ..filters.clone()
+        })
+        .await;
+    let request_count = recorder.count(filters.clone()).await;
+    let cost = recorder.cost_breakdown(filters).await;
+
+    let mut rollup = QuotaWindowRollup::default();
+    match summary {
+        Ok(summary) => {
+            rollup.requests = summary.total_requests;
+            rollup.prompt_tokens = summary.total_prompt_tokens;
+            rollup.completion_tokens = summary.total_completion_tokens;
+            rollup.cache_read_tokens = summary.total_cache_read_tokens;
+            rollup.cache_creation_tokens = summary.total_cache_creation_tokens;
+            rollup.reasoning_tokens = summary.total_reasoning_tokens;
+        }
+        Err(_) => {
+            rollup.usage_available = false;
+        }
+    }
+
+    match (request_count, rate_count) {
+        (Ok(requests), Ok(limited)) if limited <= requests => {
+            rollup.rate_limited_requests = limited;
+        }
+        _ => {
+            rollup.rate_limit_available = false;
+        }
+    }
+
+    match cost {
+        Ok(cost) => {
+            rollup.cost_usd = cost.total_cost_usd;
+            rollup.known_cost_entries = cost.known_cost_entries;
+            rollup.unknown_cost_entries = cost.unknown_cost_entries;
+        }
+        Err(_) => {
+            rollup.cost_available = false;
+        }
+    }
+
+    rollup
 }
 
 /// Persistence boundary for actual upstream quota observations.
