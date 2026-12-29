@@ -13,7 +13,7 @@
  * the scope registry grows, no template changes are needed.
  */
 
-import {AlertTriangle, ChevronDown, Key, ShieldAlert} from "@lucide/vue";
+import {AlertTriangle, Key, ShieldAlert} from "@lucide/vue";
 import {computed} from "vue";
 import {useI18n} from "vue-i18n";
 import {
@@ -318,15 +318,22 @@ function scopeSlug(value: string): string {
           :key="kind"
           :value="kind"
         >
-          <AccordionTrigger class="py-2">
-            <div class="flex items-center gap-2 w-full pr-2">
+          <AccordionTrigger class="py-2 items-center">
+            <template #leading>
               <!-- Group-level select all checkbox -->
               <Checkbox
+                :aria-label="t('apiKeys.selectAllProvidersInGroup', {
+                  group: getCatalogEntry(kind)?.displayNameKey
+                    ? t(getCatalogEntry(kind)?.displayNameKey ?? kind)
+                    : kind,
+                })"
                 :data-testid="`provider-kind-checkbox-${kind}`"
                 :indeterminate="isKindGroupIndeterminate(kind)"
                 :model-value="isKindGroupChecked(kind)"
                 @update:model-value="(checked: boolean | 'indeterminate') => { if (typeof checked === 'boolean') toggleKindGroup(kind, checked); }"
               />
+            </template>
+            <div class="flex items-center gap-2 w-full pr-2">
               <span class="text-sm font-medium">
                 {{
                   getCatalogEntry(kind)?.displayNameKey
@@ -343,7 +350,6 @@ function scopeSlug(value: string): string {
                   kindProviders.filter(p => isProviderChecked(p.id)).length
                 }}/{{ kindProviders.length }}
               </span>
-              <ChevronDown class="h-4 w-4 text-muted-foreground shrink-0"/>
             </div>
           </AccordionTrigger>
           <AccordionContent>
