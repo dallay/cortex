@@ -1,4 +1,4 @@
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { createI18n } from "vue-i18n";
 import en from "@/locales/en.json";
@@ -92,5 +92,47 @@ describe("ErrorBanner", () => {
 		expect(wrapper.find('[data-testid="error-banner-dismiss"]').exists()).toBe(
 			false,
 		);
+	});
+
+	it("disables Retry while an async onRetry promise is pending and prevents duplicate calls", async () => {
+		let resolveRetry: (() => void) | undefined;
+		const onRetry = vi.fn(
+			() =>
+				new Promise<void>((resolve) => {
+					resolveRetry = resolve;
+				}),
+		);
+		const wrapper = mount(ErrorBanner, {
+			props: { message: "Timeout", onRetry },
+			global: { plugins: [makeI18n("en")] },
+		});
+
+		const retryBtn = wrapper.get('[data-testid="error-banner-retry"]');
+		expect(retryBtn.attributes("disabled")).toBeUndefined();
+
+		await retryBtn.trigger("click");
+		expect(onRetry).toHaveBeenCalledOnce();
+		expect(retryBtn.attributes("disabled")).toBeDefined();
+
+		await retryBtn.trigger("click");
+		expect(onRetry).toHaveBeenCalledOnce();
+
+		resolveRetry?.();
+		await flushPromises();
+		expect(retryBtn.attributes("disabled")).toBeUndefined();
+	});
+
+	it("disables Retry when retrying prop is true", async () => {
+		const onRetry = vi.fn();
+		const wrapper = mount(ErrorBanner, {
+			props: { message: "Retrying", onRetry, retrying: true },
+			global: { plugins: [makeI18n("en")] },
+		});
+
+		const retryBtn = wrapper.get('[data-testid="error-banner-retry"]');
+		expect(retryBtn.attributes("disabled")).toBeDefined();
+
+		await retryBtn.trigger("click");
+		expect(onRetry).not.toHaveBeenCalled();
 	});
 });

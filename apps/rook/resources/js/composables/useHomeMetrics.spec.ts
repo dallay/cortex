@@ -41,7 +41,26 @@ describe("useHomeMetrics", () => {
 		expect(state.apiKeyCount.value).toBe(0);
 		expect(state.usage.value).toBeNull();
 		expect(state.cost.value?.known_cost_entries).toBe(0);
+		expect(state.error.value).toBe("503");
 		expect(state.loading.value).toBe(false);
+	});
+	it("clears error when a subsequent fetch succeeds", async () => {
+		getApiKeyCount.mockRejectedValueOnce(new Error("API keys timeout"));
+		getUsageSummary.mockResolvedValue({ total_requests: 5 });
+		getUsageCost.mockResolvedValue({
+			total_cost_usd: 0,
+			known_cost_entries: 0,
+			unknown_cost_entries: 0,
+		});
+		const { useHomeMetrics } = await import("./useHomeMetrics");
+		const state = useHomeMetrics();
+		await state.fetch();
+		expect(state.error.value).toBe("API keys timeout");
+
+		getApiKeyCount.mockResolvedValueOnce(4);
+		await state.fetch();
+		expect(state.error.value).toBeNull();
+		expect(state.apiKeyCount.value).toBe(4);
 	});
 	it("starts in loading state without initialState and settles after fetch", async () => {
 		getApiKeyCount.mockResolvedValue(1);

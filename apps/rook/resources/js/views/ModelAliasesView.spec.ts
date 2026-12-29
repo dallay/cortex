@@ -130,4 +130,24 @@ describe("ModelAliasesView", () => {
 		expect(getModelAliases).toHaveBeenCalledTimes(getCallsBefore);
 		expect(createModelAlias).toHaveBeenCalledTimes(createCallsBefore);
 	});
+	it("retries loading model aliases when clicking Retry on ErrorBanner", async () => {
+		getModelAliases.mockRejectedValueOnce(
+			new Error("Model aliases backend unavailable"),
+		);
+		const wrapper = mount(ModelAliasesView, { global: { plugins: [i18n] } });
+		await flushPromises();
+
+		expect(wrapper.text()).toContain("Model aliases backend unavailable");
+		const retryBtn = wrapper.get('[data-testid="error-banner-retry"]');
+		expect(retryBtn.text()).toBe(en.common.retry);
+
+		await retryBtn.trigger("click");
+		await flushPromises();
+
+		expect(getModelAliases).toHaveBeenCalledTimes(2);
+		expect(wrapper.find('[data-testid="error-banner-retry"]').exists()).toBe(
+			false,
+		);
+		expect(wrapper.text()).toContain("chat-fast");
+	});
 });

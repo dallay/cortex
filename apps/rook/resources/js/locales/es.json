@@ -71,6 +71,7 @@
 		"costUnknown": "Desconocido",
 		"costPartial": "parcial",
 		"metricUnavailable": "No disponible",
+		"metricsLoadFailed": "No se pudieron cargar algunas métricas del panel: {error}",
 		"subtitle": "Resumen de tu instancia de Rook",
 		"requestsToday": "Solicitudes Hoy",
 		"activeProviders": "Proveedores Activos",
