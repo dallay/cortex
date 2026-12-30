@@ -394,6 +394,13 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/rook:sqlite_concurrency",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.3.0",
+      "target": "sqlite_concurrency"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/rook:usage_retention_tests",
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.3.0",

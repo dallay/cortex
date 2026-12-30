@@ -37,16 +37,15 @@ const QUOTA_OBSERVATION_QUEUE_CAPACITY: usize = 1024;
 ///     provider_runtime_id TEXT
 ///   );
 pub struct SqliteAudit {
-    conn: Mutex<Connection>,
+    conn: Arc<StdMutex<Connection>>,
 }
 
 impl SqliteAudit {
     pub fn new(db_path: impl AsRef<Path>) -> anyhow::Result<Self> {
         let conn = Connection::open(db_path)?;
+        db_migration::connection::configure_connection(&conn)?;
         conn.execute_batch(
-            "PRAGMA busy_timeout = 5000;
-            PRAGMA foreign_keys = ON;
-            CREATE TABLE IF NOT EXISTS audit (
+            "CREATE TABLE IF NOT EXISTS audit (
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
                 request_id  TEXT NOT NULL,
                 provider    TEXT NOT NULL,
@@ -68,7 +67,7 @@ impl SqliteAudit {
             CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit(timestamp);",
         )?;
         Ok(Self {
-            conn: Mutex::new(conn),
+            conn: Arc::new(StdMutex::new(conn)),
         })
     }
 }
@@ -76,53 +75,60 @@ impl SqliteAudit {
 #[async_trait]
 impl AuditPort for SqliteAudit {
     async fn record(&self, entry: AuditEntry) -> CortexResult<()> {
-        let status_str = match entry.status {
-            RequestStatus::Success => "success",
-            RequestStatus::Failure => "failure",
-            RequestStatus::RateLimited => "rate_limited",
-            RequestStatus::Timeout => "timeout",
-        };
+        let connection = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let status_str = match entry.status {
+                RequestStatus::Success => "success",
+                RequestStatus::Failure => "failure",
+                RequestStatus::RateLimited => "rate_limited",
+                RequestStatus::Timeout => "timeout",
+            };
 
-        let (prompt_tokens, completion_tokens, total_tokens, estimated_cost) = entry
-            .usage
-            .map(|u| {
-                (
-                    u.prompt_tokens,
-                    u.completion_tokens,
-                    u.total_tokens,
-                    u.estimated_cost_usd,
-                )
-            })
-            .unwrap_or((0, 0, 0, None));
+            let (prompt_tokens, completion_tokens, total_tokens, estimated_cost) = entry
+                .usage
+                .map(|u| {
+                    (
+                        u.prompt_tokens,
+                        u.completion_tokens,
+                        u.total_tokens,
+                        u.estimated_cost_usd,
+                    )
+                })
+                .unwrap_or((0, 0, 0, None));
 
-        let conn = self.conn.lock().await;
-        conn.execute(
-            "INSERT INTO audit
-             (request_id, provider, model, status,
-              prompt_tokens, completion_tokens, total_tokens, estimated_cost_usd,
-              latency_ms, timestamp, combo_id, combo_step_index,
-              connection_id, provider_runtime_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-            params![
-                entry.request_id.to_string(),
-                entry.provider.to_string(),
-                entry.model.to_string(),
-                status_str,
-                prompt_tokens,
-                completion_tokens,
-                total_tokens,
-                estimated_cost,
-                entry.latency_ms as i64,
-                entry.timestamp.to_rfc3339(),
-                entry.combo_id.map(|id| id.to_string()),
-                entry.combo_step_index.map(|index| index as i64),
-                entry.connection_id.map(|id| id.to_string()),
-                entry.provider_runtime_id.map(|id| id.to_string()),
-            ],
-        )
-        .map_err(|e| CortexError::provider(format!("sqlite insert failed: {e}")))?;
+            let conn = connection
+                .lock()
+                .map_err(|_| CortexError::provider("sqlite audit mutex poisoned"))?;
+            conn.execute(
+                "INSERT INTO audit
+                 (request_id, provider, model, status,
+                  prompt_tokens, completion_tokens, total_tokens, estimated_cost_usd,
+                  latency_ms, timestamp, combo_id, combo_step_index,
+                  connection_id, provider_runtime_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                params![
+                    entry.request_id.to_string(),
+                    entry.provider.to_string(),
+                    entry.model.to_string(),
+                    status_str,
+                    prompt_tokens,
+                    completion_tokens,
+                    total_tokens,
+                    estimated_cost,
+                    entry.latency_ms as i64,
+                    entry.timestamp.to_rfc3339(),
+                    entry.combo_id.map(|id| id.to_string()),
+                    entry.combo_step_index.map(|index| index as i64),
+                    entry.connection_id.map(|id| id.to_string()),
+                    entry.provider_runtime_id.map(|id| id.to_string()),
+                ],
+            )
+            .map_err(|e| CortexError::provider(format!("sqlite insert failed: {e}")))?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
+        .map_err(|error| CortexError::provider(format!("sqlite audit task failed: {error}")))?
     }
 }
 
@@ -140,16 +146,13 @@ impl SqliteUsageRepository {
             .map_err(|e| CortexError::provider(format!("sqlite open failed: {e}")))?;
         // Schema (usage_history table and indexes) is managed by db-migration/V2__usage_history.sql.
         // Calling code must run run_startup_migrations() before using the repository.
-        // The busy timeout makes writes wait for a lock instead of failing at once.
-        conn.execute_batch("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;")
+        db_migration::connection::configure_connection(&conn)
             .map_err(|e| CortexError::provider(format!("sqlite pragma setup failed: {e}")))?;
         let worker_conn = Connection::open(db_path)
             .map_err(|e| CortexError::provider(format!("sqlite quota worker open failed: {e}")))?;
-        worker_conn
-            .execute_batch("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;")
-            .map_err(|e| {
-                CortexError::provider(format!("sqlite quota worker pragma setup failed: {e}"))
-            })?;
+        db_migration::connection::configure_connection(&worker_conn).map_err(|e| {
+            CortexError::provider(format!("sqlite quota worker pragma setup failed: {e}"))
+        })?;
         let (quota_observation_sender, receiver) = mpsc::channel(QUOTA_OBSERVATION_QUEUE_CAPACITY);
         let quota_observation_worker = std::thread::Builder::new()
             .name("quota-observation-writer".to_string())
@@ -169,8 +172,9 @@ impl SqliteUsageRepository {
         loop {
             // Hold the shared connection only for one batch. Quota preflight reads
             // can acquire it between retention transactions.
-            let deleted = {
-                let conn = self.conn.lock().await;
+            let connection = Arc::clone(&self.conn);
+            let deleted = tokio::task::spawn_blocking(move || -> CortexResult<usize> {
+                let conn = connection.blocking_lock();
                 let cutoff = format!("datetime('now', '-' || {} || ' days')", retention_days);
                 let batch: Vec<i64> = conn
                     .prepare(&format!(
@@ -183,7 +187,7 @@ impl SqliteUsageRepository {
                     .collect();
 
                 if batch.is_empty() {
-                    break;
+                    return Ok(0);
                 }
 
                 let tx = conn.unchecked_transaction().map_err(|e| {
@@ -198,8 +202,16 @@ impl SqliteUsageRepository {
                     .map_err(|e| CortexError::provider(format!("sqlite delete failed: {e}")))?;
                 tx.commit()
                     .map_err(|e| CortexError::provider(format!("sqlite commit failed: {e}")))?;
-                deleted
-            };
+                Ok(deleted)
+            })
+            .await
+            .map_err(|error| {
+                CortexError::provider(format!("sqlite usage retention task failed: {error}"))
+            })??;
+
+            if deleted == 0 {
+                break;
+            }
 
             total_deleted += deleted as u64;
             if deleted < 1000 {
@@ -224,8 +236,9 @@ impl SqliteUsageRepository {
         loop {
             // Release the shared connection after each committed batch so a
             // latest-observation read can run between retention transactions.
-            let deleted = {
-                let conn = self.conn.lock().await;
+            let connection = Arc::clone(&self.conn);
+            let deleted = tokio::task::spawn_blocking(move || -> CortexResult<usize> {
+                let conn = connection.blocking_lock();
                 let cutoff = format!("datetime('now', '-' || {} || ' days')", retention_days);
                 let batch: Vec<i64> = conn
                     .prepare(&format!(
@@ -239,7 +252,7 @@ impl SqliteUsageRepository {
                     .collect();
 
                 if batch.is_empty() {
-                    break;
+                    return Ok(0);
                 }
 
                 let tx = conn.unchecked_transaction().map_err(|e| {
@@ -268,8 +281,16 @@ impl SqliteUsageRepository {
                     })?;
                 tx.commit()
                     .map_err(|e| CortexError::provider(format!("sqlite commit failed: {e}")))?;
-                deleted
-            };
+                Ok(deleted)
+            })
+            .await
+            .map_err(|error| {
+                CortexError::provider(format!("sqlite quota retention task failed: {error}"))
+            })??;
+
+            if deleted == 0 {
+                break;
+            }
 
             total_deleted += deleted as u64;
             if deleted < 1000 {
@@ -310,27 +331,34 @@ impl QuotaObservationRecorderPort for SqliteUsageRepository {
         &self,
         provider: Option<ProviderId>,
     ) -> CortexResult<Vec<QuotaObservation>> {
-        let conn = self.conn.lock().await;
-        let mut stmt = conn
-            .prepare(
-                "SELECT provider_kind, provider_runtime_id, connection_id, metric, source,
-                        scope, window, quota_limit, remaining, reset_at,
-                        reset_after_milliseconds, observed_at
-                 FROM provider_quota_observations
-                 WHERE (?1 IS NULL OR provider_runtime_id = ?1)
-                 ORDER BY observed_at DESC, id DESC",
-            )
-            .map_err(|e| CortexError::provider(format!("sqlite quota list prepare failed: {e}")))?;
-        let rows = stmt
-            .query_map(
-                [provider.map(|id| id.to_string())],
-                map_quota_observation_row,
-            )
-            .map_err(|e| CortexError::provider(format!("sqlite quota list failed: {e}")))?;
-        rows.map(|row| {
-            row.map_err(|e| CortexError::provider(format!("sqlite quota row failed: {e}")))
+        let connection = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let conn = connection.blocking_lock();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT provider_kind, provider_runtime_id, connection_id, metric, source,
+                            scope, window, quota_limit, remaining, reset_at,
+                            reset_after_milliseconds, observed_at
+                     FROM provider_quota_observations
+                     WHERE (?1 IS NULL OR provider_runtime_id = ?1)
+                     ORDER BY observed_at DESC, id DESC",
+                )
+                .map_err(|e| {
+                    CortexError::provider(format!("sqlite quota list prepare failed: {e}"))
+                })?;
+            let rows = stmt
+                .query_map(
+                    [provider.map(|id| id.to_string())],
+                    map_quota_observation_row,
+                )
+                .map_err(|e| CortexError::provider(format!("sqlite quota list failed: {e}")))?;
+            rows.map(|row| {
+                row.map_err(|e| CortexError::provider(format!("sqlite quota row failed: {e}")))
+            })
+            .collect()
         })
-        .collect()
+        .await
+        .map_err(|error| CortexError::provider(format!("sqlite quota list task failed: {error}")))?
     }
 
     /// Read the newest observation of each series from the series index.
@@ -645,34 +673,41 @@ fn persist_quota_observations(
 #[async_trait]
 impl UsageRecorderPort for SqliteUsageRepository {
     async fn record(&self, entry: UsageEntry) -> CortexResult<()> {
-        let conn = self.conn.lock().await;
-        conn.execute(
-            "INSERT INTO usage_history (
-                request_id, provider, model, status, requested_tier, api_key_id, connection_id,
-                tokens_prompt, tokens_completion, tokens_cache_read, tokens_cache_creation,
-                tokens_reasoning, ttft_ms, latency_ms, cost_usd, timestamp
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
-            params![
-                entry.request_id.to_string(),
-                entry.provider.to_string(),
-                entry.model.to_string(),
-                status_to_str(entry.status),
-                entry.requested_tier,
-                entry.api_key_id.map(|id| id.to_string()),
-                entry.connection_id.map(|id| id.to_string()),
-                entry.tokens_prompt.map(|value| value as i64),
-                entry.tokens_completion.map(|value| value as i64),
-                entry.tokens_cache_read.map(|value| value as i64),
-                entry.tokens_cache_creation.map(|value| value as i64),
-                entry.tokens_reasoning.map(|value| value as i64),
-                entry.ttft_ms.map(|value| value as i64),
-                entry.latency_ms as i64,
-                entry.cost_usd,
-                entry.timestamp.to_rfc3339(),
-            ],
-        )
-        .map_err(|e| CortexError::provider(format!("sqlite usage insert failed: {e}")))?;
-        Ok(())
+        let connection = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let conn = connection.blocking_lock();
+            conn.execute(
+                "INSERT INTO usage_history (
+                    request_id, provider, model, status, requested_tier, api_key_id, connection_id,
+                    tokens_prompt, tokens_completion, tokens_cache_read, tokens_cache_creation,
+                    tokens_reasoning, ttft_ms, latency_ms, cost_usd, timestamp
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                params![
+                    entry.request_id.to_string(),
+                    entry.provider.to_string(),
+                    entry.model.to_string(),
+                    status_to_str(entry.status),
+                    entry.requested_tier,
+                    entry.api_key_id.map(|id| id.to_string()),
+                    entry.connection_id.map(|id| id.to_string()),
+                    entry.tokens_prompt.map(|value| value as i64),
+                    entry.tokens_completion.map(|value| value as i64),
+                    entry.tokens_cache_read.map(|value| value as i64),
+                    entry.tokens_cache_creation.map(|value| value as i64),
+                    entry.tokens_reasoning.map(|value| value as i64),
+                    entry.ttft_ms.map(|value| value as i64),
+                    entry.latency_ms as i64,
+                    entry.cost_usd,
+                    entry.timestamp.to_rfc3339(),
+                ],
+            )
+            .map_err(|e| CortexError::provider(format!("sqlite usage insert failed: {e}")))?;
+            Ok(())
+        })
+        .await
+        .map_err(|error| {
+            CortexError::provider(format!("sqlite usage insert task failed: {error}"))
+        })?
     }
 
     async fn list(
@@ -680,79 +715,97 @@ impl UsageRecorderPort for SqliteUsageRepository {
         filters: UsageFilters,
         pagination: Pagination,
     ) -> CortexResult<Vec<UsageEntry>> {
+        let connection = Arc::clone(&self.conn);
         let pagination = pagination.clamped();
-        let (sql, params) = build_usage_list_query(&filters, pagination);
-        let conn = self.conn.lock().await;
-        let mut stmt = conn
-            .prepare(&sql)
-            .map_err(|e| CortexError::provider(format!("sqlite usage list prepare failed: {e}")))?;
-        let rows = stmt
-            .query_map(rusqlite::params_from_iter(&params), row_to_usage_entry)
-            .map_err(|e| CortexError::provider(format!("sqlite usage list failed: {e}")))?;
+        tokio::task::spawn_blocking(move || {
+            let (sql, params) = build_usage_list_query(&filters, pagination);
+            let conn = connection.blocking_lock();
+            let mut stmt = conn.prepare(&sql).map_err(|e| {
+                CortexError::provider(format!("sqlite usage list prepare failed: {e}"))
+            })?;
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(&params), row_to_usage_entry)
+                .map_err(|e| CortexError::provider(format!("sqlite usage list failed: {e}")))?;
 
-        let mut entries = Vec::new();
-        for row in rows {
-            entries.push(
-                row.map_err(|e| CortexError::provider(format!("sqlite usage row failed: {e}")))?,
-            );
-        }
-        Ok(entries)
+            let mut entries = Vec::new();
+            for row in rows {
+                entries.push(
+                    row.map_err(|e| {
+                        CortexError::provider(format!("sqlite usage row failed: {e}"))
+                    })?,
+                );
+            }
+            Ok(entries)
+        })
+        .await
+        .map_err(|error| CortexError::provider(format!("sqlite usage list task failed: {error}")))?
     }
 
     async fn count(&self, filters: UsageFilters) -> CortexResult<u64> {
-        let (sql, params) = build_usage_count_query(&filters);
-        let conn = self.conn.lock().await;
-        let count: i64 = conn
-            .query_row(&sql, rusqlite::params_from_iter(&params), |row| row.get(0))
-            .map_err(|e| CortexError::provider(format!("sqlite usage count failed: {e}")))?;
-        Ok(count as u64)
+        let connection = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let (sql, params) = build_usage_count_query(&filters);
+            let conn = connection.blocking_lock();
+            let count: i64 = conn
+                .query_row(&sql, rusqlite::params_from_iter(&params), |row| row.get(0))
+                .map_err(|e| CortexError::provider(format!("sqlite usage count failed: {e}")))?;
+            Ok(count as u64)
+        })
+        .await
+        .map_err(|error| {
+            CortexError::provider(format!("sqlite usage count task failed: {error}"))
+        })?
     }
 
     async fn summary(&self, filters: UsageFilters) -> CortexResult<UsageSummary> {
-        let (sql, params) = build_usage_summary_query(&filters);
-        let conn = self.conn.lock().await;
-        conn.query_row(&sql, rusqlite::params_from_iter(&params), |row| {
-            Ok(UsageSummary {
-                total_requests: row.get::<_, i64>(0)? as u64,
-                total_prompt_tokens: row.get::<_, i64>(1)? as u64,
-                total_completion_tokens: row.get::<_, i64>(2)? as u64,
-                total_cache_read_tokens: row.get::<_, i64>(3)? as u64,
-                total_cache_creation_tokens: row.get::<_, i64>(4)? as u64,
-                total_reasoning_tokens: row.get::<_, i64>(5)? as u64,
-                avg_ttft_ms: row.get(6)?,
-                avg_latency_ms: row.get(7)?,
+        let connection = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let (sql, params) = build_usage_summary_query(&filters);
+            let conn = connection.blocking_lock();
+            conn.query_row(&sql, rusqlite::params_from_iter(&params), |row| {
+                Ok(UsageSummary {
+                    total_requests: row.get::<_, i64>(0)? as u64,
+                    total_prompt_tokens: row.get::<_, i64>(1)? as u64,
+                    total_completion_tokens: row.get::<_, i64>(2)? as u64,
+                    total_cache_read_tokens: row.get::<_, i64>(3)? as u64,
+                    total_cache_creation_tokens: row.get::<_, i64>(4)? as u64,
+                    total_reasoning_tokens: row.get::<_, i64>(5)? as u64,
+                    avg_ttft_ms: row.get(6)?,
+                    avg_latency_ms: row.get(7)?,
+                })
             })
+            .map_err(|e| CortexError::provider(format!("sqlite usage summary failed: {e}")))
         })
-        .map_err(|e| CortexError::provider(format!("sqlite usage summary failed: {e}")))
+        .await
+        .map_err(|error| {
+            CortexError::provider(format!("sqlite usage summary task failed: {error}"))
+        })?
     }
 
     async fn cost_breakdown(&self, filters: UsageFilters) -> CortexResult<CostBreakdown> {
-        let (total_cost_usd, known_cost_entries, unknown_cost_entries) =
-            query_cost_completeness(&self.conn, &filters).await?;
-        let by_provider = query_cost_group(
-            &self.conn,
-            &filters,
-            CostGroupColumn::Provider,
-            ProviderId::new,
-        )
-        .await?;
-        let by_model =
-            query_cost_group(&self.conn, &filters, CostGroupColumn::Model, ModelId::new).await?;
-        let by_api_key = query_cost_group(
-            &self.conn,
-            &filters,
-            CostGroupColumn::ApiKeyId,
-            ApiKeyId::new,
-        )
-        .await?;
-        Ok(CostBreakdown {
-            total_cost_usd,
-            known_cost_entries,
-            unknown_cost_entries,
-            by_provider,
-            by_model,
-            by_api_key,
+        let connection = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let conn = connection.blocking_lock();
+            let (total_cost_usd, known_cost_entries, unknown_cost_entries) =
+                query_cost_completeness(&conn, &filters)?;
+            let by_provider =
+                query_cost_group(&conn, &filters, CostGroupColumn::Provider, ProviderId::new)?;
+            let by_model = query_cost_group(&conn, &filters, CostGroupColumn::Model, ModelId::new)?;
+            let by_api_key =
+                query_cost_group(&conn, &filters, CostGroupColumn::ApiKeyId, ApiKeyId::new)?;
+            Ok(CostBreakdown {
+                total_cost_usd,
+                known_cost_entries,
+                unknown_cost_entries,
+                by_provider,
+                by_model,
+                by_api_key,
+            })
         })
+        .await
+        .map_err(|error| {
+            CortexError::provider(format!("sqlite usage cost breakdown task failed: {error}"))
+        })?
     }
 }
 
@@ -955,12 +1008,11 @@ fn row_to_usage_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<UsageEntry> {
     })
 }
 
-async fn query_cost_completeness(
-    conn: &Mutex<Connection>,
+fn query_cost_completeness(
+    conn: &Connection,
     filters: &UsageFilters,
 ) -> CortexResult<(f64, u64, u64)> {
     let (sql, params) = build_cost_completeness_query(filters);
-    let conn = conn.lock().await;
     conn.query_row(&sql, rusqlite::params_from_iter(&params), |row| {
         Ok((
             row.get(0)?,
@@ -971,8 +1023,8 @@ async fn query_cost_completeness(
     .map_err(|e| CortexError::provider(format!("sqlite usage cost completeness failed: {e}")))
 }
 
-async fn query_cost_group<K, F>(
-    conn: &Mutex<Connection>,
+fn query_cost_group<K, F>(
+    conn: &Connection,
     filters: &UsageFilters,
     column: CostGroupColumn,
     key: F,
@@ -982,7 +1034,6 @@ where
     F: Fn(String) -> K,
 {
     let (sql, params) = build_cost_group_query(filters, column);
-    let conn = conn.lock().await;
     let mut stmt = conn.prepare(&sql).map_err(|e| {
         CortexError::provider(format!("sqlite usage cost group prepare failed: {e}"))
     })?;
@@ -2781,5 +2832,106 @@ mod quota_row_mapping_tests {
             "reset_after_milliseconds",
             Type::Integer,
         );
+    }
+}
+
+#[cfg(test)]
+mod connection_configuration_tests {
+    use super::*;
+
+    #[test]
+    fn sqlite_audit_enables_wal_and_busy_timeout_on_file_backed_db() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let db_path = directory.path().join("audit-wal.db");
+        let audit = SqliteAudit::new(&db_path).expect("sqlite audit");
+
+        let conn = audit.conn.lock().expect("audit mutex");
+        let journal_mode: String = conn
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .expect("journal_mode");
+        assert_eq!(journal_mode.to_lowercase(), "wal");
+
+        let busy_timeout: i64 = conn
+            .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
+            .expect("busy_timeout");
+        assert_eq!(
+            busy_timeout,
+            db_migration::connection::BUSY_TIMEOUT_MS as i64
+        );
+    }
+
+    #[test]
+    fn sqlite_audit_supports_in_memory_db() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        let audit = SqliteAudit::new(":memory:").expect("in-memory sqlite audit");
+
+        let journal_mode: String = audit
+            .conn
+            .lock()
+            .expect("audit mutex")
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .expect("journal_mode");
+        assert_eq!(journal_mode.to_lowercase(), "memory");
+
+        rt.block_on(async {
+            audit
+                .record(AuditEntry {
+                    request_id: RequestId::new(),
+                    provider: ProviderId::new("openai"),
+                    model: ModelId::new("gpt-4o"),
+                    status: RequestStatus::Success,
+                    usage: None,
+                    latency_ms: 10,
+                    timestamp: Utc::now(),
+                    combo_id: None,
+                    combo_step_index: None,
+                    connection_id: None,
+                    provider_runtime_id: None,
+                })
+                .await
+                .expect("record on in-memory db");
+        });
+    }
+
+    #[test]
+    fn sqlite_usage_repository_enables_wal_and_busy_timeout_on_file_backed_db() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let db_path = directory.path().join("usage-wal.db");
+        let db_path_str = db_path.to_string_lossy().into_owned();
+        db_migration::run_migrations(&db_path_str).expect("migrations");
+
+        // Force delete journal mode before opening SqliteUsageRepository so the test proves
+        // SqliteUsageRepository::new itself enables WAL mode via configure_connection.
+        {
+            let conn = Connection::open(&db_path).expect("open db");
+            conn.execute_batch("PRAGMA journal_mode = DELETE;")
+                .expect("reset journal_mode to delete");
+        }
+
+        let repo = SqliteUsageRepository::new(&db_path).expect("usage repo");
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        rt.block_on(async {
+            let conn = repo.conn.lock().await;
+            let journal_mode: String = conn
+                .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+                .expect("journal_mode");
+            assert_eq!(journal_mode.to_lowercase(), "wal");
+
+            let busy_timeout: i64 = conn
+                .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
+                .expect("busy_timeout");
+            assert_eq!(
+                busy_timeout,
+                db_migration::connection::BUSY_TIMEOUT_MS as i64
+            );
+            drop(conn);
+            repo.shutdown().await.expect("shutdown");
+        });
     }
 }

@@ -16,7 +16,7 @@ rust_library(
     crate_name = "audit_sqlite",
     crate_root = "src/lib.rs",
     edition = crate_edition(),
-    deps = ["//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel"] + all_crate_deps(normal = True),
+    deps = ["//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/db-migration:db_migration"] + all_crate_deps(normal = True),
     proc_macro_deps = all_crate_deps(proc_macro = True),
 )
 
