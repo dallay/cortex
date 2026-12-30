@@ -1,6 +1,7 @@
 //! Muninn application services: the Rust counterpart of upstream
 //! `MemoryClient` and its `short_term`, `long_term` and `reasoning` tiers.
 
+pub mod background;
 pub mod buffered;
 pub mod client;
 pub mod consolidation;
