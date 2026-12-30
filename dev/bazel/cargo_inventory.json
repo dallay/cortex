@@ -2011,6 +2011,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/application:ontology_resolver",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "ontology_resolver"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/application:reasoning_recorder",
       "manifest": "crates/muninn/application/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",

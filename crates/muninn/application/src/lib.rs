@@ -12,6 +12,7 @@ pub mod local_operator;
 #[cfg(test)]
 mod local_operator_tests;
 pub mod long_term;
+pub mod ontology_resolver;
 pub mod reasoning;
 pub mod reasoning_observer;
 pub mod recorder;
