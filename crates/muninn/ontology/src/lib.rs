@@ -20,6 +20,8 @@
 pub mod builtin;
 pub mod compile;
 pub mod convert;
+pub mod domain_schemas;
+pub mod label_mapping;
 pub mod models;
 pub mod protocol;
 pub mod store;
@@ -32,6 +34,8 @@ pub use convert::{
     from_arrows, from_domain_schema, from_entity_schema, is_entity_schema_shape, load_ontology,
     to_entity_schema, DomainSchema, EntitySchemaConfig, EntityTypeConfig, RelationTypeConfig,
 };
+pub use domain_schemas::{get_schema, list_schemas, DEFAULT_POLEO_LABELS};
+pub use label_mapping::{map_label_to_poleo, DEFAULT_LABEL_MAPPING, POLEO_TYPE_NAMES};
 pub use models::*;
 pub use protocol::OntologyApi;
 pub use store::{BoltOntology, DEFAULT_VALIDATION_MODE, TEMPLATE_ID_PREFIX};

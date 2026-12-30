@@ -459,7 +459,7 @@ impl BoltOntology {
         let mut summaries: Vec<OntologySummary> = list_templates()
             .iter()
             .map(|name| self.template_summary(name))
-            .collect();
+            .collect::<MemoryResult<_>>()?;
 
         let rows = self.client.execute(LIST_ONTOLOGIES, Vec::new()).await?;
         for row in &rows {
@@ -574,7 +574,7 @@ impl BoltOntology {
     // -- writes ---------------------------------------------------------------
 
     pub async fn clone(&self, template_name: &str) -> MemoryResult<OntologyVersion> {
-        let template = get_template(template_name);
+        let template = get_template(template_name)?;
         let name = self.unique_name(template_name).await?;
         let mut document = template.clone();
         document.domain.id = name.clone();
@@ -907,7 +907,7 @@ impl BoltOntology {
 
     // -- internals ------------------------------------------------------------
 
-    fn template_summary(&self, name: &str) -> OntologySummary {
+    fn template_summary(&self, name: &str) -> MemoryResult<OntologySummary> {
         template_summary(name)
     }
 
@@ -1222,12 +1222,12 @@ fn compute_diff(
 
 /// Build the summary of a built-in ontology template.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if `name` is not a built-in template; see [`get_template`].
-fn template_summary(name: &str) -> OntologySummary {
-    let document = get_template(name);
-    OntologySummary {
+/// Fails if `name` is not a built-in template; see [`get_template`].
+fn template_summary(name: &str) -> MemoryResult<OntologySummary> {
+    let document = get_template(name)?;
+    Ok(OntologySummary {
         id: format!("{TEMPLATE_ID_PREFIX}{name}"),
         name: name.to_owned(),
         display_name: Some(document.domain.name.clone()),
@@ -1237,19 +1237,19 @@ fn template_summary(name: &str) -> OntologySummary {
         is_system: true,
         current_revision: None,
         is_active: false,
-    }
+    })
 }
 
 /// Build the ontology of a built-in template id such as `template:poleo`.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if the id does not name a built-in template; see [`get_template`].
+/// Fails if the id does not name a built-in template; see [`get_template`].
 fn template_ontology(ontology_id: &str) -> MemoryResult<Ontology> {
     let name = ontology_id
         .strip_prefix(TEMPLATE_ID_PREFIX)
         .unwrap_or(ontology_id);
-    let document = get_template(name);
+    let document = get_template(name)?;
 
     Ok(Ontology {
         record: OntologyRecord {
@@ -1698,7 +1698,7 @@ mod tests {
 
     #[test]
     fn template_summary_reports_builtin_template_metadata() {
-        let summary = template_summary("poleo");
+        let summary = template_summary("poleo").expect("built-in template");
 
         assert_eq!(summary.id, "template:poleo");
         assert_eq!(summary.name, "poleo");
@@ -1768,20 +1768,12 @@ mod tests {
     }
 
     #[test]
-    fn template_ontology_panics_for_an_unknown_template() {
-        // Current behaviour: `get_template` panics on unknown names, so an
-        // unknown template id aborts instead of returning an error.
-        let outcome = std::panic::catch_unwind(|| template_ontology("template:unknown"));
-
-        let payload = outcome.expect_err("unknown template ids must not resolve");
-        let message = payload
-            .downcast_ref::<String>()
-            .map(String::as_str)
-            .or_else(|| payload.downcast_ref::<&str>().copied())
-            .unwrap_or_default();
+    fn template_ontology_rejects_an_unknown_template() {
+        let error = template_ontology("template:unknown")
+            .expect_err("unknown template ids must not resolve");
         assert!(
-            message.contains("Unknown ontology template"),
-            "unexpected panic message: {message}"
+            error.to_string().contains("Unknown ontology template"),
+            "unexpected error: {error}"
         );
     }
 }
