@@ -16,6 +16,7 @@ pub mod error;
 pub mod extraction;
 pub mod memory;
 pub mod model;
+pub mod ontology;
 pub mod ports;
 pub mod query;
 pub mod resolution;

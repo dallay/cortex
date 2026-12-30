@@ -1,0 +1,13 @@
+change: muninn-extraction-0-9
+mode: openspec
+epic: E3
+supersedes: muninn-extraction-resolution-enrichment
+current_phase: apply
+completed_phases: [ explore, propose, spec, design, tasks ]
+status: in-progress
+next: apply
+decisions:
+  - one PR for the whole epic (user, 2026-12-30)
+  - GLiNER2 = Rust adapter + dev/muninn sidecar, off by default; rows parcial until live evidence (user, 2026-12-30)
+  - resolution on ingest on by default as upstream 0.9.0; frozen 0.8.0 evidence pins resolution none (user, 2026-12-30)
+  - keep 0.85 ingest floor, fail-closed Diffbot key, closed EnrichmentFailure vocabulary (documented deviations)
