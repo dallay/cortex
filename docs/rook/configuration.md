@@ -43,8 +43,6 @@ ttl_secs = 300         # 5 minutes
 [database]
 db_path = "~/.cortex/rook/rook.db"
 
-[audit]
-
 [auth.api_keys]
 enabled = false
 allow_env_fallback = false
@@ -59,17 +57,17 @@ allowed_origins = ["https://llm.internal.example:443"]
 
 [rate_limiting]
 enabled = false
-default_tier = "free"
+default_tier = "Free"
 
-[rate_limiting.tiers.free]
+[rate_limiting.tiers.Free]
 requests_per_minute = 100
 requests_per_day = 1000
 
-[rate_limiting.tiers.pro]
+[rate_limiting.tiers.Pro]
 requests_per_minute = 1000
 requests_per_day = 100000
 
-[rate_limiting.tiers.enterprise]
+[rate_limiting.tiers.Enterprise]
 requests_per_minute = 10000
 requests_per_day = 10000000
 
@@ -175,6 +173,7 @@ estimate.
 Combos define multi-step fallback chains for automatic provider failover. Each combo is an ordered list of provider/model pairs that are tried in priority order until one succeeds.
 
 ```toml
+# rook-config: partial
 [routing]
 strategy = "priority"
 default_combo = "a1b2c3d4-e5f6-7890-abcd-ef1234567890"  # Optional default combo
@@ -309,7 +308,7 @@ provider applies on its own.
 
 Rook stores all local configuration/state in one SQLite database. Hexagonal boundaries stay at the port level, so replacing SQLite with a different adapter later requires a new adapter rather than changes to use cases or domain types.
 
-### `[audit]`
+### Audit Logging
 
 Audit logging uses the shared `[database].db_path` SQLite database.
 
@@ -318,6 +317,7 @@ Audit logging uses the shared `[database].db_path` SQLite database.
 Persistent client API key auth is disabled by default. When enabled, `/v1/*` requests authenticate against SQLite rows whose API key material is stored only as an HMAC-SHA256 hash.
 
 ```toml
+# rook-config: partial
 [auth.api_keys]
 enabled = true
 allow_env_fallback = false
@@ -371,19 +371,20 @@ rook seed-admin
 Per-client rate limiting is disabled by default. When enabled, Rook enforces configurable rate limits for API keys and unauthenticated IP addresses.
 
 ```toml
+# rook-config: partial
 [rate_limiting]
 enabled = true
-default_tier = "free"
+default_tier = "Free"
 
-[rate_limiting.tiers.free]
+[rate_limiting.tiers.Free]
 requests_per_minute = 100
 requests_per_day = 1000
 
-[rate_limiting.tiers.pro]
+[rate_limiting.tiers.Pro]
 requests_per_minute = 1000
 requests_per_day = 100000
 
-[rate_limiting.tiers.enterprise]
+[rate_limiting.tiers.Enterprise]
 requests_per_minute = 10000
 requests_per_day = 10000000
 
@@ -394,11 +395,11 @@ requests_per_minute = 30
 | Field          | Type | Default  | Description                                     |
 |----------------|------|----------|-------------------------------------------------|
 | `enabled`      | bool | `false`  | Enable rate limiting middleware                 |
-| `default_tier` | enum | `"free"` | Fallback tier when API key has no explicit tier |
+| `default_tier` | enum | `"Free"` | Fallback tier when API key has no explicit tier |
 
 **Tier configuration:**
 
-Each tier (`free`, `pro`, `enterprise`) supports:
+Each tier (`Free`, `Pro`, `Enterprise`) supports:
 
 | Field                 | Type | Description                            |
 |-----------------------|------|----------------------------------------|
@@ -456,6 +457,7 @@ Callbacks on `localhost`, `127.0.0.1`, or `[::1]` can use HTTP or HTTPS on any p
 Provider connection management is disabled by default. When enabled, Rook mounts `/api/providers` endpoints for storing provider connection metadata and encrypted credentials. The provider registry is populated from the database on startup and refreshed after each CRUD operation.
 
 ```toml
+# rook-config: partial
 [provider_crud]
 enabled = true
 ```
@@ -496,6 +498,7 @@ Rollback: setting `enabled = false` unmounts the provider CRUD routes. It does n
 Administrative trust settings for configurable `openai-compatible` endpoints. This section is server-owned: no client API request can widen it.
 
 ```toml
+# rook-config: partial
 [provider_endpoint_policy]
 [[provider_endpoint_policy.grants]]
 connection_id = "c56a4180-65aa-42ec-a945-5fd21dec0538"
@@ -605,8 +608,6 @@ strategy = "priority"
 enabled = true
 ttl_secs = 600
 
-[audit]
-
 [database]
 db_path = "~/.cortex/rook/rook.db"
 
@@ -664,6 +665,13 @@ There is no minimum provider requirement at startup — the registry starts empt
    [server]
    host = "0.0.0.0"
    port = 3773
+
+   [routing]
+   strategy = "priority"
+
+   [cache]
+   enabled = true
+   ttl_secs = 300
 
    [database]
    db_path = "/tmp/rook-e2e.db"
@@ -732,6 +740,7 @@ Use `[server.codex_accounts]` only when you need to override the OAuth client ID
 or state directory:
 
 ```toml
+# rook-config: partial
 [server]
 host = "127.0.0.1"
 port = 3773

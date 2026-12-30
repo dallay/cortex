@@ -3,6 +3,7 @@
 pub mod api_key_rate_limiter;
 pub mod app;
 pub mod banner;
+pub mod cli;
 pub mod config;
 pub mod csrf;
 pub mod dashboard;

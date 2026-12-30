@@ -324,18 +324,22 @@ cargo run --release -p rook
 
 ### Configure Rook
 
-```bash
-# Create config file
-mkdir -p ~/.cortex/rook
-cat > ~/.cortex/rook/config.toml << 'EOF'
+Initialize `~/.cortex/rook/config.toml` and encryption secrets with `rook init`, or create `~/.cortex/rook/config.toml` directly:
+
+```toml
 [server]
 host = "127.0.0.1"
 port = 3773
 
+[routing]
+strategy = "priority"
+
 [cache]
 enabled = true
 ttl_secs = 3600
-EOF
+
+[auth.api_keys]
+enabled = true
 ```
 
 > **Note:** Providers are configured via the REST API at `/api/providers` after startup.
@@ -357,7 +361,7 @@ curl http://localhost:3773/v1/chat/completions \
   }'
 
 # Or disable auth for testing (development only):
-# Add to rook.toml:
+# Add to ~/.cortex/rook/config.toml:
 # [auth.api_keys]
 # enabled = false
 ```

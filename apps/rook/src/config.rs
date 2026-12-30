@@ -672,7 +672,7 @@ impl RookConfig {
         Self::parse(&content)
     }
 
-    fn parse(content: &str) -> anyhow::Result<Self> {
+    pub fn parse(content: &str) -> anyhow::Result<Self> {
         let value: toml::Value = toml::from_str(content)?;
         let unsupported_token_cache_keys = ["mode", "providers"].map(|key| {
             value

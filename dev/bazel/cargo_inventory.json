@@ -359,6 +359,13 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/rook:onboarding_docs",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.3.0",
+      "target": "onboarding_docs"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/rook:quota_capture_tests",
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.3.0",

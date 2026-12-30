@@ -9,6 +9,8 @@
     "scripts/validate-skills.test.mjs"
   ],
   "backend": [
+    "README.md",
+    "docs/rook/configuration.md",
     "apps/rook/**",
     "apps/huginn/**",
     "crates/**",
