@@ -337,12 +337,17 @@ function makeFormState(
 	};
 }
 
-function makeWrapper(state: ApiKeyFormState) {
+function makeWrapper(
+	state: ApiKeyFormState,
+	providers: ProviderConnectionResponse[] = MODELS_BY_PROVIDER.map(
+		(m) => m.provider,
+	),
+) {
 	return mount(ApiKeyForm, {
 		props: {
 			modelValue: state,
 			scopes: SCOPES,
-			providers: MODELS_BY_PROVIDER.map((m) => m.provider),
+			providers,
 			modelsByProvider: MODELS_BY_PROVIDER,
 			tierOptions: TIER_OPTIONS,
 		},
@@ -562,6 +567,27 @@ describe("ApiKeyForm", () => {
 				expect(trigger.findAll('input[type="checkbox"]')).toHaveLength(0);
 				expect(trigger.findAll('[role="checkbox"]')).toHaveLength(0);
 			}
+		});
+
+		it("falls back to the raw provider kind when not present in the catalog", () => {
+			const unknownProvider = makeProvider({
+				id: "p-custom",
+				name: "Custom Primary",
+				providerKind:
+					"custom-provider" as ProviderConnectionResponse["providerKind"],
+				providerRuntimeId: "custom-primary",
+			});
+			const wrapper = makeWrapper(makeFormState(), [unknownProvider]);
+			const customCb = wrapper.find(
+				'[data-testid="provider-kind-checkbox-custom-provider"]',
+			);
+
+			expect(customCb.attributes("aria-label")).toBe(
+				"Select all custom-provider providers",
+			);
+			expect(
+				wrapper.find('[data-testid="accordion-trigger"]').text(),
+			).toContain("custom-provider");
 		});
 	});
 

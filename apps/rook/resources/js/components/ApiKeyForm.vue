@@ -144,6 +144,12 @@ function getCatalogEntry(kind: ProviderKind) {
   return PROVIDER_KINDS.find((p) => p.kind === kind) ?? null;
 }
 
+/** Resolve the localized display name for a provider kind, falling back to the raw kind. */
+function getKindDisplayName(kind: ProviderKind): string {
+  const displayNameKey = getCatalogEntry(kind)?.displayNameKey;
+  return displayNameKey ? t(displayNameKey) : kind;
+}
+
 /** Toggle all providers in a specific kind group. */
 function toggleKindGroup(kind: ProviderKind, checked: boolean) {
   const providersOfKind = providersByKind.value.get(kind) ?? [];
@@ -323,9 +329,7 @@ function scopeSlug(value: string): string {
               <!-- Group-level select all checkbox -->
               <Checkbox
                 :aria-label="t('apiKeys.selectAllProvidersInGroup', {
-                  group: getCatalogEntry(kind)?.displayNameKey
-                    ? t(getCatalogEntry(kind)?.displayNameKey ?? kind)
-                    : kind,
+                  group: getKindDisplayName(kind),
                 })"
                 :data-testid="`provider-kind-checkbox-${kind}`"
                 :indeterminate="isKindGroupIndeterminate(kind)"
@@ -335,11 +339,7 @@ function scopeSlug(value: string): string {
             </template>
             <div class="flex items-center gap-2 w-full pr-2">
               <span class="text-sm font-medium">
-                {{
-                  getCatalogEntry(kind)?.displayNameKey
-                    ? $t(getCatalogEntry(kind)?.displayNameKey ?? kind)
-                    : kind
-                }}
+                {{ getKindDisplayName(kind) }}
               </span>
               <Badge class="text-xs" variant="secondary">
                 {{ kindProviders.length }}
