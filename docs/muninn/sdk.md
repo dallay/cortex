@@ -101,6 +101,61 @@ same keys as a JSON object of sections.
 | `NAM_EMBEDDING__BUNDLE_PATH`, `NAM_EMBEDDING__BUNDLE_ID` | local MiniLM bundle (`minilm-cpu` feature) | none |
 | `NAM_MEMORY__MULTI_TENANT` | require `user_identifier` on writes | `false` |
 
+### Extraction
+
+The `extraction` section holds the upstream `ExtractionConfig` fields in `extraction.config`. List fields take a JSON
+array (`NAM_EXTRACTION__ENTITY_TYPES='["PERSON","OBJECT"]'`), as in pydantic-settings.
+
+| Variable | Field | Default |
+|---|---|---|
+| `NAM_EXTRACTION__EXTRACTOR_TYPE` | `llm`, `gliner`, `spacy`, `pipeline` or `none` | `pipeline` |
+| `NAM_EXTRACTION__ENABLE_SPACY`, `__ENABLE_GLINER`, `__ENABLE_LLM_FALLBACK` | pipeline stages | `true` |
+| `NAM_EXTRACTION__MERGE_STRATEGY` | `union`, `intersection`, `confidence` or `cascade` | `confidence` |
+| `NAM_EXTRACTION__FALLBACK_ON_EMPTY` | keep running stages after one finds entities | `true` |
+| `NAM_EXTRACTION__SPACY_CONFIDENCE` | constant spaCy confidence | `0.85` |
+| `NAM_EXTRACTION__GLINER_THRESHOLD` | GLiNER2 entity threshold | `0.5` |
+| `NAM_EXTRACTION__GLINER_RELATION_THRESHOLD` | GLiNER2 relation floor | none |
+| `NAM_EXTRACTION__GLINER_SCHEMA` | built-in domain template for every stage | none |
+| `NAM_EXTRACTION__GLINER_MAX_WORDS`, `__GLINER_CHUNK_OVERLAP` | GLiNER2 windowing | `384`, `64` |
+| `NAM_EXTRACTION__GLINER_EXTRACT_ATTRIBUTES` | GLiNER2 attribute pass | `false` |
+| `NAM_EXTRACTION__ENTITY_TYPES` | types to extract | POLE+O |
+| `NAM_EXTRACTION__EXTRACT_RELATIONS`, `__EXTRACT_PREFERENCES` | what to extract | `true` |
+| `NAM_EXTRACTION__CONFIDENCE_THRESHOLD` | floor of the pipeline's merged result | `0.5` |
+| `NAM_EXTRACTION__SPACY_ENDPOINT` | Muninn: spaCy sidecar `POST /extract` URL | none |
+| `NAM_EXTRACTION__SPACY_TIMEOUT_SECS` | Muninn: spaCy request deadline | `10` |
+| `NAM_EXTRACTION__GLINER_ENDPOINT` | Muninn: GLiNER2 sidecar base URL | none |
+| `NAM_EXTRACTION__GLINER_TIMEOUT_SECS` | Muninn: GLiNER2 request deadline | `60` |
+
+spaCy and GLiNER2 run in loopback sidecars (see [extraction](extraction.md)), so a stage without an endpoint is not
+built: both are off by default. The model fields (`spacy_model`, `gliner_model`, `gliner_device`, `gliner_quantize`,
+`gliner_compile`, `gliner_overlap_policy`) belong to the sidecar process and fail as not implemented; `llm_model` waits
+for E4. Debug output hides the endpoints, which can carry credentials.
+
+`MemoryClient::connect` wires an extractor from these settings only when a spaCy or GLiNER2 stage is enabled and has an
+endpoint, so default settings keep the previous no-extraction behavior. An `llm` extractor type needs a provider
+settings cannot supply yet and fails with `NotImplemented` (E4). Pass an extractor explicitly with
+`MemoryClientBuilder::extractor`, for example one built with `ExtractorBuilder` and an LLM provider:
+
+```rust,ignore
+use muninn_sdk::extraction::ExtractorBuilder;
+
+let extractor = ExtractorBuilder::new()
+    .with_spacy("http://127.0.0.1:8765/extract")
+    .with_gliner_schema("poleo", "http://127.0.0.1:8766", 0.5, None)
+    .with_llm_fallback(llm_provider)
+    .merge_by_confidence()
+    .build()?;
+let client = MemoryClient::builder(settings)
+    .extractor(extractor.into_arc())
+    .connect()
+    .await?;
+```
+
+`ExtractorBuilder` follows upstream: no stage builds the no-op extractor, one stage is returned bare without a
+confidence floor, and several build an `ExtractionPipeline`. `create_extractor(&settings.extraction, llm, ontology)`
+follows upstream's factory, including `resolve_ontology` (GLiNER2 schema template, then the explicit ontology, then
+POLE+O).
+
 No upstream setting is silently ignored:
 
 - **Unknown keys** fail with `SdkError::Configuration`, like upstream `extra="forbid"`.
@@ -109,15 +164,15 @@ No upstream setting is silently ignored:
 
   | Settings | Epic |
   |---|---|
-  | `extraction`, `resolution`, `enrichment`, `geocoding` | E3 |
+  | `resolution`, `enrichment`, `geocoding` | E3 |
   | `llm` and the `embedding`/`llm` provider shorthands | E4 |
   | `judge` | E6 |
   | `search` | E8 |
   | `schema_config` | E9 |
   | `nams` and `NAM_BACKEND=nams` | E12 |
   | remaining `memory.*` fields | E2 |
-  | remaining `embedding.*` fields | E4 |
-  | Neo4j driver timeouts and keep-alive | unscheduled |
+  | remaining `embedding.*` fields, `extraction.llm_model` | E4 |
+  | Neo4j driver timeouts and keep-alive, sidecar model fields of `extraction` | unscheduled |
 
 - **Secrets** (`password`, `api_key`) print as `Secret(***)`. Error messages name the variable but never its value.
 - **No `.env` file is read**; only the process environment.
