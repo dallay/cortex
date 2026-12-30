@@ -1996,6 +1996,13 @@
       "target": "entity_resolution"
     },
     {
+      "kinds": "test",
+      "label": "//crates/muninn/application:fuzzy",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "fuzzy"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/muninn/application:muninn_application",
       "manifest": "crates/muninn/application/Cargo.toml",

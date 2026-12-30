@@ -7,6 +7,7 @@ pub mod consolidation;
 pub mod enrichment;
 pub mod eval;
 pub mod extraction;
+pub mod fuzzy;
 pub mod local_operator;
 #[cfg(test)]
 mod local_operator_tests;
