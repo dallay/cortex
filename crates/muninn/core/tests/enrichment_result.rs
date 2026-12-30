@@ -2,7 +2,7 @@
 //! `TestEnrichmentResult`).
 
 use chrono::{TimeZone, Utc};
-use muninn_core::enrichment::{EnrichmentRelation, EnrichmentResult, EnrichmentStatus};
+use muninn_core::enrichment::{isoformat, EnrichmentRelation, EnrichmentResult, EnrichmentStatus};
 use serde_json::{json, Value};
 
 fn base() -> EnrichmentResult {
@@ -114,4 +114,12 @@ fn enrichment_data_holds_the_data_fields_without_nulls() {
     let attributes = result.attributes();
     let parsed: Value = serde_json::from_str(&attributes.enrichment_data).unwrap();
     assert_eq!(parsed, Value::Object(data));
+}
+
+#[test]
+fn isoformat_matches_python() {
+    let whole = Utc.with_ymd_and_hms(2026, 9, 10, 12, 0, 1).unwrap();
+    assert_eq!(isoformat(whole), "2026-09-10T12:00:01+00:00");
+    let fractional = whole + chrono::Duration::nanoseconds(123_456_789);
+    assert_eq!(isoformat(fractional), "2026-09-10T12:00:01.123456+00:00");
 }

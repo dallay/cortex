@@ -536,16 +536,23 @@ RETURN r
 /// (`enrichment/background.py::_update_entity` and the reference
 /// `_ENRICHMENT_PROPERTY_MAP`).
 ///
-/// `enriched_description`, `enriched_summary`, `enrichment_provider` and
-/// `enriched_at` are replaced on every successful enrichment; the
-/// provider-specific surfaces keep a previously stored value when the new
+/// `enriched_description`, `enrichment_provider`, `enriched_at` and the
+/// `enrichment_data` JSON blob are replaced on every successful enrichment;
+/// the provider-specific surfaces keep a previously stored value when the new
 /// answer does not carry one, exactly like upstream's `coalesce`.
+///
+/// Two deliberate additions to the reference write: `enriched_summary` and
+/// `diffbot_uri` are also node properties (the reference read path already
+/// folds `enriched_summary` from the node), and `enriched_at` is the answer's
+/// `retrieved_at` rather than the server clock, so a cached answer repeats the
+/// same value.
 pub const SET_ENTITY_ENRICHMENT: &str = "
 MATCH (e:Entity {id: $id})
 SET e.enriched_description = $enriched_description,
     e.enriched_summary = $enriched_summary,
     e.enrichment_provider = $enrichment_provider,
     e.enriched_at = datetime($enriched_at),
+    e.enrichment_data = $enrichment_data,
     e.wikipedia_url = coalesce($wikipedia_url, e.wikipedia_url),
     e.wikidata_id = coalesce($wikidata_id, e.wikidata_id),
     e.diffbot_uri = coalesce($diffbot_uri, e.diffbot_uri),
@@ -978,15 +985,17 @@ mod tests {
     }
 
     /// The enrichment writer may touch exactly the documented property set and
-    /// nothing else: no ontology label, embedding, alias, metadata blob, vector,
-    /// credential or provider payload.
+    /// nothing else: no ontology label, embedding, alias, entity metadata,
+    /// vector or credential. The provider answer travels only in the redacted
+    /// `enrichment_data` blob built by `EnrichmentResult::enrichment_data`.
     #[test]
     fn set_entity_enrichment_writes_only_documented_properties() {
-        const DOCUMENTED: [&str; 8] = [
+        const DOCUMENTED: [&str; 9] = [
             "e.enriched_description =",
             "e.enriched_summary =",
             "e.enrichment_provider =",
             "e.enriched_at = datetime($enriched_at)",
+            "e.enrichment_data = $enrichment_data",
             "e.wikipedia_url = coalesce($wikipedia_url, e.wikipedia_url)",
             "e.wikidata_id = coalesce($wikidata_id, e.wikidata_id)",
             "e.diffbot_uri = coalesce($diffbot_uri, e.diffbot_uri)",
@@ -1011,7 +1020,6 @@ mod tests {
             DOCUMENTED.len()
         );
         for forbidden in [
-            "enrichment_data",
             "enrichment_metadata",
             "SET e:",
             "embedding",

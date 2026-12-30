@@ -337,6 +337,17 @@ impl EnrichmentFailure {
     }
 }
 
+/// Python `datetime.isoformat()` of a UTC instant: microsecond precision,
+/// omitted when zero, and a `+00:00` offset.
+pub fn isoformat(at: DateTime<Utc>) -> String {
+    let format = if at.timestamp_subsec_micros() == 0 {
+        chrono::SecondsFormat::Secs
+    } else {
+        chrono::SecondsFormat::Micros
+    };
+    at.to_rfc3339_opts(format, false)
+}
+
 /// One related entity reported by a provider (`EnrichmentResult.related_entities`
 /// items: `{"name", "relation", "diffbot_uri"}`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -453,7 +464,7 @@ impl EnrichmentResult {
         }
         data.insert(
             "retrieved_at".to_owned(),
-            Value::String(self.retrieved_at.to_rfc3339()),
+            Value::String(isoformat(self.retrieved_at)),
         );
         data.insert("metadata".to_owned(), Value::Object(self.metadata.clone()));
         data

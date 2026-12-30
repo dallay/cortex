@@ -41,6 +41,11 @@ pub struct AddEntityOptions {
     /// None preserves resolve=False/deduplicate=False behavior. Ingest wiring
     /// is separate; `resolve_on_ingest` does not activate this API implicitly.
     pub resolution: Option<ResolutionConfig>,
+    /// Queue the stored entity for background enrichment (upstream
+    /// `enrich=True`). Only takes effect when a running
+    /// [`crate::background::BackgroundEnrichmentService`] is attached, and
+    /// never on the auto-merge path.
+    pub enrich: bool,
 }
 
 impl Default for AddEntityOptions {
@@ -52,6 +57,7 @@ impl Default for AddEntityOptions {
             generate_embedding: true,
             metadata: Metadata::new(),
             resolution: None,
+            enrich: true,
         }
     }
 }
@@ -175,6 +181,7 @@ pub struct LongTermMemory {
     preference_writes: bool,
     enrichment: Option<Arc<crate::enrichment::EnrichmentService>>,
     geocoding: Option<Arc<crate::enrichment::GeocodingService>>,
+    background_enrichment: Option<Arc<crate::background::BackgroundEnrichmentService>>,
 }
 
 fn require_text(value: &str, what: &str) -> MemoryResult<()> {
@@ -220,6 +227,7 @@ impl LongTermMemory {
             preference_writes: false,
             enrichment: None,
             geocoding: None,
+            background_enrichment: None,
         }
     }
 
@@ -231,6 +239,16 @@ impl LongTermMemory {
     /// reachable and every existing behavior is unchanged.
     pub fn with_enrichment(mut self, service: Arc<crate::enrichment::EnrichmentService>) -> Self {
         self.enrichment = Some(service);
+        self
+    }
+
+    /// Attach a background enrichment service: `add_entity(enrich = true)`
+    /// queues each stored entity while the service is running.
+    pub fn with_background_enrichment(
+        mut self,
+        service: Arc<crate::background::BackgroundEnrichmentService>,
+    ) -> Self {
+        self.background_enrichment = Some(service);
         self
     }
 
@@ -317,6 +335,7 @@ impl LongTermMemory {
         if let Some(config) = &options.resolution {
             config.validate()?;
         }
+        let enrich = options.enrich;
         let deduplication = if let Some(config) = &options.resolution {
             let candidates = self
                 .store
@@ -392,6 +411,21 @@ impl LongTermMemory {
                     )
                     .await?;
             }
+        }
+        // Upstream queues after the write and the SAME_AS link; never blocks.
+        if let Some(service) = self
+            .background_enrichment
+            .as_ref()
+            .filter(|service| enrich && service.is_running())
+        {
+            let mut task = crate::background::EnrichmentTask::new(
+                stored.id,
+                &stored.name,
+                &stored.entity_type,
+            )
+            .with_confidence(stored.confidence);
+            task.context.clone_from(&stored.description);
+            service.enqueue(task);
         }
         Ok((stored, deduplication))
     }
@@ -1491,6 +1525,95 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, MemoryError::InvalidInput(_)));
+    }
+
+    /// Inline because `LongTermStore` has no reusable double outside this
+    /// module; the background service itself is covered by
+    /// `tests/background_enrichment.rs`.
+    #[tokio::test]
+    async fn add_entity_queues_background_enrichment_only_when_asked_and_running() {
+        use crate::background::{BackgroundEnrichmentConfig, BackgroundEnrichmentService};
+        use muninn_core::enrichment::{
+            EnrichmentProvider, EnrichmentResult, EntityEnrichmentStore,
+        };
+
+        struct Blocking(Mutex<Vec<Option<String>>>, tokio::sync::Notify);
+        #[async_trait]
+        impl EnrichmentProvider for Blocking {
+            fn name(&self) -> &'static str {
+                "wikimedia"
+            }
+            fn supports_entity_type(&self, _: &str) -> bool {
+                true
+            }
+            async fn enrich(
+                &self,
+                name: &str,
+                kind: &str,
+                context: Option<&str>,
+                _: &str,
+            ) -> EnrichmentResult {
+                self.0.lock().unwrap().push(context.map(str::to_owned));
+                self.1.notified().await;
+                EnrichmentResult::absent(name, kind, "wikimedia")
+            }
+        }
+        struct NoWrites;
+        impl EntityEnrichmentStore for NoWrites {}
+
+        let provider = Arc::new(Blocking(Mutex::new(Vec::new()), tokio::sync::Notify::new()));
+        let service = Arc::new(BackgroundEnrichmentService::new(
+            Arc::new(NoWrites),
+            provider.clone(),
+            BackgroundEnrichmentConfig::default(),
+            None,
+        ));
+        let (_, memory) = memory(FakeStore::default());
+        let memory = memory.with_background_enrichment(service.clone());
+
+        let (stopped, _) = memory
+            .add_entity("Ada", "PERSON", AddEntityOptions::default())
+            .await
+            .unwrap();
+        assert!(
+            !service.is_pending(stopped.id),
+            "the service is not running"
+        );
+
+        service.start().await;
+        let (skipped, _) = memory
+            .add_entity(
+                "Grace",
+                "PERSON",
+                AddEntityOptions {
+                    enrich: false,
+                    ..AddEntityOptions::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert!(!service.is_pending(skipped.id), "enrich = false");
+        let (queued, _) = memory
+            .add_entity(
+                "Alan",
+                "PERSON",
+                AddEntityOptions {
+                    description: Some("mathematician".into()),
+                    ..AddEntityOptions::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert!(service.is_pending(queued.id));
+        while provider.0.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(
+            *provider.0.lock().unwrap(),
+            [Some("mathematician".to_owned())],
+            "the description is the context"
+        );
+        assert_eq!(service.stop(std::time::Duration::from_millis(10)).await, 1);
     }
 
     #[tokio::test]
