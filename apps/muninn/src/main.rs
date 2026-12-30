@@ -1253,16 +1253,20 @@ mod tests {
             metadata: muninn_core::model::Metadata::new(),
         };
         let outcome = service.enrich(&entity).await.expect("the provider answers");
-        // Declared divergence (GM-06): the product's data carrier is the
-        // enriched description, not the pinned raw-payload blob, so a body
-        // with only an extract and a wikidata id stays absent on the product.
+        // agent-memory 0.9.0: the extract is the summary, so a body with only
+        // an extract and a wikidata id carries data and is written.
         assert_eq!(
             outcome.status,
             muninn_core::enrichment::EnrichmentStatus::Success
         );
         assert_eq!(outcome.provider.as_deref(), Some("wikimedia"));
-        assert_eq!(outcome.attributes, None);
-        assert!(!outcome.persisted);
+        let attributes = outcome.attributes.expect("the extract is enrichment data");
+        assert_eq!(
+            attributes.enriched_summary.as_deref(),
+            Some("mathematician")
+        );
+        assert_eq!(attributes.wikidata_id.as_deref(), Some("Q7259"));
+        assert!(outcome.persisted);
         let requests = received.lock().unwrap().clone();
         assert_eq!(requests.len(), 1, "{requests:?}");
         assert!(

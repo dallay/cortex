@@ -2521,6 +2521,20 @@
       "target": "enrichment_fidelity"
     },
     {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:gliner",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "gliner"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:llm_extractor",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "llm_extractor"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/muninn/providers:muninn_providers",
       "manifest": "crates/muninn/providers/Cargo.toml",
@@ -2529,10 +2543,24 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/providers:spacy_fidelity",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "spacy_fidelity"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/sdk:bolt_client",
       "manifest": "crates/muninn/sdk/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
       "target": "bolt_client"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/sdk:extractor_builder",
+      "manifest": "crates/muninn/sdk/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
+      "target": "extractor_builder"
     },
     {
       "kinds": "lib",

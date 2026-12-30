@@ -5,6 +5,7 @@ use std::sync::Arc;
 use muninn_application::{
     LongTermMemory, MemoryOptions, MemoryPorts, ReasoningMemory, ShortTermMemory, UserMemory,
 };
+use muninn_core::extraction::EntityExtractor;
 use muninn_core::model::MemoryStats;
 use muninn_core::ports::Embedder;
 use muninn_core::MemoryError;
@@ -14,6 +15,7 @@ use muninn_neo4j::{
 };
 
 use crate::embedding::build_embedder;
+use crate::extraction::{extractor_from_settings, BuiltExtractor};
 use crate::settings::{Backend, MemorySettings};
 use crate::{SdkError, SdkResult};
 
@@ -31,6 +33,7 @@ pub enum SchemaPolicy {
 pub struct MemoryClientBuilder {
     settings: MemorySettings,
     embedder: Option<Arc<dyn Embedder>>,
+    extractor: Option<Arc<dyn EntityExtractor>>,
     schema: SchemaPolicy,
 }
 
@@ -39,6 +42,17 @@ impl MemoryClientBuilder {
     #[must_use]
     pub fn embedder(mut self, embedder: Arc<dyn Embedder>) -> Self {
         self.embedder = Some(embedder);
+        self
+    }
+
+    /// Use this entity extractor instead of the one the `extraction`
+    /// settings describe, for example an [`ExtractorBuilder`] build with an
+    /// LLM stage.
+    ///
+    /// [`ExtractorBuilder`]: crate::extraction::ExtractorBuilder
+    #[must_use]
+    pub fn extractor(mut self, extractor: Arc<dyn EntityExtractor>) -> Self {
+        self.extractor = Some(extractor);
         self
     }
 
@@ -55,8 +69,14 @@ impl MemoryClientBuilder {
         let Self {
             settings,
             embedder,
+            extractor,
             schema,
         } = self;
+        // Built before connecting, so a bad sidecar setting fails fast.
+        let extractor = match extractor {
+            Some(extractor) => Some(extractor),
+            None => extractor_from_settings(&settings.extraction)?.map(BuiltExtractor::into_arc),
+        };
         let embedder = match embedder {
             Some(embedder) => Some(embedder),
             None => build_embedder(&settings.embedding)?,
@@ -77,7 +97,7 @@ impl MemoryClientBuilder {
         .await
         .map_err(connection_error)?;
         apply_schema(&graph, dimensions, schema).await?;
-        let memory = muninn_application::MemoryClient::new(
+        let mut memory = muninn_application::MemoryClient::new(
             MemoryPorts {
                 short_term: Arc::new(Neo4jShortTermStore::new(graph.clone())),
                 long_term: Arc::new(Neo4jLongTermStore::new(graph.clone())),
@@ -92,6 +112,9 @@ impl MemoryClientBuilder {
         .with_consolidation(Arc::new(Neo4jConsolidationStore::new(graph.clone())))
         .with_schema_adoption(Arc::new(graph.clone()))?
         .with_spatial_store(Arc::new(Neo4jSpatialStore::new(graph.clone())));
+        if let Some(extractor) = extractor {
+            memory = memory.with_extractor(extractor);
+        }
         let users = UserMemory::new(
             Arc::new(Neo4jUserStore::new(graph.clone())),
             settings.memory.multi_tenant,
@@ -122,6 +145,7 @@ impl MemoryClient {
         MemoryClientBuilder {
             settings,
             embedder: None,
+            extractor: None,
             schema: SchemaPolicy::default(),
         }
     }
