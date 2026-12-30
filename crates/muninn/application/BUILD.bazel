@@ -30,9 +30,27 @@ rust_test(
 )
 
 rust_test(
+    name = "background_enrichment",
+    crate_name = "background_enrichment",
+    srcs = ["tests/background_enrichment.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_application"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "conversation_summary",
     crate_name = "conversation_summary",
     srcs = ["tests/conversation_summary.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_application"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "enrichment_cache",
+    crate_name = "enrichment_cache",
+    srcs = ["tests/enrichment_cache.rs"],
     edition = crate_edition(),
     deps = ["//crates/muninn/core:muninn_core", ":muninn_application"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),

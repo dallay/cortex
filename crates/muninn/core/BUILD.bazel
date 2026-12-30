@@ -30,6 +30,15 @@ rust_test(
 )
 
 rust_test(
+    name = "enrichment_result",
+    crate_name = "enrichment_result",
+    srcs = ["tests/enrichment_result.rs"],
+    edition = crate_edition(),
+    deps = [":muninn_core"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "extraction",
     crate_name = "extraction",
     srcs = ["tests/extraction.rs"],

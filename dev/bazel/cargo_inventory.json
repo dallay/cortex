@@ -1983,10 +1983,24 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/application:background_enrichment",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "background_enrichment"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/application:conversation_summary",
       "manifest": "crates/muninn/application/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
       "target": "conversation_summary"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/application:enrichment_cache",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "enrichment_cache"
     },
     {
       "kinds": "test",
@@ -2064,6 +2078,13 @@
       "manifest": "crates/muninn/c1-exporter/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/c1-exporter#muninn-c1-exporter@0.0.1",
       "target": "muninn_c1_exporter"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/core:enrichment_result",
+      "manifest": "crates/muninn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/core#muninn-core@0.0.1",
+      "target": "enrichment_result"
     },
     {
       "kinds": "test",
@@ -2211,6 +2232,20 @@
       "manifest": "crates/muninn/neo4j/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/neo4j#muninn-neo4j@0.0.1",
       "target": "durability_reconnect"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/neo4j:enrichment_fold",
+      "manifest": "crates/muninn/neo4j/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/neo4j#muninn-neo4j@0.0.1",
+      "target": "enrichment_fold"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/neo4j:enrichment_round_trip",
+      "manifest": "crates/muninn/neo4j/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/neo4j#muninn-neo4j@0.0.1",
+      "target": "enrichment_round_trip"
     },
     {
       "kinds": "test",
@@ -2414,6 +2449,13 @@
       "manifest": "crates/muninn/ontology/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/ontology#muninn-ontology@0.0.1",
       "target": "ontology_view"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:enrichment_fidelity",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "enrichment_fidelity"
     },
     {
       "kinds": "lib",
