@@ -4,7 +4,9 @@ Muninn can enrich an entity from Wikimedia or Diffbot and geocode a `LOCATION`.
 Both features are **disabled by default**, like the pinned reference: without
 explicit configuration no provider is reachable and every existing call,
 payload, stored property, counter and vector is unchanged. Nothing here runs
-automatically — enrichment is never queued by `add_entity`.
+automatically unless an embedder attaches a running background service: see
+[Background enrichment](#background-enrichment). Neither the SDK nor the
+`muninn` binary does so today.
 
 ```text
 POST /enrich_entity  {"entity_id": "..."}
@@ -27,30 +29,32 @@ documented properties on the entity node and successful geocoding stores
 ## Configuration
 
 Authority: agent-memory `9d45af5529ecb5f2fe352013468a11087f3163d4`,
-`config/settings.py:613–726`, `enrichment/*.py`, `services/geocoder.py`.
+`config/settings.py:613–726`, `enrichment/*.py`, `services/geocoder.py`. The
+E3 parity work follows agent-memory 0.9.0 `enrichment/{background,factory,wikimedia,diffbot}.py`
+and `memory/long_term.py::_enrichment_metadata`.
 
-| Setting                           | Default                                 | Note                                               |
-|-----------------------------------|-----------------------------------------|----------------------------------------------------|
-| `enabled`                         | `false`                                 | Nothing is called while false                      |
-| `providers`                       | `["wikimedia"]`                         | Priority order; `"none"` selects nothing           |
-| `diffbot_api_key`                 | absent                                  | Required only when Diffbot is selected             |
-| `wikimedia_rate_limit`            | `0.5`                                   | **Seconds between requests**, not requests/second  |
-| `diffbot_rate_limit`              | `0.2`                                   | Same unit quirk as above                           |
-| `cache_results`                   | `true`                                  | Successful and absent answers only                 |
-| `cache_ttl_hours`                 | `168`                                   | Minimum `1`                                        |
-| `background_enabled`              | `true`                                  | Retained as a configuration value; see limitations |
-| `queue_max_size`                  | `1000`                                  | Minimum `1`                                        |
-| `max_retries`                     | `3`                                     | Non-negative                                       |
-| `retry_delay_seconds`             | `60.0`                                  | Minimum `1`                                        |
-| `entity_types`                    | `PERSON, ORGANIZATION, LOCATION, EVENT` | Empty means every type                             |
-| `min_confidence`                  | `0.7`                                   | Within `[0,1]`                                     |
-| `language`                        | `en`                                    | Also picks the Wikipedia subdomain                 |
-| `user_agent`                      | `neo4j-agent-memory/1.0`                | Required by the providers' terms                   |
-| `geocoding.enabled`               | `false`                                 | `LOCATION` entities only                           |
-| `geocoding.provider`              | `nominatim`                             | `google` requires `api_key`                        |
-| `geocoding.cache_results`         | `true`                                  | Caches found answers only                          |
-| `geocoding.rate_limit_per_second` | `1.0`                                   | Applied as seconds between requests                |
-| `geocoding.user_agent`            | `neo4j-agent-memory`                    | Required by the Nominatim ToS                      |
+| Setting                           | Default                                 | Note                                              |
+|-----------------------------------|-----------------------------------------|---------------------------------------------------|
+| `enabled`                         | `false`                                 | Nothing is called while false                     |
+| `providers`                       | `["wikimedia"]`                         | Priority order; `"none"` selects nothing          |
+| `diffbot_api_key`                 | absent                                  | Required only when Diffbot is selected            |
+| `wikimedia_rate_limit`            | `0.5`                                   | **Seconds between requests**, not requests/second |
+| `diffbot_rate_limit`              | `0.2`                                   | Same unit quirk as above                          |
+| `cache_results`                   | `true`                                  | Successful and absent answers only                |
+| `cache_ttl_hours`                 | `168`                                   | Minimum `1`                                       |
+| `background_enabled`              | `true`                                  | Retained; nothing reads it (see limitations)      |
+| `queue_max_size`                  | `1000`                                  | Minimum `1`; background queue bound               |
+| `max_retries`                     | `3`                                     | Non-negative; background retries                  |
+| `retry_delay_seconds`             | `60.0`                                  | Minimum `1`; background retry delay               |
+| `entity_types`                    | `PERSON, ORGANIZATION, LOCATION, EVENT` | Empty means every type                            |
+| `min_confidence`                  | `0.7`                                   | Within `[0,1]`                                    |
+| `language`                        | `en`                                    | Also picks the Wikipedia subdomain                |
+| `user_agent`                      | `neo4j-agent-memory/1.0`                | Required by the providers' terms                  |
+| `geocoding.enabled`               | `false`                                 | `LOCATION` entities only                          |
+| `geocoding.provider`              | `nominatim`                             | `google` requires `api_key`                       |
+| `geocoding.cache_results`         | `true`                                  | Caches found answers only                         |
+| `geocoding.rate_limit_per_second` | `1.0`                                   | Applied as seconds between requests               |
+| `geocoding.user_agent`            | `neo4j-agent-memory`                    | Required by the Nominatim ToS                     |
 
 Unknown fields and unknown provider names are rejected, never ignored.
 `validate()` runs before any provider call, cache insert or property write:
@@ -73,16 +77,37 @@ invalid input: geocoding.api_key is required when the google provider is selecte
 ```
 
 A rejected configuration leaves no entity, property, cache entry or counter
-change. `ApiKey`'s `Debug` renders `Some(<redacted>)`, so a configuration dump
+change. `BackgroundEnrichmentConfig::from_enrichment` maps `queue_max_size`,
+`max_retries`, `retry_delay_seconds`, `min_confidence` and `entity_types` (an
+empty list means every type) onto the background service. `ApiKey`'s `Debug` renders `Some(<redacted>)`, so a configuration dump
 never prints a credential.
 
 ## Adapters and failure handling
 
-| Adapter               | Endpoint                                               | Answer                                                            |
-|-----------------------|--------------------------------------------------------|-------------------------------------------------------------------|
-| `WikimediaEnrichment` | `GET /page/summary/{title}`                            | description, summary, `wikipedia_url`, `wikidata_id`, `image_url` |
-| `DiffbotEnrichment`   | `GET /dql?type=query&token=…&query=…&size=1`           | description (or summary), summary, `diffbot_uri`, image           |
-| `NominatimGeocoder`   | `GET /search?q=…&format=json&limit=1&addressdetails=1` | coordinates, display name, place type, importance                 |
+| Adapter               | Endpoint                                                                         | Answer                                                                                                          |
+|-----------------------|----------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------|
+| `WikimediaEnrichment` | `GET /page/summary/{title}`; on `404`, `GET /w/api.php?action=query&list=search` | description, summary (the `extract`), `wikipedia_url` (also `source_url`), `wikidata_id`, `image_url`, metadata |
+| `DiffbotEnrichment`   | `GET /dql?type=query&token=…&query=…&size=1`                                     | description (or summary), summary, `diffbot_uri`, `images`, `related_entities`, `source_url`, metadata          |
+| `NominatimGeocoder`   | `GET /search?q=…&format=json&limit=1&addressdetails=1`                           | coordinates, display name, place type, importance                                                               |
+
+Wikimedia metadata is the page's `title`, `pageid`, `lang`, `type`,
+`coordinates` and `originalimage`, kept as `null` when the page omits them. A
+`404` summary falls back to the search API with the name (plus `context` when
+given) and returns the summary of the top hit; no hit is `not_found`. The base
+URL is a template, by default `https://{lang}.wikipedia.org/api/rest_v1`: a
+per-call language selects the wiki, an empty one selects the configured
+default, and an invalid code is answered with `failure: response` before any
+request. A base without `{lang}` always serves its configured language.
+
+Diffbot fills `images` from `image` and `images` (the first becomes
+`image_url`), collects `related_entities` (`name`, `relation`, `diffbot_uri`)
+from eight relation fields, takes `source_url` from `origin` or `homepageUri`,
+and derives confidence from `importance`, where a missing, null or zero value
+counts as `0`. Its metadata holds `types`, `importance`, `nbIncomingEdges` and
+the `PERSON`, `ORGANIZATION` or `LOCATION` fields of the entity type. Diffbot
+without an API key still fails closed: `validate()`, `DiffbotEnrichment::new`
+and `enrichment_adapters` refuse it, where upstream warns and skips the
+provider. A configuration that cannot do what it says is rejected.
 
 Every adapter enforces the configured spacing between requests (concurrent
 callers are serialized), sends its declared `User-Agent`, follows at most three
@@ -104,54 +129,135 @@ error text, so a message can never carry a URL, key or payload:
 | `rate_limited`     | `rate_limited` | `429`; the provider stops the chain               |
 | `unsupported_type` | `skipped`      | No configured provider serves this entity type    |
 
-Absence is not a failure: `404`, a disambiguation page and an empty result set
-produce `status: "not_found"` with `failure: null`. A `skipped` status with a
+Absence is not a failure: a disambiguation page, a Wikimedia search without
+hits and an empty Diffbot result set produce `status: "not_found"` with
+`failure: null`. A `skipped` status with a
 null failure means the caller's own filters (disabled, `min_confidence`,
 `entity_types`) excluded the entity. A failing provider falls through to the
 next configured one; `rate_limited` stops the chain, as upstream's composite
-provider does.
+provider does. `failure` replaces upstream's free-text `error_message`
+deliberately.
 
 ## Cache and idempotency
 
-The cache is explicit, in-memory and per service:
+Each provider owns its cache: with `cache_results` on, every selected adapter
+is wrapped in its own `CachedEnrichmentProvider`, so one provider's
+`not_found` can never answer for another provider in the chain (the former
+shared `EnrichmentCache` allowed exactly that and is removed).
 
 - Key: `TYPE:name`, upper-cased type and trimmed lower-cased name.
-- Stored: successes and absences only, with the properties computed at insert.
-- TTL: `cache_ttl_hours`; expired entries are dropped on read.
-- Capacity: 10 000 entries, evicting the oldest tenth, as upstream.
+- Stored: `success` and `not_found` answers only, as the whole result.
+- TTL: `cache_ttl_hours`; an expired entry is removed when read.
+- Capacity: 10 000 entries. When full, the oldest tenth by insertion is
+  evicted, and always at least one entry, so a capacity below ten keeps its
+  bound (upstream evicts `size // 10`, which is zero there).
 
-A warm hit performs **no** provider call and repeats the *same* property values,
-including the original `enrichment_timestamp`, so repeating an enrichment never
-creates a second, differently-timestamped property set or any edge. Provider
+The fallback policy lives in one function shared by
+`CompositeEnrichmentProvider` and `EnrichmentService`: providers are tried in
+configuration order, those that do not support the type are skipped, the first
+answer with data wins, a rate limit stops the chain, and otherwise the last
+answer is returned. `create_enrichment_provider(config, adapters)` builds the
+same chain for callers that need a plain `EnrichmentProvider`, such as the
+background service: `None` when disabled, when `none` is selected or when no
+selected adapter is supplied, one cached adapter alone, or a composite of
+several. `muninn_providers::enrichment::enrichment_adapters` builds the
+adapters in configuration order.
+
+A warm hit performs **no** provider call and returns the original result,
+including its `retrieved_at`, so repeating an enrichment writes the same
+property values and the same `enriched_at`, and never adds an edge. Provider
 failures are not cached, so a transient timeout is retried on the next call.
 
 ## Properties that may be written
 
-Only the upstream `to_entity_attributes` surface, persisted on the `(:Entity)`
-node by `Neo4jLongTermStore`'s `EntityEnrichmentStore` implementation:
+Only the upstream `to_entity_attributes` surface plus the `enrichment_data`
+blob, persisted on the `(:Entity)` node by `Neo4jLongTermStore`'s
+`EntityEnrichmentStore` implementation. An answer is written only when it has
+data: `has_data` is a success with a description, a summary or non-empty
+metadata.
 
-| Attribute              | Node property          | Write rule                                                                                                    |
-|------------------------|------------------------|---------------------------------------------------------------------------------------------------------------|
-| `enriched_description` | `enriched_description` | Replaced on every success                                                                                     |
-| `enriched_summary`     | `enriched_summary`     | Replaced on every success                                                                                     |
-| `enrichment_provider`  | `enrichment_provider`  | Replaced on every success                                                                                     |
-| `enrichment_timestamp` | `enriched_at`          | Replaced; written with `datetime($enriched_at)`, not `datetime()`, so a cached replay stores the same instant |
-| `wikipedia_url`        | `wikipedia_url`        | `coalesce`, keeps a stored value when the new answer has none                                                 |
-| `wikidata_id`          | `wikidata_id`          | `coalesce`                                                                                                    |
-| `diffbot_uri`          | `diffbot_uri`          | `coalesce`                                                                                                    |
-| `image_url`            | `image_url`            | `coalesce`                                                                                                    |
+| Attribute              | Node property          | Write rule                                                                                                               |
+|------------------------|------------------------|--------------------------------------------------------------------------------------------------------------------------|
+| `enriched_description` | `enriched_description` | Replaced on every success                                                                                                |
+| `enriched_summary`     | `enriched_summary`     | Replaced on every success                                                                                                |
+| `enrichment_provider`  | `enrichment_provider`  | Replaced on every success                                                                                                |
+| `enrichment_timestamp` | `enriched_at`          | Replaced; the result's `retrieved_at`, written with `datetime($enriched_at)`, so a cached replay stores the same instant |
+| `enrichment_data`      | `enrichment_data`      | Replaced; JSON of the answer's data fields (see below)                                                                   |
+| `wikipedia_url`        | `wikipedia_url`        | `coalesce`, keeps a stored value when the new answer has none                                                            |
+| `wikidata_id`          | `wikidata_id`          | `coalesce`                                                                                                               |
+| `diffbot_uri`          | `diffbot_uri`          | `coalesce`                                                                                                               |
+| `image_url`            | `image_url`            | `coalesce`                                                                                                               |
 
-`diffbot_uri` and `image_url` appear only when a provider returned them. The
-write is one `MATCH … SET … RETURN` statement on entity identity, using the
+`diffbot_uri` and `image_url` appear only when a provider returned them.
+`enriched_summary` and `diffbot_uri` are kept as node properties deliberately,
+although upstream's 0.9.0 write does not set them. The attribute view also
+carries `enrichment_metadata` (the provider metadata, when non-empty); it is
+not a node property and is persisted only inside `enrichment_data`.
+
+`enrichment_data` holds `description`, `summary`, `wikipedia_url`,
+`wikidata_id`, `diffbot_uri`, `image_url` and `source_url` when present, plus
+`confidence`, `retrieved_at` (ISO 8601) and `metadata`. `images` and
+`related_entities` stay on the in-memory result and are not persisted.
+
+The write is one `MATCH … SET … RETURN` statement on entity identity, using the
 existing `id` parameter and `point({latitude, longitude})` conventions. No
 ontology label, relationship, embedding, alias, counter, credential or raw
 payload is written, and provider-private reasoning is never captured.
+
+Entity reads fold enrichment back into `Entity.metadata`, as upstream's
+`_enrichment_metadata`: first the `enrichment_data` keys (renamed
+`description`→`enriched_description`, `summary`→`enriched_summary`,
+`metadata`→`enrichment_metadata`, `confidence`→`enrichment_confidence`,
+`retrieved_at`→`enriched_at`; null values and corrupt JSON ignored), then the
+node properties `enriched_description`, `enriched_summary`, `wikipedia_url`,
+`wikidata_id`, `image_url` and `enrichment_provider`, which win, and
+`enriched_at` as ISO 8601. An entity that was never enriched gains nothing.
 
 Coordinates are written to `(:Entity).location` with
 `point({latitude: $latitude, longitude: $longitude})`, the same expression the
 entity upsert already uses for `LOCATION`. A later `add_entity` upsert keeps a
 stored point: the existing `ON MATCH` clause only replaces `location` when a new
 coordinate is supplied.
+
+## Background enrichment
+
+`muninn_application::background::BackgroundEnrichmentService` reproduces
+upstream's asynchronous queue over an `EntityEnrichmentStore` and one
+`EnrichmentProvider` (typically from `create_enrichment_provider`), with
+`BackgroundEnrichmentConfig` defaults equal to upstream's (queue 1000, 3
+retries, 60 s delay, `min_confidence` 0.7, every type).
+
+- **One worker, priority queue.** `start` spawns a single worker; calling it
+  again while running does nothing. Higher `priority` runs first; equal
+  priorities run in insertion order (upstream compares the tasks on a tie).
+- **Non-blocking enqueue.** `enqueue` returns `false` without waiting when the
+  confidence is below `min_confidence`, the type is filtered out or unsupported
+  by the provider, the entity is already pending, or the queue is full.
+- **Outcome handling.** An answer with data is written through the store. A
+  rate limit, a failed write or a panicking provider is retried; a retry is a
+  delayed re-insert scheduled outside the worker, so it never blocks other
+  tasks, and the entity stays pending until its final outcome (upstream
+  sleeps inside the worker and drops the pending id). After `max_retries` the
+  last result is final. The optional `on_enriched` callback receives every
+  final outcome, including `not_found` and exhausted retries; a panicking
+  callback is caught and logged.
+- **Stop without draining.** `stop(timeout)` lets the current task finish
+  within the timeout, then aborts the worker and any in-flight provider call,
+  and returns the number of entities left pending.
+- **Language.** The worker passes an empty language, which selects the
+  provider's configured default (upstream `language=None`).
+
+`LongTermMemory::with_background_enrichment(service)` attaches a service.
+`AddEntityOptions.enrich` defaults to `true`, as upstream's `enrich=True`, but
+`add_entity` enqueues only when a service is attached **and** running, after
+the entity write and any `SAME_AS` link, carrying the entity's confidence and
+its description as context. The auto-merge path, which returns an existing
+entity, never enqueues.
+
+Not wired: neither `MemoryClient` nor the SDK nor the `muninn` binary builds,
+attaches or starts a background service, so in shipped surfaces `add_entity`
+still never calls a provider. Only embedders that compose `LongTermMemory`
+themselves can opt in.
 
 ## Persistence and the point-index prerequisite
 
@@ -181,19 +287,17 @@ The `EntityEnrichmentStore` port keeps default implementations that return
 `not supported: entity location coordinates`, so a client configured without a
 writer still refuses loudly (`501`) instead of silently discarding data.
 
-- **No read-back into `Entity.metadata`.** The documented properties are stored
-  on the node (and `location` as a point), but `entity_from_value` does not fold
-  them into `Entity.metadata` yet, so `get_entity` does not expose them. The
-  values are readable through Cypher, which is how the live target asserts them.
-- **No background queue or worker.** `background_enabled`, `queue_max_size`,
-  `max_retries` and `retry_delay_seconds` are validated and retained, but
-  enrichment happens only when a caller asks for it; upstream's asynchronous
-  queue is not reproduced.
-- **No fuzzy Wikipedia fallback.** A `404` is reported as `not_found`; upstream
-  would retry through its search API.
-- **No `related_entities`, `images` list or `enrichment_data` blob.** Only the
-  fields in the table above are read from a payload and persisted; upstream's
-  `enrichment_data` JSON blob is not written.
+- **Background service not started by any shipped surface.** It exists in the
+  application layer only; `background_enabled` is validated and retained but
+  nothing reads it, and no SDK or binary option starts the worker.
+- **`images` and `related_entities` are not persisted.** Diffbot reports them
+  on the result, but `enrichment_data` and the node properties omit them.
+- **Deliberate deviations from upstream.** The closed `EnrichmentFailure`
+  vocabulary instead of free-text `error_message`; `enriched_at` is the
+  result's `retrieved_at`, not the write time; the extra `enriched_summary` and
+  `diffbot_uri` node properties; the worker's empty language meaning the
+  provider default; Diffbot without a key fails closed instead of being
+  skipped; non-blocking retries and FIFO ties in the background queue.
 - **No Google geocoder adapter.** Its configuration is validated (an API key is
   required), but only Nominatim is implemented.
 - **GM-11 schema work is not absorbed here.** No migration, index or Cypher
@@ -230,15 +334,34 @@ documented separately in `context.md`.
 ## Boundaries and evidence
 
 Enrichment adds no field to any existing response: `add_entity` keeps its exact
-payload and does not call a provider even when enrichment is configured.
+payload and, without an attached running background service, does not call a
+provider even when enrichment is configured. Entity reads expose enrichment
+only through the folded `Entity.metadata` keys above.
 Entity resolution, `owner_scope` isolation and every other memory tier are
 unchanged.
 
 Regression tests: `crates/muninn/core/src/enrichment.rs`,
 `crates/muninn/providers/src/enrichment.rs` (wiremock, recorded payloads),
+`crates/muninn/providers/tests/enrichment_fidelity.rs` (Wikimedia search
+fallback, metadata and per-call language; Diffbot images, relations, source
+and type metadata; adapter factory),
 `crates/muninn/application/src/enrichment.rs`,
-`crates/muninn/bridge/tests/enrichment.rs` and the query-shape tests in
-`crates/muninn/neo4j/src/queries/long_term.rs`.
+`crates/muninn/application/tests/enrichment_cache.rs` (per-provider cache,
+eviction bound, composite policy, `create_enrichment_provider`),
+`crates/muninn/application/tests/background_enrichment.rs` (queue order,
+filters, retries, panics, stop),
+the `add_entity_queues_background_enrichment_only_when_asked_and_running` unit
+test in `crates/muninn/application/src/long_term.rs`,
+`crates/muninn/bridge/tests/enrichment.rs`,
+`crates/muninn/neo4j/tests/enrichment_fold.rs` (read fold, no database) and the
+query-shape tests in `crates/muninn/neo4j/src/queries/long_term.rs`.
+
+`crates/muninn/neo4j/tests/enrichment_round_trip.rs` is a live round trip:
+`add_entity(enrich = true)` queues the entity, the worker writes
+`enrichment_data`, and the read folds it back. It uses
+`MUNINN_ENRICHMENT_0_9_URI` (or `MUNINN_FIXTURE_URI` with
+`MUNINN_FIXTURE_DISPOSABLE=1`) or starts a container;
+`MUNINN_REQUIRE_NEO4J=1` turns a missing fixture into a failure.
 
 The live graph target is `crates/muninn/neo4j/tests/entity_enrichment.rs`. It is **ignored** unless a caller provides a NEW authenticated empty synthetic
 database and sets `MUNINN_ENRICHMENT_FRESH_SYNTHETIC=1`,
