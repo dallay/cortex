@@ -48,9 +48,36 @@ rust_test(
 )
 
 rust_test(
+    name = "fuzzy",
+    crate_name = "fuzzy",
+    srcs = ["tests/fuzzy.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_application"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "ontology_resolver",
+    crate_name = "ontology_resolver",
+    srcs = ["tests/ontology_resolver.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_application"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "reasoning_recorder",
     crate_name = "reasoning_recorder",
     srcs = ["tests/reasoning_recorder.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_application"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "resolvers",
+    crate_name = "resolvers",
+    srcs = ["tests/resolvers.rs"],
     edition = crate_edition(),
     deps = ["//crates/muninn/core:muninn_core", ":muninn_application"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),

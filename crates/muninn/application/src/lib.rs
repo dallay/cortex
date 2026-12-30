@@ -7,14 +7,17 @@ pub mod consolidation;
 pub mod enrichment;
 pub mod eval;
 pub mod extraction;
+pub mod fuzzy;
 pub mod local_operator;
 #[cfg(test)]
 mod local_operator_tests;
 pub mod long_term;
+pub mod ontology_resolver;
 pub mod reasoning;
 pub mod reasoning_observer;
 pub mod recorder;
 pub mod resolution;
+pub mod resolvers;
 pub mod short_term;
 pub mod users;
 
