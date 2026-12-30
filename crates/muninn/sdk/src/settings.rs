@@ -1,0 +1,392 @@
+//! Typed settings, equivalent to upstream `MemorySettings` where Muninn can
+//! honor them.
+//!
+//! Every key upstream 0.9.0 accepts falls into one of three classes:
+//!
+//! - honored: it is read into a field below;
+//! - not implemented: it fails with [`SdkError::NotImplemented`] naming the
+//!   epic that will deliver it, so a setting is never silently ignored;
+//! - unknown: it fails with [`SdkError::Configuration`], like upstream
+//!   `extra="forbid"`.
+//!
+//! Error messages name the variable or path, never the value, so secrets do
+//! not leak through them.
+
+use std::path::PathBuf;
+
+use serde_json::Value;
+
+use crate::{SdkError, SdkResult, Secret};
+
+/// Environment prefix shared with upstream and the `muninn` binary.
+pub const ENV_PREFIX: &str = "NAM_";
+/// Separator between section and field in variable names.
+pub const ENV_NESTED_DELIMITER: &str = "__";
+
+/// Where memory is stored.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Backend {
+    /// Direct Neo4j over Bolt.
+    #[default]
+    Bolt,
+}
+
+impl Backend {
+    /// The upstream name of the backend.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Bolt => "bolt",
+        }
+    }
+}
+
+/// Which embedder turns text into vectors.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EmbeddingProvider {
+    /// OpenAI-compatible `/embeddings` endpoint (OpenAI, Rook, Ollama...).
+    #[default]
+    OpenAi,
+    /// Deterministic hash vectors; no semantics. For tests.
+    Hash,
+    /// Local verified MiniLM bundle; needs the `minilm-cpu` feature.
+    MiniLm,
+    /// No embeddings; semantic search returns nothing.
+    None,
+}
+
+/// Neo4j connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Neo4jSettings {
+    pub uri: String,
+    pub username: String,
+    pub password: Secret,
+    /// `None` uses the server's default database.
+    pub database: Option<String>,
+    pub max_connection_pool_size: usize,
+}
+
+impl Default for Neo4jSettings {
+    fn default() -> Self {
+        Self {
+            uri: "bolt://localhost:7687".to_owned(),
+            username: "neo4j".to_owned(),
+            password: Secret::default(),
+            database: None,
+            max_connection_pool_size: 16,
+        }
+    }
+}
+
+/// Embedding provider.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmbeddingSettings {
+    pub provider: EmbeddingProvider,
+    pub model: String,
+    pub dimensions: usize,
+    pub api_key: Option<Secret>,
+    pub base_url: String,
+    /// Immutable model and preprocessing identity; required for remote providers.
+    pub identity: Option<String>,
+    /// Existing local MiniLM bundle; never downloaded implicitly.
+    pub bundle_path: Option<PathBuf>,
+    pub bundle_id: Option<String>,
+}
+
+impl Default for EmbeddingSettings {
+    fn default() -> Self {
+        Self {
+            provider: EmbeddingProvider::OpenAi,
+            model: "text-embedding-3-small".to_owned(),
+            dimensions: 1536,
+            api_key: None,
+            base_url: "https://api.openai.com/v1".to_owned(),
+            identity: None,
+            bundle_path: None,
+            bundle_id: None,
+        }
+    }
+}
+
+/// Memory behavior.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemoryConfig {
+    /// Require `user_identifier` on writes.
+    pub multi_tenant: bool,
+}
+
+/// All SDK settings.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemorySettings {
+    pub backend: Backend,
+    pub neo4j: Neo4jSettings,
+    pub embedding: EmbeddingSettings,
+    pub memory: MemoryConfig,
+}
+
+/// Sections with at least one honored field.
+const HONORED_SECTIONS: &[&str] = &["neo4j", "embedding", "memory"];
+
+/// Upstream sections Muninn does not read yet, with the epic that adds them.
+const DEFERRED_SECTIONS: &[(&str, &str)] = &[
+    ("extraction", "E3"),
+    ("resolution", "E3"),
+    ("enrichment", "E3"),
+    ("geocoding", "E3"),
+    ("llm", "E4"),
+    ("judge", "E6"),
+    ("search", "E8"),
+    ("schema_config", "E9"),
+    ("nams", "E12"),
+];
+
+/// Upstream fields of honored sections that Muninn does not read yet.
+const DEFERRED_FIELDS: &[(&str, &[&str], &str)] = &[
+    (
+        "neo4j",
+        &[
+            "connection_timeout",
+            "max_transaction_retry_time",
+            "max_connection_lifetime",
+            "liveness_check_timeout",
+            "keep_alive",
+        ],
+        "unscheduled",
+    ),
+    (
+        "embedding",
+        &[
+            "batch_size",
+            "device",
+            "project_id",
+            "location",
+            "task_type",
+            "output_dimensionality",
+            "aws_region",
+            "aws_profile",
+        ],
+        "E4",
+    ),
+    (
+        "memory",
+        &[
+            "default_conversation_limit",
+            "message_embedding_enabled",
+            "preference_confidence_threshold",
+            "fact_deduplication_enabled",
+            "trace_embedding_enabled",
+            "tool_stats_enabled",
+            "write_mode",
+            "max_pending",
+            "conversation_ttl_days",
+            "audit_read",
+        ],
+        "E2",
+    ),
+];
+
+/// Top-level scalars upstream accepts as provider shorthands.
+const DEFERRED_TOP_LEVEL: &[(&str, &str)] = &[("embedding", "E4"), ("llm", "E4"), ("judge", "E6")];
+
+impl MemorySettings {
+    /// Read `NAM_*` variables from the process environment.
+    pub fn from_env() -> SdkResult<Self> {
+        Self::from_vars(std::env::vars())
+    }
+
+    /// Read settings from `(name, value)` pairs. Only names starting with
+    /// `NAM_` are considered, case-insensitively.
+    pub fn from_vars<I>(vars: I) -> SdkResult<Self>
+    where
+        I: IntoIterator<Item = (String, String)>,
+    {
+        let mut reader = Reader::default();
+        for (name, value) in vars {
+            let upper = name.to_ascii_uppercase();
+            let Some(key) = upper.strip_prefix(ENV_PREFIX) else {
+                continue;
+            };
+            let key = key.to_ascii_lowercase();
+            let (section, field) = match key.split_once(ENV_NESTED_DELIMITER) {
+                Some((section, field)) => (Some(section), field),
+                None => (None, key.as_str()),
+            };
+            reader.apply(section, field, &value, &name)?;
+        }
+        Ok(reader.settings)
+    }
+
+    /// Read settings from a JSON object of section objects, for example
+    /// `{"neo4j": {"uri": "bolt://db:7687"}}`. `null` leaves a field unset.
+    pub fn from_dict(value: &Value) -> SdkResult<Self> {
+        let Value::Object(sections) = value else {
+            return Err(SdkError::Configuration(
+                "settings must be a JSON object".to_owned(),
+            ));
+        };
+        let mut reader = Reader::default();
+        for (section, content) in sections {
+            match content {
+                Value::Object(fields) => {
+                    reader.check_section(section, section)?;
+                    for (field, value) in fields {
+                        let path = format!("{section}.{field}");
+                        if let Some(text) = scalar(value, &path)? {
+                            reader.apply(Some(section), field, &text, &path)?;
+                        }
+                    }
+                }
+                other => {
+                    if let Some(text) = scalar(other, section)? {
+                        reader.apply(None, section, &text, section)?;
+                    }
+                }
+            }
+        }
+        Ok(reader.settings)
+    }
+}
+
+/// A JSON scalar as text; `None` for `null`.
+fn scalar(value: &Value, path: &str) -> SdkResult<Option<String>> {
+    match value {
+        Value::Null => Ok(None),
+        Value::String(text) => Ok(Some(text.clone())),
+        Value::Bool(flag) => Ok(Some(flag.to_string())),
+        Value::Number(number) => Ok(Some(number.to_string())),
+        Value::Array(_) | Value::Object(_) => Err(SdkError::Configuration(format!(
+            "{path} must be a string, number or boolean"
+        ))),
+    }
+}
+
+#[derive(Default)]
+struct Reader {
+    settings: MemorySettings,
+}
+
+impl Reader {
+    fn apply(
+        &mut self,
+        section: Option<&str>,
+        field: &str,
+        value: &str,
+        name: &str,
+    ) -> SdkResult<()> {
+        let Some(section) = section else {
+            return self.top_level(field, value, name);
+        };
+        self.check_section(section, name)?;
+        if let Some((_, _, epic)) = DEFERRED_FIELDS
+            .iter()
+            .find(|(known, fields, _)| *known == section && fields.contains(&field))
+        {
+            return Err(SdkError::not_implemented(
+                format!("{section}.{field} setting ({name})"),
+                epic,
+            ));
+        }
+        let neo4j = &mut self.settings.neo4j;
+        let embedding = &mut self.settings.embedding;
+        match (section, field) {
+            ("neo4j", "uri") => neo4j.uri = value.to_owned(),
+            ("neo4j", "username") => neo4j.username = value.to_owned(),
+            ("neo4j", "password") => neo4j.password = Secret::new(value),
+            ("neo4j", "database") => neo4j.database = Some(value.to_owned()),
+            ("neo4j", "max_connection_pool_size") => {
+                neo4j.max_connection_pool_size = positive(value, name)?;
+            }
+            ("embedding", "provider") => embedding.provider = provider(value, name)?,
+            ("embedding", "model") => embedding.model = value.to_owned(),
+            ("embedding", "dimensions") => embedding.dimensions = positive(value, name)?,
+            ("embedding", "api_key") => embedding.api_key = Some(Secret::new(value)),
+            ("embedding", "base_url") => embedding.base_url = value.to_owned(),
+            ("embedding", "identity") => embedding.identity = Some(value.to_owned()),
+            ("embedding", "bundle_path") => embedding.bundle_path = Some(PathBuf::from(value)),
+            ("embedding", "bundle_id") => embedding.bundle_id = Some(value.to_owned()),
+            ("memory", "multi_tenant") => self.settings.memory.multi_tenant = boolean(value, name)?,
+            _ => return Err(unknown(name)),
+        }
+        Ok(())
+    }
+
+    /// Fail for a section that is deferred or unknown, before reading fields.
+    fn check_section(&self, section: &str, name: &str) -> SdkResult<()> {
+        if let Some((_, epic)) = DEFERRED_SECTIONS
+            .iter()
+            .find(|(known, _)| *known == section)
+        {
+            return Err(SdkError::not_implemented(
+                format!("{section} settings ({name})"),
+                epic,
+            ));
+        }
+        if HONORED_SECTIONS.contains(&section) {
+            Ok(())
+        } else {
+            Err(unknown(name))
+        }
+    }
+
+    fn top_level(&mut self, field: &str, value: &str, name: &str) -> SdkResult<()> {
+        if field == "backend" {
+            return match value.to_ascii_lowercase().as_str() {
+                "bolt" => {
+                    self.settings.backend = Backend::Bolt;
+                    Ok(())
+                }
+                "nams" => Err(SdkError::not_implemented(
+                    format!("nams backend ({name})"),
+                    "E12",
+                )),
+                _ => Err(SdkError::Configuration(format!(
+                    "{name} must be `bolt` or `nams`"
+                ))),
+            };
+        }
+        if let Some((_, epic)) = DEFERRED_TOP_LEVEL.iter().find(|(known, _)| *known == field) {
+            return Err(SdkError::not_implemented(
+                format!("{field} provider shorthand ({name})"),
+                epic,
+            ));
+        }
+        Err(unknown(name))
+    }
+}
+
+fn unknown(name: &str) -> SdkError {
+    SdkError::Configuration(format!("unknown setting {name}"))
+}
+
+fn positive(value: &str, name: &str) -> SdkResult<usize> {
+    match value.trim().parse::<usize>() {
+        Ok(number) if number > 0 => Ok(number),
+        _ => Err(SdkError::Configuration(format!(
+            "{name} must be a positive integer"
+        ))),
+    }
+}
+
+fn boolean(value: &str, name: &str) -> SdkResult<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" | "on" => Ok(true),
+        "false" | "0" | "no" | "off" => Ok(false),
+        _ => Err(SdkError::Configuration(format!("{name} must be a boolean"))),
+    }
+}
+
+fn provider(value: &str, name: &str) -> SdkResult<EmbeddingProvider> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "openai" => Ok(EmbeddingProvider::OpenAi),
+        "hash" => Ok(EmbeddingProvider::Hash),
+        "minilm" => Ok(EmbeddingProvider::MiniLm),
+        "none" => Ok(EmbeddingProvider::None),
+        _ => Err(SdkError::Configuration(format!(
+            "{name} must be one of openai, hash, minilm, none"
+        ))),
+    }
+}
+
+#[cfg(test)]
+#[path = "settings_tests.rs"]
+mod tests;

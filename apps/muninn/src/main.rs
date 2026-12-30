@@ -24,9 +24,10 @@ use muninn_neo4j::{
     Neo4jMaintenance, Neo4jReasoningStore, Neo4jShortTermStore, Neo4jSpatialStore, SchemaManager,
 };
 use muninn_providers::{
-    DiffbotEnrichment, HashEmbedder, NominatimGeocoder, OpenAiEmbedder, SpacyEntityExtractor,
-    WikimediaEnrichment,
+    DiffbotEnrichment, NominatimGeocoder, SpacyEntityExtractor, WikimediaEnrichment,
 };
+use muninn_sdk::settings::{EmbeddingProvider as SdkEmbeddingProvider, EmbeddingSettings};
+use muninn_sdk::Secret;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser)]
@@ -275,47 +276,27 @@ enum OntologyCommand {
 }
 
 fn embedder(args: &EmbeddingArgs) -> Result<Option<Arc<dyn Embedder>>> {
-    Ok(match args.embedding_provider {
-        EmbeddingProvider::Minilm => minilm_embedder(args)?,
-        EmbeddingProvider::None => None,
-        EmbeddingProvider::Hash => Some(Arc::new(HashEmbedder::new(args.embedding_dimensions))),
-        EmbeddingProvider::Openai => {
-            let identity = args.embedding_identity.as_ref().context("remote embeddings require --embedding-identity pinning model revision and preprocessing")?;
-            Some(Arc::new(
-                OpenAiEmbedder::new(
-                    &args.embedding_base_url,
-                    args.embedding_api_key.clone(),
-                    &args.embedding_model,
-                    args.embedding_dimensions,
-                )?
-                .with_identity(muninn_core::ports::EmbeddingIdentity::new(
-                    identity,
-                    args.embedding_dimensions,
-                )?)?,
-            ))
-        }
-    })
+    Ok(muninn_sdk::embedding::build_embedder(&embedding_settings(
+        args,
+    ))?)
 }
 
-fn minilm_embedder(args: &EmbeddingArgs) -> Result<Option<Arc<dyn Embedder>>> {
-    let path = args
-        .embedding_bundle_path
-        .as_ref()
-        .context("MiniLM requires a local bundle path")?;
-    let bundle = args
-        .embedding_bundle_id
-        .as_ref()
-        .context("MiniLM requires an explicit bundle id")?;
-    #[cfg(feature = "minilm-cpu")]
-    {
-        Ok(Some(Arc::new(muninn_providers::MiniLmEmbedder::load(
-            path, bundle,
-        )?)))
-    }
-    #[cfg(not(feature = "minilm-cpu"))]
-    {
-        let _ = (path, bundle);
-        bail!("MiniLM bundle support requires building with --features minilm-cpu")
+/// The SDK owns the embedder factory; the CLI only maps its flags onto it.
+fn embedding_settings(args: &EmbeddingArgs) -> EmbeddingSettings {
+    EmbeddingSettings {
+        provider: match args.embedding_provider {
+            EmbeddingProvider::Openai => SdkEmbeddingProvider::OpenAi,
+            EmbeddingProvider::Hash => SdkEmbeddingProvider::Hash,
+            EmbeddingProvider::Minilm => SdkEmbeddingProvider::MiniLm,
+            EmbeddingProvider::None => SdkEmbeddingProvider::None,
+        },
+        model: args.embedding_model.clone(),
+        dimensions: args.embedding_dimensions,
+        api_key: args.embedding_api_key.clone().map(Secret::new),
+        base_url: args.embedding_base_url.clone(),
+        identity: args.embedding_identity.clone(),
+        bundle_path: args.embedding_bundle_path.clone(),
+        bundle_id: args.embedding_bundle_id.clone(),
     }
 }
 

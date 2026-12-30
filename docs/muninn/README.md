@@ -32,6 +32,7 @@ policy, or acceptance gates.
 - [TCK baseline and adapter mediation](reference-tck.md).
 - [MCP discovery by profile and transport](reference-mcp.md).
 - [API by backend and artifact references](reference-api-artifacts.md).
+- [Rust SDK (`muninn-sdk`)](sdk.md).
 - [Opt-in local Rust operator access](local-operator.md).
 - [Geographic retrieval and session projection](spatial-retrieval.md).
 - First Rust Bronze and verified persistence (`.agents/rpi/plan/tasks/muninn-h1-delivery/rust-spike.md`).
@@ -60,13 +61,16 @@ Verified against the Muninn product today:
 - MiniLM local inference: normalized 384-dimension vectors, batch/single
   consistency.
 
-Measured parity against agent-memory 0.9.0 is **7.0%** (145 of 2057 matrix
-rows), from `just ci-muninn-parity` on 2026-12-26. All 145 are normative TCK
-`SPEC` rows whose declared cases passed natively in the 2026-12-19 receipt. A
-further 20 public API rows are `parcial`: the TCK exercises them only through
-its reference adapter. Every other row is open. The percentage counts linked
-evidence in `parity-status.json`; it is not a differential comparison against
-the oracle.
+Measured parity against agent-memory 0.9.0 is **7.7%** (159 of 2057 matrix
+rows), from `just ci-muninn-parity` on 2026-12-29. The rows break down as follows:
+
+- 145 normative TCK `SPEC` rows whose declared cases passed natively in the 2026-12-19 receipt;
+- 12 rows for the Rust SDK client lifecycle and settings, each linked to an SDK test (see [Rust SDK](sdk.md));
+- 2 `no_aplica` rows for the Python async context manager.
+
+A further 24 rows are `parcial`: 20 public API rows the TCK exercises only through its reference adapter, and 4 SDK rows
+whose upstream structured fields are not mirrored yet. Every other row is open. The percentage counts linked evidence in
+`parity-status.json`; it is not a differential comparison against the oracle.
 
 Not established: C1 provenance from a protected `main` (deferred until
 integration) and the ANN acceptance policy.

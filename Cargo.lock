@@ -4319,6 +4319,7 @@ dependencies = [
  "muninn-observability",
  "muninn-ontology",
  "muninn-providers",
+ "muninn-sdk",
  "rmcp",
  "serde_json",
  "tokio",
@@ -4462,6 +4463,21 @@ dependencies = [
  "tokio",
  "tracing",
  "wiremock",
+]
+
+[[package]]
+name = "muninn-sdk"
+version = "0.0.1"
+dependencies = [
+ "muninn-application",
+ "muninn-core",
+ "muninn-neo4j",
+ "muninn-providers",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

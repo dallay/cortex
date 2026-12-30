@@ -1,0 +1,10 @@
+change: muninn-sdk
+current_phase: archive
+completed: [ explore, propose, spec, design, tasks, apply, verify, qa, archive ]
+status: archived
+next: none
+delivery: single-pr
+updated: 2026-12-29
+# E1 of the Muninn ↔ agent-memory 0.9.0 parity plan: muninn-sdk crate with typed settings, typed errors and the Bolt backend.
+# 2026-12-29: user asked to finish all pending work and open one PR at the end, even if large; phases run without stops.
+# 2026-12-29: verify PASS WITH WARNINGS (16/16); qa PASS WITH WARNINGS (13/13, F-1 fixed in d90cc5e7); archived.
