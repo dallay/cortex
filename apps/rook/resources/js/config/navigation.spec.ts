@@ -59,4 +59,39 @@ describe("dashboard navigation", () => {
 			fullPage: true,
 		});
 	});
+
+	it("marks every non-Inertia SPA route in main navigation as fullPage", () => {
+		const inertiaRoutes = new Set([
+			"/",
+			"/api-keys",
+			"/endpoints",
+			"/providers",
+			"/usage",
+			"/settings",
+		]);
+		const expectedSpaRoutes = [
+			"/playground",
+			"/free-models",
+			"/combos",
+			"/model-aliases",
+			"/rate-limits",
+			"/cache",
+			"/telemetry",
+			"/resilience",
+		];
+
+		const fullPageUrls = navigationConfig.main
+			.filter((item) => item.fullPage === true)
+			.map((item) => item.url);
+
+		expect(fullPageUrls).toEqual(expectedSpaRoutes);
+
+		for (const item of navigationConfig.main) {
+			if (inertiaRoutes.has(item.url)) {
+				expect(item.fullPage, `Inertia route ${item.url}`).toBeUndefined();
+			} else {
+				expect(item.fullPage, `SPA route ${item.url}`).toBe(true);
+			}
+		}
+	});
 });

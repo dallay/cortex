@@ -1,6 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createI18n } from "vue-i18n";
+import { createMemoryHistory, createRouter } from "vue-router";
 import type {
 	ProviderConnectionResponse,
 	TestConnectionResponse,
@@ -8,6 +9,14 @@ import type {
 } from "@/lib/api";
 import en from "@/locales/en.json";
 import CompatibleConnectionsSection from "./CompatibleConnectionsSection.vue";
+
+const mockInertiaVisit = vi.fn();
+
+vi.mock("@inertiajs/vue3", () => ({
+	router: {
+		visit: (...args: unknown[]) => mockInertiaVisit(...args),
+	},
+}));
 
 const i18n = createI18n({ legacy: false, locale: "en", messages: { en } });
 
@@ -50,6 +59,7 @@ function makeConnection(overrides = {}): ProviderConnectionResponse {
 
 describe("CompatibleConnectionsSection", () => {
 	beforeEach(() => {
+		mockInertiaVisit.mockReset();
 		mockProviders = [];
 		mockUpdate = vi.fn().mockResolvedValue(undefined);
 		mockTest = vi.fn().mockResolvedValue({ valid: true });
@@ -282,5 +292,68 @@ describe("CompatibleConnectionsSection", () => {
 		mockProviders.push(makeConnection({ name: "" }));
 		const wrapper = mountSection();
 		expect(wrapper.text()).toContain("Untitled");
+	});
+
+	it("navigates via Inertia without console errors when vue-router is not installed", async () => {
+		const consoleErrorSpy = vi
+			.spyOn(console, "error")
+			.mockImplementation(() => {});
+		const consoleWarnSpy = vi
+			.spyOn(console, "warn")
+			.mockImplementation(() => {});
+		mockProviders.push(
+			makeConnection({
+				id: "conn-1",
+				providerKind: "openai-compatible",
+				name: "Local vLLM",
+			}),
+		);
+		const wrapper = mountSection();
+		const card = wrapper.get('[data-testid="compatible-connection-card"]');
+		await card.get("button").trigger("click");
+
+		expect(mockInertiaVisit).toHaveBeenCalledWith(
+			"/dashboard/providers/openai-compatible",
+		);
+		expect(consoleErrorSpy).not.toHaveBeenCalled();
+		expect(consoleWarnSpy).not.toHaveBeenCalled();
+
+		consoleErrorSpy.mockRestore();
+		consoleWarnSpy.mockRestore();
+	});
+
+	it("uses vue-router push when vue-router is installed (SPA mode)", async () => {
+		const router = createRouter({
+			history: createMemoryHistory(),
+			routes: [
+				{ path: "/", component: { template: "<div />" } },
+				{
+					path: "/providers/:providerKind",
+					component: { template: "<div />" },
+				},
+			],
+		});
+		const pushSpy = vi.spyOn(router, "push");
+		mockProviders.push(
+			makeConnection({
+				id: "conn-1",
+				providerKind: "anthropic-compatible",
+				name: "Anthropic Proxy",
+			}),
+		);
+		const wrapper = mount(CompatibleConnectionsSection, {
+			props: {
+				providers: mockProviders,
+				update: mockUpdate,
+				test: mockTest,
+				refresh: mockFetch,
+			},
+			global: { plugins: [i18n, router] },
+		});
+		const card = wrapper.get('[data-testid="compatible-connection-card"]');
+		await card.get("button").trigger("click");
+
+		expect(pushSpy).toHaveBeenCalledWith("/providers/anthropic-compatible");
+		expect(mockInertiaVisit).not.toHaveBeenCalled();
 	});
 });
