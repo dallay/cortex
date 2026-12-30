@@ -10,6 +10,7 @@ description = "Muninn memory use cases (MemoryClient, short-term, long-term, rea
 muninn-core = { path = "../core" }
 async-trait.workspace = true
 chrono.workspace = true
+futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

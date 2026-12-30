@@ -141,6 +141,14 @@ impl ConversationSummary {
     }
 }
 
+/// A user of a multi-tenant deployment (`schema/models.py` `User`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct User {
+    pub id: String,
+    pub identifier: String,
+    pub attributes: Metadata,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionInfo {
     pub session_id: String,

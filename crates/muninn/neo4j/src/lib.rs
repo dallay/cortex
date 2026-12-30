@@ -18,6 +18,7 @@ pub mod schema;
 pub mod short_term;
 pub mod spatial;
 pub mod stats;
+pub mod users;
 
 pub use client::{Neo4jClient, Neo4jConfig};
 pub use consolidation::Neo4jConsolidationStore;
@@ -28,3 +29,4 @@ pub use reasoning::Neo4jReasoningStore;
 pub use schema::{SchemaManager, DEFAULT_VECTOR_DIMENSIONS};
 pub use short_term::Neo4jShortTermStore;
 pub use spatial::Neo4jSpatialStore;
+pub use users::Neo4jUserStore;

@@ -8,7 +8,7 @@ use crate::error::{MemoryError, MemoryResult};
 use crate::model::{
     Conversation, Entity, EntityGraph, EntityMention, EntityRef, Fact, Message, Metadata,
     NewMessage, Observation, Preference, ReasoningStep, ReasoningStepWithContext, ReasoningTrace,
-    Relationship, SessionInfo, ToolCall, ToolStats,
+    Relationship, SessionInfo, ToolCall, ToolStats, User,
 };
 
 /// Stable identity of a vector space. The key must pin the model revision and
@@ -857,6 +857,66 @@ pub trait ShortTermStore: Send + Sync {
         session_id: &str,
         scope: &OwnerScope,
     ) -> MemoryResult<Vec<String>>;
+
+    /// The session's messages in the scope, in append order, for
+    /// `extract_entities_from_session`. With `skip_existing`, messages that
+    /// already mention an entity are left out.
+    async fn session_messages_for_extraction(
+        &self,
+        _session_id: &str,
+        _scope: &OwnerScope,
+        _skip_existing: bool,
+    ) -> MemoryResult<Vec<SessionMessage>> {
+        Err(MemoryError::NotSupported(
+            "session_messages_for_extraction".into(),
+        ))
+    }
+
+    /// The session's messages in the scope that have no vector, in append order.
+    async fn session_messages_without_embedding(
+        &self,
+        _session_id: &str,
+        _scope: &OwnerScope,
+    ) -> MemoryResult<Vec<SessionMessage>> {
+        Err(MemoryError::NotSupported(
+            "session_messages_without_embedding".into(),
+        ))
+    }
+
+    /// Store a message vector with its identity. Returns whether a message in
+    /// the scope was updated.
+    async fn set_message_embedding(
+        &self,
+        _message_id: Uuid,
+        _scope: &OwnerScope,
+        _embedding: &[f64],
+        _identity: &EmbeddingIdentity,
+    ) -> MemoryResult<bool> {
+        Err(MemoryError::NotSupported("set_message_embedding".into()))
+    }
+}
+
+/// A stored message's identity and content, for session-wide maintenance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionMessage {
+    pub id: Uuid,
+    pub content: String,
+}
+
+/// `memory/users.py` storage: `(:User {id, identifier, attributes_json})`.
+#[async_trait]
+pub trait UserStore: Send + Sync {
+    /// Create the user, or replace its attributes when `attributes` is given.
+    async fn upsert_user(
+        &self,
+        identifier: &str,
+        attributes: Option<&Metadata>,
+    ) -> MemoryResult<User>;
+
+    async fn get_user(&self, identifier: &str) -> MemoryResult<Option<User>>;
+
+    /// Every user, newest first.
+    async fn list_users(&self, limit: i64) -> MemoryResult<Vec<User>>;
 }
 
 /// Destructive maintenance operations, reserved for disposable test graphs.

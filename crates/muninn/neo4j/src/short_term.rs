@@ -1,11 +1,12 @@
 //! Neo4j implementation of [`ShortTermStore`].
 
 use async_trait::async_trait;
+use chrono::{DateTime, Utc};
 use muninn_core::codec::{deserialize_metadata, python_json_dumps, serialize_metadata};
 use muninn_core::model::{Conversation, Message, Metadata, Observation, SessionInfo};
 use muninn_core::ports::{
     AtomicExtractionBatch, EmbeddingIdentity, KeyedMessage, MessageRecord, OwnerScope,
-    ScoredMessage, SessionQuery, ShortTermStore,
+    ScoredMessage, SessionMessage, SessionQuery, ShortTermStore,
 };
 use muninn_core::{MemoryError, MemoryResult};
 use neo4rs::{BoltMap, BoltNull, BoltType, Row};
@@ -139,6 +140,10 @@ pub fn message_from_value(
     })
 }
 
+fn timestamp_param(timestamp: Option<DateTime<Utc>>) -> BoltType {
+    timestamp.map_or(BoltType::Null(BoltNull), |ts| ts.to_rfc3339().into())
+}
+
 fn metadata_param(metadata: &Metadata) -> BoltType {
     opt_string(serialize_metadata(metadata).as_deref())
 }
@@ -161,12 +166,7 @@ fn record_to_bolt(record: &MessageRecord) -> BoltType {
             .map(|i| BoltType::from(i.dimensions() as i64))
             .unwrap_or(BoltType::Null(BoltNull)),
     );
-    map.put(
-        "timestamp".into(),
-        record
-            .timestamp
-            .map_or(BoltType::Null(BoltNull), |ts| ts.to_rfc3339().into()),
-    );
+    map.put("timestamp".into(), timestamp_param(record.timestamp));
     map.put("metadata".into(), metadata_param(&record.metadata));
     BoltType::Map(map)
 }
@@ -308,6 +308,7 @@ impl ShortTermStore for Neo4jShortTermStore {
                             .unwrap_or(BoltType::Null(BoltNull)),
                     ),
                     ("metadata", metadata_param(&message.metadata)),
+                    ("timestamp", timestamp_param(message.timestamp)),
                     (
                         "operation_key",
                         opt_string(message.operation_key.as_deref()),
@@ -388,6 +389,7 @@ impl ShortTermStore for Neo4jShortTermStore {
                             .unwrap_or(BoltType::Null(BoltNull)),
                     ),
                     ("metadata", metadata_param(&message.metadata)),
+                    ("timestamp", timestamp_param(message.timestamp)),
                     (
                         "operation_key",
                         opt_string(message.operation_key.as_deref()),
@@ -988,6 +990,91 @@ impl ShortTermStore for Neo4jShortTermStore {
             .filter_map(|row| row.get::<String>("name").ok())
             .collect())
     }
+
+    async fn session_messages_for_extraction(
+        &self,
+        session_id: &str,
+        scope: &OwnerScope,
+        skip_existing: bool,
+    ) -> MemoryResult<Vec<SessionMessage>> {
+        self.reject_legacy(Some(session_id), None, None).await?;
+        let rows = self
+            .client
+            .execute(
+                q::GET_SESSION_MESSAGES_FOR_EXTRACTION,
+                vec![
+                    ("session_id", session_id.into()),
+                    ("owner_scope", scope.storage_key().into()),
+                    ("skip_existing", skip_existing.into()),
+                ],
+            )
+            .await?;
+        rows.iter().map(session_message_from_row).collect()
+    }
+
+    async fn session_messages_without_embedding(
+        &self,
+        session_id: &str,
+        scope: &OwnerScope,
+    ) -> MemoryResult<Vec<SessionMessage>> {
+        self.reject_legacy(Some(session_id), None, None).await?;
+        let rows = self
+            .client
+            .execute(
+                q::GET_SESSION_MESSAGES_WITHOUT_EMBEDDING,
+                vec![
+                    ("session_id", session_id.into()),
+                    ("owner_scope", scope.storage_key().into()),
+                ],
+            )
+            .await?;
+        rows.iter().map(session_message_from_row).collect()
+    }
+
+    async fn set_message_embedding(
+        &self,
+        message_id: Uuid,
+        scope: &OwnerScope,
+        embedding: &[f64],
+        identity: &EmbeddingIdentity,
+    ) -> MemoryResult<bool> {
+        if embedding.len() != identity.dimensions() || !embedding.iter().all(|v| v.is_finite()) {
+            return Err(MemoryError::invalid(
+                "embedding requires a matching identity",
+            ));
+        }
+        let rows = self
+            .client
+            .execute(
+                q::SET_MESSAGE_EMBEDDING,
+                vec![
+                    ("id", message_id.to_string().into()),
+                    ("owner_scope", scope.storage_key().into()),
+                    ("embedding", opt_vector(Some(embedding))),
+                    ("embedding_identity", identity.key().into()),
+                    (
+                        "embedding_dimensions",
+                        (identity.dimensions() as i64).into(),
+                    ),
+                ],
+            )
+            .await?;
+        let updated = rows
+            .first()
+            .and_then(|row| row.get::<i64>("updated").ok())
+            .unwrap_or(0);
+        Ok(updated > 0)
+    }
+}
+
+fn session_message_from_row(row: &Row) -> MemoryResult<SessionMessage> {
+    let id: String = row
+        .get("id")
+        .map_err(|_| MemoryError::storage("message row without an id"))?;
+    Ok(SessionMessage {
+        id: Uuid::parse_str(&id).map_err(|_| MemoryError::storage("invalid message id"))?,
+        content: row.get::<String>("content").unwrap_or_default(),
+    })
 }
 
 fn observation_from_row(row: &Row) -> MemoryResult<Observation> {
