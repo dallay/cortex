@@ -287,7 +287,7 @@ test.describe("API Keys - Create Flow", () => {
 		// Fill in the form — click Admin (unchecked by default) to exercise
 		// scope selection logic rather than toggling off the pre-checked
 		// Chat Read which DEFAULT_SCOPES pre-populates.
-		await page.getByLabel(/label/i).fill(createLabel);
+		await page.getByRole("dialog").getByLabel(/label/i).fill(createLabel);
 		await page
 			.getByRole("dialog")
 			.getByText(/^admin$/i)
@@ -382,7 +382,9 @@ test.describe("API Keys - Edit Flow", () => {
 		await row.locator("button").first().click();
 
 		// Label should be pre-filled
-		await expect(page.getByLabel(/label/i)).toHaveValue(editLabel);
+		await expect(page.getByRole("dialog").getByLabel(/label/i)).toHaveValue(
+			editLabel,
+		);
 	});
 
 	test("updates key successfully", async ({ page }, testInfo: TestInfo) => {
@@ -395,7 +397,7 @@ test.describe("API Keys - Edit Flow", () => {
 		await row.locator("button").first().click();
 
 		// Change the label
-		await page.getByLabel(/label/i).fill(updatedLabel);
+		await page.getByRole("dialog").getByLabel(/label/i).fill(updatedLabel);
 
 		// Save changes
 		await page.getByRole("button", { name: /save changes/i }).click();
@@ -459,7 +461,10 @@ test.describe("API Keys - Revoke Flow", () => {
 		await row.locator("button").nth(2).click();
 
 		// Confirm revocation
-		await page.getByRole("button", { name: /revoke key/i }).click();
+		await page
+			.getByRole("dialog")
+			.getByRole("button", { name: /revoke key/i })
+			.click();
 
 		// Dialog should close
 		await expect(page.getByRole("dialog")).not.toBeVisible();
@@ -620,7 +625,7 @@ test.describe("API Keys - Provider Restrictions", () => {
 		await expect(page.getByRole("dialog")).toBeVisible();
 
 		// Fill label
-		await page.getByLabel(/label/i).fill(keyLabel);
+		await page.getByRole("dialog").getByLabel(/label/i).fill(keyLabel);
 
 		// Select at least one provider in the restrictions section
 		// The providers section in the form should show available providers
@@ -720,7 +725,7 @@ test.describe("API Keys - Provider Restrictions", () => {
 		await expect(page.getByText(/edit api key/i)).toBeVisible();
 
 		// Change the label (any change triggers a save)
-		const labelInput = page.getByLabel(/label/i);
+		const labelInput = page.getByRole("dialog").getByLabel(/label/i);
 		await labelInput.fill(`${keyLabel}-updated`);
 
 		// Save changes - THIS IS WHERE THE BUG MANIFESTED

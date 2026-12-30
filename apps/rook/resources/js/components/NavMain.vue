@@ -35,10 +35,15 @@ const props = withDefaults(defineProps<{
   }[];
 }>(), {inertiaPage: false});
 
-const linkComponent = computed(() => props.inertiaPage ? InertiaLink : RouterLink);
-const linkProps = (url: string, fullPage = false) => props.inertiaPage || fullPage
-  ? {href: url === "/" ? "/dashboard/" : `/dashboard${url}`}
-  : {to: url};
+const linkComponent = computed(() =>
+	props.inertiaPage ? InertiaLink : RouterLink,
+);
+const resolveLinkComponent = (fullPage = false) =>
+	props.inertiaPage && fullPage ? "a" : linkComponent.value;
+const linkProps = (url: string) =>
+	props.inertiaPage
+		? { href: url === "/" ? "/dashboard/" : `/dashboard${url}` }
+		: { to: url };
 </script>
 
 <template>
@@ -49,8 +54,8 @@ const linkProps = (url: string, fullPage = false) => props.inertiaPage || fullPa
         <SidebarMenuItem>
           <SidebarMenuButton :tooltip="item.title" as-child>
             <component
-              :is="item.fullPage ? 'a' : linkComponent"
-              v-bind="linkProps(item.url, item.fullPage)"
+              :is="resolveLinkComponent(item.fullPage)"
+              v-bind="linkProps(item.url)"
             >
               <component :is="item.icon"/>
               <span>{{ item.title }}</span>

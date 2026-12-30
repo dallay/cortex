@@ -1,9 +1,8 @@
 <script lang="ts" setup>
 import {computed, onMounted, ref, watch} from "vue";
 import {useI18n} from "vue-i18n";
+import AsyncViewState from "@/components/AsyncViewState.vue";
 import CopyButton from "@/components/CopyButton.vue";
-import ErrorBanner from "@/components/ErrorBanner.vue";
-import LoadingState from "@/components/LoadingState.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
@@ -145,27 +144,6 @@ if (props.initialState === undefined) onMounted(() => void fetch());
     <output v-if="availability === 'unavailable'" class="block rounded-lg border bg-muted p-4">
       {{ t("usage.unavailable") }}
     </output>
-    <ErrorBanner v-else-if="errorMessage" :message="errorMessage" :on-retry="() => void fetch()"/>
-    <div v-if="summary && availability === 'available'" class="grid gap-4 md:grid-cols-4">
-      <div class="rounded-lg border p-4"><p class="text-sm text-muted-foreground">
-        {{ t("usage.requests") }}</p>
-        <p class="text-2xl font-semibold">{{ summary.total_requests }}</p></div>
-      <div class="rounded-lg border p-4"><p class="text-sm text-muted-foreground">
-        {{ t("usage.tokens") }}</p>
-        <p class="text-2xl font-semibold">
-          {{ (summary.total_prompt_tokens + summary.total_completion_tokens).toLocaleString() }}</p>
-      </div>
-      <div class="rounded-lg border p-4"><p class="text-sm text-muted-foreground">
-        {{ t("usage.averageLatency") }}</p>
-        <p class="text-2xl font-semibold">{{ summary.avg_latency_ms }} ms</p></div>
-      <div class="rounded-lg border p-4"><p class="text-sm text-muted-foreground">
-        {{ t("usage.totalCost") }}</p>
-        <p class="text-2xl font-semibold">{{ currency(costValue) }}</p>
-        <p v-if="costStatus === 'partial'" class="text-xs text-muted-foreground">
-          {{ t("usage.partialCost", {count: cost?.unknown_cost_entries}) }}</p>
-        <p v-else-if="costStatus === 'unknown'" class="text-xs text-muted-foreground">
-          {{ t("usage.unknownCost") }}</p></div>
-    </div>
     <div class="rounded-lg border p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="font-medium">{{ t("usage.filters") }}</h2>
@@ -244,8 +222,34 @@ if (props.initialState === undefined) onMounted(() => void fetch());
         </Button>
       </form>
     </div>
-    <LoadingState v-if="loading" :message="t('common.loading')"/>
-    <div v-else-if="availability === 'available'" class="space-y-3">
+    <AsyncViewState
+      v-if="availability !== 'unavailable'"
+      :error="errorMessage"
+      :loading="loading"
+      :on-retry="() => fetch()"
+    >
+      <div class="space-y-6">
+        <div v-if="summary" class="grid gap-4 md:grid-cols-4">
+          <div class="rounded-lg border p-4"><p class="text-sm text-muted-foreground">
+            {{ t("usage.requests") }}</p>
+            <p class="text-2xl font-semibold">{{ summary.total_requests }}</p></div>
+          <div class="rounded-lg border p-4"><p class="text-sm text-muted-foreground">
+            {{ t("usage.tokens") }}</p>
+            <p class="text-2xl font-semibold">
+              {{ (summary.total_prompt_tokens + summary.total_completion_tokens).toLocaleString() }}</p>
+          </div>
+          <div class="rounded-lg border p-4"><p class="text-sm text-muted-foreground">
+            {{ t("usage.averageLatency") }}</p>
+            <p class="text-2xl font-semibold">{{ summary.avg_latency_ms }} ms</p></div>
+          <div class="rounded-lg border p-4"><p class="text-sm text-muted-foreground">
+            {{ t("usage.totalCost") }}</p>
+            <p class="text-2xl font-semibold">{{ currency(costValue) }}</p>
+            <p v-if="costStatus === 'partial'" class="text-xs text-muted-foreground">
+              {{ t("usage.partialCost", {count: cost?.unknown_cost_entries}) }}</p>
+            <p v-else-if="costStatus === 'unknown'" class="text-xs text-muted-foreground">
+              {{ t("usage.unknownCost") }}</p></div>
+        </div>
+        <div class="space-y-3">
       <div class="overflow-x-auto rounded-lg border">
         <table class="w-full text-sm">
           <thead>
@@ -328,7 +332,9 @@ if (props.initialState === undefined) onMounted(() => void fetch());
           }}</span><span>{{ currency(value) }}</span></p>
         <p v-if="!Object.keys(cost.by_model).length" class="text-sm text-muted-foreground">
           {{ t("usage.noData") }}</p></section>
-    </div>
+        </div>
+      </div>
+    </AsyncViewState>
 
     <Sheet v-model:open="drawerOpen">
       <SheetContent v-if="selectedEntry" class="overflow-y-auto sm:max-w-lg" side="right">

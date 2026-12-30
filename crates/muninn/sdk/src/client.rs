@@ -1,0 +1,247 @@
+//! The SDK client: a connected Muninn memory on a backend.
+
+use std::sync::Arc;
+
+use muninn_application::{
+    LongTermMemory, MemoryOptions, MemoryPorts, ReasoningMemory, ShortTermMemory,
+};
+use muninn_core::model::MemoryStats;
+use muninn_core::ports::Embedder;
+use muninn_core::MemoryError;
+use muninn_neo4j::{
+    Neo4jClient, Neo4jConfig, Neo4jConsolidationStore, Neo4jCypherQuery, Neo4jLongTermStore,
+    Neo4jReasoningStore, Neo4jShortTermStore, Neo4jSpatialStore, SchemaManager,
+};
+
+use crate::embedding::build_embedder;
+use crate::settings::{Backend, MemorySettings};
+use crate::{SdkError, SdkResult};
+
+/// What `connect` does to the database schema.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SchemaPolicy {
+    /// Create missing constraints and indexes, then check vector dimensions.
+    #[default]
+    SetupAll,
+    /// Only check that the vector indexes match the embedder dimensions.
+    ValidateOnly,
+}
+
+/// Configures a [`MemoryClient`] before connecting.
+pub struct MemoryClientBuilder {
+    settings: MemorySettings,
+    embedder: Option<Arc<dyn Embedder>>,
+    schema: SchemaPolicy,
+}
+
+impl MemoryClientBuilder {
+    /// Use this embedder instead of building one from the settings.
+    #[must_use]
+    pub fn embedder(mut self, embedder: Arc<dyn Embedder>) -> Self {
+        self.embedder = Some(embedder);
+        self
+    }
+
+    /// Choose what `connect` does to the schema. Defaults to
+    /// [`SchemaPolicy::SetupAll`].
+    #[must_use]
+    pub const fn schema_policy(mut self, schema: SchemaPolicy) -> Self {
+        self.schema = schema;
+        self
+    }
+
+    /// Connect, apply the schema policy and wire the memory tiers.
+    pub async fn connect(self) -> SdkResult<MemoryClient> {
+        let Self {
+            settings,
+            embedder,
+            schema,
+        } = self;
+        let embedder = match embedder {
+            Some(embedder) => Some(embedder),
+            None => build_embedder(&settings.embedding)?,
+        };
+        let dimensions = embedder
+            .as_ref()
+            .map_or(settings.embedding.dimensions, |embedder| {
+                embedder.dimensions()
+            });
+        let neo4j = &settings.neo4j;
+        let graph = Neo4jClient::connect(&Neo4jConfig {
+            uri: neo4j.uri.clone(),
+            username: neo4j.username.clone(),
+            password: neo4j.password.expose().to_owned(),
+            database: neo4j.database.clone(),
+            max_connections: neo4j.max_connection_pool_size,
+        })
+        .await
+        .map_err(connection_error)?;
+        apply_schema(&graph, dimensions, schema).await?;
+        let memory = muninn_application::MemoryClient::new(
+            MemoryPorts {
+                short_term: Arc::new(Neo4jShortTermStore::new(graph.clone())),
+                long_term: Arc::new(Neo4jLongTermStore::new(graph.clone())),
+                reasoning: Arc::new(Neo4jReasoningStore::new(graph.clone())),
+                embedder,
+                cypher_query: Some(Arc::new(Neo4jCypherQuery::new(graph.clone()))),
+            },
+            &MemoryOptions {
+                multi_tenant: settings.memory.multi_tenant,
+            },
+        )?
+        .with_consolidation(Arc::new(Neo4jConsolidationStore::new(graph.clone())))
+        .with_schema_adoption(Arc::new(graph.clone()))?
+        .with_spatial_store(Arc::new(Neo4jSpatialStore::new(graph.clone())));
+        Ok(MemoryClient {
+            memory,
+            graph,
+            backend: settings.backend,
+        })
+    }
+}
+
+/// A connected Muninn memory.
+///
+/// Use after [`MemoryClient::close`] does not compile: `close` consumes the
+/// client, which is why there is no runtime "not connected" error.
+pub struct MemoryClient {
+    memory: muninn_application::MemoryClient,
+    graph: Neo4jClient,
+    backend: Backend,
+}
+
+impl MemoryClient {
+    /// Start configuring a client.
+    pub fn builder(settings: MemorySettings) -> MemoryClientBuilder {
+        MemoryClientBuilder {
+            settings,
+            embedder: None,
+            schema: SchemaPolicy::default(),
+        }
+    }
+
+    /// Connect with the default embedder and schema policy.
+    pub async fn connect(settings: MemorySettings) -> SdkResult<Self> {
+        Self::builder(settings).connect().await
+    }
+
+    /// The backend this client talks to.
+    pub const fn backend(&self) -> Backend {
+        self.backend
+    }
+
+    /// Whether the backend is the hosted NAMS service.
+    #[allow(clippy::unused_self)]
+    pub const fn is_nams(&self) -> bool {
+        // Only Bolt exists until E12 adds the REST backend.
+        false
+    }
+
+    /// Always true for a live value; see the type documentation.
+    #[allow(clippy::unused_self)]
+    pub const fn is_connected(&self) -> bool {
+        true
+    }
+
+    /// Conversation memory.
+    pub const fn short_term(&self) -> &ShortTermMemory {
+        self.memory.short_term()
+    }
+
+    /// Entity, relationship, preference and fact memory.
+    pub const fn long_term(&self) -> &LongTermMemory {
+        self.memory.long_term()
+    }
+
+    /// Trace, step and tool-call memory.
+    pub const fn reasoning(&self) -> &ReasoningMemory {
+        self.memory.reasoning()
+    }
+
+    /// The full application client, for capabilities the facade does not
+    /// surface yet (consolidation, spatial, buffered writes...).
+    pub const fn memory(&self) -> &muninn_application::MemoryClient {
+        &self.memory
+    }
+
+    /// Node counts per memory type.
+    pub async fn get_stats(&self) -> SdkResult<MemoryStats> {
+        Ok(muninn_neo4j::stats::memory_stats(&self.graph).await?)
+    }
+
+    /// Release the connection pool.
+    #[allow(clippy::unused_async)]
+    pub async fn close(self) -> SdkResult<()> {
+        // neo4rs releases its pool on drop. The method is async so a later
+        // backend can flush without changing the signature.
+        drop(self);
+        Ok(())
+    }
+}
+
+async fn apply_schema(
+    graph: &Neo4jClient,
+    dimensions: usize,
+    policy: SchemaPolicy,
+) -> SdkResult<()> {
+    let schema = SchemaManager::new(graph, dimensions);
+    if policy == SchemaPolicy::SetupAll {
+        schema.setup_all().await.map_err(schema_error)?;
+    }
+    schema
+        .validate_vector_index_dimensions(dimensions)
+        .await
+        .map_err(schema_error)
+}
+
+fn connection_error(error: MemoryError) -> SdkError {
+    match error {
+        MemoryError::Storage(message) | MemoryError::Provider(message) => {
+            SdkError::Connection(message)
+        }
+        other => other.into(),
+    }
+}
+
+fn schema_error(error: MemoryError) -> SdkError {
+    match error {
+        MemoryError::Storage(message) => SdkError::Schema(message),
+        other => other.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use muninn_core::MemoryError;
+
+    use super::{connection_error, schema_error, SchemaPolicy};
+    use crate::settings::Backend;
+    use crate::SdkError;
+
+    #[test]
+    fn defaults_are_bolt_and_setup_all() {
+        assert_eq!(Backend::default(), Backend::Bolt);
+        assert_eq!(Backend::Bolt.as_str(), "bolt");
+        assert_eq!(SchemaPolicy::default(), SchemaPolicy::SetupAll);
+    }
+
+    #[test]
+    fn connect_and_schema_failures_keep_their_kind() {
+        assert!(matches!(
+            connection_error(MemoryError::storage("refused")),
+            SdkError::Connection(_)
+        ));
+        assert!(matches!(
+            schema_error(MemoryError::storage("index")),
+            SdkError::Schema(_)
+        ));
+        assert!(matches!(
+            schema_error(MemoryError::DimensionMismatch("8 != 16".into())),
+            SdkError::DimensionMismatch(_)
+        ));
+        assert!(matches!(
+            connection_error(MemoryError::invalid("uri")),
+            SdkError::Validation(_)
+        ));
+    }
+}

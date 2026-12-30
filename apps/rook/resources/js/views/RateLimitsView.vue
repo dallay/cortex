@@ -1,8 +1,8 @@
 <script lang="ts" setup>
 import {onMounted, ref} from "vue";
 import {useI18n} from "vue-i18n";
+import AsyncViewState from "@/components/AsyncViewState.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
-import LoadingState from "@/components/LoadingState.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
@@ -95,10 +95,10 @@ onMounted(() => {
     <output v-if="availability === 'unavailable'" class="block rounded-lg border bg-muted p-4">
       {{ t("rateLimits.unavailable") }}
     </output>
-    <ErrorBanner v-else-if="error && !actionError" :message="error" :on-retry="fetch"/>
-    <ErrorBanner v-if="actionError" :message="actionError" :on-dismiss="dismissActionError"/>
-    <LoadingState v-if="loading" :message="t('common.loading')"/>
-    <div v-else-if="availability === 'available'" class="space-y-6">
+    <template v-else>
+      <ErrorBanner v-if="actionError" :message="actionError" :on-dismiss="dismissActionError"/>
+      <AsyncViewState :error="actionError ? null : error" :loading="loading" :on-retry="fetch">
+        <div class="space-y-6">
       <div class="overflow-x-auto rounded-lg border">
         <table class="w-full text-sm">
           <thead>
@@ -185,6 +185,8 @@ onMounted(() => {
           {{ new Date(status.reset_at).toLocaleString() }}
         </output>
       </section>
-    </div>
+        </div>
+      </AsyncViewState>
+    </template>
   </div>
 </template>

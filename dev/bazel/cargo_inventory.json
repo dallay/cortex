@@ -2395,6 +2395,20 @@
       "target": "muninn_providers"
     },
     {
+      "kinds": "test",
+      "label": "//crates/muninn/sdk:bolt_client",
+      "manifest": "crates/muninn/sdk/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
+      "target": "bolt_client"
+    },
+    {
+      "kinds": "lib",
+      "label": "//crates/muninn/sdk:muninn_sdk",
+      "manifest": "crates/muninn/sdk/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
+      "target": "muninn_sdk"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/test-support:cortex_test_support",
       "manifest": "crates/test-support/Cargo.toml",

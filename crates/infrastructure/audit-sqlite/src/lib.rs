@@ -682,35 +682,13 @@ impl UsageRecorderPort for SqliteUsageRepository {
         pagination: Pagination,
     ) -> CortexResult<Vec<UsageEntry>> {
         let pagination = pagination.clamped();
+        let (sql, params) = build_usage_list_query(&filters, pagination);
         let conn = self.conn.lock().await;
         let mut stmt = conn
-            .prepare(&format!(
-                "SELECT request_id, provider, model, status, requested_tier, api_key_id, connection_id,
-                        tokens_prompt, tokens_completion, tokens_cache_read, tokens_cache_creation,
-                        tokens_reasoning, ttft_ms, latency_ms, cost_usd, timestamp
-                 FROM usage_history
-                 {}
-                 ORDER BY timestamp DESC
-                 LIMIT ?8 OFFSET ?9",
-                usage_filter_where_sql()
-            ))
+            .prepare(&sql)
             .map_err(|e| CortexError::provider(format!("sqlite usage list prepare failed: {e}")))?;
-        let params = filter_params(&filters);
         let rows = stmt
-            .query_map(
-                params![
-                    params.provider,
-                    params.model,
-                    params.api_key_id,
-                    params.connection_id,
-                    params.start,
-                    params.end,
-                    params.status,
-                    pagination.limit as i64,
-                    pagination.offset as i64,
-                ],
-                row_to_usage_entry,
-            )
+            .query_map(rusqlite::params_from_iter(&params), row_to_usage_entry)
             .map_err(|e| CortexError::provider(format!("sqlite usage list failed: {e}")))?;
 
         let mut entries = Vec::new();
@@ -723,78 +701,51 @@ impl UsageRecorderPort for SqliteUsageRepository {
     }
 
     async fn count(&self, filters: UsageFilters) -> CortexResult<u64> {
+        let (sql, params) = build_usage_count_query(&filters);
         let conn = self.conn.lock().await;
-        let params = filter_params(&filters);
         let count: i64 = conn
-            .query_row(
-                &format!(
-                    "SELECT COUNT(*) FROM usage_history {}",
-                    usage_filter_where_sql()
-                ),
-                params![
-                    params.provider,
-                    params.model,
-                    params.api_key_id,
-                    params.connection_id,
-                    params.start,
-                    params.end,
-                    params.status,
-                ],
-                |row| row.get(0),
-            )
+            .query_row(&sql, rusqlite::params_from_iter(&params), |row| row.get(0))
             .map_err(|e| CortexError::provider(format!("sqlite usage count failed: {e}")))?;
         Ok(count as u64)
     }
 
     async fn summary(&self, filters: UsageFilters) -> CortexResult<UsageSummary> {
+        let (sql, params) = build_usage_summary_query(&filters);
         let conn = self.conn.lock().await;
-        let params = filter_params(&filters);
-        conn.query_row(
-            &format!(
-                "SELECT COUNT(*) AS total_requests,
-                        COALESCE(SUM(tokens_prompt), 0) AS total_prompt_tokens,
-                        COALESCE(SUM(tokens_completion), 0) AS total_completion_tokens,
-                        COALESCE(SUM(tokens_cache_read), 0) AS total_cache_read_tokens,
-                        COALESCE(SUM(tokens_cache_creation), 0) AS total_cache_creation_tokens,
-                        COALESCE(SUM(tokens_reasoning), 0) AS total_reasoning_tokens,
-                        AVG(ttft_ms) AS avg_ttft_ms,
-                        COALESCE(AVG(latency_ms), 0) AS avg_latency_ms
-                 FROM usage_history {}",
-                usage_filter_where_sql()
-            ),
-            params![
-                params.provider,
-                params.model,
-                params.api_key_id,
-                params.connection_id,
-                params.start,
-                params.end,
-                params.status,
-            ],
-            |row| {
-                Ok(UsageSummary {
-                    total_requests: row.get::<_, i64>(0)? as u64,
-                    total_prompt_tokens: row.get::<_, i64>(1)? as u64,
-                    total_completion_tokens: row.get::<_, i64>(2)? as u64,
-                    total_cache_read_tokens: row.get::<_, i64>(3)? as u64,
-                    total_cache_creation_tokens: row.get::<_, i64>(4)? as u64,
-                    total_reasoning_tokens: row.get::<_, i64>(5)? as u64,
-                    avg_ttft_ms: row.get(6)?,
-                    avg_latency_ms: row.get(7)?,
-                })
-            },
-        )
+        conn.query_row(&sql, rusqlite::params_from_iter(&params), |row| {
+            Ok(UsageSummary {
+                total_requests: row.get::<_, i64>(0)? as u64,
+                total_prompt_tokens: row.get::<_, i64>(1)? as u64,
+                total_completion_tokens: row.get::<_, i64>(2)? as u64,
+                total_cache_read_tokens: row.get::<_, i64>(3)? as u64,
+                total_cache_creation_tokens: row.get::<_, i64>(4)? as u64,
+                total_reasoning_tokens: row.get::<_, i64>(5)? as u64,
+                avg_ttft_ms: row.get(6)?,
+                avg_latency_ms: row.get(7)?,
+            })
+        })
         .map_err(|e| CortexError::provider(format!("sqlite usage summary failed: {e}")))
     }
 
     async fn cost_breakdown(&self, filters: UsageFilters) -> CortexResult<CostBreakdown> {
         let (total_cost_usd, known_cost_entries, unknown_cost_entries) =
             query_cost_completeness(&self.conn, &filters).await?;
-        let by_provider =
-            query_cost_group(&self.conn, &filters, "provider", ProviderId::new).await?;
-        let by_model = query_cost_group(&self.conn, &filters, "model", ModelId::new).await?;
-        let by_api_key =
-            query_cost_group(&self.conn, &filters, "api_key_id", ApiKeyId::new).await?;
+        let by_provider = query_cost_group(
+            &self.conn,
+            &filters,
+            CostGroupColumn::Provider,
+            ProviderId::new,
+        )
+        .await?;
+        let by_model =
+            query_cost_group(&self.conn, &filters, CostGroupColumn::Model, ModelId::new).await?;
+        let by_api_key = query_cost_group(
+            &self.conn,
+            &filters,
+            CostGroupColumn::ApiKeyId,
+            ApiKeyId::new,
+        )
+        .await?;
         Ok(CostBreakdown {
             total_cost_usd,
             known_cost_entries,
@@ -1014,36 +965,140 @@ fn query_quota_rollup_sync(
     Ok(QuotaRollup { by_connection })
 }
 
-struct FilterParams {
-    provider: Option<String>,
-    model: Option<String>,
-    api_key_id: Option<String>,
-    connection_id: Option<String>,
-    start: Option<String>,
-    end: Option<String>,
-    status: Option<&'static str>,
+#[derive(Debug, Clone, Copy)]
+enum CostGroupColumn {
+    Provider,
+    Model,
+    ApiKeyId,
 }
 
-fn filter_params(filters: &UsageFilters) -> FilterParams {
-    FilterParams {
-        provider: filters.provider.as_ref().map(ToString::to_string),
-        model: filters.model.as_ref().map(ToString::to_string),
-        api_key_id: filters.api_key_id.as_ref().map(ToString::to_string),
-        connection_id: filters.connection_id.as_ref().map(ToString::to_string),
-        start: filters.start.map(|dt| dt.to_rfc3339()),
-        end: filters.end.map(|dt| dt.to_rfc3339()),
-        status: filters.status.map(status_to_str),
+impl CostGroupColumn {
+    const fn as_sql_column(self) -> &'static str {
+        match self {
+            Self::Provider => "provider",
+            Self::Model => "model",
+            Self::ApiKeyId => "api_key_id",
+        }
+    }
+
+    const fn is_not_null_predicate(self) -> &'static str {
+        match self {
+            Self::Provider => "provider IS NOT NULL",
+            Self::Model => "model IS NOT NULL",
+            Self::ApiKeyId => "api_key_id IS NOT NULL",
+        }
     }
 }
 
-fn usage_filter_where_sql() -> &'static str {
-    "WHERE (?1 IS NULL OR provider = ?1)
-       AND (?2 IS NULL OR model = ?2)
-       AND (?3 IS NULL OR api_key_id = ?3)
-       AND (?4 IS NULL OR connection_id = ?4)
-       AND (?5 IS NULL OR timestamp >= ?5)
-       AND (?6 IS NULL OR timestamp <= ?6)
-       AND (?7 IS NULL OR status = ?7)"
+fn build_usage_where_clause(
+    filters: &UsageFilters,
+    extra_predicate: Option<&'static str>,
+) -> (String, Vec<rusqlite::types::Value>) {
+    let mut predicates: Vec<&'static str> = Vec::with_capacity(8);
+    let mut params: Vec<rusqlite::types::Value> = Vec::with_capacity(9);
+
+    if let Some(provider) = &filters.provider {
+        predicates.push("provider = ?");
+        params.push(rusqlite::types::Value::Text(provider.to_string()));
+    }
+    if let Some(model) = &filters.model {
+        predicates.push("model = ?");
+        params.push(rusqlite::types::Value::Text(model.to_string()));
+    }
+    if let Some(api_key_id) = &filters.api_key_id {
+        predicates.push("api_key_id = ?");
+        params.push(rusqlite::types::Value::Text(api_key_id.to_string()));
+    }
+    if let Some(connection_id) = &filters.connection_id {
+        predicates.push("connection_id = ?");
+        params.push(rusqlite::types::Value::Text(connection_id.to_string()));
+    }
+    if let Some(start) = filters.start {
+        predicates.push("timestamp >= ?");
+        params.push(rusqlite::types::Value::Text(start.to_rfc3339()));
+    }
+    if let Some(end) = filters.end {
+        predicates.push("timestamp <= ?");
+        params.push(rusqlite::types::Value::Text(end.to_rfc3339()));
+    }
+    if let Some(status) = filters.status {
+        predicates.push("status = ?");
+        params.push(rusqlite::types::Value::Text(
+            status_to_str(status).to_string(),
+        ));
+    }
+    if let Some(extra) = extra_predicate {
+        predicates.push(extra);
+    }
+
+    let where_sql = if predicates.is_empty() {
+        String::new()
+    } else {
+        format!(" WHERE {}", predicates.join(" AND "))
+    };
+    (where_sql, params)
+}
+
+fn build_usage_list_query(
+    filters: &UsageFilters,
+    pagination: Pagination,
+) -> (String, Vec<rusqlite::types::Value>) {
+    let (where_sql, mut params) = build_usage_where_clause(filters, None);
+    let sql = format!(
+        "SELECT request_id, provider, model, status, requested_tier, api_key_id, connection_id,
+                tokens_prompt, tokens_completion, tokens_cache_read, tokens_cache_creation,
+                tokens_reasoning, ttft_ms, latency_ms, cost_usd, timestamp
+         FROM usage_history{where_sql}
+         ORDER BY timestamp DESC
+         LIMIT ? OFFSET ?"
+    );
+    params.push(rusqlite::types::Value::Integer(pagination.limit as i64));
+    params.push(rusqlite::types::Value::Integer(pagination.offset as i64));
+    (sql, params)
+}
+
+fn build_usage_count_query(filters: &UsageFilters) -> (String, Vec<rusqlite::types::Value>) {
+    let (where_sql, params) = build_usage_where_clause(filters, None);
+    let sql = format!("SELECT COUNT(*) FROM usage_history{where_sql}");
+    (sql, params)
+}
+
+fn build_usage_summary_query(filters: &UsageFilters) -> (String, Vec<rusqlite::types::Value>) {
+    let (where_sql, params) = build_usage_where_clause(filters, None);
+    let sql = format!(
+        "SELECT COUNT(*) AS total_requests,
+                COALESCE(SUM(tokens_prompt), 0) AS total_prompt_tokens,
+                COALESCE(SUM(tokens_completion), 0) AS total_completion_tokens,
+                COALESCE(SUM(tokens_cache_read), 0) AS total_cache_read_tokens,
+                COALESCE(SUM(tokens_cache_creation), 0) AS total_cache_creation_tokens,
+                COALESCE(SUM(tokens_reasoning), 0) AS total_reasoning_tokens,
+                AVG(ttft_ms) AS avg_ttft_ms,
+                COALESCE(AVG(latency_ms), 0) AS avg_latency_ms
+         FROM usage_history{where_sql}"
+    );
+    (sql, params)
+}
+
+fn build_cost_completeness_query(filters: &UsageFilters) -> (String, Vec<rusqlite::types::Value>) {
+    let (where_sql, params) = build_usage_where_clause(filters, None);
+    let sql = format!(
+        "SELECT COALESCE(SUM(cost_usd), 0), COUNT(cost_usd), COUNT(*) - COUNT(cost_usd)
+         FROM usage_history{where_sql}"
+    );
+    (sql, params)
+}
+
+fn build_cost_group_query(
+    filters: &UsageFilters,
+    column: CostGroupColumn,
+) -> (String, Vec<rusqlite::types::Value>) {
+    let (where_sql, params) =
+        build_usage_where_clause(filters, Some(column.is_not_null_predicate()));
+    let col = column.as_sql_column();
+    let sql = format!(
+        "SELECT {col}, COALESCE(SUM(cost_usd), 0) FROM usage_history{where_sql} GROUP BY {col}"
+    );
+    (sql, params)
 }
 
 fn status_to_str(status: RequestStatus) -> &'static str {
@@ -1113,67 +1168,37 @@ async fn query_cost_completeness(
     conn: &Mutex<Connection>,
     filters: &UsageFilters,
 ) -> CortexResult<(f64, u64, u64)> {
+    let (sql, params) = build_cost_completeness_query(filters);
     let conn = conn.lock().await;
-    let params = filter_params(filters);
-    conn.query_row(
-        &format!(
-            "SELECT COALESCE(SUM(cost_usd), 0), COUNT(cost_usd), COUNT(*) - COUNT(cost_usd)
-             FROM usage_history {}",
-            usage_filter_where_sql()
-        ),
-        params![
-            params.provider,
-            params.model,
-            params.api_key_id,
-            params.connection_id,
-            params.start,
-            params.end,
-            params.status,
-        ],
-        |row| {
-            Ok((
-                row.get(0)?,
-                row.get::<_, i64>(1)? as u64,
-                row.get::<_, i64>(2)? as u64,
-            ))
-        },
-    )
+    conn.query_row(&sql, rusqlite::params_from_iter(&params), |row| {
+        Ok((
+            row.get(0)?,
+            row.get::<_, i64>(1)? as u64,
+            row.get::<_, i64>(2)? as u64,
+        ))
+    })
     .map_err(|e| CortexError::provider(format!("sqlite usage cost completeness failed: {e}")))
 }
 
 async fn query_cost_group<K, F>(
     conn: &Mutex<Connection>,
     filters: &UsageFilters,
-    column: &str,
+    column: CostGroupColumn,
     key: F,
 ) -> CortexResult<HashMap<K, f64>>
 where
     K: Eq + std::hash::Hash,
     F: Fn(String) -> K,
 {
-    let sql = format!(
-        "SELECT {column}, COALESCE(SUM(cost_usd), 0) FROM usage_history {}
-         AND {column} IS NOT NULL GROUP BY {column}",
-        usage_filter_where_sql()
-    );
+    let (sql, params) = build_cost_group_query(filters, column);
     let conn = conn.lock().await;
-    let params = filter_params(filters);
     let mut stmt = conn.prepare(&sql).map_err(|e| {
         CortexError::provider(format!("sqlite usage cost group prepare failed: {e}"))
     })?;
     let rows = stmt
-        .query_map(
-            params![
-                params.provider,
-                params.model,
-                params.api_key_id,
-                params.connection_id,
-                params.start,
-                params.end,
-                params.status,
-            ],
-            |row| Ok((key(row.get::<_, String>(0)?), row.get::<_, f64>(1)?)),
-        )
+        .query_map(rusqlite::params_from_iter(&params), |row| {
+            Ok((key(row.get::<_, String>(0)?), row.get::<_, f64>(1)?))
+        })
         .map_err(|e| CortexError::provider(format!("sqlite usage cost group failed: {e}")))?;
 
     let mut groups = HashMap::new();
@@ -1532,6 +1557,471 @@ mod usage_tests {
             let deleted = repo.delete_older_than(90).await.expect("delete");
             assert_eq!(deleted, 1);
             assert_eq!(repo.count(UsageFilters::default()).await.expect("count"), 1);
+        });
+    }
+
+    #[test]
+    fn usage_filters_cover_empty_single_and_combined_predicates() {
+        runtime().block_on(async {
+            let (_db_dir, repo) = usage_repo();
+            let conn_a = ConnectionId::new();
+            let conn_b = ConnectionId::new();
+
+            let mut e1 = entry("openai", "gpt-4o", 1, Some(0.10));
+            e1.api_key_id = Some(ApiKeyId::new("key_a"));
+            e1.connection_id = Some(conn_a);
+            e1.status = RequestStatus::Success;
+            repo.record(e1).await.expect("e1");
+
+            let mut e2 = entry("openai", "gpt-4o-mini", 2, Some(0.20));
+            e2.api_key_id = Some(ApiKeyId::new("key_a"));
+            e2.connection_id = Some(conn_a);
+            e2.status = RequestStatus::RateLimited;
+            repo.record(e2).await.expect("e2");
+
+            let mut e3 = entry("anthropic", "claude-3-5-sonnet", 3, Some(0.30));
+            e3.api_key_id = Some(ApiKeyId::new("key_b"));
+            e3.connection_id = Some(conn_b);
+            e3.status = RequestStatus::Failure;
+            repo.record(e3).await.expect("e3");
+
+            let mut e4 = entry("anthropic", "claude-3-5-haiku", 4, None);
+            e4.api_key_id = None;
+            e4.connection_id = None;
+            e4.status = RequestStatus::Timeout;
+            repo.record(e4).await.expect("e4");
+
+            // Empty filters
+            assert_eq!(repo.count(UsageFilters::default()).await.unwrap(), 4);
+            assert_eq!(
+                repo.list(UsageFilters::default(), Pagination::default())
+                    .await
+                    .unwrap()
+                    .len(),
+                4
+            );
+            assert_eq!(
+                repo.summary(UsageFilters::default())
+                    .await
+                    .unwrap()
+                    .total_requests,
+                4
+            );
+            let unfiltered_cost = repo.cost_breakdown(UsageFilters::default()).await.unwrap();
+            assert_float_eq(unfiltered_cost.total_cost_usd, 0.60);
+            assert_eq!(unfiltered_cost.known_cost_entries, 3);
+            assert_eq!(unfiltered_cost.unknown_cost_entries, 1);
+            assert_eq!(unfiltered_cost.by_api_key.len(), 2);
+
+            // Single filters
+            assert_eq!(
+                repo.count(UsageFilters {
+                    provider: Some(ProviderId::new("openai")),
+                    ..UsageFilters::default()
+                })
+                .await
+                .unwrap(),
+                2
+            );
+            assert_eq!(
+                repo.count(UsageFilters {
+                    model: Some(ModelId::new("claude-3-5-sonnet")),
+                    ..UsageFilters::default()
+                })
+                .await
+                .unwrap(),
+                1
+            );
+            assert_eq!(
+                repo.count(UsageFilters {
+                    api_key_id: Some(ApiKeyId::new("key_a")),
+                    ..UsageFilters::default()
+                })
+                .await
+                .unwrap(),
+                2
+            );
+            assert_eq!(
+                repo.count(UsageFilters {
+                    connection_id: Some(conn_b),
+                    ..UsageFilters::default()
+                })
+                .await
+                .unwrap(),
+                1
+            );
+            assert_eq!(
+                repo.count(UsageFilters {
+                    start: Some(timestamp(3)),
+                    ..UsageFilters::default()
+                })
+                .await
+                .unwrap(),
+                2
+            );
+            assert_eq!(
+                repo.count(UsageFilters {
+                    end: Some(timestamp(2)),
+                    ..UsageFilters::default()
+                })
+                .await
+                .unwrap(),
+                2
+            );
+            assert_eq!(
+                repo.count(UsageFilters {
+                    status: Some(RequestStatus::RateLimited),
+                    ..UsageFilters::default()
+                })
+                .await
+                .unwrap(),
+                1
+            );
+
+            // Combined filters: connection_id + status + timestamp
+            let combined = UsageFilters {
+                connection_id: Some(conn_a),
+                status: Some(RequestStatus::RateLimited),
+                start: Some(timestamp(1)),
+                end: Some(timestamp(3)),
+                ..UsageFilters::default()
+            };
+            assert_eq!(repo.count(combined.clone()).await.unwrap(), 1);
+            let combined_list = repo
+                .list(combined.clone(), Pagination::default())
+                .await
+                .unwrap();
+            assert_eq!(combined_list.len(), 1);
+            assert_eq!(combined_list[0].model, ModelId::new("gpt-4o-mini"));
+            let combined_summary = repo.summary(combined.clone()).await.unwrap();
+            assert_eq!(combined_summary.total_requests, 1);
+            let combined_cost = repo.cost_breakdown(combined).await.unwrap();
+            assert_float_eq(combined_cost.total_cost_usd, 0.20);
+            assert_eq!(combined_cost.known_cost_entries, 1);
+            assert_eq!(combined_cost.unknown_cost_entries, 0);
+            assert_float_eq(
+                *combined_cost
+                    .by_provider
+                    .get(&ProviderId::new("openai"))
+                    .unwrap(),
+                0.20,
+            );
+
+            // All seven filters combined
+            let all_seven = UsageFilters {
+                provider: Some(ProviderId::new("openai")),
+                model: Some(ModelId::new("gpt-4o")),
+                api_key_id: Some(ApiKeyId::new("key_a")),
+                connection_id: Some(conn_a),
+                start: Some(timestamp(1)),
+                end: Some(timestamp(1)),
+                status: Some(RequestStatus::Success),
+            };
+            assert_eq!(repo.count(all_seven.clone()).await.unwrap(), 1);
+            assert_eq!(
+                repo.list(
+                    all_seven,
+                    Pagination {
+                        offset: 0,
+                        limit: 10
+                    }
+                )
+                .await
+                .unwrap()
+                .len(),
+                1
+            );
+
+            // Pagination ordering, zero limit, and upper-bound clamping
+            let zero_limit = repo
+                .list(
+                    UsageFilters {
+                        provider: Some(ProviderId::new("openai")),
+                        ..UsageFilters::default()
+                    },
+                    Pagination {
+                        offset: 0,
+                        limit: 0,
+                    },
+                )
+                .await
+                .unwrap();
+            assert!(zero_limit.is_empty());
+
+            let paged = repo
+                .list(
+                    UsageFilters {
+                        provider: Some(ProviderId::new("openai")),
+                        ..UsageFilters::default()
+                    },
+                    Pagination {
+                        offset: 0,
+                        limit: 1,
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(paged.len(), 1);
+            assert_eq!(paged[0].timestamp, timestamp(2));
+
+            let (_, clamped_params) = build_usage_list_query(
+                &UsageFilters::default(),
+                Pagination {
+                    offset: 3,
+                    limit: Pagination::MAX_LIMIT + 100,
+                }
+                .clamped(),
+            );
+            assert_eq!(
+                clamped_params,
+                vec![
+                    rusqlite::types::Value::Integer(Pagination::MAX_LIMIT as i64),
+                    rusqlite::types::Value::Integer(3),
+                ]
+            );
+        });
+    }
+
+    fn explain_query_plan(
+        conn: &Connection,
+        sql: &str,
+        params: &[rusqlite::types::Value],
+    ) -> Vec<String> {
+        let explain_sql = format!("EXPLAIN QUERY PLAN {sql}");
+        let mut stmt = conn
+            .prepare(&explain_sql)
+            .unwrap_or_else(|e| panic!("failed to prepare EXPLAIN QUERY PLAN for `{sql}`: {e}"));
+        let rows = stmt
+            .query_map(rusqlite::params_from_iter(params), |row| {
+                row.get::<_, String>(3)
+            })
+            .unwrap_or_else(|e| panic!("failed to run EXPLAIN QUERY PLAN for `{sql}`: {e}"));
+        rows.map(|row| row.expect("explain row")).collect()
+    }
+
+    fn assert_uses_index_search(
+        conn: &Connection,
+        label: &str,
+        sql: &str,
+        params: &[rusqlite::types::Value],
+        expected_index: Option<&str>,
+    ) {
+        assert!(
+            !sql.contains("IS NULL OR"),
+            "{label}: SQL must not use catch-all nullable OR predicates:\n{sql}"
+        );
+        let plan = explain_query_plan(conn, sql, params);
+        let joined = plan.join(" | ");
+        assert!(
+            !joined.contains("SCAN usage_history"),
+            "{label}: expected index SEARCH, got full table SCAN:\nSQL: {sql}\nPLAN: {joined}"
+        );
+        assert!(
+            joined.contains("SEARCH usage_history USING"),
+            "{label}: expected `SEARCH usage_history USING`, got:\nSQL: {sql}\nPLAN: {joined}"
+        );
+        if let Some(index_name) = expected_index {
+            assert!(
+                joined.contains(index_name),
+                "{label}: expected index `{index_name}` in query plan, got:\nSQL: {sql}\nPLAN: {joined}"
+            );
+        }
+    }
+
+    #[test]
+    fn usage_filtered_queries_use_index_search_in_explain_query_plan() {
+        runtime().block_on(async {
+            let (_db_dir, repo) = usage_repo();
+            let conn_a = ConnectionId::new();
+            let conn_b = ConnectionId::new();
+
+            // Seed representative rows across providers, models, keys, connections, statuses, days.
+            for day in 1..=10 {
+                let mut row_a = entry("openai", "gpt-4o", day, Some(0.05));
+                row_a.api_key_id = Some(ApiKeyId::new("key_a"));
+                row_a.connection_id = Some(conn_a);
+                row_a.status = if day % 3 == 0 {
+                    RequestStatus::RateLimited
+                } else {
+                    RequestStatus::Success
+                };
+                repo.record(row_a).await.expect("seed a");
+
+                let mut row_b = entry("anthropic", "claude-3-5-sonnet", day, Some(0.08));
+                row_b.api_key_id = Some(ApiKeyId::new("key_b"));
+                row_b.connection_id = Some(conn_b);
+                row_b.status = if day % 4 == 0 {
+                    RequestStatus::Failure
+                } else {
+                    RequestStatus::Success
+                };
+                repo.record(row_b).await.expect("seed b");
+            }
+
+            // Unfiltered cost group queries must emit valid `WHERE {column} IS NOT NULL` SQL.
+            let (unfiltered_group_sql, unfiltered_group_params) =
+                build_cost_group_query(&UsageFilters::default(), CostGroupColumn::ApiKeyId);
+            assert!(unfiltered_group_sql.contains("WHERE api_key_id IS NOT NULL"));
+            assert!(unfiltered_group_params.is_empty());
+
+            let conn = repo.conn.lock().await;
+            let pagination = Pagination::default().clamped();
+
+            let cases: Vec<(&str, UsageFilters, Option<&str>)> = vec![
+                (
+                    "timestamp window",
+                    UsageFilters {
+                        start: Some(timestamp(2)),
+                        end: Some(timestamp(5)),
+                        ..UsageFilters::default()
+                    },
+                    None,
+                ),
+                (
+                    "provider + timestamp",
+                    UsageFilters {
+                        provider: Some(ProviderId::new("openai")),
+                        start: Some(timestamp(2)),
+                        end: Some(timestamp(5)),
+                        ..UsageFilters::default()
+                    },
+                    Some("idx_usage_history_provider_timestamp"),
+                ),
+                (
+                    "api_key_id + timestamp",
+                    UsageFilters {
+                        api_key_id: Some(ApiKeyId::new("key_a")),
+                        start: Some(timestamp(2)),
+                        end: Some(timestamp(5)),
+                        ..UsageFilters::default()
+                    },
+                    Some("idx_usage_history_api_key_id_timestamp"),
+                ),
+                (
+                    "connection_id + timestamp",
+                    UsageFilters {
+                        connection_id: Some(conn_a),
+                        start: Some(timestamp(2)),
+                        end: Some(timestamp(5)),
+                        ..UsageFilters::default()
+                    },
+                    Some("idx_usage_history_connection_id_timestamp"),
+                ),
+                (
+                    "connection_id + status + timestamp",
+                    UsageFilters {
+                        connection_id: Some(conn_a),
+                        status: Some(RequestStatus::RateLimited),
+                        start: Some(timestamp(2)),
+                        end: Some(timestamp(8)),
+                        ..UsageFilters::default()
+                    },
+                    Some("idx_usage_history_connection_id_status_timestamp"),
+                ),
+                (
+                    "status + timestamp",
+                    UsageFilters {
+                        status: Some(RequestStatus::RateLimited),
+                        start: Some(timestamp(2)),
+                        end: Some(timestamp(8)),
+                        ..UsageFilters::default()
+                    },
+                    Some("idx_usage_history_status_timestamp"),
+                ),
+                (
+                    "single provider",
+                    UsageFilters {
+                        provider: Some(ProviderId::new("openai")),
+                        ..UsageFilters::default()
+                    },
+                    None,
+                ),
+                (
+                    "single model",
+                    UsageFilters {
+                        model: Some(ModelId::new("gpt-4o")),
+                        ..UsageFilters::default()
+                    },
+                    None,
+                ),
+                (
+                    "single api_key_id",
+                    UsageFilters {
+                        api_key_id: Some(ApiKeyId::new("key_a")),
+                        ..UsageFilters::default()
+                    },
+                    None,
+                ),
+                (
+                    "single connection_id",
+                    UsageFilters {
+                        connection_id: Some(conn_a),
+                        ..UsageFilters::default()
+                    },
+                    None,
+                ),
+                (
+                    "single status",
+                    UsageFilters {
+                        status: Some(RequestStatus::RateLimited),
+                        ..UsageFilters::default()
+                    },
+                    None,
+                ),
+            ];
+
+            for (name, filters, expected_index) in &cases {
+                let (sql, params) = build_usage_list_query(filters, pagination);
+                assert_uses_index_search(
+                    &conn,
+                    &format!("list({name})"),
+                    &sql,
+                    &params,
+                    *expected_index,
+                );
+
+                let (sql, params) = build_usage_count_query(filters);
+                assert_uses_index_search(
+                    &conn,
+                    &format!("count({name})"),
+                    &sql,
+                    &params,
+                    *expected_index,
+                );
+
+                let (sql, params) = build_usage_summary_query(filters);
+                assert_uses_index_search(
+                    &conn,
+                    &format!("summary({name})"),
+                    &sql,
+                    &params,
+                    *expected_index,
+                );
+
+                let (sql, params) = build_cost_completeness_query(filters);
+                assert_uses_index_search(
+                    &conn,
+                    &format!("cost_completeness({name})"),
+                    &sql,
+                    &params,
+                    *expected_index,
+                );
+
+                for column in [
+                    CostGroupColumn::Provider,
+                    CostGroupColumn::Model,
+                    CostGroupColumn::ApiKeyId,
+                ] {
+                    let (sql, params) = build_cost_group_query(filters, column);
+                    assert_uses_index_search(
+                        &conn,
+                        &format!("cost_group({name}, {:?})", column),
+                        &sql,
+                        &params,
+                        *expected_index,
+                    );
+                }
+            }
         });
     }
 

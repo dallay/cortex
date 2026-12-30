@@ -486,28 +486,31 @@ function getKeyStatus(
                 <div class="flex items-center justify-end gap-2">
                   <Button
                     v-if="item.isActive"
+                    :aria-label="t('apiKeys.editKey', { name: item.label })"
                     size="sm"
                     variant="ghost"
                     @click="openEditModal(item)"
                   >
-                    <Pencil class="h-4 w-4"/>
+                    <Pencil aria-hidden="true" class="h-4 w-4"/>
                   </Button>
                   <Button
                     v-if="item.isActive"
+                    :aria-label="t('apiKeys.rotateKey', { name: item.label })"
                     size="sm"
                     variant="ghost"
                     @click="confirmRotate(item.id)"
                   >
-                    <RefreshCw class="h-4 w-4"/>
+                    <RefreshCw aria-hidden="true" class="h-4 w-4"/>
                   </Button>
                   <Button
                     v-if="item.isActive"
+                    :aria-label="t('apiKeys.revokeKey', { name: item.label })"
                     class="text-destructive hover:text-destructive"
                     size="sm"
                     variant="ghost"
                     @click="confirmRevoke(item.id)"
                   >
-                    <Trash2 class="h-4 w-4"/>
+                    <Trash2 aria-hidden="true" class="h-4 w-4"/>
                   </Button>
                 </div>
               </TableCell>

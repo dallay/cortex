@@ -1,9 +1,8 @@
 <script lang="ts" setup>
 import {onMounted, ref} from "vue";
 import {useI18n} from "vue-i18n";
-import EmptyState from "@/components/EmptyState.vue";
+import AsyncViewState from "@/components/AsyncViewState.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
-import LoadingState from "@/components/LoadingState.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import {Button} from "@/components/ui/button";
 import {Input} from "@/components/ui/input";
@@ -59,13 +58,15 @@ onMounted(() => void Promise.all([fetch(), fetchProviders()]));
 <template>
   <div class="space-y-6">
     <PageHeader :description="t('modelAliases.description')" :title="t('modelAliases.title')"/>
-    <ErrorBanner v-if="error && !operationError" :message="error">
-      <Button type="button" variant="outline" @click="fetch">{{ t("combos.retry") }}</Button>
-    </ErrorBanner>
     <ErrorBanner v-if="operationError" :message="operationError" :on-dismiss="dismissOperationError"/>
-    <LoadingState v-if="loading && aliases.length === 0" :message="t('common.loading')"/>
-    <EmptyState v-else-if="aliases.length === 0" :title="t('modelAliases.empty')"/>
-    <div v-else class="overflow-x-auto rounded-lg border">
+    <AsyncViewState
+      :empty="aliases.length === 0"
+      :empty-title="t('modelAliases.empty')"
+      :error="operationError ? null : error"
+      :loading="loading && aliases.length === 0"
+      :on-retry="fetch"
+    >
+      <div class="overflow-x-auto rounded-lg border">
       <table class="w-full text-sm">
         <thead>
         <tr class="border-b text-left">
@@ -89,7 +90,8 @@ onMounted(() => void Promise.all([fetch(), fetchProviders()]));
         </tr>
         </tbody>
       </table>
-    </div>
+      </div>
+    </AsyncViewState>
     <form class="grid gap-3 rounded-lg border p-4 md:grid-cols-4" data-testid="model-alias-form"
           @submit.prevent="submit">
       <div><label class="text-sm font-medium" for="model-alias">{{

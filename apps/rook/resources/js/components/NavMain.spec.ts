@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
 import { createI18n } from "vue-i18n";
 import NavMain from "@/components/NavMain.vue";
+import { navigationConfig } from "@/config/navigation";
 
 vi.mock("@/components/ui/collapsible", () => {
 	const passthrough = { template: "<div><slot /></div>" };
@@ -181,5 +182,59 @@ describe("NavMain", () => {
 				.exists(),
 		).toBe(true);
 		expect(wrapper.text()).toContain("Providers");
+	});
+
+	it("renders standard anchor tags for all SPA-only routes and InertiaLink for Inertia routes on Inertia pages", () => {
+		const items = navigationConfig.main.map((item) => ({
+			title: item.titleKey,
+			url: item.url,
+			icon,
+			isActive: item.isActive,
+			fullPage: item.fullPage,
+			items: item.items?.map((sub) => ({
+				title: sub.titleKey,
+				url: sub.url,
+			})),
+		}));
+
+		const wrapper = mountNavMain(items, true);
+
+		for (const item of navigationConfig.main) {
+			const expectedHref =
+				item.url === "/" ? "/dashboard/" : `/dashboard${item.url}`;
+			if (item.fullPage) {
+				expect(
+					wrapper
+						.find(`a[href="${expectedHref}"]:not([data-testid="inertia-link"])`)
+						.exists(),
+					`SPA route ${item.url} should render standard anchor`,
+				).toBe(true);
+			} else {
+				expect(
+					wrapper
+						.find(`[data-testid="inertia-link"][href="${expectedHref}"]`)
+						.exists(),
+					`Inertia route ${item.url} should render InertiaLink`,
+				).toBe(true);
+			}
+		}
+	});
+
+	it("keeps Vue Router links for fullPage items when already in SPA mode", () => {
+		const wrapper = mountNavMain(
+			[
+				{ title: "Playground", url: "/playground", icon, fullPage: true },
+				{ title: "Combos", url: "/combos", icon, fullPage: true },
+			],
+			false,
+		);
+
+		expect(
+			wrapper.find('[data-testid="router-link"][href="/playground"]').exists(),
+		).toBe(true);
+		expect(
+			wrapper.find('[data-testid="router-link"][href="/combos"]').exists(),
+		).toBe(true);
+		expect(wrapper.find('[data-testid="inertia-link"]').exists()).toBe(false);
 	});
 });

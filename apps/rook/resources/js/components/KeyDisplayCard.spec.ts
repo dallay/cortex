@@ -1,22 +1,27 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createI18n } from "vue-i18n";
+import { browserNavigation } from "@/composables/useDashboardNavigation";
 import en from "@/locales/en.json";
 import es from "@/locales/es.json";
 import KeyDisplayCard from "./KeyDisplayCard.vue";
 
 const mockPush = vi.fn();
+let mockRouter: { push: typeof mockPush } | undefined = { push: mockPush };
 
 vi.mock("vue-router", () => ({
-	useRouter: () => ({
-		push: mockPush,
-	}),
+	useRouter: () => mockRouter,
 }));
 
 describe("KeyDisplayCard", () => {
 	beforeEach(() => {
+		mockRouter = { push: mockPush };
 		mockPush.mockReset();
 		localStorage.clear();
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
 	});
 
 	it("renders a quickstart snippet and navigates to Playground with apiKeyId only", async () => {
@@ -59,6 +64,42 @@ describe("KeyDisplayCard", () => {
 		expect(JSON.stringify(mockPush.mock.calls)).not.toContain(
 			"rk_live_super_secret_plaintext",
 		);
+	});
+
+	it("navigates via full-page browser redirect with apiKeyId when vue-router is not installed (Inertia mode)", async () => {
+		mockRouter = undefined;
+		const assignSpy = vi
+			.spyOn(browserNavigation, "assign")
+			.mockImplementation(() => {});
+		const consoleErrorSpy = vi
+			.spyOn(console, "error")
+			.mockImplementation(() => {});
+		const onDone = vi.fn();
+		const i18n = createI18n({
+			legacy: false,
+			locale: "en",
+			messages: { en },
+		});
+
+		const wrapper = mount(KeyDisplayCard, {
+			props: {
+				apiKey: "rk_live_super_secret_plaintext",
+				apiKeyId: "key-uuid-456",
+				onDone,
+			},
+			global: { plugins: [i18n] },
+		});
+
+		await wrapper
+			.get('[data-testid="key-test-in-playground"]')
+			.trigger("click");
+
+		expect(onDone).toHaveBeenCalledOnce();
+		expect(mockPush).not.toHaveBeenCalled();
+		expect(assignSpy).toHaveBeenCalledWith(
+			"/dashboard/playground?apiKeyId=key-uuid-456",
+		);
+		expect(consoleErrorSpy).not.toHaveBeenCalled();
 	});
 
 	it.each([

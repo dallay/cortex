@@ -10,6 +10,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import CopyButton from "@/components/CopyButton.vue";
+import ErrorBanner from "@/components/ErrorBanner.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -47,21 +48,28 @@ const api = useApi();
 const {
 	modelsByProvider,
 	loading: loadingModels,
+	error: modelsError,
+	providersError,
 	fetch: fetchModels,
 	fetchProviders,
 } = useAvailableModels();
 const {
 	combos,
 	aliasesByComboId,
+	aliasError,
 	loading: loadingCombos,
+	error: combosError,
 	fetch: fetchCombos,
 	fetchAliases,
 } = useCombos();
 const {
 	apiKeys,
 	loading: loadingKeys,
+	error: apiKeysError,
 	fetch: fetchApiKeys,
 } = useApiKeys();
+
+const initialLoadComplete = ref(false);
 
 const selectedTarget = ref("");
 const selectedApiKeyId = ref("");
@@ -124,6 +132,31 @@ const hasUnknownSelectedKey = computed(
 	() =>
 		selectedApiKeyId.value.length > 0 &&
 		!activeApiKeys.value.some((key) => key.id === selectedApiKeyId.value),
+);
+
+const loadErrors = computed(() => {
+	const errors = [
+		providersError.value,
+		modelsError.value,
+		combosError.value,
+		apiKeysError.value,
+		...Object.values(aliasError.value),
+	].filter((msg): msg is string => Boolean(msg));
+	return [...new Set(errors)];
+});
+
+const loadErrorMessage = computed(() =>
+	loadErrors.value.length > 0 ? loadErrors.value.join(" · ") : null,
+);
+
+const hasNoTargets = computed(
+	() =>
+		initialLoadComplete.value &&
+		!loadingModels.value &&
+		!loadingCombos.value &&
+		!loadErrorMessage.value &&
+		modelsByProvider.value.length === 0 &&
+		comboOptions.value.length === 0,
 );
 
 const canSend = computed(
@@ -193,6 +226,7 @@ async function loadInitialData() {
 		fetchApiKeys(100, 0),
 	]);
 	await Promise.all(combos.value.map((combo) => fetchAliases(combo.id)));
+	initialLoadComplete.value = true;
 	ensureDefaultTarget();
 }
 
@@ -302,6 +336,13 @@ onBeforeUnmount(() => {
       :title="t('playground.title')"
     />
 
+    <ErrorBanner
+      v-if="loadErrorMessage"
+      :message="loadErrorMessage"
+      :on-retry="loadInitialData"
+      data-testid="playground-load-error"
+    />
+
     <div class="grid gap-6 lg:grid-cols-12">
       <!-- Request Composer -->
       <Card class="lg:col-span-5">
@@ -363,6 +404,23 @@ onBeforeUnmount(() => {
                 </NativeSelectOption>
               </NativeSelectOptGroup>
             </NativeSelect>
+            <Alert
+              v-if="hasNoTargets"
+              data-testid="playground-empty-targets"
+            >
+              <AlertCircle class="h-4 w-4"/>
+              <AlertTitle>{{ t("playground.noTargetsTitle") }}</AlertTitle>
+              <AlertDescription class="space-y-2">
+                <p>{{ t("playground.noTargetsDescription") }}</p>
+                <a
+                  class="inline-flex items-center font-medium text-primary underline underline-offset-4 hover:text-primary/80"
+                  data-testid="playground-providers-link"
+                  href="/dashboard/providers"
+                >
+                  {{ t("playground.configureProviders") }}
+                </a>
+              </AlertDescription>
+            </Alert>
           </div>
 
           <!-- Optional API Key Restriction -->

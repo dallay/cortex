@@ -11,16 +11,16 @@
 import {Code, ExternalLink, Loader2, Play, Plus} from "@lucide/vue";
 import {computed, ref} from "vue";
 import {useI18n} from "vue-i18n";
-import {useRouter} from "vue-router";
 import {Button} from "@/components/ui/button";
 import {Switch} from "@/components/ui/switch";
+import {useDashboardNavigation} from "@/composables/useDashboardNavigation";
 import type {useProviders} from "@/composables/useProviders";
 import type {ProviderKind} from "@/config/providerCatalog";
 
 const COMPATIBLE_KINDS: ProviderKind[] = ["openai-compatible", "anthropic-compatible"];
 
 const {t} = useI18n();
-const router = useRouter();
+const {navigate} = useDashboardNavigation();
 type ProviderActions = ReturnType<typeof useProviders>;
 const props = defineProps<{
   providers: ProviderActions["providers"]["value"];
@@ -164,7 +164,7 @@ async function handleToggle({id, enabled}: { id: string; enabled: boolean }) {
               <button
                 class="text-sm font-semibold truncate text-left hover:underline cursor-pointer inline-flex items-center gap-1"
                 type="button"
-                @click="router.push(`/providers/${conn.providerKind}`)"
+                @click="navigate(`/providers/${conn.providerKind}`)"
               >
                 {{ conn.name || t('providers.compatible.untitled') }}
                 <ExternalLink class="h-3 w-3 text-muted-foreground"/>

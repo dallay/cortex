@@ -1,9 +1,15 @@
 <script lang="ts" setup>
-import {ref} from "vue";
+import {computed, ref} from "vue";
+import {useI18n} from "vue-i18n";
+import {Button} from "@/components/ui/button";
 import {useThemeStore} from "@/stores/theme";
 
+const {t} = useI18n();
 const theme = useThemeStore();
 const isAnimating = ref(false);
+const toggleLabel = computed(() =>
+  theme.current === "dark" ? t("theme.light") : t("theme.dark"),
+);
 
 function animateThemeChange(next: "dark" | "light") {
   // Graceful degradation — View Transitions not supported in Firefox < 126, Safari < 18
@@ -44,19 +50,22 @@ function handleClick() {
 </script>
 
 <template>
-  <button
+  <Button
+    :aria-label="toggleLabel"
     :disabled="isAnimating"
-    :title="theme.current === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
-    class="p-1.5 hover:bg-accent transition-colors rounded-md border border-border focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer disabled:opacity-50"
+    :title="toggleLabel"
+    class="cursor-pointer"
+    size="icon-sm"
+    type="button"
+    variant="outline"
     @click="handleClick"
   >
     <!-- Sun icon when dark (click to go light), Moon icon when light (click to go dark) -->
     <svg
       v-if="theme.current === 'dark'"
-      aria-label="Sun"
+      aria-hidden="true"
       class="size-4"
       fill="none"
-      role="img"
       stroke="currentColor"
       stroke-width="1.5"
       viewBox="0 0 24 24"
@@ -69,10 +78,9 @@ function handleClick() {
     </svg>
     <svg
       v-else
-      aria-label="Moon"
+      aria-hidden="true"
       class="size-4"
       fill="none"
-      role="img"
       stroke="currentColor"
       stroke-width="1.5"
       viewBox="0 0 24 24"
@@ -83,5 +91,5 @@ function handleClick() {
         stroke-linejoin="round"
       />
     </svg>
-  </button>
+  </Button>
 </template>

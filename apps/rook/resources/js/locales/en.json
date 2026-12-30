@@ -57,7 +57,8 @@
 		"previous": "Previous",
 		"next": "Next",
 		"retry": "Retry",
-		"dismiss": "Dismiss"
+		"dismiss": "Dismiss",
+		"selectLanguage": "Select language"
 	},
 	"errors": {
 		"requestFailed": "Request failed"
@@ -71,6 +72,7 @@
 		"costUnknown": "Unknown",
 		"costPartial": "partial",
 		"metricUnavailable": "Unavailable",
+		"metricsLoadFailed": "Some dashboard metrics failed to load: {error}",
 		"subtitle": "Overview of your Rook instance",
 		"requestsToday": "Requests Today",
 		"activeProviders": "Active Providers",
@@ -134,6 +136,9 @@
 		"requestDescription": "Choose a model or combo and optionally enforce an API key's restrictions.",
 		"targetLabel": "Model or Combo",
 		"targetPlaceholder": "Select a model or combo",
+		"noTargetsTitle": "No models or combos available",
+		"noTargetsDescription": "Configure an active AI provider first to test completions in Playground.",
+		"configureProviders": "Configure providers",
 		"combosGroup": "Combos",
 		"apiKeyLabel": "API Key Restrictions (optional)",
 		"apiKeyNone": "None (unrestricted)",
@@ -184,7 +189,11 @@
 		"budgetWindow": "Budget window (UTC)",
 		"budgetDaily": "Daily",
 		"budgetMonthly": "Monthly",
-		"budgetValidation": "Enter positive amounts with at most 6 decimal places. The per-request limit must not exceed the total budget."
+		"budgetValidation": "Enter positive amounts with at most 6 decimal places. The per-request limit must not exceed the total budget.",
+		"editKey": "Edit {name}",
+		"rotateKey": "Rotate {name}",
+		"revokeKey": "Revoke {name}",
+		"selectAllProvidersInGroup": "Select all {group} providers"
 	},
 	"providers": {
 		"siwc": {

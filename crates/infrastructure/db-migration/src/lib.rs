@@ -387,44 +387,57 @@ mod migration_tests {
     }
 
     #[test]
-    fn v17_creates_usage_history_connection_timestamp_composite_index() {
-        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
-        run_on_connection(&mut conn).expect("fresh migrations apply cleanly");
+    fn v17_equality_first_indexes_apply_on_fresh_and_existing_databases() {
+        let expected_indexes = [
+            "idx_usage_history_provider_timestamp",
+            "idx_usage_history_api_key_id_timestamp",
+            "idx_usage_history_connection_id_timestamp",
+            "idx_usage_history_connection_id_status_timestamp",
+            "idx_usage_history_status_timestamp",
+        ];
 
-        let index_sql: String = conn
-            .query_row(
-                "SELECT sql FROM sqlite_master
-                 WHERE type = 'index' AND name = 'idx_usage_history_connection_id_timestamp'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("composite index exists on fresh database");
-        assert!(
-            index_sql.contains("usage_history")
-                && index_sql.contains("connection_id")
-                && index_sql.contains("timestamp"),
-            "unexpected index definition: {index_sql}"
-        );
+        // Fresh database
+        let mut fresh = rusqlite::Connection::open_in_memory().unwrap();
+        run_on_connection(&mut fresh).expect("fresh migrations apply");
+        for index_name in expected_indexes {
+            let exists: bool = fresh
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+                    [index_name],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(exists, "expected index {index_name} on fresh database");
+        }
 
-        // Simulate an existing pre-V17 database by removing V17 from history and dropping the index.
-        conn.execute("DROP INDEX idx_usage_history_connection_id_timestamp", [])
-            .unwrap();
-        conn.execute("DELETE FROM _migrations WHERE version = 17", [])
-            .unwrap();
+        // Existing database upgraded from V16 to V17
+        let mut existing = rusqlite::Connection::open_in_memory().unwrap();
+        build_runner()
+            .set_target(refinery::Target::Version(16))
+            .run(&mut existing)
+            .expect("migrations up to V16 apply");
+        for index_name in expected_indexes {
+            let exists: bool = existing
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+                    [index_name],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(!exists, "index {index_name} should not exist before V17");
+        }
 
-        let applied = run_on_connection(&mut conn).expect("upgrade to V17 applies cleanly");
-        assert_eq!(applied, 1);
-
-        let exists: bool = conn
-            .query_row(
-                "SELECT EXISTS(
-                    SELECT 1 FROM sqlite_master
-                    WHERE type = 'index' AND name = 'idx_usage_history_connection_id_timestamp'
-                )",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(exists, "composite index exists after upgrading to V17");
+        let applied = run_on_connection(&mut existing).expect("upgrade to V17 applies");
+        assert!(applied >= 1, "expected at least V17 to be applied");
+        for index_name in expected_indexes {
+            let exists: bool = existing
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+                    [index_name],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(exists, "expected index {index_name} after V17 upgrade");
+        }
     }
 }

@@ -54,6 +54,7 @@ members = [
   "apps/muninn",
   "crates/muninn/c1-exporter",
   "crates/muninn/observability",
+  "crates/muninn/sdk",
 ]
 
 [patch.crates-io]

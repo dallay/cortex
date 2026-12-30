@@ -900,4 +900,48 @@ describe("ApiKeysView", () => {
 			});
 		});
 	});
+
+	describe("Row action button accessibility", () => {
+		it("exposes localized aria-labels with the key name and hides decorative icons", async () => {
+			mockApiKeys.value = [
+				{
+					id: "key-a11y",
+					label: "Production Agent",
+					keyPrefix: "rk_live_1234",
+					scopes: ["chat:read"],
+					tier: "pro",
+					isActive: true,
+					revokedAt: null,
+					createdAt: "2025-01-01T00:00:00Z",
+					lastUsedAt: null,
+					expiresAt: null,
+					allowedModels: [],
+					allowedProviders: [],
+					spendingBudget: null,
+				},
+			];
+			mockTotal.value = 1;
+
+			const wrapper = makeWrapper();
+			await flushPromises();
+
+			const editButton = wrapper.find(
+				'button[aria-label="Edit Production Agent"]',
+			);
+			const rotateButton = wrapper.find(
+				'button[aria-label="Rotate Production Agent"]',
+			);
+			const revokeButton = wrapper.find(
+				'button[aria-label="Revoke Production Agent"]',
+			);
+
+			expect(editButton.exists()).toBe(true);
+			expect(rotateButton.exists()).toBe(true);
+			expect(revokeButton.exists()).toBe(true);
+
+			expect(editButton.find("span").attributes("aria-hidden")).toBe("true");
+			expect(rotateButton.find("span").attributes("aria-hidden")).toBe("true");
+			expect(revokeButton.find("span").attributes("aria-hidden")).toBe("true");
+		});
+	});
 });

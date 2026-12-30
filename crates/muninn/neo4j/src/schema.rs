@@ -655,35 +655,46 @@ fn validate_vector_metadata(
         if allow_missing && row.is_none() {
             continue;
         }
-        let valid = row.is_some_and(|row| {
-            row["type"] == "VECTOR"
-                && row["entityType"] == "NODE"
-                && row["labelsOrTypes"] == serde_json::json!([label])
-                && row["properties"] == serde_json::json!([property])
-                && matches!(
-                    row["indexProvider"].as_str(),
-                    Some("vector-1.0" | "vector-2.0")
-                )
-                && row
-                    .pointer("/options/indexConfig/vector.dimensions")
-                    .and_then(Value::as_u64)
-                    .and_then(|n| usize::try_from(n).ok())
-                    == Some(expected)
-                && row
-                    .pointer("/options/indexConfig/vector.similarity_function")
-                    .and_then(Value::as_str)
-                    .is_some_and(|similarity| similarity.eq_ignore_ascii_case("cosine"))
-                && matches!(row["state"].as_str(), Some("ONLINE" | "POPULATING"))
-                && row["failureMessage"].as_str() == Some("")
+        let observed = row.and_then(|row| {
+            row.pointer("/options/indexConfig/vector.dimensions")
+                .and_then(Value::as_u64)
+                .and_then(|n| usize::try_from(n).ok())
         });
+        let usable = row.is_some_and(|row| vector_index_usable(row, label, property));
+        let valid = usable && observed == Some(expected);
         if !valid {
-            return Err(MemoryError::storage(format!(
+            let message = format!(
                 "required vector index `{name}` is missing or incompatible: expected NODE :{label}({property}), vector.dimensions={expected}, cosine, supported vector provider and usable state; observed {}; inspect SHOW VECTOR INDEXES YIELD * and explicitly repair the schema or select the matching embedding model; no automatic drop/rebuild",
                 row.map_or_else(|| "missing".into(), Value::to_string)
-            )));
+            );
+            // A usable index that differs only in dimensions means the embedder
+            // does not match the stored vectors, not that storage failed.
+            return Err(if usable {
+                MemoryError::DimensionMismatch(message)
+            } else {
+                MemoryError::storage(message)
+            });
         }
     }
     Ok(())
+}
+
+/// Every vector index property except the dimensions.
+fn vector_index_usable(row: &Value, label: &str, property: &str) -> bool {
+    row["type"] == "VECTOR"
+        && row["entityType"] == "NODE"
+        && row["labelsOrTypes"] == serde_json::json!([label])
+        && row["properties"] == serde_json::json!([property])
+        && matches!(
+            row["indexProvider"].as_str(),
+            Some("vector-1.0" | "vector-2.0")
+        )
+        && row
+            .pointer("/options/indexConfig/vector.similarity_function")
+            .and_then(Value::as_str)
+            .is_some_and(|similarity| similarity.eq_ignore_ascii_case("cosine"))
+        && matches!(row["state"].as_str(), Some("ONLINE" | "POPULATING"))
+        && row["failureMessage"].as_str() == Some("")
 }
 
 fn validate_vector_indexes(rows: &[Value], expected: usize) -> MemoryResult<()> {
@@ -903,6 +914,27 @@ mod vector_metadata_tests {
             &["name"]
         )
         .is_err());
+    }
+
+    #[test]
+    fn only_a_dimension_difference_is_a_dimension_mismatch() {
+        let rows = inventory();
+        match validate_vector_index_configuration(&rows, 16) {
+            Err(MemoryError::DimensionMismatch(message)) => {
+                assert!(message.contains("vector.dimensions=16"), "{message}");
+            }
+            other => panic!("expected DimensionMismatch, got {other:?}"),
+        }
+        let mut rows = inventory();
+        rows[0]["options"]["indexConfig"]["vector.similarity_function"] = json!("EUCLIDEAN");
+        assert!(matches!(
+            validate_vector_index_configuration(&rows, 384),
+            Err(MemoryError::Storage(_))
+        ));
+        assert!(matches!(
+            validate_vector_metadata(&[], 384, false),
+            Err(MemoryError::Storage(_))
+        ));
     }
 
     #[test]
