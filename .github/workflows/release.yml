@@ -847,7 +847,7 @@ jobs:
   publish-npm-base:
     name: Publish Rook npm base package
     needs: [ release-please, publish-npm-platform ]
-    if: ${{ needs.release-please.outputs.publish_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' && needs.publish-npm-platform.result == 'success' }}
+    if: ${{ always() && !cancelled() && needs.release-please.result == 'success' && needs.release-please.outputs.publish_requested == 'true' && needs.release-please.outputs.rook_release_created == 'true' && needs.publish-npm-platform.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -984,6 +984,7 @@ jobs:
           MODE: ${{ needs.release-please.outputs.publish_requested == 'true' && 'publish' || 'dry-run' }}
           DOCKER_VALIDATION_RESULT: ${{ needs.validate-docker.result }}
           CONFIG_RESULT: ${{ needs.publication-config.result }}
+          RECOVERY_REQUESTED: ${{ needs.release-please.outputs.recover_rook_030 }}
           RECOVERY_RESULT: ${{ needs.recover-rook-artifacts.result }}
           CRATE_PUBLICATION_RESULT: ${{ needs.publish-rook-030-crate.result }}
           DOCKER_RESULT: ${{ needs.publish-docker.result }}
@@ -1013,6 +1014,14 @@ jobs:
             echo ""
             echo "Huginn is not part of this release and has no active publication job."
           } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$MODE" = publish ] && { [ "$CONFIG_RESULT" != success ] || [ "$NPM_PLATFORM_RESULT" != success ] || [ "$NPM_BASE_RESULT" != success ] || [ "$DOCKER_RESULT" != success ]; }; then
+            echo "::error::One or more required Rook registry publications did not succeed."
+            exit 1
+          fi
+          if [ "$MODE" = publish ] && [ "$RECOVERY_REQUESTED" = true ] && { [ "$RECOVERY_RESULT" != success ] || [ "$CRATE_PUBLICATION_RESULT" != success ]; }; then
+            echo "::error::Original Rook artifact recovery or Cargo publication did not succeed."
+            exit 1
+          fi
 
   build-muninn-release:
     name: Build Muninn release images
