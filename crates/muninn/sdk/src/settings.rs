@@ -13,7 +13,9 @@
 //! not leak through them.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
+use muninn_core::config::ExtractionConfig;
 use serde_json::Value;
 
 use crate::{SdkError, SdkResult, Secret};
@@ -115,21 +117,73 @@ pub struct MemoryConfig {
     pub multi_tenant: bool,
 }
 
+/// Default deadline of one spaCy sidecar request.
+pub const DEFAULT_SPACY_TIMEOUT: Duration = Duration::from_secs(10);
+/// Default deadline of one GLiNER2 sidecar request (model inference).
+pub const DEFAULT_GLINER_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Entity extraction (`extraction` section).
+///
+/// `config` holds the upstream `ExtractionConfig` fields Muninn honors. The
+/// spaCy and GLiNER2 models run in loopback sidecars, so the endpoints and
+/// timeouts are Muninn additions; a stage without an endpoint is not built,
+/// which keeps both off by default.
+#[derive(Clone, PartialEq)]
+pub struct ExtractionSettings {
+    pub config: ExtractionConfig,
+    /// spaCy sidecar `POST /extract` URL (`dev/muninn/spacy_service.py`).
+    pub spacy_endpoint: Option<String>,
+    pub spacy_timeout: Duration,
+    /// GLiNER2 sidecar base URL (`dev/muninn/gliner_service.py`).
+    pub gliner_endpoint: Option<String>,
+    pub gliner_timeout: Duration,
+}
+
+impl Default for ExtractionSettings {
+    fn default() -> Self {
+        Self {
+            config: ExtractionConfig::default(),
+            spacy_endpoint: None,
+            spacy_timeout: DEFAULT_SPACY_TIMEOUT,
+            gliner_endpoint: None,
+            gliner_timeout: DEFAULT_GLINER_TIMEOUT,
+        }
+    }
+}
+
+impl std::fmt::Debug for ExtractionSettings {
+    /// Endpoints print only whether they are set: a URL can carry
+    /// credentials.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let set = |endpoint: &Option<String>| endpoint.as_ref().map(|_| "***");
+        f.debug_struct("ExtractionSettings")
+            .field("config", &self.config)
+            .field("spacy_endpoint", &set(&self.spacy_endpoint))
+            .field("spacy_timeout", &self.spacy_timeout)
+            .field("gliner_endpoint", &set(&self.gliner_endpoint))
+            .field("gliner_timeout", &self.gliner_timeout)
+            .finish()
+    }
+}
+
 /// All SDK settings.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MemorySettings {
     pub backend: Backend,
     pub neo4j: Neo4jSettings,
     pub embedding: EmbeddingSettings,
     pub memory: MemoryConfig,
+    pub extraction: ExtractionSettings,
 }
 
 /// Sections with at least one honored field.
-const HONORED_SECTIONS: &[&str] = &["neo4j", "embedding", "memory"];
+const HONORED_SECTIONS: &[&str] = &["neo4j", "embedding", "memory", "extraction"];
+
+/// Fields whose value is a list; `from_dict` accepts a JSON array for them.
+const LIST_FIELDS: &[(&str, &str)] = &[("extraction", "entity_types")];
 
 /// Upstream sections Muninn does not read yet, with the epic that adds them.
 const DEFERRED_SECTIONS: &[(&str, &str)] = &[
-    ("extraction", "E3"),
     ("resolution", "E3"),
     ("enrichment", "E3"),
     ("geocoding", "E3"),
@@ -183,6 +237,20 @@ const DEFERRED_FIELDS: &[(&str, &[&str], &str)] = &[
         ],
         "E2",
     ),
+    (
+        "extraction",
+        // The sidecar process loads the models (`--model`).
+        &[
+            "spacy_model",
+            "gliner_model",
+            "gliner_device",
+            "gliner_quantize",
+            "gliner_compile",
+            "gliner_overlap_policy",
+        ],
+        "unscheduled",
+    ),
+    ("extraction", &["llm_model"], "E4"),
 ];
 
 /// Top-level scalars upstream accepts as provider shorthands.
@@ -231,7 +299,12 @@ impl MemorySettings {
                     reader.check_section(section, section)?;
                     for (field, value) in fields {
                         let path = format!("{section}.{field}");
-                        if let Some(text) = scalar(value, &path)? {
+                        let list = LIST_FIELDS.contains(&(section.as_str(), field.as_str()));
+                        let text = match value {
+                            Value::Array(_) if list => Some(value.to_string()),
+                            _ => scalar(value, &path)?,
+                        };
+                        if let Some(text) = text {
                             reader.apply(Some(section), field, &text, &path)?;
                         }
                     }
@@ -305,6 +378,45 @@ impl Reader {
             ("embedding", "bundle_path") => embedding.bundle_path = Some(PathBuf::from(value)),
             ("embedding", "bundle_id") => embedding.bundle_id = Some(value.to_owned()),
             ("memory", "multi_tenant") => self.settings.memory.multi_tenant = boolean(value, name)?,
+            ("extraction", _) => return self.extraction(field, value, name),
+            _ => return Err(unknown(name)),
+        }
+        Ok(())
+    }
+
+    fn extraction(&mut self, field: &str, value: &str, name: &str) -> SdkResult<()> {
+        let extraction = &mut self.settings.extraction;
+        let config = &mut extraction.config;
+        match field {
+            "extractor_type" => config.extractor_type = parsed(value, name)?,
+            "enable_spacy" => config.enable_spacy = boolean(value, name)?,
+            "enable_gliner" => config.enable_gliner = boolean(value, name)?,
+            "enable_llm_fallback" => config.enable_llm_fallback = boolean(value, name)?,
+            "merge_strategy" => config.merge_strategy = parsed(value, name)?,
+            "fallback_on_empty" => config.fallback_on_empty = boolean(value, name)?,
+            "spacy_confidence" => config.spacy_confidence = unit(value, name)?,
+            "gliner_threshold" => config.gliner_threshold = unit(value, name)?,
+            "gliner_relation_threshold" => {
+                config.gliner_relation_threshold = Some(unit(value, name)?);
+            }
+            "gliner_schema" => config.gliner_schema = Some(value.to_owned()),
+            "gliner_max_words" => config.gliner_max_words = positive(value, name)?,
+            "gliner_chunk_overlap" => config.gliner_chunk_overlap = count(value, name)?,
+            "gliner_extract_attributes" => {
+                config.gliner_extract_attributes = boolean(value, name)?;
+            }
+            "entity_types" => config.entity_types = string_list(value, name)?,
+            "extract_relations" => config.extract_relations = boolean(value, name)?,
+            "extract_preferences" => config.extract_preferences = boolean(value, name)?,
+            "confidence_threshold" => config.confidence_threshold = unit(value, name)?,
+            "spacy_endpoint" => extraction.spacy_endpoint = Some(value.to_owned()),
+            "spacy_timeout_secs" => {
+                extraction.spacy_timeout = seconds(value, name)?;
+            }
+            "gliner_endpoint" => extraction.gliner_endpoint = Some(value.to_owned()),
+            "gliner_timeout_secs" => {
+                extraction.gliner_timeout = seconds(value, name)?;
+            }
             _ => return Err(unknown(name)),
         }
         Ok(())
@@ -363,6 +475,53 @@ fn positive(value: &str, name: &str) -> SdkResult<usize> {
         Ok(number) if number > 0 => Ok(number),
         _ => Err(SdkError::Configuration(format!(
             "{name} must be a positive integer"
+        ))),
+    }
+}
+
+fn count(value: &str, name: &str) -> SdkResult<usize> {
+    value
+        .trim()
+        .parse::<usize>()
+        .map_err(|_| SdkError::Configuration(format!("{name} must be a non-negative integer")))
+}
+
+/// A number in `[0, 1]`.
+fn unit(value: &str, name: &str) -> SdkResult<f64> {
+    match value.trim().parse::<f64>() {
+        Ok(number) if (0.0..=1.0).contains(&number) => Ok(number),
+        _ => Err(SdkError::Configuration(format!(
+            "{name} must be a number between 0 and 1"
+        ))),
+    }
+}
+
+/// A value of a type with a `FromStr` impl, such as an upstream enum.
+fn parsed<T: std::str::FromStr>(value: &str, name: &str) -> SdkResult<T> {
+    value
+        .trim()
+        .parse()
+        .map_err(|_| SdkError::Configuration(format!("{name} has an unsupported value")))
+}
+
+/// A JSON array of strings, as pydantic-settings reads list fields.
+fn string_list(value: &str, name: &str) -> SdkResult<Vec<String>> {
+    let items: Vec<String> = serde_json::from_str(value.trim())
+        .map_err(|_| SdkError::Configuration(format!("{name} must be a JSON list of strings")))?;
+    if items.iter().any(|item| item.trim().is_empty()) {
+        return Err(SdkError::Configuration(format!(
+            "{name} must be a JSON list of strings"
+        )));
+    }
+    Ok(items)
+}
+
+/// A positive whole number of seconds.
+fn seconds(value: &str, name: &str) -> SdkResult<Duration> {
+    match value.trim().parse::<u64>() {
+        Ok(number) if number > 0 => Ok(Duration::from_secs(number)),
+        _ => Err(SdkError::Configuration(format!(
+            "{name} must be a positive number of seconds"
         ))),
     }
 }

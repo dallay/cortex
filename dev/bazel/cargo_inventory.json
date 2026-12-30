@@ -2514,6 +2514,13 @@
       "target": "bolt_client"
     },
     {
+      "kinds": "test",
+      "label": "//crates/muninn/sdk:extractor_builder",
+      "manifest": "crates/muninn/sdk/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
+      "target": "extractor_builder"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/muninn/sdk:muninn_sdk",
       "manifest": "crates/muninn/sdk/Cargo.toml",
