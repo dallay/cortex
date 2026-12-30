@@ -7,11 +7,12 @@ pub mod enrichment;
 pub mod extraction;
 pub mod llm;
 pub mod ollama;
+mod sidecar;
 pub mod spacy;
 pub use anthropic::AnthropicChat;
 pub use enrichment::{DiffbotEnrichment, NominatimGeocoder, WikimediaEnrichment};
 pub use ollama::{OllamaChat, OllamaEmbedder};
-pub use spacy::SpacyEntityExtractor;
+pub use spacy::{SpacyEntityExtractor, SpacyOptions};
 #[cfg(all(feature = "minilm-cpu", any(target_os = "linux", target_os = "macos")))]
 pub mod minilm;
 #[cfg(all(feature = "minilm-cpu", any(target_os = "linux", target_os = "macos")))]
