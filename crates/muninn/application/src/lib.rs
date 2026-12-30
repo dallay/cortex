@@ -17,6 +17,7 @@ pub mod reasoning_observer;
 pub mod recorder;
 pub mod resolution;
 pub mod short_term;
+pub mod streaming;
 pub mod users;
 
 pub use buffered::{
@@ -51,5 +52,9 @@ pub use recorder::{RecorderOptions, RecorderStep, StreamingTraceRecorder};
 pub use short_term::{
     AddMessageOptions, AddMessagesBatchOptions, AddOptions, ExtractSessionOptions, ProgressFn,
     SearchMessagesOptions, SessionExtractionStats, ShortTermMemory,
+};
+pub use streaming::{
+    create_streaming_extractor, ChunkInfo, StreamingChunkResult, StreamingExtractionResult,
+    StreamingExtractionStats, StreamingExtractor, StreamingOptions,
 };
 pub use users::UserMemory;
