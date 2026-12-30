@@ -385,4 +385,59 @@ mod migration_tests {
 
         assert!(db_path.is_file());
     }
+
+    #[test]
+    fn v17_equality_first_indexes_apply_on_fresh_and_existing_databases() {
+        let expected_indexes = [
+            "idx_usage_history_provider_timestamp",
+            "idx_usage_history_api_key_id_timestamp",
+            "idx_usage_history_connection_id_timestamp",
+            "idx_usage_history_connection_id_status_timestamp",
+            "idx_usage_history_status_timestamp",
+        ];
+
+        // Fresh database
+        let mut fresh = rusqlite::Connection::open_in_memory().unwrap();
+        run_on_connection(&mut fresh).expect("fresh migrations apply");
+        for index_name in expected_indexes {
+            let exists: bool = fresh
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+                    [index_name],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(exists, "expected index {index_name} on fresh database");
+        }
+
+        // Existing database upgraded from V16 to V17
+        let mut existing = rusqlite::Connection::open_in_memory().unwrap();
+        build_runner()
+            .set_target(refinery::Target::Version(16))
+            .run(&mut existing)
+            .expect("migrations up to V16 apply");
+        for index_name in expected_indexes {
+            let exists: bool = existing
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+                    [index_name],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(!exists, "index {index_name} should not exist before V17");
+        }
+
+        let applied = run_on_connection(&mut existing).expect("upgrade to V17 applies");
+        assert!(applied >= 1, "expected at least V17 to be applied");
+        for index_name in expected_indexes {
+            let exists: bool = existing
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?1)",
+                    [index_name],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(exists, "expected index {index_name} after V17 upgrade");
+        }
+    }
 }
