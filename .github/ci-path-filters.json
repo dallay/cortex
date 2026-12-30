@@ -6,7 +6,9 @@
     "README.md",
     ".agents/**",
     "scripts/validate-skills.mjs",
-    "scripts/validate-skills.test.mjs"
+    "scripts/validate-skills.test.mjs",
+    "scripts/validate_architecture_docs.py",
+    "scripts/test_validate_architecture_docs.py"
   ],
   "backend": [
     "apps/rook/**",

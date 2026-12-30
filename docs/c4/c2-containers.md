@@ -20,9 +20,12 @@ graph TD
     subgraph Transport["transport-axum (HTTP Layer)"]
         routes[routes.rs]
         openai[openai_adapter.rs]
-        anthropic[anthropic_adapter.rs]
         provider_routes[provider_routes.rs]
         provider_dto[provider_dto.rs]
+    end
+
+    subgraph AnthropicCompat["anthropic-compat-transport (Anthropic Codec)"]
+        anthropic_codec[Anthropic /v1/messages codec]
     end
 
     subgraph Usecases["rook-usecases (Application)"]
@@ -63,6 +66,8 @@ graph TD
     end
 
     %% Data flows
+    Transport --> AnthropicCompat
+    AnthropicCompat --> Core
     Transport --> Usecases
     Usecases --> Core
     core_model[model] -.->|ports| Providers
@@ -88,7 +93,8 @@ graph TD
 | Crate                 | Responsibility                                   | Public API                                  |
 |-----------------------|--------------------------------------------------|---------------------------------------------|
 | `apps/rook`           | Binary — main entry, config loading, DI assembly | None (binary)                               |
-| `transport-axum`      | HTTP server, wire format ↔ domain translation    | `router()`, adapter funcs                   |
+| `transport-axum`             | HTTP routes, OpenAI wire ↔ domain translation            | `router()`, adapter funcs                   |
+| `anthropic-compat-transport` | Anthropic `/v1/messages` wire ↔ domain translation + SSE | Request/response & SSE codecs               |
 | `rook-usecases`       | Request orchestration, routing, health checks    | `RouteRequest`, `FallbackRouter`, traits    |
 | `rook-core`           | Domain model + port traits (interfaces)          | `CompletionRequest`, `ProviderPort`, traits |
 | `shared-kernel`       | Zero-deps ID types, error types                  | `ProviderId`, `ModelId`, `CortexError`      |
@@ -199,11 +205,11 @@ sequenceDiagram
 - Encryption algorithm specifics
 - Dashboard Vue.js app (apps/rook/)
 
-**Known limitations:**
+**Runtime behavior and known limitations:**
 
-- Provider CRUD does NOT hot-register providers into the router (see architecture.md)
+- `ManageConnections` hot-registers active providers into the live router via `ProviderRegistryPort::replace_all` (at startup and on connection create/update/delete)
 - Ollama provider uses Ollama native format, not OpenAI compatibility layer
-- Streaming implemented only for OpenAI provider (Phase 2 for others)
+- Streaming (`ProviderPort::stream`) is implemented for OpenAI (including Groq via OpenAI compatibility), Anthropic, and Ollama; only Gemini remains a stub
 
 ---
 

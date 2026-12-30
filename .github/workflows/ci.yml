@@ -186,6 +186,10 @@ jobs:
         run: node scripts/validate-skills.mjs
       - name: Test skills validator
         run: node --test scripts/validate-skills.test.mjs
+      - name: Validate architecture docs
+        run: python3 scripts/validate_architecture_docs.py
+      - name: Test architecture docs validator
+        run: python3 -B -m unittest discover -s scripts -p test_validate_architecture_docs.py
       - name: Test pinned-tag resolver
         run: bash .agents/skills/pinned-tag/scripts/resolve-action-sha.test.sh
 
