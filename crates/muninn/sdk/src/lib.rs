@@ -1,6 +1,6 @@
 //! Public Rust SDK for Muninn memory.
 //!
-//! Build [`MemorySettings`](settings::MemorySettings), connect a
+//! Build [`MemorySettings`], connect a
 //! [`MemoryClient`] and use its memory tiers. Settings Muninn cannot honor yet
 //! fail with [`SdkError::NotImplemented`] instead of being ignored, and errors
 //! keep *not supported*, *not implemented* and *operational* apart (ADR 0001).
