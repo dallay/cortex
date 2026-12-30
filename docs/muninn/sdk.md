@@ -44,9 +44,37 @@ runtime equivalent of upstream `NotConnectedError`.
 | `short_term`, `long_term`, `reasoning` | same names; they return the application tiers |
 | `get_stats()` | `get_stats()` returns `MemoryStats` (counts of conversations, messages, entities, preferences, facts, traces) |
 | async context manager | not applicable; see `close(self)` above |
+| `users` | `users()` returns `UserMemory` (`upsert_user`, `get_user`, `list_users`) |
 
 `memory()` exposes the full application client for capabilities the facade does not surface yet, such as
 consolidation, spatial retrieval and buffered writes.
+
+### Short-term memory (0.9.0)
+
+- `get_conversation(limit = N)` returns the newest N messages, oldest first. `get_context` uses the same window.
+- Each stored message carries an append `index` from 0, independent of timestamps. The `Message` value does not expose
+  it, as upstream does not.
+- `AddMessageOptions.timestamp` keeps a historical time for an imported message.
+- If the embedder fails, `add_message`, `add_messages_batch` and `bulk_add_messages` store the messages without a
+  vector and log a warning that carries neither the content nor the provider error. `generate_embeddings_batch`
+  embeds them later.
+- `add_messages_batch(session, messages, AddMessagesBatchOptions)` can extract entities after storing them
+  (`extract_entities`, off by default). `max_concurrency` runs that many extractions at once, and the results are
+  still written in message order.
+- `extract_entities_from_session` extracts entities from a session loaded without extraction. With `skip_existing`
+  (the default), messages that already mention an entity are skipped.
+- `add` and `search` are aliases of `add_message` and `search_messages`. `get_reflections` returns `NotSupported` on
+  Bolt.
+
+Session-wide operations (`extract_entities_from_session`, `generate_embeddings_batch`) only read and write messages in
+the caller's owner namespace. Upstream matches the session alone.
+
+### Users
+
+`users()` manages `:User` records. With `multi_tenant`, every call needs a `user_identifier`, and a caller only
+reaches its own user: `list_users` returns at most that user, and `get_user` or `upsert_user` for another identifier
+is a validation error. Upstream lists every user; Muninn diverges on purpose so that one tenant cannot enumerate the
+others. Without `multi_tenant`, the behavior matches upstream.
 
 ## Settings
 

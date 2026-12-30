@@ -88,10 +88,19 @@ CREATE (m:Message {
     embedding: $embedding,
     embedding_identity: $embedding_identity,
     embedding_dimensions: $embedding_dimensions,
-    timestamp: CASE WHEN last IS NOT NULL AND last.timestamp >= datetime()
+    // A caller timestamp is when the message was said; otherwise never sort
+    // before the tail.
+    timestamp: CASE WHEN $timestamp IS NOT NULL THEN datetime($timestamp)
+                    WHEN last IS NOT NULL AND last.timestamp >= datetime()
                     THEN last.timestamp + duration({microseconds: 1})
                     ELSE datetime()
                END,
+    // Append position from 0, independent of timestamps. A tail written
+    // before the index existed continues from the message count.
+    index: CASE WHEN last IS NULL THEN 0
+                ELSE coalesce(last.index + 1,
+                              COUNT { (c)-[:HAS_MESSAGE]->(:Message) })
+           END,
     metadata: $metadata
 })
 CREATE (c)-[:HAS_MESSAGE]->(m)
@@ -118,9 +127,12 @@ WITH c, last,
      CASE WHEN last IS NOT NULL AND last.timestamp >= datetime()
           THEN last.timestamp + duration({microseconds: 1})
           ELSE datetime()
-     END AS base
+     END AS base,
+     CASE WHEN last IS NULL THEN 0
+          ELSE coalesce(last.index + 1, COUNT { (c)-[:HAS_MESSAGE]->(:Message) })
+     END AS base_index
 UNWIND range(0, size($messages) - 1) AS i
-WITH c, last, base, i, $messages[i] AS msg
+WITH c, last, base, base_index, i, $messages[i] AS msg
 CREATE (m:Message {
     id: msg.id,
     role: msg.role,
@@ -132,6 +144,7 @@ CREATE (m:Message {
                     THEN datetime(msg.timestamp)
                     ELSE base + duration({microseconds: i})
                END,
+    index: base_index + i,
     metadata: msg.metadata
 })
 CREATE (c)-[:HAS_MESSAGE]->(m)
@@ -153,11 +166,15 @@ UNWIND messages AS m
 RETURN m
 ";
 
+/// The newest `$limit` messages, oldest first (0.9.0). Ordering ascending and
+/// then limiting would return the start of the conversation instead.
 pub const GET_CONVERSATION_MESSAGES: &str = "
 MATCH (c:Conversation {id: $conversation_id})-[:HAS_MESSAGE]->(m:Message)
+WITH m
+ORDER BY m.timestamp DESC, m.id DESC
+LIMIT $limit
 RETURN m
 ORDER BY m.timestamp ASC, m.id ASC
-LIMIT $limit
 ";
 
 /// ANN global search with post-filtering.
@@ -574,10 +591,19 @@ CREATE (m:Message {
     embedding: $embedding,
     embedding_identity: $embedding_identity,
     embedding_dimensions: $embedding_dimensions,
-    timestamp: CASE WHEN last IS NOT NULL AND last.timestamp >= datetime()
+    // A caller timestamp is when the message was said; otherwise never sort
+    // before the tail.
+    timestamp: CASE WHEN $timestamp IS NOT NULL THEN datetime($timestamp)
+                    WHEN last IS NOT NULL AND last.timestamp >= datetime()
                     THEN last.timestamp + duration({microseconds: 1})
                     ELSE datetime()
                END,
+    // Append position from 0, independent of timestamps. A tail written
+    // before the index existed continues from the message count.
+    index: CASE WHEN last IS NULL THEN 0
+                ELSE coalesce(last.index + 1,
+                              COUNT { (c)-[:HAS_MESSAGE]->(:Message) })
+           END,
     metadata: $metadata
 })
 SET c.updated_at = datetime()
@@ -605,6 +631,70 @@ ORDER BY mention_count DESC
 LIMIT 10
 RETURN name, `type`, mention_count
 ";
+
+/// The session's messages for `extract_entities_from_session`, in append
+/// order, inside one owner namespace. Upstream matches the session alone.
+pub const GET_SESSION_MESSAGES_FOR_EXTRACTION: &str = "
+MATCH (c:Conversation {session_id: $session_id, owner_scope: $owner_scope})
+      -[:HAS_MESSAGE]->(m:Message)
+WHERE NOT $skip_existing OR NOT (m)-[:MENTIONS]->(:Entity)
+RETURN m.id AS id, m.content AS content
+ORDER BY m.index ASC, m.timestamp ASC
+";
+
+/// The session's messages without a vector, inside one owner namespace.
+pub const GET_SESSION_MESSAGES_WITHOUT_EMBEDDING: &str = "
+MATCH (c:Conversation {session_id: $session_id, owner_scope: $owner_scope})
+      -[:HAS_MESSAGE]->(m:Message)
+WHERE m.embedding IS NULL
+RETURN m.id AS id, m.content AS content
+ORDER BY m.index ASC, m.timestamp ASC
+";
+
+/// Store a backfilled vector with its identity, so identity-filtered
+/// searches find it.
+pub const SET_MESSAGE_EMBEDDING: &str = "
+MATCH (c:Conversation)-[:HAS_MESSAGE]->(m:Message {id: $id})
+WHERE c.owner_scope = $owner_scope
+SET m.embedding = $embedding,
+    m.embedding_identity = $embedding_identity,
+    m.embedding_dimensions = $embedding_dimensions
+RETURN count(m) AS updated
+";
+
+#[cfg(test)]
+#[test]
+fn session_maintenance_queries_stay_in_the_owner_namespace() {
+    for query in [
+        GET_SESSION_MESSAGES_FOR_EXTRACTION,
+        GET_SESSION_MESSAGES_WITHOUT_EMBEDDING,
+    ] {
+        assert!(query.contains("{session_id: $session_id, owner_scope: $owner_scope}"));
+        assert!(query.contains("ORDER BY m.index ASC, m.timestamp ASC"));
+    }
+    assert!(SET_MESSAGE_EMBEDDING.contains("WHERE c.owner_scope = $owner_scope"));
+    assert!(SET_MESSAGE_EMBEDDING.contains("m.embedding_identity = $embedding_identity"));
+}
+
+#[cfg(test)]
+#[test]
+fn conversation_window_keeps_the_newest_messages_oldest_first() {
+    let query = GET_CONVERSATION_MESSAGES;
+    let newest = query.find("ORDER BY m.timestamp DESC, m.id DESC").unwrap();
+    let limit = query.find("LIMIT $limit").unwrap();
+    let oldest_first = query.rfind("ORDER BY m.timestamp ASC, m.id ASC").unwrap();
+    assert!(newest < limit && limit < oldest_first);
+}
+
+#[cfg(test)]
+#[test]
+fn message_creates_write_an_append_index() {
+    for query in [CREATE_MESSAGE, CREATE_KEYED_MESSAGE] {
+        assert!(query.contains("coalesce(last.index + 1,"));
+        assert!(query.contains("WHEN $timestamp IS NOT NULL THEN datetime($timestamp)"));
+    }
+    assert!(CREATE_MESSAGES_BATCH.contains("index: base_index + i"));
+}
 
 #[cfg(test)]
 #[test]

@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use muninn_core::model::{
     Conversation, ConversationSummary, Message, MessageRole, Metadata, NewMessage, Observation,
     SessionInfo,
@@ -28,6 +29,9 @@ pub struct AddMessageOptions {
     pub explicit_mentions: Vec<muninn_core::model::EntityRef>,
     pub extract_entities: Option<bool>,
     pub extract_relations: bool,
+    /// When the message was said. `None` stamps it at append time, never
+    /// before the conversation's tail.
+    pub timestamp: Option<DateTime<Utc>>,
 }
 
 impl Default for AddMessageOptions {
@@ -42,7 +46,102 @@ impl Default for AddMessageOptions {
             explicit_mentions: Vec::new(),
             extract_entities: None,
             extract_relations: true,
+            timestamp: None,
         }
+    }
+}
+
+/// Progress callback: `(completed, total)`.
+pub type ProgressFn = Arc<dyn Fn(usize, usize) + Send + Sync>;
+
+/// Options for [`ShortTermMemory::add_messages_batch`] (upstream keywords).
+#[derive(Clone)]
+pub struct AddMessagesBatchOptions {
+    pub batch_size: usize,
+    pub generate_embeddings: bool,
+    /// Extract entities after storing the messages (off by default).
+    pub extract_entities: bool,
+    pub extract_relations: bool,
+    /// Called after each stored batch.
+    pub on_progress: Option<ProgressFn>,
+    pub user_identifier: Option<String>,
+    /// How many messages the extractor works on at once. Writes stay
+    /// sequential, in input order.
+    pub max_concurrency: usize,
+}
+
+impl Default for AddMessagesBatchOptions {
+    fn default() -> Self {
+        Self {
+            batch_size: 100,
+            generate_embeddings: true,
+            extract_entities: false,
+            extract_relations: true,
+            on_progress: None,
+            user_identifier: None,
+            max_concurrency: 1,
+        }
+    }
+}
+
+/// Options for [`ShortTermMemory::extract_entities_from_session`].
+#[derive(Clone)]
+pub struct ExtractSessionOptions {
+    pub batch_size: usize,
+    /// Skip messages that already mention an entity.
+    pub skip_existing: bool,
+    pub extract_relations: bool,
+    pub on_progress: Option<ProgressFn>,
+    pub user_identifier: Option<String>,
+    pub max_concurrency: usize,
+}
+
+impl Default for ExtractSessionOptions {
+    fn default() -> Self {
+        Self {
+            batch_size: 50,
+            skip_existing: true,
+            extract_relations: true,
+            on_progress: None,
+            user_identifier: None,
+            max_concurrency: 1,
+        }
+    }
+}
+
+/// What [`ShortTermMemory::extract_entities_from_session`] processed.
+/// `entities_extracted` counts mentions; `entities_created` and
+/// `entities_merged` count nodes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct SessionExtractionStats {
+    pub messages_processed: usize,
+    pub entities_extracted: usize,
+    pub entities_created: usize,
+    pub entities_merged: usize,
+    pub relations_extracted: usize,
+}
+
+/// Options for [`ShortTermMemory::add`].
+#[derive(Debug, Clone, Default)]
+pub struct AddOptions {
+    /// Defaults to `"default"`.
+    pub session_id: Option<String>,
+    /// Defaults to `user`.
+    pub role: Option<MessageRole>,
+    pub message: AddMessageOptions,
+}
+
+impl std::fmt::Debug for AddMessagesBatchOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AddMessagesBatchOptions")
+            .field("batch_size", &self.batch_size)
+            .field("generate_embeddings", &self.generate_embeddings)
+            .field("extract_entities", &self.extract_entities)
+            .field("extract_relations", &self.extract_relations)
+            .field("on_progress", &self.on_progress.is_some())
+            .field("user_identifier", &self.user_identifier)
+            .field("max_concurrency", &self.max_concurrency)
+            .finish()
     }
 }
 
@@ -127,6 +226,9 @@ impl ShortTermMemory {
                     "mentions":options.explicit_mentions,"entities":options.extract_entities,
                     "relations":options.extract_relations});
             }
+            if let Some(timestamp) = options.timestamp {
+                payload["timestamp"] = Value::String(timestamp.to_rfc3339());
+            }
             payload.to_string()
         });
         // Opt-in retries look up an existing conversation without creating one.
@@ -175,13 +277,18 @@ impl ShortTermMemory {
         } else {
             None
         };
-        let embedding_identity = match (&self.embedder, options.generate_embedding) {
-            (Some(embedder), true) => Some(checked_identity(embedder.as_ref())?),
-            _ => None,
-        };
-        let embedding = match (&self.embedder, options.generate_embedding) {
-            (Some(embedder), true) => Some(embedder.embed(content).await?),
-            _ => None,
+        let (embedding, embedding_identity) = match (&self.embedder, options.generate_embedding) {
+            (Some(embedder), true) => {
+                let identity = checked_identity(embedder.as_ref())?;
+                match embedder.embed(content).await {
+                    Ok(vector) => (Some(vector), Some(identity)),
+                    Err(_) => {
+                        warn_embedding_failed(1);
+                        (None, None)
+                    }
+                }
+            }
+            _ => (None, None),
         };
         let conversation_id = match existing_conversation {
             Some(id) => id,
@@ -200,7 +307,7 @@ impl ShortTermMemory {
             embedding,
             embedding_identity,
             metadata: options.metadata,
-            timestamp: None,
+            timestamp: options.timestamp,
         };
         if let (Some(ingestion), Some(plan)) = (&self.ingestion, plan) {
             let batch = ingestion.to_atomic_batch(record.id, content, &plan);
@@ -225,16 +332,15 @@ impl ShortTermMemory {
             .await
     }
 
-    /// `add_messages_batch`: one transaction per `batch_size` messages.
+    /// `add_messages_batch`: one transaction per `batch_size` messages, then
+    /// optional entity extraction over the stored messages.
     pub async fn add_messages_batch(
         &self,
         session_id: &str,
         messages: &[NewMessage],
-        batch_size: usize,
-        generate_embeddings: bool,
-        user_identifier: Option<&str>,
+        options: AddMessagesBatchOptions,
     ) -> MemoryResult<Vec<Message>> {
-        let scope = self.enforce_multi_tenant(user_identifier)?;
+        let scope = self.enforce_multi_tenant(options.user_identifier.as_deref())?;
         if messages.is_empty() {
             return Ok(Vec::new());
         }
@@ -242,14 +348,149 @@ impl ShortTermMemory {
             .store
             .ensure_conversation(session_id, None, &scope)
             .await?;
-        self.append_batches(
-            conversation_id,
-            &scope,
-            messages,
-            batch_size,
-            generate_embeddings,
-        )
-        .await
+        let created = self
+            .append_batches(
+                conversation_id,
+                &scope,
+                messages,
+                options.batch_size,
+                options.generate_embeddings,
+                options.on_progress.as_ref(),
+            )
+            .await?;
+        if options.extract_entities {
+            if let Some(ingestion) = &self.ingestion {
+                let stored: Vec<(Uuid, &str)> = created
+                    .iter()
+                    .map(|message| (message.id, message.content.as_str()))
+                    .collect();
+                ingestion
+                    .extract_in_order(
+                        &stored,
+                        options.extract_relations,
+                        options.generate_embeddings,
+                        options.max_concurrency,
+                    )
+                    .await?;
+            }
+        }
+        Ok(created)
+    }
+
+    /// Extract entities from a session's stored messages, in append order
+    /// (`extract_entities_from_session`). Only messages in the caller's owner
+    /// namespace are read.
+    pub async fn extract_entities_from_session(
+        &self,
+        session_id: &str,
+        options: ExtractSessionOptions,
+    ) -> MemoryResult<SessionExtractionStats> {
+        let scope = self.enforce_multi_tenant(options.user_identifier.as_deref())?;
+        let Some(ingestion) = self
+            .ingestion
+            .as_ref()
+            .filter(|ingestion| ingestion.extractor.is_some())
+        else {
+            return Ok(SessionExtractionStats::default());
+        };
+        let messages = self
+            .store
+            .session_messages_for_extraction(session_id, &scope, options.skip_existing)
+            .await?;
+        let total = messages.len();
+        let mut stats = SessionExtractionStats::default();
+        for batch in messages.chunks(options.batch_size.max(1)) {
+            let items: Vec<(Uuid, &str)> = batch
+                .iter()
+                .map(|message| (message.id, message.content.as_str()))
+                .collect();
+            // Entity-name embeddings stay on: deferring them is E3 scope.
+            let counts = ingestion
+                .extract_in_order(
+                    &items,
+                    options.extract_relations,
+                    true,
+                    options.max_concurrency,
+                )
+                .await?;
+            stats.messages_processed += batch.len();
+            stats.entities_extracted += counts.entities_extracted;
+            stats.entities_created += counts.entities_created;
+            stats.entities_merged += counts.entities_merged;
+            stats.relations_extracted += counts.relations_extracted;
+            if let Some(progress) = &options.on_progress {
+                progress(stats.messages_processed, total);
+            }
+        }
+        Ok(stats)
+    }
+
+    /// Embed the session's messages that have no vector
+    /// (`generate_embeddings_batch`). Returns how many were embedded. Only
+    /// messages in the caller's owner namespace are read or written.
+    pub async fn generate_embeddings_batch(
+        &self,
+        session_id: &str,
+        batch_size: usize,
+        on_progress: Option<ProgressFn>,
+        user_identifier: Option<&str>,
+    ) -> MemoryResult<usize> {
+        let scope = self.enforce_multi_tenant(user_identifier)?;
+        let Some(embedder) = &self.embedder else {
+            return Ok(0);
+        };
+        let identity = checked_identity(embedder.as_ref())?;
+        let pending = self
+            .store
+            .session_messages_without_embedding(session_id, &scope)
+            .await?;
+        let total = pending.len();
+        let mut processed = 0;
+        for batch in pending.chunks(batch_size.max(1)) {
+            let texts: Vec<String> = batch.iter().map(|m| m.content.clone()).collect();
+            let vectors = embedder.embed_batch(&texts).await?;
+            if vectors.len() != batch.len() {
+                return Err(MemoryError::provider(
+                    "embedder returned a different number of vectors",
+                ));
+            }
+            for (message, vector) in batch.iter().zip(vectors) {
+                self.store
+                    .set_message_embedding(message.id, &scope, &vector, &identity)
+                    .await?;
+            }
+            processed += batch.len();
+            if let Some(progress) = &on_progress {
+                progress(processed, total);
+            }
+        }
+        Ok(processed)
+    }
+
+    /// `add`: [`Self::add_message`] with upstream's defaults (session
+    /// `"default"`, role `user`).
+    pub async fn add(&self, content: &str, options: AddOptions) -> MemoryResult<Message> {
+        let session_id = options.session_id.as_deref().unwrap_or("default");
+        let role = options.role.unwrap_or(MessageRole::User);
+        self.add_message(session_id, role, content, options.message)
+            .await
+    }
+
+    /// `search`: alias of [`Self::search_messages`].
+    pub async fn search(
+        &self,
+        query: &str,
+        options: &SearchMessagesOptions,
+    ) -> MemoryResult<Vec<Message>> {
+        self.search_messages(query, options).await
+    }
+
+    /// LLM-generated reflections are a NAMS-hosted feature; the Bolt backend
+    /// does not support them (`get_reflections`).
+    pub async fn get_reflections(&self, _session_id: &str) -> MemoryResult<Vec<Value>> {
+        Err(MemoryError::NotSupported(
+            "ShortTermMemory.get_reflections: reflections are a NAMS-hosted feature".into(),
+        ))
     }
 
     /// Bulk add to an existing conversation (`bulk_add_messages`).
@@ -270,7 +511,7 @@ impl ShortTermMemory {
                 "conversation {conversation_id}"
             )));
         }
-        self.append_batches(conversation_id, &scope, messages, 100, true)
+        self.append_batches(conversation_id, &scope, messages, 100, true, None)
             .await
     }
 
@@ -281,19 +522,23 @@ impl ShortTermMemory {
         messages: &[NewMessage],
         batch_size: usize,
         generate_embeddings: bool,
+        on_progress: Option<&ProgressFn>,
     ) -> MemoryResult<Vec<Message>> {
         let mut created = Vec::with_capacity(messages.len());
         for batch in messages.chunks(batch_size.max(1)) {
-            let identity = match (&self.embedder, generate_embeddings) {
-                (Some(embedder), true) => Some(checked_identity(embedder.as_ref())?),
-                _ => None,
-            };
-            let embeddings = match (&self.embedder, generate_embeddings) {
+            let (embeddings, identity) = match (&self.embedder, generate_embeddings) {
                 (Some(embedder), true) => {
+                    let identity = checked_identity(embedder.as_ref())?;
                     let texts: Vec<String> = batch.iter().map(|m| m.content.clone()).collect();
-                    Some(embedder.embed_batch(&texts).await?)
+                    match embedder.embed_batch(&texts).await {
+                        Ok(vectors) => (Some(vectors), Some(identity)),
+                        Err(_) => {
+                            warn_embedding_failed(batch.len());
+                            (None, None)
+                        }
+                    }
                 }
-                _ => None,
+                _ => (None, None),
             };
             let records: Vec<MessageRecord> = batch
                 .iter()
@@ -310,6 +555,9 @@ impl ShortTermMemory {
                     .append_messages(conversation_id, scope, &records)
                     .await?,
             );
+            if let Some(progress) = on_progress {
+                progress(created.len(), messages.len());
+            }
         }
         Ok(created)
     }
@@ -681,6 +929,16 @@ fn extract_key_topics(text: &str) -> Vec<String> {
     words.dedup();
     words.truncate(5);
     words
+}
+
+/// An embedding outage must not lose messages: they are stored without a
+/// vector. The warning names neither the content nor the provider error,
+/// which may echo the input.
+fn warn_embedding_failed(messages: usize) {
+    tracing::warn!(
+        messages,
+        "message embedding failed; storing without a vector and continuing"
+    );
 }
 
 fn checked_identity(

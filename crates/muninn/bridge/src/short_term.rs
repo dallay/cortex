@@ -226,6 +226,7 @@ async fn add_message(state: &BridgeState, args: &Args) -> BridgeResult {
         generate_embedding: args
             .opt_bool("generate_embedding")?
             .unwrap_or_else(|| AddMessageOptions::default().generate_embedding),
+        timestamp: args.opt_datetime("timestamp")?,
         ..AddMessageOptions::default()
     };
     let message = state
@@ -258,7 +259,7 @@ async fn bulk_add_messages(state: &BridgeState, args: &Args) -> BridgeResult {
             role: parse_role(&item.string("role")?)?,
             content: item.string("content")?,
             metadata: item.object("metadata")?,
-            timestamp: None,
+            timestamp: item.opt_datetime("timestamp")?,
         });
     }
     let created = state

@@ -1,15 +1,35 @@
 //! Opt-in ingestion: prepare all external inference before any graph mutation.
 use crate::{AddEntityOptions, AddMessageOptions, AddRelationshipOptions, LongTermMemory};
+use futures::{StreamExt, TryStreamExt};
 use muninn_core::extraction::{
     EntityExtractor, ExtractOptions, ExtractedEntity, ExtractedRelation, ExtractionMode,
     MentionProvenance,
 };
 use muninn_core::model::{parse_entity_type, Entity, EntityRef, Metadata};
 use muninn_core::ports::{AtomicExtractionBatch, AtomicExtractionEntity, AtomicExtractionRelation};
+use muninn_core::resolution::DeduplicationAction;
 use muninn_core::{MemoryError, MemoryResult};
 use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
+
+/// What one or more extraction writes stored (`extract_entities_from_session` stats).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ExtractionCounts {
+    pub entities_extracted: usize,
+    pub entities_created: usize,
+    pub entities_merged: usize,
+    pub relations_extracted: usize,
+}
+
+impl std::ops::AddAssign for ExtractionCounts {
+    fn add_assign(&mut self, other: Self) {
+        self.entities_extracted += other.entities_extracted;
+        self.entities_created += other.entities_created;
+        self.entities_merged += other.entities_merged;
+        self.relations_extracted += other.relations_extracted;
+    }
+}
 
 pub(crate) struct IngestionExtraction {
     pub long_term: LongTermMemory,
@@ -188,7 +208,11 @@ impl IngestionExtraction {
         message: Uuid,
         text: &str,
         plan: ExtractionPlan,
-    ) -> MemoryResult<()> {
+    ) -> MemoryResult<ExtractionCounts> {
+        let mut counts = ExtractionCounts {
+            entities_extracted: plan.entities.len(),
+            ..ExtractionCounts::default()
+        };
         let base = MentionProvenance {
             source_message_ids: vec![message],
             evidence: Some(text.to_owned()),
@@ -212,10 +236,15 @@ impl IngestionExtraction {
                 resolution: None,
                 ..Default::default()
             };
-            let (stored, _) = self
+            let (stored, deduplication) = self
                 .long_term
                 .add_entity_prepared(&entity.name, &entity.entity_type, options, embedding)
                 .await?;
+            if deduplication.action == DeduplicationAction::Merged {
+                counts.entities_merged += 1;
+            } else {
+                counts.entities_created += 1;
+            }
             let provenance = MentionProvenance {
                 confidence: entity.confidence,
                 start_pos: entity.start_pos,
@@ -243,8 +272,42 @@ impl IngestionExtraction {
                         },
                     )
                     .await?;
+                counts.relations_extracted += 1;
             }
         }
-        Ok(())
+        Ok(counts)
+    }
+
+    /// Extract from already stored messages: up to `max_concurrency`
+    /// extractions run at once, then each result is written in input order,
+    /// so resolution sees entities in the order a sequential ingest would.
+    pub async fn extract_in_order(
+        &self,
+        messages: &[(Uuid, &str)],
+        extract_relations: bool,
+        generate_embeddings: bool,
+        max_concurrency: usize,
+    ) -> MemoryResult<ExtractionCounts> {
+        let concurrency = max_concurrency.max(1);
+        let options = AddMessageOptions {
+            extraction_mode: Some(ExtractionMode::Auto),
+            extract_entities: Some(true),
+            extract_relations,
+            generate_embedding: generate_embeddings,
+            ..AddMessageOptions::default()
+        };
+        let mut counts = ExtractionCounts::default();
+        // Upstream bounds the in-flight window to four times the concurrency.
+        for window in messages.chunks(concurrency * 4) {
+            let plans: Vec<ExtractionPlan> =
+                futures::stream::iter(window.iter().map(|(_, text)| self.prepare(text, &options)))
+                    .buffered(concurrency)
+                    .try_collect()
+                    .await?;
+            for ((id, text), plan) in window.iter().zip(plans) {
+                counts += self.persist(*id, text, plan).await?;
+            }
+        }
+        Ok(counts)
     }
 }

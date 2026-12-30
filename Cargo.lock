@@ -4334,6 +4334,7 @@ version = "0.0.1"
 dependencies = [
  "async-trait",
  "chrono",
+ "futures",
  "muninn-core",
  "serde",
  "serde_json",

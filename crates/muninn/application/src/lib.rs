@@ -16,6 +16,7 @@ pub mod reasoning_observer;
 pub mod recorder;
 pub mod resolution;
 pub mod short_term;
+pub mod users;
 
 pub use buffered::{
     BufferedWriter, BufferedWriterConfig, ErrorCallback, DEFAULT_CALLBACK_TIMEOUT,
@@ -41,4 +42,8 @@ pub use reasoning::{
 };
 pub use reasoning_observer::{HookContext, ToolCallObserver};
 pub use recorder::{RecorderOptions, RecorderStep, StreamingTraceRecorder};
-pub use short_term::{AddMessageOptions, SearchMessagesOptions, ShortTermMemory};
+pub use short_term::{
+    AddMessageOptions, AddMessagesBatchOptions, AddOptions, ExtractSessionOptions, ProgressFn,
+    SearchMessagesOptions, SessionExtractionStats, ShortTermMemory,
+};
+pub use users::UserMemory;

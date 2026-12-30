@@ -3,14 +3,14 @@
 use std::sync::Arc;
 
 use muninn_application::{
-    LongTermMemory, MemoryOptions, MemoryPorts, ReasoningMemory, ShortTermMemory,
+    LongTermMemory, MemoryOptions, MemoryPorts, ReasoningMemory, ShortTermMemory, UserMemory,
 };
 use muninn_core::model::MemoryStats;
 use muninn_core::ports::Embedder;
 use muninn_core::MemoryError;
 use muninn_neo4j::{
     Neo4jClient, Neo4jConfig, Neo4jConsolidationStore, Neo4jCypherQuery, Neo4jLongTermStore,
-    Neo4jReasoningStore, Neo4jShortTermStore, Neo4jSpatialStore, SchemaManager,
+    Neo4jReasoningStore, Neo4jShortTermStore, Neo4jSpatialStore, Neo4jUserStore, SchemaManager,
 };
 
 use crate::embedding::build_embedder;
@@ -92,8 +92,13 @@ impl MemoryClientBuilder {
         .with_consolidation(Arc::new(Neo4jConsolidationStore::new(graph.clone())))
         .with_schema_adoption(Arc::new(graph.clone()))?
         .with_spatial_store(Arc::new(Neo4jSpatialStore::new(graph.clone())));
+        let users = UserMemory::new(
+            Arc::new(Neo4jUserStore::new(graph.clone())),
+            settings.memory.multi_tenant,
+        );
         Ok(MemoryClient {
             memory,
+            users,
             graph,
             backend: settings.backend,
         })
@@ -106,6 +111,7 @@ impl MemoryClientBuilder {
 /// client, which is why there is no runtime "not connected" error.
 pub struct MemoryClient {
     memory: muninn_application::MemoryClient,
+    users: UserMemory,
     graph: Neo4jClient,
     backend: Backend,
 }
@@ -156,6 +162,12 @@ impl MemoryClient {
     /// Trace, step and tool-call memory.
     pub const fn reasoning(&self) -> &ReasoningMemory {
         self.memory.reasoning()
+    }
+
+    /// User records for multi-tenant deployments. With `multi_tenant`, each
+    /// caller only reaches its own user.
+    pub const fn users(&self) -> &UserMemory {
+        &self.users
     }
 
     /// The full application client, for capabilities the facade does not

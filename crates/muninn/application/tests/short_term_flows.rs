@@ -1,5 +1,5 @@
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
 };
 
@@ -10,7 +10,7 @@ use muninn_core::{
     model::{Conversation, Message, MessageRole, Metadata, NewMessage, Observation, SessionInfo},
     ports::{
         Embedder, EmbeddingIdentity, KeyedMessage, MessageRecord, OwnerScope, ScoredMessage,
-        SessionQuery, ShortTermStore,
+        SessionMessage, SessionQuery, ShortTermStore,
     },
     MemoryError, MemoryResult,
 };
@@ -27,6 +27,7 @@ struct Store {
     last_limit: Mutex<Option<i64>>,
     last_scope: Mutex<Option<OwnerScope>>,
     last_identity: Mutex<Option<String>>,
+    backfilled: Mutex<Vec<(Uuid, Vec<f64>, String)>>,
 }
 
 impl Default for Store {
@@ -42,6 +43,7 @@ impl Default for Store {
             last_limit: Mutex::new(None),
             last_scope: Mutex::new(None),
             last_identity: Mutex::new(None),
+            backfilled: Mutex::new(Vec::new()),
         }
     }
 }
@@ -253,12 +255,48 @@ impl ShortTermStore for Store {
     ) -> MemoryResult<Vec<String>> {
         Ok(Vec::new())
     }
+
+    async fn session_messages_without_embedding(
+        &self,
+        _session_id: &str,
+        scope: &OwnerScope,
+    ) -> MemoryResult<Vec<SessionMessage>> {
+        *self.last_scope.lock().unwrap() = Some(scope.clone());
+        Ok(self
+            .records
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|record| record.embedding.is_none())
+            .map(|record| SessionMessage {
+                id: record.id,
+                content: record.content.clone(),
+            })
+            .collect())
+    }
+
+    async fn set_message_embedding(
+        &self,
+        message_id: Uuid,
+        scope: &OwnerScope,
+        embedding: &[f64],
+        identity: &EmbeddingIdentity,
+    ) -> MemoryResult<bool> {
+        *self.last_scope.lock().unwrap() = Some(scope.clone());
+        self.backfilled.lock().unwrap().push((
+            message_id,
+            embedding.to_vec(),
+            identity.key().to_owned(),
+        ));
+        Ok(true)
+    }
 }
 
 struct TestEmbedder {
     calls: AtomicUsize,
     batch_calls: AtomicUsize,
     identity: EmbeddingIdentity,
+    fail: AtomicBool,
 }
 
 impl Default for TestEmbedder {
@@ -267,6 +305,7 @@ impl Default for TestEmbedder {
             calls: AtomicUsize::new(0),
             batch_calls: AtomicUsize::new(0),
             identity: EmbeddingIdentity::new("test:short-term:v1", 2).unwrap(),
+            fail: AtomicBool::new(false),
         }
     }
 }
@@ -283,11 +322,17 @@ impl Embedder for TestEmbedder {
 
     async fn embed(&self, _: &str) -> MemoryResult<Vec<f64>> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail.load(Ordering::SeqCst) {
+            return Err(MemoryError::provider("embedding endpoint unavailable"));
+        }
         Ok(vec![1.0, 0.0])
     }
 
     async fn embed_batch(&self, texts: &[String]) -> MemoryResult<Vec<Vec<f64>>> {
         self.batch_calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail.load(Ordering::SeqCst) {
+            return Err(MemoryError::provider("embedding endpoint unavailable"));
+        }
         Ok(texts.iter().map(|_| vec![1.0, 0.0]).collect())
     }
 }
@@ -330,7 +375,7 @@ async fn empty_batch_is_noop_but_still_enforces_owner_scope() {
     let store = Arc::new(Store::default());
     let memory = ShortTermMemory::new(store.clone(), None, false);
     assert!(memory
-        .add_messages_batch("session", &[], 10, true, None)
+        .add_messages_batch("session", &[], batch_options(10, true, None))
         .await
         .unwrap()
         .is_empty());
@@ -338,7 +383,7 @@ async fn empty_batch_is_noop_but_still_enforces_owner_scope() {
 
     let tenant = ShortTermMemory::new(store.clone(), None, true);
     assert!(tenant
-        .add_messages_batch("session", &[], 10, true, None)
+        .add_messages_batch("session", &[], batch_options(10, true, None))
         .await
         .is_err());
     assert_eq!(store.ensure_calls.load(Ordering::SeqCst), 0);
@@ -353,9 +398,7 @@ async fn batch_add_uses_identity_and_zero_batch_size_degrades_to_singletons() {
         .add_messages_batch(
             "session",
             &[new_message("one"), new_message("two")],
-            0,
-            true,
-            Some("owner-a"),
+            batch_options(0, true, Some("owner-a")),
         )
         .await
         .unwrap();
@@ -650,4 +693,187 @@ async fn listing_and_deletion_operations_preserve_the_owner_scope() {
         store.last_scope.lock().unwrap().as_ref().unwrap().as_str(),
         Some("owner-e")
     );
+}
+
+fn batch_options(
+    batch_size: usize,
+    generate_embeddings: bool,
+    user_identifier: Option<&str>,
+) -> muninn_application::AddMessagesBatchOptions {
+    muninn_application::AddMessagesBatchOptions {
+        batch_size,
+        generate_embeddings,
+        user_identifier: user_identifier.map(str::to_owned),
+        ..Default::default()
+    }
+}
+
+fn failing_embedder() -> Arc<TestEmbedder> {
+    let embedder = TestEmbedder::default();
+    embedder.fail.store(true, Ordering::SeqCst);
+    Arc::new(embedder)
+}
+
+#[tokio::test]
+async fn embedder_outage_keeps_single_message_without_vector() {
+    let store = Arc::new(Store::default());
+    let memory = ShortTermMemory::new(store.clone(), Some(failing_embedder()), false);
+    let message = memory
+        .add_message(
+            "session",
+            MessageRole::User,
+            "keep me",
+            muninn_application::AddMessageOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(message.embedding, None);
+    let records = store.records.lock().unwrap();
+    assert_eq!(records.len(), 1);
+    assert!(records[0].embedding.is_none() && records[0].embedding_identity.is_none());
+}
+
+#[tokio::test]
+async fn embedder_outage_keeps_batch_in_order_and_reports_progress() {
+    let store = Arc::new(Store::default());
+    let memory = ShortTermMemory::new(store.clone(), Some(failing_embedder()), false);
+    let progress = Arc::new(Mutex::new(Vec::new()));
+    let seen = progress.clone();
+    let options = muninn_application::AddMessagesBatchOptions {
+        batch_size: 2,
+        on_progress: Some(Arc::new(move |done, total| {
+            seen.lock().unwrap().push((done, total));
+        })),
+        ..Default::default()
+    };
+    let created = memory
+        .add_messages_batch(
+            "session",
+            &[new_message("one"), new_message("two"), new_message("three")],
+            options,
+        )
+        .await
+        .unwrap();
+    let contents: Vec<&str> = created.iter().map(|m| m.content.as_str()).collect();
+    assert_eq!(contents, ["one", "two", "three"]);
+    assert!(created.iter().all(|m| m.embedding.is_none()));
+    assert_eq!(*progress.lock().unwrap(), [(2, 3), (3, 3)]);
+}
+
+#[tokio::test]
+async fn caller_timestamp_reaches_the_stored_record() {
+    let store = Arc::new(Store::default());
+    let memory = ShortTermMemory::new(store.clone(), None, false);
+    let said = "2020-01-01T00:00:00Z".parse().unwrap();
+    let message = memory
+        .add_message(
+            "session",
+            MessageRole::User,
+            "old",
+            muninn_application::AddMessageOptions {
+                timestamp: Some(said),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(message.created_at, said);
+    assert_eq!(store.records.lock().unwrap()[0].timestamp, Some(said));
+}
+
+#[tokio::test]
+async fn backfill_embeds_unembedded_messages_with_identity_and_scope() {
+    let store = Arc::new(Store::default());
+    let loader = ShortTermMemory::new(store.clone(), None, false);
+    loader
+        .add_messages_batch(
+            "session",
+            &[new_message("one"), new_message("two")],
+            batch_options(100, false, Some("owner-a")),
+        )
+        .await
+        .unwrap();
+    let embedder = Arc::new(TestEmbedder::default());
+    let memory = ShortTermMemory::new(store.clone(), Some(embedder.clone()), false);
+    let progress = Arc::new(Mutex::new(Vec::new()));
+    let seen = progress.clone();
+    let embedded = memory
+        .generate_embeddings_batch(
+            "session",
+            1,
+            Some(Arc::new(move |done, total| {
+                seen.lock().unwrap().push((done, total))
+            })),
+            Some("owner-a"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(embedded, 2);
+    assert_eq!(*progress.lock().unwrap(), [(1, 2), (2, 2)]);
+    let backfilled = store.backfilled.lock().unwrap();
+    assert!(backfilled
+        .iter()
+        .all(|(_, vector, identity)| vector == &[1.0, 0.0] && identity == embedder.identity.key()));
+    assert_eq!(
+        store
+            .last_scope
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|s| s.as_str()),
+        Some("owner-a")
+    );
+}
+
+#[tokio::test]
+async fn backfill_and_session_extraction_are_no_ops_without_their_ports() {
+    let store = Arc::new(Store::default());
+    let memory = ShortTermMemory::new(store.clone(), None, false);
+    assert_eq!(
+        memory
+            .generate_embeddings_batch("session", 10, None, None)
+            .await
+            .unwrap(),
+        0
+    );
+    let stats = memory
+        .extract_entities_from_session("session", Default::default())
+        .await
+        .unwrap();
+    assert_eq!(stats, muninn_application::SessionExtractionStats::default());
+    let tenant = ShortTermMemory::new(store, None, true);
+    assert!(tenant
+        .extract_entities_from_session("session", Default::default())
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn add_alias_defaults_to_a_user_message_and_reflections_are_unsupported() {
+    let store = Arc::new(Store::default());
+    let memory = ShortTermMemory::new(store.clone(), None, false);
+    let message = memory
+        .add(
+            "hello",
+            muninn_application::AddOptions {
+                message: muninn_application::AddMessageOptions {
+                    generate_embedding: false,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(message.role, MessageRole::User);
+    // `search` delegates to `search_messages`, which is empty without an embedder.
+    assert!(memory
+        .search("hello", &SearchMessagesOptions::default())
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(matches!(
+        memory.get_reflections("session").await,
+        Err(MemoryError::NotSupported(_))
+    ));
 }

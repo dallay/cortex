@@ -45,8 +45,9 @@ pub mod settings;
 pub use client::{MemoryClient, MemoryClientBuilder, SchemaPolicy};
 pub use error::{SdkError, SdkResult};
 pub use muninn_application::{
-    AddMessageOptions, AddPreferenceOptions, LongTermMemory, ReasoningMemory,
-    SearchMessagesOptions, ShortTermMemory, StartTraceOptions,
+    AddMessageOptions, AddMessagesBatchOptions, AddOptions, AddPreferenceOptions,
+    ExtractSessionOptions, LongTermMemory, ProgressFn, ReasoningMemory, SearchMessagesOptions,
+    SessionExtractionStats, ShortTermMemory, StartTraceOptions, UserMemory,
 };
 pub use muninn_core::model;
 pub use secret::Secret;

@@ -64,6 +64,13 @@ async fn client_round_trip_over_bolt() {
         .await
         .unwrap()
         .is_empty());
+    let user = client
+        .users()
+        .upsert_user("sdk-user", None, None)
+        .await
+        .expect("upsert user");
+    let found = client.users().get_user("sdk-user", None).await.unwrap();
+    assert_eq!(found.map(|u| u.id), Some(user.id));
 
     let stats = client.get_stats().await.unwrap();
     assert_eq!(

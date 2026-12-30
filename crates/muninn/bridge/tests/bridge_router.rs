@@ -231,7 +231,7 @@ impl ShortTermStore for UnreachableStore {
         };
         assert_eq!(id, *conversation_id);
         let mut record = record.clone();
-        record.timestamp = Some(chrono::Utc::now());
+        record.timestamp.get_or_insert_with(chrono::Utc::now);
         calls
             .lock()
             .unwrap()
@@ -1063,6 +1063,33 @@ async fn add_message_respects_generate_embedding() {
 }
 
 #[tokio::test]
+async fn add_message_keeps_a_caller_timestamp_and_rejects_invalid_ones() {
+    let calls = Arc::new(Mutex::new(AddCalls::default()));
+    let state = add_state(calls.clone(), Arc::new(RecordingEmbedder::default()));
+    let args = serde_json::json!({
+        "session_id": "session-a", "role": "user", "content": "hello",
+        "generate_embedding": false, "timestamp": "2020-01-01T00:00:00Z"
+    });
+    let response = request(state, "add_message", &args.to_string()).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let expected: chrono::DateTime<chrono::Utc> = "2020-01-01T00:00:00Z".parse().unwrap();
+    assert_eq!(
+        calls.lock().unwrap().appended[0].2.timestamp,
+        Some(expected)
+    );
+
+    let calls = Arc::new(Mutex::new(AddCalls::default()));
+    let state = add_state(calls.clone(), Arc::new(RecordingEmbedder::default()));
+    let args = serde_json::json!({
+        "session_id": "session-a", "role": "user", "content": "hello",
+        "timestamp": "yesterday"
+    });
+    let response = request(state, "add_message", &args.to_string()).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert!(calls.lock().unwrap().appended.is_empty());
+}
+
+#[tokio::test]
 async fn add_message_rejects_invalid_generate_embedding_before_persistence() {
     for invalid in [
         serde_json::json!("false"),
@@ -1592,7 +1619,16 @@ async fn empty_batch_still_requires_valid_owner() {
     for owner in [None, Some(""), Some(" ")] {
         assert!(memory
             .short_term()
-            .add_messages_batch("s", &[], 10, false, owner)
+            .add_messages_batch(
+                "s",
+                &[],
+                muninn_application::AddMessagesBatchOptions {
+                    batch_size: 10,
+                    generate_embeddings: false,
+                    user_identifier: owner.map(str::to_owned),
+                    ..Default::default()
+                },
+            )
             .await
             .is_err());
     }
@@ -2037,7 +2073,9 @@ async fn extraction_embedding_failure_precedes_conversations_nodes_edges_and_vec
         calls: AtomicUsize::new(0),
         fail: false,
     });
-    let embedding_calls = Arc::new(AtomicUsize::new(0));
+    // The first call embeds the extracted entity's name and fails: extraction
+    // inference precedes every write.
+    let embedding_calls = Arc::new(AtomicUsize::new(1));
     let state = ingest_state(
         calls.clone(),
         store.clone(),
@@ -2061,6 +2099,39 @@ async fn extraction_embedding_failure_precedes_conversations_nodes_edges_and_vec
     assert!(store.mentions.lock().unwrap().is_empty());
     assert!(store.same_as.lock().unwrap().is_empty());
     assert!(store.candidate_requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn message_embedding_failure_keeps_the_message_and_its_extraction() {
+    let calls = Arc::new(Mutex::new(AddCalls::default()));
+    let store = Arc::new(RecordingLongTerm::default());
+    let extractor = Arc::new(IngestExtractor {
+        calls: AtomicUsize::new(0),
+        fail: false,
+    });
+    // The entity name embeds; the message embedding then fails (0.9.0: the
+    // message is stored without a vector and extraction continues).
+    let embedding_calls = Arc::new(AtomicUsize::new(0));
+    let state = ingest_state(
+        calls.clone(),
+        store.clone(),
+        extractor,
+        Some(Arc::new(FailOnSecondEmbedder(embedding_calls.clone()))),
+    );
+    let (status, body) = ingest_post(
+        state,
+        serde_json::json!({"extraction_mode":"auto","generate_embedding":true}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["embedding"], serde_json::Value::Null);
+    assert_eq!(embedding_calls.load(Ordering::SeqCst), 2);
+    let calls = calls.lock().unwrap();
+    assert_eq!(calls.appended.len(), 1);
+    assert!(calls.appended[0].2.embedding.is_none());
+    assert!(calls.appended[0].2.embedding_identity.is_none());
+    drop(calls);
+    assert_eq!(store.entities.lock().unwrap().len(), 1);
 }
 
 struct FrozenExtraction(muninn_core::extraction::ExtractionResult);
