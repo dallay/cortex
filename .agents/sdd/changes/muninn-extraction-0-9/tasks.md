@@ -6,30 +6,30 @@
 
 ## 2. Extraction
 
-- [ ] 2.1 `ExtractedEntity` gains `context`, `attributes`, `id`, `normalized_name` and `full_type`.
+- [x] 2.1 `ExtractedEntity` gains `context`, `attributes`, `id`, `normalized_name` and `full_type`.
       `ExtractedRelation` gains `source_id`, `target_id`, `derived` and `as_triple`.
       `ExtractionResult` gains counts, `entities_by_type` and `get_entities_of_type`.
-- [ ] 2.2 Text rules: `ENTITY_STOPWORDS`, `is_valid_entity_name`, `normalize_relation_type`,
+- [x] 2.2 Text rules: `ENTITY_STOPWORDS`, `is_valid_entity_name`, `normalize_relation_type`,
       `is_type_name_mention`.
-- [ ] 2.3 `filter_invalid_entities` and `validate_relations(warn | drop | raise)` over `OntologyView`.
-- [ ] 2.4 `NoOpExtractor`, `MergeStrategy` (with first-success) and `merge_extraction_results`.
-- [ ] 2.5 `ExtractionPipeline` (`extract_with_details`, `StageResult`, `PipelineResult`) and
+- [x] 2.3 `filter_invalid_entities` and `validate_relations(warn | drop | raise)` over `OntologyView`.
+- [x] 2.4 `NoOpExtractor`, `MergeStrategy` (with first-success) and `merge_extraction_results`.
+- [x] 2.5 `ExtractionPipeline` (`extract_with_details`, `StageResult`, `PipelineResult`) and
       `ConditionalPipeline`.
-- [ ] 2.6 `extract_batch` and `BatchExtractionResult`.
-- [ ] 2.7 Streaming: chunkers, `StreamingExtractor`, stats and dedup.
-- [ ] 2.8 Ontology:
+- [x] 2.6 `extract_batch` and `BatchExtractionResult`.
+- [x] 2.7 Streaming: chunkers, `StreamingExtractor`, stats and dedup.
+- [x] 2.8 Ontology:
       - the verbatim `DEFAULT_LABEL_MAPPING` and `map_label_to_poleo`;
       - `label_map` layering;
       - `get_template` returns `Result`;
       - domain schemas, `get_schema` and `list_schemas`.
-- [ ] 2.9 `ExtractionConfig` serde defaults (`pipeline`, `confidence`).
+- [x] 2.9 `ExtractionConfig` serde defaults (`pipeline`, `confidence`).
 
 ## 3. Resolution, pure
 
-- [ ] 3.1 Scorers: `ratio`, `partial_ratio`, `token_sort_ratio`, `token_set_ratio`, `WRatio`, `QRatio`.
-- [ ] 3.2 `ResolvedEntity`, `ResolutionMatch`, and the Exact, Fuzzy, Semantic and Composite resolvers.
-- [ ] 3.3 `normalize_name` and the similarity primitives.
-- [ ] 3.4 `OntologyResolver`:
+- [x] 3.1 Scorers: `ratio`, `partial_ratio`, `token_sort_ratio`, `token_set_ratio`, `WRatio`, `QRatio`.
+- [x] 3.2 `ResolvedEntity`, `ResolutionMatch`, and the Exact, Fuzzy, Semantic and Composite resolvers.
+- [x] 3.3 `normalize_name` and the similarity primitives.
+- [x] 3.4 `OntologyResolver`:
       - scoring, bands and the clustering pass;
       - `resolve_episode`, `resolve_one`, `resolve` and `find_matches` over the `ResolutionCandidates`
         port.
