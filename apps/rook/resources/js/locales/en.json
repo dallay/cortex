@@ -57,7 +57,8 @@
 		"previous": "Previous",
 		"next": "Next",
 		"retry": "Retry",
-		"dismiss": "Dismiss"
+		"dismiss": "Dismiss",
+		"selectLanguage": "Select language"
 	},
 	"errors": {
 		"requestFailed": "Request failed"
@@ -185,7 +186,11 @@
 		"budgetWindow": "Budget window (UTC)",
 		"budgetDaily": "Daily",
 		"budgetMonthly": "Monthly",
-		"budgetValidation": "Enter positive amounts with at most 6 decimal places. The per-request limit must not exceed the total budget."
+		"budgetValidation": "Enter positive amounts with at most 6 decimal places. The per-request limit must not exceed the total budget.",
+		"editKey": "Edit {name}",
+		"rotateKey": "Rotate {name}",
+		"revokeKey": "Revoke {name}",
+		"selectAllProvidersInGroup": "Select all {group} providers"
 	},
 	"providers": {
 		"siwc": {

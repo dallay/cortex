@@ -57,7 +57,8 @@
 		"previous": "Anterior",
 		"next": "Siguiente",
 		"retry": "Reintentar",
-		"dismiss": "Descartar"
+		"dismiss": "Descartar",
+		"selectLanguage": "Seleccionar idioma"
 	},
 	"errors": {
 		"requestFailed": "No se pudo completar la solicitud"
@@ -302,7 +303,11 @@
 		"budgetWindow": "Período del presupuesto (UTC)",
 		"budgetDaily": "Diario",
 		"budgetMonthly": "Mensual",
-		"budgetValidation": "Escribe importes positivos con un máximo de 6 decimales. El límite por solicitud no puede superar el presupuesto total."
+		"budgetValidation": "Escribe importes positivos con un máximo de 6 decimales. El límite por solicitud no puede superar el presupuesto total.",
+		"editKey": "Editar {name}",
+		"rotateKey": "Rotar {name}",
+		"revokeKey": "Revocar {name}",
+		"selectAllProvidersInGroup": "Seleccionar todos los proveedores de {group}"
 	},
 	"providers": {
 		"siwc": {

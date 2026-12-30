@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/select";
 import {setLocale} from "@/i18n";
 
-const {locale} = useI18n();
+const {locale, t} = useI18n();
 
 const locales = [
   {code: "en", label: "English"},
@@ -26,7 +26,7 @@ function handleChange(value: AcceptableValue) {
 
 <template>
   <Select :model-value="locale" @update:model-value="handleChange">
-    <SelectTrigger class="h-8 w-[130px]">
+    <SelectTrigger :aria-label="t('common.selectLanguage')" class="h-8 w-[130px]">
       <SelectValue/>
     </SelectTrigger>
     <SelectContent>

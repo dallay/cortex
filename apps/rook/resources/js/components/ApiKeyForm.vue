@@ -13,7 +13,7 @@
  * the scope registry grows, no template changes are needed.
  */
 
-import {AlertTriangle, ChevronDown, Key, ShieldAlert} from "@lucide/vue";
+import {AlertTriangle, Key, ShieldAlert} from "@lucide/vue";
 import {computed} from "vue";
 import {useI18n} from "vue-i18n";
 import {
@@ -142,6 +142,12 @@ const providersByKind = computed(() => {
 /** Get catalog metadata for a provider kind (display name, icon, etc). */
 function getCatalogEntry(kind: ProviderKind) {
   return PROVIDER_KINDS.find((p) => p.kind === kind) ?? null;
+}
+
+/** Resolve the localized display name for a provider kind, falling back to the raw kind. */
+function getKindDisplayName(kind: ProviderKind): string {
+  const displayNameKey = getCatalogEntry(kind)?.displayNameKey;
+  return displayNameKey ? t(displayNameKey) : kind;
 }
 
 /** Toggle all providers in a specific kind group. */
@@ -318,21 +324,22 @@ function scopeSlug(value: string): string {
           :key="kind"
           :value="kind"
         >
-          <AccordionTrigger class="py-2">
-            <div class="flex items-center gap-2 w-full pr-2">
+          <AccordionTrigger class="py-2 items-center">
+            <template #leading>
               <!-- Group-level select all checkbox -->
               <Checkbox
+                :aria-label="t('apiKeys.selectAllProvidersInGroup', {
+                  group: getKindDisplayName(kind),
+                })"
                 :data-testid="`provider-kind-checkbox-${kind}`"
                 :indeterminate="isKindGroupIndeterminate(kind)"
                 :model-value="isKindGroupChecked(kind)"
                 @update:model-value="(checked: boolean | 'indeterminate') => { if (typeof checked === 'boolean') toggleKindGroup(kind, checked); }"
               />
+            </template>
+            <div class="flex items-center gap-2 w-full pr-2">
               <span class="text-sm font-medium">
-                {{
-                  getCatalogEntry(kind)?.displayNameKey
-                    ? $t(getCatalogEntry(kind)?.displayNameKey ?? kind)
-                    : kind
-                }}
+                {{ getKindDisplayName(kind) }}
               </span>
               <Badge class="text-xs" variant="secondary">
                 {{ kindProviders.length }}
@@ -343,7 +350,6 @@ function scopeSlug(value: string): string {
                   kindProviders.filter(p => isProviderChecked(p.id)).length
                 }}/{{ kindProviders.length }}
               </span>
-              <ChevronDown class="h-4 w-4 text-muted-foreground shrink-0"/>
             </div>
           </AccordionTrigger>
           <AccordionContent>
