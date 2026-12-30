@@ -11,6 +11,7 @@ pub mod local_operator;
 #[cfg(test)]
 mod local_operator_tests;
 pub mod long_term;
+pub mod pipeline;
 pub mod reasoning;
 pub mod reasoning_observer;
 pub mod recorder;
@@ -36,6 +37,11 @@ pub use eval::{
 pub use long_term::{
     AddEntityOptions, AddFactOptions, AddPreferenceOptions, AddRelationshipOptions, LongTermMemory,
     SearchEntitiesOptions, SearchPreferencesOptions,
+};
+pub use pipeline::{
+    extract_batch, merge_extraction_results, BatchExtractionResult, BatchItemResult, BatchOptions,
+    ConditionalPipeline, ExtractionPipeline, ExtractorStage, NoOpExtractor, PipelineResult,
+    StageCondition, StageResult,
 };
 pub use reasoning::{
     ReasoningMemory, SimilarityOptions, StartTraceOptions, StepInput, ToolCallOptions,
