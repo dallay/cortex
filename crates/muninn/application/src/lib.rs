@@ -13,12 +13,14 @@ pub mod local_operator;
 mod local_operator_tests;
 pub mod long_term;
 pub mod ontology_resolver;
+pub mod pipeline;
 pub mod reasoning;
 pub mod reasoning_observer;
 pub mod recorder;
 pub mod resolution;
 pub mod resolvers;
 pub mod short_term;
+pub mod streaming;
 pub mod users;
 
 pub use buffered::{
@@ -40,6 +42,11 @@ pub use long_term::{
     AddEntityOptions, AddFactOptions, AddPreferenceOptions, AddRelationshipOptions, LongTermMemory,
     SearchEntitiesOptions, SearchPreferencesOptions,
 };
+pub use pipeline::{
+    extract_batch, merge_extraction_results, BatchExtractionResult, BatchItemResult, BatchOptions,
+    ConditionalPipeline, ExtractionPipeline, ExtractorStage, NoOpExtractor, PipelineResult,
+    StageCondition, StageResult,
+};
 pub use reasoning::{
     ReasoningMemory, SimilarityOptions, StartTraceOptions, StepInput, ToolCallOptions,
 };
@@ -48,5 +55,9 @@ pub use recorder::{RecorderOptions, RecorderStep, StreamingTraceRecorder};
 pub use short_term::{
     AddMessageOptions, AddMessagesBatchOptions, AddOptions, ExtractSessionOptions, ProgressFn,
     SearchMessagesOptions, SessionExtractionStats, ShortTermMemory,
+};
+pub use streaming::{
+    create_streaming_extractor, ChunkInfo, StreamingChunkResult, StreamingExtractionResult,
+    StreamingExtractionStats, StreamingExtractor, StreamingOptions,
 };
 pub use users::UserMemory;

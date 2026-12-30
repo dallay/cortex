@@ -30,9 +30,27 @@ rust_test(
 )
 
 rust_test(
+    name = "label_mapping",
+    crate_name = "label_mapping",
+    srcs = ["tests/label_mapping.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", "//crates/muninn/neo4j:muninn_neo4j", ":muninn_ontology"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "ontology_view",
     crate_name = "ontology_view",
     srcs = ["tests/ontology_view.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", "//crates/muninn/neo4j:muninn_neo4j", ":muninn_ontology"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "relation_validation",
+    crate_name = "relation_validation",
+    srcs = ["tests/relation_validation.rs"],
     edition = crate_edition(),
     deps = ["//crates/muninn/core:muninn_core", "//crates/muninn/neo4j:muninn_neo4j", ":muninn_ontology"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),

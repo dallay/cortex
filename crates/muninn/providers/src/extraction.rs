@@ -236,6 +236,7 @@ impl LlmEntityExtractor {
                     end_pos: None,
                     confidence: entity.confidence.clamp(0.0, 1.0),
                     extractor: Some("llm".to_owned()),
+                    ..Default::default()
                 }
             })
             .collect();
@@ -253,6 +254,7 @@ impl LlmEntityExtractor {
                     target: rel.target,
                     relation_type: rel.relation_type.to_uppercase(),
                     confidence: rel.confidence.clamp(0.0, 1.0),
+                    ..Default::default()
                 })
                 .collect()
         } else {

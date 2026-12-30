@@ -104,6 +104,7 @@ impl IngestionExtraction {
                                 end_pos: None,
                                 confidence: 1.0,
                                 extractor: None,
+                                ..Default::default()
                             })
                         }
                     }
