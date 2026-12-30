@@ -3,8 +3,9 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use rook_core::{
-    ApiKeyId, AuditEntry, AuditPort, CostBreakdown, Pagination, QuotaObservation,
-    QuotaObservationQuery, QuotaObservationRecorderPort, RequestStatus, UsageEntry, UsageFilters,
+    ApiKeyId, AuditEntry, AuditPort, ConnectionQuotaRollup, CostBreakdown, Pagination,
+    QuotaObservation, QuotaObservationQuery, QuotaObservationRecorderPort, QuotaRollup,
+    QuotaTrendPointRollup, QuotaWindowRollup, RequestStatus, UsageEntry, UsageFilters,
     UsageRecorderPort, UsageSummary,
 };
 use rusqlite::{params, Connection};
@@ -807,6 +808,214 @@ impl UsageRecorderPort for SqliteUsageRepository {
             CortexError::provider(format!("sqlite usage cost breakdown task failed: {error}"))
         })?
     }
+
+    async fn quota_rollup(
+        &self,
+        connection_ids: &[ConnectionId],
+        generated_at: DateTime<Utc>,
+    ) -> CortexResult<QuotaRollup> {
+        if connection_ids.is_empty() {
+            return Ok(QuotaRollup::default());
+        }
+
+        let mut unique_ids = Vec::with_capacity(connection_ids.len());
+        let mut seen = std::collections::HashSet::with_capacity(connection_ids.len());
+        for &id in connection_ids {
+            if seen.insert(id) {
+                unique_ids.push(id);
+            }
+        }
+
+        let connection = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let conn = connection.blocking_lock();
+            query_quota_rollup_sync(&conn, &unique_ids, generated_at)
+        })
+        .await
+        .map_err(|error| {
+            CortexError::provider(format!("sqlite quota rollup task failed: {error}"))
+        })?
+    }
+}
+
+fn build_quota_rollup_sql(connection_count: usize) -> String {
+    let mut sql = String::from(
+        "SELECT
+            connection_id,
+            COUNT(*),
+            SUM(CASE WHEN status = 'rate_limited' THEN 1 ELSE 0 END),
+            COALESCE(SUM(tokens_prompt), 0),
+            COALESCE(SUM(tokens_completion), 0),
+            COALESCE(SUM(tokens_cache_read), 0),
+            COALESCE(SUM(tokens_cache_creation), 0),
+            COALESCE(SUM(tokens_reasoning), 0),
+            COALESCE(SUM(cost_usd), 0.0),
+            COUNT(cost_usd),
+            COUNT(*) - COUNT(cost_usd),
+            SUM(CASE WHEN timestamp >= ?1 THEN 1 ELSE 0 END),
+            SUM(CASE WHEN timestamp >= ?1 AND status = 'rate_limited' THEN 1 ELSE 0 END),
+            COALESCE(SUM(CASE WHEN timestamp >= ?1 THEN tokens_prompt ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN timestamp >= ?1 THEN tokens_completion ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN timestamp >= ?1 THEN tokens_cache_read ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN timestamp >= ?1 THEN tokens_cache_creation ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN timestamp >= ?1 THEN tokens_reasoning ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN timestamp >= ?1 THEN cost_usd ELSE 0.0 END), 0.0),
+            SUM(CASE WHEN timestamp >= ?1 AND cost_usd IS NOT NULL THEN 1 ELSE 0 END),
+            SUM(CASE WHEN timestamp >= ?1 AND cost_usd IS NULL THEN 1 ELSE 0 END),
+            SUM(CASE WHEN timestamp >= ?2 THEN 1 ELSE 0 END),
+            SUM(CASE WHEN timestamp >= ?2 AND status = 'rate_limited' THEN 1 ELSE 0 END),
+            COALESCE(SUM(CASE WHEN timestamp >= ?2 THEN tokens_prompt ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN timestamp >= ?2 THEN tokens_completion ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN timestamp >= ?2 THEN tokens_cache_read ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN timestamp >= ?2 THEN tokens_cache_creation ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN timestamp >= ?2 THEN tokens_reasoning ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN timestamp >= ?2 THEN cost_usd ELSE 0.0 END), 0.0),
+            SUM(CASE WHEN timestamp >= ?2 AND cost_usd IS NOT NULL THEN 1 ELSE 0 END),
+            SUM(CASE WHEN timestamp >= ?2 AND cost_usd IS NULL THEN 1 ELSE 0 END)",
+    );
+
+    for i in 0..7 {
+        let s = 3 + 2 * i;
+        let e = 4 + 2 * i;
+        sql.push_str(&format!(
+            ",
+            SUM(CASE WHEN timestamp >= ?{s} AND timestamp <= ?{e} THEN 1 ELSE 0 END),
+            SUM(CASE WHEN timestamp >= ?{s} AND timestamp <= ?{e} AND status = 'rate_limited' THEN 1 ELSE 0 END),
+            COALESCE(SUM(CASE WHEN timestamp >= ?{s} AND timestamp <= ?{e} THEN
+                COALESCE(tokens_prompt, 0)
+                + COALESCE(tokens_completion, 0)
+                + COALESCE(tokens_cache_read, 0)
+                + COALESCE(tokens_cache_creation, 0)
+                + COALESCE(tokens_reasoning, 0)
+            ELSE 0 END), 0),
+            COALESCE(SUM(CASE WHEN timestamp >= ?{s} AND timestamp <= ?{e} THEN cost_usd ELSE 0.0 END), 0.0),
+            SUM(CASE WHEN timestamp >= ?{s} AND timestamp <= ?{e} AND cost_usd IS NOT NULL THEN 1 ELSE 0 END),
+            SUM(CASE WHEN timestamp >= ?{s} AND timestamp <= ?{e} AND cost_usd IS NULL THEN 1 ELSE 0 END)"
+        ));
+    }
+
+    let placeholders = (0..connection_count)
+        .map(|i| format!("?{}", 17 + i))
+        .collect::<Vec<_>>()
+        .join(", ");
+    sql.push_str(&format!(
+        "
+         FROM usage_history
+         WHERE connection_id IN ({placeholders})
+           AND timestamp >= ''
+         GROUP BY connection_id"
+    ));
+
+    sql
+}
+
+fn build_quota_rollup_params(
+    connection_ids: &[ConnectionId],
+    generated_at: DateTime<Utc>,
+) -> (Vec<String>, Vec<String>) {
+    let mut params = Vec::with_capacity(16 + connection_ids.len());
+    params.push((generated_at - chrono::Duration::hours(24)).to_rfc3339());
+    params.push((generated_at - chrono::Duration::days(7)).to_rfc3339());
+
+    let mut day_labels = Vec::with_capacity(7);
+    for days_ago in (0..7).rev() {
+        let day = (generated_at - chrono::Duration::days(days_ago)).date_naive();
+        day_labels.push(day.format("%Y-%m-%d").to_string());
+        let start = day.and_hms_opt(0, 0, 0).expect("midnight").and_utc();
+        let end = (day + chrono::Duration::days(1))
+            .and_hms_opt(0, 0, 0)
+            .expect("midnight")
+            .and_utc();
+        params.push(start.to_rfc3339());
+        params.push(end.to_rfc3339());
+    }
+
+    for id in connection_ids {
+        params.push(id.to_string());
+    }
+
+    (params, day_labels)
+}
+
+fn read_window_rollup(
+    row: &rusqlite::Row<'_>,
+    offset: usize,
+) -> rusqlite::Result<QuotaWindowRollup> {
+    Ok(QuotaWindowRollup {
+        requests: row.get::<_, i64>(offset)? as u64,
+        rate_limited_requests: row.get::<_, i64>(offset + 1)? as u64,
+        prompt_tokens: row.get::<_, i64>(offset + 2)? as u64,
+        completion_tokens: row.get::<_, i64>(offset + 3)? as u64,
+        cache_read_tokens: row.get::<_, i64>(offset + 4)? as u64,
+        cache_creation_tokens: row.get::<_, i64>(offset + 5)? as u64,
+        reasoning_tokens: row.get::<_, i64>(offset + 6)? as u64,
+        cost_usd: row.get::<_, f64>(offset + 7)?,
+        known_cost_entries: row.get::<_, i64>(offset + 8)? as u64,
+        unknown_cost_entries: row.get::<_, i64>(offset + 9)? as u64,
+        usage_available: true,
+        rate_limit_available: true,
+        cost_available: true,
+    })
+}
+
+fn query_quota_rollup_sync(
+    conn: &Connection,
+    connection_ids: &[ConnectionId],
+    generated_at: DateTime<Utc>,
+) -> CortexResult<QuotaRollup> {
+    let sql = build_quota_rollup_sql(connection_ids.len());
+    let (params, day_labels) = build_quota_rollup_params(connection_ids, generated_at);
+
+    let mut stmt = conn
+        .prepare(&sql)
+        .map_err(|e| CortexError::provider(format!("sqlite quota rollup prepare failed: {e}")))?;
+    let rows = stmt
+        .query_map(rusqlite::params_from_iter(params.iter()), |row| {
+            let connection_id_str = row.get::<_, String>(0)?;
+            let connection_id = ConnectionId::parse_str(&connection_id_str).map_err(|_| {
+                rusqlite::Error::InvalidParameterName(format!(
+                    "invalid connection_id in quota rollup: {connection_id_str}"
+                ))
+            })?;
+            let all_time = read_window_rollup(row, 1)?;
+            let last_24h = read_window_rollup(row, 11)?;
+            let last_7d = read_window_rollup(row, 21)?;
+            let mut trend = Vec::with_capacity(7);
+            for (i, date) in day_labels.iter().enumerate() {
+                let base = 31 + i * 6;
+                trend.push(QuotaTrendPointRollup {
+                    date: date.clone(),
+                    requests: row.get::<_, i64>(base)? as u64,
+                    rate_limited_requests: row.get::<_, i64>(base + 1)? as u64,
+                    total_tokens: row.get::<_, i64>(base + 2)? as u64,
+                    cost_usd: row.get::<_, f64>(base + 3)?,
+                    known_cost_entries: row.get::<_, i64>(base + 4)? as u64,
+                    unknown_cost_entries: row.get::<_, i64>(base + 5)? as u64,
+                    usage_available: true,
+                    rate_limit_available: true,
+                    cost_available: true,
+                });
+            }
+            Ok((
+                connection_id,
+                ConnectionQuotaRollup {
+                    all_time,
+                    last_24h,
+                    last_7d,
+                    trend,
+                },
+            ))
+        })
+        .map_err(|e| CortexError::provider(format!("sqlite quota rollup failed: {e}")))?;
+
+    let mut by_connection = HashMap::with_capacity(connection_ids.len());
+    for row in rows {
+        let (connection_id, rollup) =
+            row.map_err(|e| CortexError::provider(format!("sqlite quota rollup row failed: {e}")))?;
+        by_connection.insert(connection_id, rollup);
+    }
+
+    Ok(QuotaRollup { by_connection })
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -2352,6 +2561,414 @@ mod usage_tests {
             assert_eq!(deleted, 2500);
             assert_eq!(repo.list_observations(None).await.unwrap().len(), 10);
             assert_eq!(repo.count(UsageFilters::default()).await.unwrap(), 2);
+        });
+    }
+
+    #[test]
+    fn quota_rollup_query_plan_uses_composite_connection_timestamp_index() {
+        let (_directory, repo) = usage_repo();
+        let generated_at = Utc
+            .with_ymd_and_hms(2026, 6, 15, 14, 30, 0)
+            .single()
+            .unwrap();
+        let ids = vec![
+            ConnectionId::new(),
+            ConnectionId::new(),
+            ConnectionId::new(),
+        ];
+        let sql = format!("EXPLAIN QUERY PLAN {}", build_quota_rollup_sql(ids.len()));
+        let (params, _) = build_quota_rollup_params(&ids, generated_at);
+
+        runtime().block_on(async {
+            let conn = repo.conn.lock().await;
+            let mut stmt = conn.prepare(&sql).expect("prepare explain query plan");
+            let plan_lines: Vec<String> = stmt
+                .query_map(rusqlite::params_from_iter(params.iter()), |row| {
+                    row.get::<_, String>(3)
+                })
+                .expect("execute explain query plan")
+                .collect::<Result<Vec<_>, _>>()
+                .expect("read plan rows");
+            let plan = plan_lines.join("\n");
+            assert!(
+                plan.contains("USING INDEX idx_usage_history_connection_id_timestamp"),
+                "expected composite index lookup in query plan, got:\n{plan}"
+            );
+            assert!(
+                !plan.contains("SCAN usage_history"),
+                "query plan must not perform a full table scan, got:\n{plan}"
+            );
+        });
+    }
+
+    #[test]
+    fn quota_rollup_returns_empty_for_empty_connection_list() {
+        let (_directory, repo) = usage_repo();
+        let generated_at = Utc
+            .with_ymd_and_hms(2026, 6, 15, 14, 30, 0)
+            .single()
+            .unwrap();
+        runtime().block_on(async {
+            let rollup = repo
+                .quota_rollup(&[], generated_at)
+                .await
+                .expect("empty rollup");
+            assert!(rollup.by_connection.is_empty());
+        });
+    }
+
+    #[test]
+    fn quota_rollup_matches_legacy_per_window_queries_across_connections() {
+        let (_directory, repo) = usage_repo();
+        let generated_at = Utc
+            .with_ymd_and_hms(2026, 6, 15, 14, 30, 0)
+            .single()
+            .unwrap();
+        let conn_a = ConnectionId::new();
+        let conn_b = ConnectionId::new();
+        let conn_empty = ConnectionId::new();
+        let conn_other = ConnectionId::new();
+
+        runtime().block_on(async {
+            let mut rows = vec![
+                // > 30 days ago: all_time only
+                {
+                    let mut e = entry("openai", "gpt-4o", 1, Some(1.50));
+                    e.connection_id = Some(conn_a);
+                    e.timestamp = generated_at - Duration::days(35);
+                    e
+                },
+                // 3 days ago: all_time + last_7d + trend[3], rate_limited, unknown cost
+                {
+                    let mut e = entry("openai", "gpt-4o", 1, None);
+                    e.connection_id = Some(conn_a);
+                    e.status = RequestStatus::RateLimited;
+                    e.tokens_prompt = Some(200);
+                    e.tokens_completion = Some(80);
+                    e.tokens_cache_read = None;
+                    e.tokens_cache_creation = None;
+                    e.tokens_reasoning = Some(20);
+                    e.timestamp = generated_at - Duration::days(3);
+                    e
+                },
+                // 6 hours ago: all_time + last_7d + last_24h + trend[6], known cost
+                {
+                    let mut e = entry("openai", "gpt-4o", 1, Some(0.25));
+                    e.connection_id = Some(conn_a);
+                    e.status = RequestStatus::Success;
+                    e.timestamp = generated_at - Duration::hours(6);
+                    e
+                },
+                // conn_b: 2 hours ago, rate_limited, known cost
+                {
+                    let mut e = entry("anthropic", "claude-3-7-sonnet", 1, Some(0.75));
+                    e.connection_id = Some(conn_b);
+                    e.status = RequestStatus::RateLimited;
+                    e.timestamp = generated_at - Duration::hours(2);
+                    e
+                },
+                // Unrequested connection: must not leak into rollup
+                {
+                    let mut e = entry("openai", "gpt-4o", 1, Some(9.99));
+                    e.connection_id = Some(conn_other);
+                    e.timestamp = generated_at - Duration::hours(1);
+                    e
+                },
+            ];
+            for row in rows.drain(..) {
+                repo.record(row).await.expect("record usage");
+            }
+
+            let requested = vec![conn_a, conn_b, conn_empty, conn_a];
+            let rollup = repo
+                .quota_rollup(&requested, generated_at)
+                .await
+                .expect("batched quota rollup");
+
+            assert!(!rollup.by_connection.contains_key(&conn_other));
+            assert!(!rollup.by_connection.contains_key(&conn_empty));
+            assert_eq!(rollup.by_connection.len(), 2);
+
+            let last_24h_start = generated_at - Duration::hours(24);
+            let last_7d_start = generated_at - Duration::days(7);
+
+            for &conn_id in &[conn_a, conn_b] {
+                let actual = rollup
+                    .by_connection
+                    .get(&conn_id)
+                    .expect("connection rollup");
+                for (window_rollup, start, end) in [
+                    (&actual.all_time, None, None),
+                    (&actual.last_24h, Some(last_24h_start), None),
+                    (&actual.last_7d, Some(last_7d_start), None),
+                ] {
+                    let filters = UsageFilters {
+                        connection_id: Some(conn_id),
+                        start,
+                        end,
+                        ..UsageFilters::default()
+                    };
+                    let summary = repo.summary(filters.clone()).await.unwrap();
+                    let limited = repo
+                        .count(UsageFilters {
+                            status: Some(RequestStatus::RateLimited),
+                            ..filters.clone()
+                        })
+                        .await
+                        .unwrap();
+                    let cost = repo.cost_breakdown(filters).await.unwrap();
+
+                    assert_eq!(window_rollup.requests, summary.total_requests);
+                    assert_eq!(window_rollup.rate_limited_requests, limited);
+                    assert_eq!(window_rollup.prompt_tokens, summary.total_prompt_tokens);
+                    assert_eq!(
+                        window_rollup.completion_tokens,
+                        summary.total_completion_tokens
+                    );
+                    assert_eq!(
+                        window_rollup.cache_read_tokens,
+                        summary.total_cache_read_tokens
+                    );
+                    assert_eq!(
+                        window_rollup.cache_creation_tokens,
+                        summary.total_cache_creation_tokens
+                    );
+                    assert_eq!(
+                        window_rollup.reasoning_tokens,
+                        summary.total_reasoning_tokens
+                    );
+                    assert_float_eq(window_rollup.cost_usd, cost.total_cost_usd);
+                    assert_eq!(window_rollup.known_cost_entries, cost.known_cost_entries);
+                    assert_eq!(
+                        window_rollup.unknown_cost_entries,
+                        cost.unknown_cost_entries
+                    );
+                }
+
+                assert_eq!(actual.trend.len(), 7);
+                for (index, days_ago) in (0..7).rev().enumerate() {
+                    let day = (generated_at - Duration::days(days_ago)).date_naive();
+                    let start = day.and_hms_opt(0, 0, 0).unwrap().and_utc();
+                    let end = (day + Duration::days(1))
+                        .and_hms_opt(0, 0, 0)
+                        .unwrap()
+                        .and_utc();
+                    let filters = UsageFilters {
+                        connection_id: Some(conn_id),
+                        start: Some(start),
+                        end: Some(end),
+                        ..UsageFilters::default()
+                    };
+                    let summary = repo.summary(filters.clone()).await.unwrap();
+                    let limited = repo
+                        .count(UsageFilters {
+                            status: Some(RequestStatus::RateLimited),
+                            ..filters.clone()
+                        })
+                        .await
+                        .unwrap();
+                    let cost = repo.cost_breakdown(filters).await.unwrap();
+                    let point = &actual.trend[index];
+                    let expected_tokens = summary.total_prompt_tokens
+                        + summary.total_completion_tokens
+                        + summary.total_cache_read_tokens
+                        + summary.total_cache_creation_tokens
+                        + summary.total_reasoning_tokens;
+                    assert_eq!(point.date, day.format("%Y-%m-%d").to_string());
+                    assert_eq!(point.requests, summary.total_requests);
+                    assert_eq!(point.rate_limited_requests, limited);
+                    assert_eq!(point.total_tokens, expected_tokens);
+                    assert_float_eq(point.cost_usd, cost.total_cost_usd);
+                    assert_eq!(point.known_cost_entries, cost.known_cost_entries);
+                    assert_eq!(point.unknown_cost_entries, cost.unknown_cost_entries);
+                }
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "benchmark: run with `cargo test -p audit-sqlite --release quota_rollup_benchmark_10_connections_50k_rows -- --ignored --nocapture`"]
+    fn quota_rollup_benchmark_10_connections_50k_rows() {
+        let (_directory, repo) = usage_repo();
+        let generated_at = Utc
+            .with_ymd_and_hms(2026, 6, 15, 14, 30, 0)
+            .single()
+            .unwrap();
+        let connection_ids: Vec<ConnectionId> = (0..10).map(|_| ConnectionId::new()).collect();
+        let total_rows = 50_000usize;
+        let iterations = 15usize;
+
+        runtime().block_on(async {
+            // Seed 50,000 rows evenly across 10 connections over 30 days in a single transaction.
+            {
+                let conn = repo.conn.lock().await;
+                let tx = conn.unchecked_transaction().expect("begin seed tx");
+                {
+                    let mut stmt = tx
+                        .prepare(
+                            "INSERT INTO usage_history (
+                                request_id, provider, model, status, requested_tier, api_key_id,
+                                connection_id, tokens_prompt, tokens_completion, tokens_cache_read,
+                                tokens_cache_creation, tokens_reasoning, ttft_ms, latency_ms,
+                                cost_usd, timestamp
+                            ) VALUES (?1, ?2, ?3, ?4, 'standard', 'key_bench', ?5, 120, 60, 10, 5, 0, 50, 200, ?6, ?7)",
+                        )
+                        .expect("prepare seed insert");
+                    for i in 0..total_rows {
+                        let conn_id = connection_ids[i % connection_ids.len()].to_string();
+                        let provider = if i % 2 == 0 { "openai" } else { "anthropic" };
+                        let model = if i % 2 == 0 { "gpt-4o" } else { "claude-3-7-sonnet" };
+                        let status = if i % 20 == 0 { "rate_limited" } else { "success" };
+                        let cost: Option<f64> = if i % 10 == 0 { None } else { Some(0.015) };
+                        let minutes_ago = (i as i64 * 30 * 24 * 60) / total_rows as i64;
+                        let ts = (generated_at - Duration::minutes(minutes_ago)).to_rfc3339();
+                        stmt.execute(params![
+                            format!("req-{i}"),
+                            provider,
+                            model,
+                            status,
+                            conn_id,
+                            cost,
+                            ts,
+                        ])
+                        .expect("insert seed row");
+                    }
+                }
+                tx.commit().expect("commit seed tx");
+            }
+
+            // BEFORE: drop V17 composite index and run the legacy 72-queries-per-connection loop.
+            {
+                let conn = repo.conn.lock().await;
+                conn.execute("DROP INDEX idx_usage_history_connection_id_timestamp", [])
+                    .expect("drop composite index for baseline");
+            }
+
+            let last_24h_start = generated_at - Duration::hours(24);
+            let last_7d_start = generated_at - Duration::days(7);
+            let mut before_latencies_ms = Vec::with_capacity(iterations);
+            let mut before_queries_per_poll = 0usize;
+
+            for iter in 0..iterations {
+                type WindowBounds = (Option<DateTime<Utc>>, Option<DateTime<Utc>>);
+                let start_time = std::time::Instant::now();
+                let mut queries = 0usize;
+                for &conn_id in &connection_ids {
+                    let mut windows: Vec<WindowBounds> = vec![
+                        (None, None),
+                        (Some(last_24h_start), None),
+                        (Some(last_7d_start), None),
+                    ];
+                    for days_ago in (0..7).rev() {
+                        let day = (generated_at - Duration::days(days_ago)).date_naive();
+                        let s = day.and_hms_opt(0, 0, 0).unwrap().and_utc();
+                        let e = (day + Duration::days(1))
+                            .and_hms_opt(0, 0, 0)
+                            .unwrap()
+                            .and_utc();
+                        windows.push((Some(s), Some(e)));
+                    }
+                    for (start, end) in windows {
+                        let filters = UsageFilters {
+                            connection_id: Some(conn_id),
+                            start,
+                            end,
+                            ..UsageFilters::default()
+                        };
+                        let _ = repo.summary(filters.clone()).await.unwrap();
+                        queries += 1;
+                        let _ = repo
+                            .count(UsageFilters {
+                                status: Some(RequestStatus::RateLimited),
+                                ..filters.clone()
+                            })
+                            .await
+                            .unwrap();
+                        queries += 1;
+                        let _ = repo.count(filters.clone()).await.unwrap();
+                        queries += 1;
+                        let _ = repo.cost_breakdown(filters).await.unwrap();
+                        queries += 4; // cost_breakdown executes 4 SQLite queries
+                    }
+                    // 2 extra rate-limit ratio counts per connection
+                    let rl_filters = UsageFilters {
+                        connection_id: Some(conn_id),
+                        start: Some(last_7d_start),
+                        ..UsageFilters::default()
+                    };
+                    let _ = repo.count(rl_filters.clone()).await.unwrap();
+                    queries += 1;
+                    let _ = repo
+                        .count(UsageFilters {
+                            status: Some(RequestStatus::RateLimited),
+                            ..rl_filters
+                        })
+                        .await
+                        .unwrap();
+                    queries += 1;
+                }
+                if iter == 0 {
+                    before_queries_per_poll = queries;
+                }
+                before_latencies_ms.push(start_time.elapsed().as_secs_f64() * 1000.0);
+            }
+
+            // AFTER: recreate V17 composite index and run the single batched quota_rollup query.
+            let plan_text = {
+                let conn = repo.conn.lock().await;
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_usage_history_connection_id_timestamp
+                     ON usage_history (connection_id, timestamp)",
+                    [],
+                )
+                .expect("recreate composite index");
+                let explain_sql = format!(
+                    "EXPLAIN QUERY PLAN {}",
+                    build_quota_rollup_sql(connection_ids.len())
+                );
+                let (params, _) = build_quota_rollup_params(&connection_ids, generated_at);
+                let mut stmt = conn.prepare(&explain_sql).unwrap();
+                stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
+                    row.get::<_, String>(3)
+                })
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+                .join("\n")
+            };
+
+            let mut after_latencies_ms = Vec::with_capacity(iterations);
+            for _ in 0..iterations {
+                let start_time = std::time::Instant::now();
+                let rollup = repo
+                    .quota_rollup(&connection_ids, generated_at)
+                    .await
+                    .expect("batched rollup");
+                assert_eq!(rollup.by_connection.len(), connection_ids.len());
+                after_latencies_ms.push(start_time.elapsed().as_secs_f64() * 1000.0);
+            }
+
+            before_latencies_ms.sort_by(f64::total_cmp);
+            after_latencies_ms.sort_by(f64::total_cmp);
+            let p50 = |v: &[f64]| v[v.len() / 2];
+            let p95 = |v: &[f64]| v[((v.len() as f64 * 0.95).ceil() as usize).saturating_sub(1).min(v.len() - 1)];
+
+            let before_p50 = p50(&before_latencies_ms);
+            let before_p95 = p95(&before_latencies_ms);
+            let after_p50 = p50(&after_latencies_ms);
+            let after_p95 = p95(&after_latencies_ms);
+
+            println!("=== Quota Rollup Benchmark (10 connections, 50,000 usage_history rows, {iterations} iterations) ===");
+            println!("BEFORE (legacy loops, no composite index): queries={before_queries_per_poll}/poll, p50={before_p50:.2}ms, p95={before_p95:.2}ms");
+            println!("AFTER  (batched rollup + V17 index):       queries=1/poll, p50={after_p50:.2}ms, p95={after_p95:.2}ms");
+            println!("Speedup: p50={:.1}x, p95={:.1}x", before_p50 / after_p50, before_p95 / after_p95);
+            println!("EXPLAIN QUERY PLAN:\n{plan_text}");
+
+            assert_eq!(before_queries_per_poll, 720);
+            assert!(
+                after_p95 < before_p95,
+                "expected batched p95 ({after_p95:.2}ms) < legacy p95 ({before_p95:.2}ms)"
+            );
         });
     }
 }

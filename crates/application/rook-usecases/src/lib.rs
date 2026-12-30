@@ -13,6 +13,7 @@ pub mod catalogued_provider;
 pub mod cost_estimation;
 pub mod eligibility;
 pub mod policy;
+pub mod provider_quota;
 pub mod route_request;
 pub mod route_selection;
 pub mod router_impl;
