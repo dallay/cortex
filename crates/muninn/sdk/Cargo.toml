@@ -1,0 +1,28 @@
+[package]
+name = "muninn-sdk"
+version = "0.0.1"
+edition.workspace = true
+publish = false
+license = "Apache-2.0"
+description = "Public Rust SDK for Muninn memory (typed settings, typed errors, Bolt backend)"
+
+[features]
+default = []
+minilm-cpu = ["muninn-providers/minilm-cpu"]
+
+[dependencies]
+muninn-application = { path = "../application" }
+muninn-core = { path = "../core" }
+muninn-neo4j = { path = "../neo4j" }
+muninn-providers = { path = "../providers" }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio.workspace = true
+# The shared Neo4j fixture names its containers with UUIDs.
+uuid.workspace = true
+
+[lints]
+workspace = true

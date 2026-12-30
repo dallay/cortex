@@ -14,7 +14,8 @@ const delegatedProps = reactiveOmit(props, "class");
 </script>
 
 <template>
-  <AccordionHeader class="flex">
+  <AccordionHeader :class="cn('flex items-center', $slots.leading && 'gap-2')">
+    <slot name="leading"/>
     <AccordionTrigger
       :class="
         cn(
@@ -28,6 +29,7 @@ const delegatedProps = reactiveOmit(props, "class");
       <slot/>
       <slot name="icon">
         <ChevronDown
+          aria-hidden="true"
           class="text-muted-foreground pointer-events-none size-4 shrink-0 translate-y-0.5 transition-transform duration-200"
         />
       </slot>

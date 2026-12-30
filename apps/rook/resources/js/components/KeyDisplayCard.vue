@@ -2,7 +2,6 @@
 import { AlertCircle, Terminal } from "@lucide/vue";
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRouter } from "vue-router";
 import CopyButton from "@/components/CopyButton.vue";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -15,6 +14,7 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import { useBaseUrl } from "@/composables/useBaseUrl";
+import { useDashboardNavigation } from "@/composables/useDashboardNavigation";
 import { buildCurlSnippet } from "@/lib/quickstartSnippets";
 
 const props = defineProps<{
@@ -28,7 +28,7 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
-const router = useRouter();
+const { navigate } = useDashboardNavigation();
 const { fullBaseUrl } = useBaseUrl();
 
 const resolvedWarning = computed(() => props.warning ?? props.warningText);
@@ -39,8 +39,9 @@ const quickstartSnippet = computed(() =>
 async function openInPlayground() {
 	if (!props.apiKeyId) return;
 	props.onDone?.();
-	await router.push({
+	await navigate({
 		name: "Playground",
+		path: "/playground",
 		query: { apiKeyId: props.apiKeyId },
 	});
 }

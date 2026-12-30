@@ -6,7 +6,9 @@ use muninn_core::model::{
     Conversation, ConversationSummary, Message, MessageRole, Metadata, NewMessage, Observation,
     SessionInfo,
 };
-use muninn_core::ports::{Embedder, MessageRecord, OwnerScope, SessionQuery, ShortTermStore};
+use muninn_core::ports::{
+    Embedder, EmbeddingIdentity, MessageRecord, OwnerScope, SessionQuery, ShortTermStore,
+};
 use muninn_core::{MemoryError, MemoryResult};
 use serde_json::Value;
 use uuid::Uuid;
@@ -432,20 +434,45 @@ impl ShortTermMemory {
         if options.limit <= 0 {
             return Ok(Vec::new());
         }
-        let identity = embedder.identity()?;
-        if identity.dimensions() != embedder.dimensions() {
-            return Err(MemoryError::invalid(
-                "embedding identity dimensions mismatch",
-            ));
-        }
+        let identity = checked_identity(embedder.as_ref())?;
         let embedding = embedder.embed(query).await?;
+        self.execute_message_search(&embedding, &identity, &scope, options)
+            .await
+    }
+
+    /// Semantic search using a precomputed query embedding. Each hit carries
+    /// its score in `metadata.similarity`. Without an embedder the result is empty.
+    pub async fn search_messages_with_embedding(
+        &self,
+        embedding: &[f64],
+        options: &SearchMessagesOptions,
+    ) -> MemoryResult<Vec<Message>> {
+        let scope = self.enforce_multi_tenant(options.user_identifier.as_deref())?;
+        let Some(embedder) = &self.embedder else {
+            return Ok(Vec::new());
+        };
+        if options.limit <= 0 {
+            return Ok(Vec::new());
+        }
+        let identity = checked_identity(embedder.as_ref())?;
+        self.execute_message_search(embedding, &identity, &scope, options)
+            .await
+    }
+
+    async fn execute_message_search(
+        &self,
+        embedding: &[f64],
+        identity: &EmbeddingIdentity,
+        scope: &OwnerScope,
+        options: &SearchMessagesOptions,
+    ) -> MemoryResult<Vec<Message>> {
         let hits = self
             .store
             .search_messages_with_identity(
-                &embedding,
-                &identity,
+                embedding,
+                identity,
                 options.session_id.as_deref(),
-                &scope,
+                scope,
                 options.limit,
                 options.threshold,
                 &options.metadata_filters,

@@ -1432,6 +1432,168 @@
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestMultiAgentMemorySharing::test_conversations_isolated_but_entities_shared"
       ]
     },
+    "api:src/neo4j_agent_memory/__init__.py:MemoryClient.__aenter__": {
+      "reason": "Rust has no async context manager; the client's scope is ownership: MemoryClient::connect opens it and close(self) consumes it, so use after close does not compile.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/__init__.py:MemoryClient.__aexit__": {
+      "reason": "Rust has no async context manager; the client's scope is ownership: MemoryClient::connect opens it and close(self) consumes it, so use after close does not compile.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/__init__.py:MemoryClient.__init__": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/bolt_client.rs::client_round_trip_over_bolt"
+      ]
+    },
+    "api:src/neo4j_agent_memory/__init__.py:MemoryClient.backend": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/bolt_client.rs::client_round_trip_over_bolt",
+        "cargo:crates/muninn/sdk/src/client.rs::defaults_are_bolt_and_setup_all"
+      ]
+    },
+    "api:src/neo4j_agent_memory/__init__.py:MemoryClient.close": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/bolt_client.rs::client_round_trip_over_bolt"
+      ]
+    },
+    "api:src/neo4j_agent_memory/__init__.py:MemoryClient.connect": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/bolt_client.rs::client_round_trip_over_bolt",
+        "cargo:crates/muninn/sdk/tests/bolt_client.rs::unreachable_database_is_a_connection_error"
+      ]
+    },
+    "api:src/neo4j_agent_memory/__init__.py:MemoryClient.get_stats": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/client.rs",
+        "crates/muninn/neo4j/src/stats.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/bolt_client.rs::client_round_trip_over_bolt"
+      ]
+    },
+    "api:src/neo4j_agent_memory/__init__.py:MemoryClient.is_connected": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/bolt_client.rs::client_round_trip_over_bolt"
+      ]
+    },
+    "api:src/neo4j_agent_memory/__init__.py:MemoryClient.is_nams": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/bolt_client.rs::client_round_trip_over_bolt"
+      ]
+    },
+    "api:src/neo4j_agent_memory/__init__.py:MemoryClient.long_term": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/bolt_client.rs::client_round_trip_over_bolt"
+      ]
+    },
+    "api:src/neo4j_agent_memory/__init__.py:MemoryClient.reasoning": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/bolt_client.rs::client_round_trip_over_bolt"
+      ]
+    },
+    "api:src/neo4j_agent_memory/__init__.py:MemoryClient.short_term": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/bolt_client.rs::client_round_trip_over_bolt"
+      ]
+    },
+    "api:src/neo4j_agent_memory/__init__.py:connect": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/client.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/bolt_client.rs::client_round_trip_over_bolt",
+        "cargo:crates/muninn/sdk/tests/bolt_client.rs::unreachable_database_is_a_connection_error"
+      ]
+    },
+    "api:src/neo4j_agent_memory/config/settings.py:MemorySettings.from_dict": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/settings.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/src/settings_tests.rs::from_dict_reads_nested_sections",
+        "cargo:crates/muninn/sdk/src/settings_tests.rs::from_dict_applies_the_same_rules"
+      ]
+    },
+    "api:src/neo4j_agent_memory/config/settings.py:MemorySettings.settings_customise_sources": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/settings.rs"
+      ],
+      "reason": "Only the NAM_ environment source is read (prefix NAM_, delimiter __, unrelated variables ignored); upstream also reads a .env file, which Muninn does not load.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/src/settings_tests.rs::every_honored_variable_is_read_case_insensitively",
+        "cargo:crates/muninn/sdk/src/settings_tests.rs::unrelated_variables_are_ignored"
+      ]
+    },
+    "api:src/neo4j_agent_memory/core/exceptions.py:NotSupportedError.__init__": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/error.rs"
+      ],
+      "reason": "SdkError::NotSupported keeps the kind distinct from not-implemented and operational errors, but carries only the operation, not the structured backend, method and workaround fields.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/src/error.rs::not_supported_stays_distinct"
+      ]
+    },
+    "api:src/neo4j_agent_memory/core/exceptions.py:RateLimitError.__init__": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/error.rs"
+      ],
+      "reason": "SdkError::RateLimited carries retry_after but no custom message; no Bolt path produces it, NAMS 429 handling arrives with the REST backend (E12).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/src/error.rs::rate_limit_reports_the_delay"
+      ]
+    },
+    "api:src/neo4j_agent_memory/core/exceptions.py:ValidationError.__init__": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/error.rs"
+      ],
+      "reason": "SdkError::Validation carries the message; the structured details body comes from NAMS HTTP 400 responses and arrives with the REST backend (E12).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/src/error.rs::every_memory_error_maps_to_one_variant"
+      ]
+    },
     "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.add_entity": {
       "muninn_location": [
         "crates/muninn/application/src/long_term.rs"

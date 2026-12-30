@@ -200,4 +200,63 @@ describe("PlaygroundView", () => {
 			"HTTP 403",
 		);
 	});
+
+	it("displays an actionable error banner with retry when initial fetches fail", async () => {
+		const consoleErrorSpy = vi
+			.spyOn(console, "error")
+			.mockImplementation(() => {});
+		mockGetAvailableModels.mockRejectedValueOnce(
+			new Error("Models endpoint unavailable"),
+		);
+		mockGetCombos.mockRejectedValueOnce(new Error("Combos failed"));
+		mockGetApiKeys.mockRejectedValueOnce(new Error("API keys failed"));
+
+		const wrapper = mountPlayground();
+		await flushPromises();
+
+		const banner = wrapper.get('[data-testid="playground-load-error"]');
+		expect(banner.text()).toContain("Models endpoint unavailable");
+		expect(banner.text()).toContain("Combos failed");
+		expect(banner.text()).toContain("API keys failed");
+		expect(
+			wrapper.find('[data-testid="playground-empty-targets"]').exists(),
+		).toBe(false);
+
+		await wrapper.get('[data-testid="error-banner-retry"]').trigger("click");
+		await flushPromises();
+
+		expect(mockGetAvailableModels).toHaveBeenCalledTimes(2);
+		expect(mockGetCombos).toHaveBeenCalledTimes(2);
+		expect(mockGetApiKeys).toHaveBeenCalledTimes(2);
+		expect(wrapper.find('[data-testid="playground-load-error"]').exists()).toBe(
+			false,
+		);
+
+		consoleErrorSpy.mockRestore();
+	});
+
+	it("shows empty-state guidance with a link to /dashboard/providers when no models or combos exist", async () => {
+		mockGetProviders.mockResolvedValue([]);
+		mockGetAvailableModels.mockResolvedValue({ models: [] });
+		mockGetCombos.mockResolvedValue({ combos: [] });
+
+		const wrapper = mountPlayground();
+		await flushPromises();
+
+		expect(wrapper.find('[data-testid="playground-load-error"]').exists()).toBe(
+			false,
+		);
+		const emptyState = wrapper.get('[data-testid="playground-empty-targets"]');
+		expect(emptyState.text()).toContain(en.playground.noTargetsTitle);
+		const providersLink = wrapper.get(
+			'[data-testid="playground-providers-link"]',
+		);
+		expect(providersLink.attributes("href")).toBe("/dashboard/providers");
+		expect(
+			(
+				wrapper.get('[data-testid="playground-send"]')
+					.element as HTMLButtonElement
+			).disabled,
+		).toBe(true);
+	});
 });

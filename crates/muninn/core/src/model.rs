@@ -381,6 +381,17 @@ pub struct ReasoningTrace {
     pub metadata: Metadata,
 }
 
+/// Node counts per memory type, equivalent to upstream `get_stats()`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryStats {
+    pub conversations: i64,
+    pub messages: i64,
+    pub entities: i64,
+    pub preferences: i64,
+    pub facts: i64,
+    pub traces: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolStats {
     pub name: String,

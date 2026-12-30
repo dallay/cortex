@@ -226,7 +226,15 @@ vi.mock("@/components/ui/accordion", () => ({
 	}),
 	AccordionTrigger: defineComponent({
 		setup(_props, { slots }) {
-			return () => h("div", slots.default?.());
+			return () =>
+				h("div", { "data-testid": "accordion-header" }, [
+					slots.leading?.(),
+					h(
+						"button",
+						{ type: "button", "data-testid": "accordion-trigger" },
+						slots.default?.(),
+					),
+				]);
 		},
 	}),
 	AccordionContent: defineComponent({
@@ -329,12 +337,17 @@ function makeFormState(
 	};
 }
 
-function makeWrapper(state: ApiKeyFormState) {
+function makeWrapper(
+	state: ApiKeyFormState,
+	providers: ProviderConnectionResponse[] = MODELS_BY_PROVIDER.map(
+		(m) => m.provider,
+	),
+) {
 	return mount(ApiKeyForm, {
 		props: {
 			modelValue: state,
 			scopes: SCOPES,
-			providers: MODELS_BY_PROVIDER.map((m) => m.provider),
+			providers,
 			modelsByProvider: MODELS_BY_PROVIDER,
 			tierOptions: TIER_OPTIONS,
 		},
@@ -528,6 +541,53 @@ describe("ApiKeyForm", () => {
 			const emittedOff = wrapper.emitted("update:modelValue") ?? [];
 			const stateOff = emittedOff.at(-1)?.[0] as ApiKeyFormState;
 			expect(stateOff.allowedProviders).not.toContain("p1");
+		});
+
+		it("renders group checkboxes outside the accordion trigger button with localized accessible names", () => {
+			const wrapper = makeWrapper(makeFormState());
+			const openaiCb = wrapper.find(
+				'[data-testid="provider-kind-checkbox-openai"]',
+			);
+			const anthropicCb = wrapper.find(
+				'[data-testid="provider-kind-checkbox-anthropic"]',
+			);
+
+			expect(openaiCb.attributes("aria-label")).toBe(
+				"Select all OpenAI providers",
+			);
+			expect(anthropicCb.attributes("aria-label")).toBe(
+				"Select all Anthropic providers",
+			);
+
+			const triggers = wrapper.findAll('[data-testid="accordion-trigger"]');
+			expect(triggers).toHaveLength(2);
+			for (const trigger of triggers) {
+				expect(trigger.element.tagName).toBe("BUTTON");
+				expect(trigger.findAll("button")).toHaveLength(0);
+				expect(trigger.findAll('input[type="checkbox"]')).toHaveLength(0);
+				expect(trigger.findAll('[role="checkbox"]')).toHaveLength(0);
+			}
+		});
+
+		it("falls back to the raw provider kind when not present in the catalog", () => {
+			const unknownProvider = makeProvider({
+				id: "p-custom",
+				name: "Custom Primary",
+				providerKind:
+					"custom-provider" as ProviderConnectionResponse["providerKind"],
+				providerRuntimeId: "custom-primary",
+			});
+			const wrapper = makeWrapper(makeFormState(), [unknownProvider]);
+			const customCb = wrapper.find(
+				'[data-testid="provider-kind-checkbox-custom-provider"]',
+			);
+
+			expect(customCb.attributes("aria-label")).toBe(
+				"Select all custom-provider providers",
+			);
+			expect(
+				wrapper.find('[data-testid="accordion-trigger"]').text(),
+			).toContain("custom-provider");
 		});
 	});
 
