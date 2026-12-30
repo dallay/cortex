@@ -55,9 +55,10 @@ consolidation, spatial retrieval and buffered writes.
 - Each stored message carries an append `index` from 0, independent of timestamps. The `Message` value does not expose
   it, as upstream does not.
 - `AddMessageOptions.timestamp` keeps a historical time for an imported message.
-- If the embedder fails, `add_message`, `add_messages_batch` and `bulk_add_messages` store the messages without a
-  vector and log a warning that carries neither the content nor the provider error. `generate_embeddings_batch`
-  embeds them later.
+- If *message* embedding fails, `add_message`, `add_messages_batch` and `bulk_add_messages` store the messages
+  without a vector and log a warning that carries neither the content nor the provider error.
+  `generate_embeddings_batch` embeds them later. Entity extraction is different: with extraction enabled, a failure
+  to extract or to embed an entity name still aborts a single `add_message` before anything is written.
 - `add_messages_batch(session, messages, AddMessagesBatchOptions)` can extract entities after storing them
   (`extract_entities`, off by default). `max_concurrency` runs that many extractions at once, and the results are
   still written in message order.
@@ -71,7 +72,8 @@ the caller's owner namespace. Upstream matches the session alone.
 
 ### Users
 
-`users()` manages `:User` records. With `multi_tenant`, every call needs a `user_identifier`, and a caller only
+`users()` manages `:User` records. As upstream, `upsert_user` replaces the attributes only when they are non-empty:
+`None` or an empty map keeps the stored attributes. With `multi_tenant`, every call needs a `user_identifier`, and a caller only
 reaches its own user: `list_users` returns at most that user, and `get_user` or `upsert_user` for another identifier
 is a validation error. Upstream lists every user; Muninn diverges on purpose so that one tenant cannot enumerate the
 others. Without `multi_tenant`, the behavior matches upstream.

@@ -14,7 +14,7 @@ use muninn_core::extraction::{
     EntityExtractor, ExtractOptions, ExtractedEntity, ExtractionMode, ExtractionResult,
 };
 use muninn_core::model::{MessageRole, Metadata, NewMessage};
-use muninn_core::ports::{Embedder, EmbeddingIdentity};
+use muninn_core::ports::{Embedder, EmbeddingIdentity, OwnerScope, ShortTermStore};
 use muninn_core::MemoryResult;
 use muninn_neo4j::{
     Neo4jClient, Neo4jLongTermStore, Neo4jReasoningStore, Neo4jShortTermStore, Neo4jUserStore,
@@ -171,12 +171,21 @@ fn contents(conversation: &muninn_core::model::Conversation) -> Vec<&str> {
         .collect()
 }
 
+/// One fixture runs every scenario: `connect_fresh` needs an empty database,
+/// and CI provisions a single dedicated service (`MUNINN_SHORT_TERM_0_9_URI`)
+/// for this target. The scenarios use distinct sessions and owners.
 #[tokio::test]
-async fn short_term_0_9_window_index_and_timestamp() {
+async fn short_term_0_9_live_scenarios() {
     let Some(fixture) = DockerFixture::start("MUNINN_SHORT_TERM_0_9_URI") else {
         return;
     };
     let client = fixture.connect_fresh().await;
+    window_index_and_timestamp(&client).await;
+    extraction_backfill_isolation_and_users(&client).await;
+}
+
+async fn window_index_and_timestamp(client: &Neo4jClient) {
+    let client = client.clone();
     let memory = memory(&client).await;
     let short_term = memory.short_term();
 
@@ -254,14 +263,30 @@ async fn short_term_0_9_window_index_and_timestamp() {
     add(&memory, "legacy", "new", plain()).await;
     let legacy = indexes(&client, "legacy").await;
     assert!(legacy.contains(&("new".to_owned(), Some(2))), "{legacy:?}");
+
+    // Session maintenance reads unindexed (older) messages before indexed ones.
+    let store = Neo4jShortTermStore::new(client.clone());
+    let unowned = OwnerScope::unowned();
+    let for_extraction: Vec<String> = store
+        .session_messages_for_extraction("legacy", &unowned, false)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|m| m.content)
+        .collect();
+    assert_eq!(for_extraction, ["old-1", "old-2", "new"]);
+    let unembedded: Vec<String> = store
+        .session_messages_without_embedding("legacy", &unowned)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|m| m.content)
+        .collect();
+    assert_eq!(unembedded, ["old-1", "old-2", "new"]);
 }
 
-#[tokio::test]
-async fn short_term_0_9_extraction_backfill_isolation_and_users() {
-    let Some(fixture) = DockerFixture::start("MUNINN_SHORT_TERM_0_9_URI") else {
-        return;
-    };
-    let client = fixture.connect_fresh().await;
+async fn extraction_backfill_isolation_and_users(client: &Neo4jClient) {
+    let client = client.clone();
     let extractor = Arc::new(SlowExtractor::default());
     let memory = memory_with(&client, Some(Arc::new(UnitEmbedder)))
         .await
@@ -372,8 +397,18 @@ async fn short_term_0_9_extraction_backfill_isolation_and_users() {
     let again = users.upsert_user("alice", None, None).await.unwrap();
     assert_eq!(
         (alice.id.clone(), again.attributes),
-        (again.id.clone(), plan)
+        (again.id.clone(), plan.clone())
     );
+    // As upstream (`json.dumps(attributes) if attributes else None`), an
+    // empty map keeps the stored attributes; a non-empty one replaces them.
+    let empty = users
+        .upsert_user("alice", Some(&Metadata::new()), None)
+        .await
+        .unwrap();
+    assert_eq!(empty.attributes, plan);
+    let team = Metadata::from_iter([("plan".to_owned(), serde_json::Value::from("team"))]);
+    let replaced = users.upsert_user("alice", Some(&team), None).await.unwrap();
+    assert_eq!(replaced.attributes, team);
     users.upsert_user("bob", None, None).await.unwrap();
     let listed: Vec<String> = users
         .list_users(None, None)

@@ -2011,6 +2011,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/application:users",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "users"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/bridge:bridge_router",
       "manifest": "crates/muninn/bridge/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/bridge#muninn-bridge@0.0.1",

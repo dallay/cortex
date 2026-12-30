@@ -1779,7 +1779,7 @@
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestAddMessage::test_add_message_with_metadata",
         "cargo:crates/muninn/application/tests/short_term_flows.rs::embedder_outage_keeps_single_message_without_vector",
         "cargo:crates/muninn/application/tests/short_term_flows.rs::caller_timestamp_reaches_the_stored_record",
-        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_window_index_and_timestamp"
+        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_live_scenarios"
       ]
     },
     "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.add_messages_batch": {
@@ -1791,8 +1791,7 @@
       "test_id": [
         "cargo:crates/muninn/application/tests/short_term_flows.rs::batch_add_uses_identity_and_zero_batch_size_degrades_to_singletons",
         "cargo:crates/muninn/application/tests/short_term_flows.rs::embedder_outage_keeps_batch_in_order_and_reports_progress",
-        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_window_index_and_timestamp",
-        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_extraction_backfill_isolation_and_users"
+        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_live_scenarios"
       ]
     },
     "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.bulk_add_messages": {
@@ -1842,7 +1841,7 @@
       "reason": "generate_embeddings=False (deferred entity embeddings) is E3 scope: entity names are always embedded when an embedder is configured. Messages are read only in the caller's owner namespace.",
       "status": "parcial",
       "test_id": [
-        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_extraction_backfill_isolation_and_users",
+        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_live_scenarios",
         "cargo:crates/muninn/application/tests/short_term_flows.rs::backfill_and_session_extraction_are_no_ops_without_their_ports"
       ]
     },
@@ -1857,8 +1856,9 @@
       "status": "implementado",
       "test_id": [
         "cargo:crates/muninn/application/tests/short_term_flows.rs::backfill_embeds_unembedded_messages_with_identity_and_scope",
+        "cargo:crates/muninn/application/tests/short_term_flows.rs::backfill_counts_only_messages_it_updated",
         "cargo:crates/muninn/application/tests/short_term_flows.rs::backfill_and_session_extraction_are_no_ops_without_their_ports",
-        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_extraction_backfill_isolation_and_users"
+        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_live_scenarios"
       ]
     },
     "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.get_context": {
@@ -1868,7 +1868,7 @@
       "status": "implementado",
       "test_id": [
         "cargo:crates/muninn/application/tests/short_term_flows.rs::context_combines_recent_conversation_and_scoped_search_results",
-        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_window_index_and_timestamp"
+        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_live_scenarios"
       ]
     },
     "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.get_conversation": {
@@ -1880,7 +1880,7 @@
       "test_id": [
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_message_order",
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_short_term.py::TestGetConversation::test_get_conversation_with_limit",
-        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_window_index_and_timestamp"
+        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_live_scenarios"
       ]
     },
     "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.get_conversation_summary": {
@@ -1960,7 +1960,7 @@
       ],
       "status": "implementado",
       "test_id": [
-        "cargo:crates/muninn/application/src/users.rs::single_tenant_upsert_is_idempotent_and_lists_everyone"
+        "cargo:crates/muninn/application/tests/users.rs::single_tenant_upsert_is_idempotent_and_lists_everyone"
       ]
     },
     "api:src/neo4j_agent_memory/memory/users.py:UserMemory.get_user": {
@@ -1970,8 +1970,8 @@
       ],
       "status": "implementado",
       "test_id": [
-        "cargo:crates/muninn/application/src/users.rs::single_tenant_upsert_is_idempotent_and_lists_everyone",
-        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_extraction_backfill_isolation_and_users"
+        "cargo:crates/muninn/application/tests/users.rs::single_tenant_upsert_is_idempotent_and_lists_everyone",
+        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_live_scenarios"
       ]
     },
     "api:src/neo4j_agent_memory/memory/users.py:UserMemory.list_users": {
@@ -1982,9 +1982,9 @@
       "reason": "Deliberate divergence: with multi_tenant, Muninn returns only the caller's own user instead of every user, so one tenant cannot enumerate the others. Single-tenant behavior matches upstream.",
       "status": "parcial",
       "test_id": [
-        "cargo:crates/muninn/application/src/users.rs::single_tenant_upsert_is_idempotent_and_lists_everyone",
-        "cargo:crates/muninn/application/src/users.rs::multi_tenant_callers_only_reach_their_own_user",
-        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_extraction_backfill_isolation_and_users"
+        "cargo:crates/muninn/application/tests/users.rs::single_tenant_upsert_is_idempotent_and_lists_everyone",
+        "cargo:crates/muninn/application/tests/users.rs::multi_tenant_callers_only_reach_their_own_user",
+        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_live_scenarios"
       ]
     },
     "api:src/neo4j_agent_memory/memory/users.py:UserMemory.upsert_user": {
@@ -1994,8 +1994,8 @@
       ],
       "status": "implementado",
       "test_id": [
-        "cargo:crates/muninn/application/src/users.rs::single_tenant_upsert_is_idempotent_and_lists_everyone",
-        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_extraction_backfill_isolation_and_users"
+        "cargo:crates/muninn/application/tests/users.rs::single_tenant_upsert_is_idempotent_and_lists_everyone",
+        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_live_scenarios"
       ]
     },
     "type:src/neo4j_agent_memory/memory/users.py:UserMemory": {
@@ -2004,7 +2004,7 @@
       ],
       "status": "implementado",
       "test_id": [
-        "cargo:crates/muninn/application/src/users.rs::single_tenant_upsert_is_idempotent_and_lists_everyone"
+        "cargo:crates/muninn/application/tests/users.rs::single_tenant_upsert_is_idempotent_and_lists_everyone"
       ]
     },
     "type:src/neo4j_agent_memory/schema/models.py:User": {
@@ -2013,7 +2013,7 @@
       ],
       "status": "implementado",
       "test_id": [
-        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_extraction_backfill_isolation_and_users"
+        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_live_scenarios"
       ]
     }
   },

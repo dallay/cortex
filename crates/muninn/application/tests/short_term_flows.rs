@@ -28,6 +28,8 @@ struct Store {
     last_scope: Mutex<Option<OwnerScope>>,
     last_identity: Mutex<Option<String>>,
     backfilled: Mutex<Vec<(Uuid, Vec<f64>, String)>>,
+    /// Messages deleted between the backfill read and its update.
+    vanished: Mutex<Vec<Uuid>>,
 }
 
 impl Default for Store {
@@ -44,6 +46,7 @@ impl Default for Store {
             last_scope: Mutex::new(None),
             last_identity: Mutex::new(None),
             backfilled: Mutex::new(Vec::new()),
+            vanished: Mutex::new(Vec::new()),
         }
     }
 }
@@ -283,6 +286,9 @@ impl ShortTermStore for Store {
         identity: &EmbeddingIdentity,
     ) -> MemoryResult<bool> {
         *self.last_scope.lock().unwrap() = Some(scope.clone());
+        if self.vanished.lock().unwrap().contains(&message_id) {
+            return Ok(false);
+        }
         self.backfilled.lock().unwrap().push((
             message_id,
             embedding.to_vec(),
@@ -779,6 +785,48 @@ async fn caller_timestamp_reaches_the_stored_record() {
         .unwrap();
     assert_eq!(message.created_at, said);
     assert_eq!(store.records.lock().unwrap()[0].timestamp, Some(said));
+}
+
+#[tokio::test]
+async fn backfill_counts_only_messages_it_updated() {
+    let store = Arc::new(Store::default());
+    let loader = ShortTermMemory::new(store.clone(), None, false);
+    let stored = loader
+        .add_messages_batch(
+            "session",
+            &[new_message("one"), new_message("two")],
+            batch_options(100, false, None),
+        )
+        .await
+        .unwrap();
+    store.vanished.lock().unwrap().push(stored[0].id);
+    let memory = ShortTermMemory::new(
+        store.clone(),
+        Some(Arc::new(TestEmbedder::default())),
+        false,
+    );
+    let progress = Arc::new(Mutex::new(Vec::new()));
+    let seen = progress.clone();
+    let embedded = memory
+        .generate_embeddings_batch(
+            "session",
+            10,
+            Some(Arc::new(move |done, total| {
+                seen.lock().unwrap().push((done, total))
+            })),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        embedded, 1,
+        "a message deleted mid-backfill is not embedded"
+    );
+    assert_eq!(
+        *progress.lock().unwrap(),
+        [(2, 2)],
+        "progress counts handled messages"
+    );
 }
 
 #[tokio::test]

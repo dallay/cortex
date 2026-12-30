@@ -165,7 +165,7 @@ embedding identity, and returns how many messages it embedded. Without an embedd
 `UserMemory` MUST provide:
 
 - `upsert_user(identifier, attributes)`: idempotent; it creates the user, or replaces its attributes
-  when given;
+  when they are non-empty (as upstream, `None` or an empty map keeps the stored attributes);
 - `get_user(identifier)`;
 - `list_users(limit, user_identifier)`: newest first.
 

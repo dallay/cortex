@@ -906,7 +906,8 @@ pub struct SessionMessage {
 /// `memory/users.py` storage: `(:User {id, identifier, attributes_json})`.
 #[async_trait]
 pub trait UserStore: Send + Sync {
-    /// Create the user, or replace its attributes when `attributes` is given.
+    /// Create the user, or replace its attributes when `attributes` is non-empty.
+    /// As upstream, `None` or an empty map keeps the stored attributes.
     async fn upsert_user(
         &self,
         identifier: &str,
