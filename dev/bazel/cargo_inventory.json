@@ -2480,6 +2480,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/providers:gliner",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "gliner"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/providers:llm_extractor",
       "manifest": "crates/muninn/providers/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",

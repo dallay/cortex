@@ -5,12 +5,14 @@ pub mod anthropic;
 pub mod embeddings;
 pub mod enrichment;
 pub mod extraction;
+pub mod gliner;
 pub mod llm;
 pub mod ollama;
 mod sidecar;
 pub mod spacy;
 pub use anthropic::AnthropicChat;
 pub use enrichment::{DiffbotEnrichment, NominatimGeocoder, WikimediaEnrichment};
+pub use gliner::{Gliner2EntityExtractor, Gliner2Health, Gliner2Options, Gliner2Schema};
 pub use ollama::{OllamaChat, OllamaEmbedder};
 pub use spacy::{SpacyEntityExtractor, SpacyOptions};
 #[cfg(all(feature = "minilm-cpu", any(target_os = "linux", target_os = "macos")))]
