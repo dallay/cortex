@@ -16,6 +16,7 @@ pub mod reasoning;
 pub mod reasoning_observer;
 pub mod recorder;
 pub mod resolution;
+pub mod resolvers;
 pub mod short_term;
 pub mod users;
 

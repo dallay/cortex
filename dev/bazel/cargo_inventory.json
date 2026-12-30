@@ -2018,6 +2018,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/application:resolvers",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "resolvers"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/application:short_term_flows",
       "manifest": "crates/muninn/application/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
