@@ -61,16 +61,23 @@ Verified against the Muninn product today:
 - MiniLM local inference: normalized 384-dimension vectors, batch/single
   consistency.
 
-Measured parity against agent-memory 0.9.0 is **7.7%** (159 of 2057 matrix
-rows), from `just ci-muninn-parity` on 2026-12-29. The rows break down as follows:
+Measured parity against agent-memory 0.9.0 is **8.6%** (177 of 2057 matrix
+rows), from `just ci-muninn-parity` on 2026-12-30. The rows break down as follows:
 
 - 145 normative TCK `SPEC` rows whose declared cases passed natively in the 2026-12-19 receipt;
 - 12 rows for the Rust SDK client lifecycle and settings, each linked to an SDK test (see [Rust SDK](sdk.md));
-- 2 `no_aplica` rows for the Python async context manager.
+- 17 short-term and user memory rows (0.9.0 deltas and existing operations), each linked to a Muninn test;
+- 3 `no_aplica` rows: the Python async context manager and `migrate_message_links`.
 
-A further 24 rows are `parcial`: 20 public API rows the TCK exercises only through its reference adapter, and 4 SDK rows
-whose upstream structured fields are not mirrored yet. Every other row is open. The percentage counts linked evidence in
-`parity-status.json`; it is not a differential comparison against the oracle.
+A further 26 rows are `parcial`:
+
+- 18 public API rows the TCK exercises only through its reference adapter;
+- 4 SDK rows whose upstream structured fields are not mirrored yet;
+- 4 short-term and user rows with a recorded divergence: `bulk_add_messages` by conversation, observations over Bolt,
+  deferred entity embeddings (E3) and multi-tenant `list_users`.
+
+Every other row is open. The percentage counts linked evidence in `parity-status.json`; it is not a differential
+comparison against the oracle.
 
 Not established: C1 provenance from a protected `main` (deferred until
 integration) and the ANN acceptance policy.

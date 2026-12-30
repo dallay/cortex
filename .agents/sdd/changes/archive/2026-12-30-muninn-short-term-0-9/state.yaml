@@ -1,0 +1,12 @@
+change: muninn-short-term-0-9
+mode: openspec
+epic: E2
+current_phase: archive
+completed_phases: [ explore, propose, spec, design, tasks, apply, verify, qa, archive ]
+status: archived
+next: none
+decisions:
+  - extraction_drops and deferred entity embeddings move to E3 (user, 2026-12-30)
+  - migrate_message_links recorded as no_aplica
+  - list_users restricted by owner in multi-tenant mode (user, 2026-12-30)
+# 2026-12-30: verify PASS WITH WARNINGS (17 scenarios); qa PASS WITH WARNINGS (7/7); archived.
