@@ -858,6 +858,7 @@ jobs:
         options: >-
           --tmpfs /data:rw,noexec,nosuid,size=1g
           --tmpfs /logs:rw,noexec,nosuid,size=256m
+      # The SDK round trip requires a fresh graph, independent of the shared fixture.
       sdk:
         image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
         env:
