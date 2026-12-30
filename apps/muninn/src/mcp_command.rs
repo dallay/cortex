@@ -322,6 +322,7 @@ trait CoreMemoryOps: Send + Sync {
 struct ApplicationCoreOps {
     short_term: ShortTermMemory,
     long_term: LongTermMemory,
+    embedder: Option<Arc<dyn Embedder>>,
 }
 
 #[async_trait]
@@ -341,7 +342,44 @@ impl CoreMemoryOps for ApplicationCoreOps {
             None => (true, true, true),
         };
 
-        let messages = if search_messages {
+        let any_enabled = search_messages || search_preferences || search_entities;
+        let embedding = if any_enabled && options.limit > 0 {
+            match &self.embedder {
+                Some(embedder) => {
+                    if search_messages {
+                        let identity = embedder
+                            .identity()
+                            .map_err(|_| "Message search failed".to_owned())?;
+                        if identity.dimensions() != embedder.dimensions() {
+                            return Err("Message search failed".to_owned());
+                        }
+                    }
+                    let first_error = if search_messages {
+                        "Message search failed"
+                    } else if search_preferences {
+                        "Preference search failed"
+                    } else {
+                        "Entity search failed"
+                    };
+                    Some(
+                        embedder
+                            .embed(query)
+                            .await
+                            .map_err(|_| first_error.to_owned())?,
+                    )
+                }
+                None => None,
+            }
+        } else {
+            None
+        };
+
+        let embedding_ref = embedding.as_deref();
+
+        let messages_fut = async {
+            if !search_messages {
+                return Ok(Vec::new());
+            }
             let mut opts = SearchMessagesOptions {
                 user_identifier: Some(owner.to_owned()),
                 session_id: options.session_id.clone(),
@@ -351,15 +389,21 @@ impl CoreMemoryOps for ApplicationCoreOps {
             if let Some(th) = options.threshold {
                 opts.threshold = th;
             }
-            self.short_term
-                .search_messages(query, &opts)
-                .await
-                .map_err(|_| "Message search failed".to_owned())?
-        } else {
-            Vec::new()
+            let result = match embedding_ref {
+                Some(vector) => {
+                    self.short_term
+                        .search_messages_with_embedding(vector, &opts)
+                        .await
+                }
+                None => self.short_term.search_messages(query, &opts).await,
+            };
+            result.map_err(|_| "Message search failed".to_owned())
         };
 
-        let preferences = if search_preferences {
+        let preferences_fut = async {
+            if !search_preferences {
+                return Ok(Vec::new());
+            }
             let mut opts = SearchPreferencesOptions {
                 user_identifier: Some(owner.to_owned()),
                 limit: options.limit,
@@ -368,15 +412,21 @@ impl CoreMemoryOps for ApplicationCoreOps {
             if let Some(th) = options.threshold {
                 opts.threshold = th;
             }
-            self.long_term
-                .search_preferences(query, &opts)
-                .await
-                .map_err(|_| "Preference search failed".to_owned())?
-        } else {
-            Vec::new()
+            let result = match embedding_ref {
+                Some(vector) => {
+                    self.long_term
+                        .search_preferences_with_embedding(vector, &opts)
+                        .await
+                }
+                None => self.long_term.search_preferences(query, &opts).await,
+            };
+            result.map_err(|_| "Preference search failed".to_owned())
         };
 
-        let entities = if search_entities {
+        let entities_fut = async {
+            if !search_entities {
+                return Ok(Vec::new());
+            }
             let mut opts = SearchEntitiesOptions {
                 limit: options.limit,
                 ..Default::default()
@@ -384,13 +434,19 @@ impl CoreMemoryOps for ApplicationCoreOps {
             if let Some(th) = options.threshold {
                 opts.threshold = th;
             }
-            self.long_term
-                .search_entities(query, &opts)
-                .await
-                .map_err(|_| "Entity search failed".to_owned())?
-        } else {
-            Vec::new()
+            let result = match embedding_ref {
+                Some(vector) => {
+                    self.long_term
+                        .search_entities_with_embedding(vector, &opts)
+                        .await
+                }
+                None => self.long_term.search_entities(query, &opts).await,
+            };
+            result.map_err(|_| "Entity search failed".to_owned())
         };
+
+        let (messages, preferences, entities) =
+            tokio::try_join!(messages_fut, preferences_fut, entities_fut)?;
 
         Ok(json!({
             "messages": messages,
@@ -803,8 +859,9 @@ pub fn core_server(
     let long_term = LongTermMemory::new(long_term_store, embedder.clone(), true)
         .map_err(|_| "LongTermMemory requires atomic preference write support")?;
     let ops: Arc<dyn CoreMemoryOps> = Arc::new(ApplicationCoreOps {
-        short_term: ShortTermMemory::new(short_term_store, embedder, true),
+        short_term: ShortTermMemory::new(short_term_store, embedder.clone(), true),
         long_term,
+        embedder,
     });
     register_core_tools(owner, ops)
 }
@@ -1400,5 +1457,843 @@ mod tests {
 
         drop(client);
         server_task.await.unwrap().unwrap();
+    }
+
+    #[derive(Clone, Copy)]
+    enum IdentityMode {
+        Valid,
+        Missing,
+        Mismatched,
+    }
+
+    struct CountingFakeEmbedder {
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+        delay: std::time::Duration,
+        fail_embed: bool,
+        identity_mode: IdentityMode,
+    }
+
+    impl CountingFakeEmbedder {
+        fn new(delay: std::time::Duration) -> Self {
+            Self {
+                calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                delay,
+                fail_embed: false,
+                identity_mode: IdentityMode::Valid,
+            }
+        }
+
+        fn calls(&self) -> usize {
+            self.calls.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    #[async_trait]
+    impl muninn_core::ports::Embedder for CountingFakeEmbedder {
+        fn dimensions(&self) -> usize {
+            3
+        }
+
+        fn identity(&self) -> muninn_core::MemoryResult<muninn_core::ports::EmbeddingIdentity> {
+            match self.identity_mode {
+                IdentityMode::Valid => muninn_core::ports::EmbeddingIdentity::new("test:v1", 3),
+                IdentityMode::Missing => Err(muninn_core::MemoryError::invalid(
+                    "embedder identity is required",
+                )),
+                IdentityMode::Mismatched => {
+                    muninn_core::ports::EmbeddingIdentity::new("test:v1", 4)
+                }
+            }
+        }
+
+        async fn embed(&self, _text: &str) -> muninn_core::MemoryResult<Vec<f64>> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if !self.delay.is_zero() {
+                tokio::time::sleep(self.delay).await;
+            }
+            if self.fail_embed {
+                return Err(muninn_core::MemoryError::invalid("embed failed"));
+            }
+            Ok(vec![0.1, 0.2, 0.3])
+        }
+    }
+
+    struct ConcurrencyTracker {
+        in_flight: std::sync::atomic::AtomicUsize,
+        max_in_flight: std::sync::atomic::AtomicUsize,
+    }
+
+    impl ConcurrencyTracker {
+        fn new() -> Self {
+            Self {
+                in_flight: std::sync::atomic::AtomicUsize::new(0),
+                max_in_flight: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+
+        async fn run_delayed(&self, delay: std::time::Duration) {
+            let current = self
+                .in_flight
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                + 1;
+            self.max_in_flight
+                .fetch_max(current, std::sync::atomic::Ordering::SeqCst);
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            self.in_flight
+                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
+
+        fn max_in_flight(&self) -> usize {
+            self.max_in_flight.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    struct DelayedShortTermStore {
+        delay: std::time::Duration,
+        tracker: Arc<ConcurrencyTracker>,
+        fail_search: bool,
+    }
+
+    #[async_trait]
+    impl muninn_core::ports::ShortTermStore for DelayedShortTermStore {
+        async fn ensure_conversation(
+            &self,
+            _: &str,
+            _: Option<uuid::Uuid>,
+            _: &muninn_core::ports::OwnerScope,
+        ) -> muninn_core::MemoryResult<uuid::Uuid> {
+            unimplemented!()
+        }
+        async fn find_by_operation_key(
+            &self,
+            _: uuid::Uuid,
+            _: &muninn_core::ports::OwnerScope,
+            _: &str,
+        ) -> muninn_core::MemoryResult<Option<muninn_core::ports::KeyedMessage>> {
+            unimplemented!()
+        }
+        async fn append_message(
+            &self,
+            _: uuid::Uuid,
+            _: &muninn_core::ports::OwnerScope,
+            _: &muninn_core::ports::MessageRecord,
+        ) -> muninn_core::MemoryResult<muninn_core::model::Message> {
+            unimplemented!()
+        }
+        async fn append_messages(
+            &self,
+            _: uuid::Uuid,
+            _: &muninn_core::ports::OwnerScope,
+            _: &[muninn_core::ports::MessageRecord],
+        ) -> muninn_core::MemoryResult<Vec<muninn_core::model::Message>> {
+            unimplemented!()
+        }
+        async fn get_conversation(
+            &self,
+            _: &str,
+            _: Option<uuid::Uuid>,
+            _: &muninn_core::ports::OwnerScope,
+            _: Option<i64>,
+        ) -> muninn_core::MemoryResult<Option<muninn_core::model::Conversation>> {
+            unimplemented!()
+        }
+        async fn get_conversation_by_id(
+            &self,
+            _: uuid::Uuid,
+            _: &muninn_core::ports::OwnerScope,
+        ) -> muninn_core::MemoryResult<Option<muninn_core::model::Conversation>> {
+            unimplemented!()
+        }
+        async fn append_observation(
+            &self,
+            _: &muninn_core::model::Observation,
+            _: &muninn_core::ports::OwnerScope,
+        ) -> muninn_core::MemoryResult<()> {
+            unimplemented!()
+        }
+        async fn list_observations(
+            &self,
+            _: uuid::Uuid,
+            _: &muninn_core::ports::OwnerScope,
+            _: i64,
+            _: i64,
+        ) -> muninn_core::MemoryResult<Vec<muninn_core::model::Observation>> {
+            unimplemented!()
+        }
+        async fn list_conversations(
+            &self,
+            _: &muninn_core::ports::OwnerScope,
+            _: i64,
+        ) -> muninn_core::MemoryResult<Vec<muninn_core::model::Conversation>> {
+            unimplemented!()
+        }
+        async fn search_messages_with_identity(
+            &self,
+            embedding: &[f64],
+            _identity: &muninn_core::ports::EmbeddingIdentity,
+            _session_id: Option<&str>,
+            _scope: &muninn_core::ports::OwnerScope,
+            _limit: i64,
+            _threshold: f64,
+            _filters: &muninn_core::model::Metadata,
+        ) -> muninn_core::MemoryResult<Vec<muninn_core::ports::ScoredMessage>> {
+            assert_eq!(embedding, &[0.1, 0.2, 0.3]);
+            self.tracker.run_delayed(self.delay).await;
+            if self.fail_search {
+                return Err(muninn_core::MemoryError::invalid("message store failed"));
+            }
+            Ok(vec![muninn_core::ports::ScoredMessage {
+                message: muninn_core::model::Message {
+                    id: uuid::Uuid::new_v4(),
+                    role: muninn_core::model::MessageRole::User,
+                    content: "hello message".to_owned(),
+                    conversation_id: None,
+                    created_at: chrono::Utc::now(),
+                    embedding: None,
+                    metadata: muninn_core::model::Metadata::new(),
+                },
+                score: 0.91,
+            }])
+        }
+        async fn search_messages(
+            &self,
+            _: &[f64],
+            _: Option<&str>,
+            _: &muninn_core::ports::OwnerScope,
+            _: i64,
+            _: f64,
+            _: &muninn_core::model::Metadata,
+        ) -> muninn_core::MemoryResult<Vec<muninn_core::ports::ScoredMessage>> {
+            unimplemented!()
+        }
+        async fn list_sessions(
+            &self,
+            _: &muninn_core::ports::SessionQuery,
+            _: &muninn_core::ports::OwnerScope,
+        ) -> muninn_core::MemoryResult<Vec<muninn_core::model::SessionInfo>> {
+            unimplemented!()
+        }
+        async fn delete_message(
+            &self,
+            _: uuid::Uuid,
+            _: &muninn_core::ports::OwnerScope,
+            _: bool,
+        ) -> muninn_core::MemoryResult<bool> {
+            unimplemented!()
+        }
+        async fn clear_session(
+            &self,
+            _: &str,
+            _: &muninn_core::ports::OwnerScope,
+        ) -> muninn_core::MemoryResult<()> {
+            unimplemented!()
+        }
+        async fn delete_conversation(
+            &self,
+            _: uuid::Uuid,
+            _: &muninn_core::ports::OwnerScope,
+        ) -> muninn_core::MemoryResult<()> {
+            unimplemented!()
+        }
+        async fn summary_entities(
+            &self,
+            _: &str,
+            _: &muninn_core::ports::OwnerScope,
+        ) -> muninn_core::MemoryResult<Vec<String>> {
+            unimplemented!()
+        }
+    }
+
+    struct DelayedLongTermStore {
+        delay: std::time::Duration,
+        tracker: Arc<ConcurrencyTracker>,
+        fail_preferences: bool,
+        fail_entities: bool,
+    }
+
+    #[async_trait]
+    impl muninn_core::ports::LongTermStore for DelayedLongTermStore {
+        fn supports_atomic_preference_write(&self) -> bool {
+            true
+        }
+        async fn upsert_entity(
+            &self,
+            _: &muninn_core::model::Entity,
+        ) -> muninn_core::MemoryResult<muninn_core::model::Entity> {
+            unimplemented!()
+        }
+        async fn get_entity(
+            &self,
+            _: uuid::Uuid,
+        ) -> muninn_core::MemoryResult<Option<muninn_core::model::Entity>> {
+            unimplemented!()
+        }
+        async fn get_entity_by_name(
+            &self,
+            _: &str,
+        ) -> muninn_core::MemoryResult<Option<muninn_core::model::Entity>> {
+            unimplemented!()
+        }
+        async fn search_entities(
+            &self,
+            embedding: &[f64],
+            _limit: i64,
+            _threshold: f64,
+        ) -> muninn_core::MemoryResult<Vec<muninn_core::ports::Scored<muninn_core::model::Entity>>>
+        {
+            assert_eq!(embedding, &[0.1, 0.2, 0.3]);
+            self.tracker.run_delayed(self.delay).await;
+            if self.fail_entities {
+                return Err(muninn_core::MemoryError::invalid("entity store failed"));
+            }
+            Ok(vec![muninn_core::ports::Scored {
+                item: muninn_core::model::Entity {
+                    id: uuid::Uuid::new_v4(),
+                    name: "Rust".to_owned(),
+                    canonical_name: Some("Rust".to_owned()),
+                    entity_type: "OBJECT".to_owned(),
+                    subtype: None,
+                    description: None,
+                    confidence: 1.0,
+                    aliases: Vec::new(),
+                    embedding: None,
+                    created_at: chrono::Utc::now(),
+                    updated_at: None,
+                    metadata: muninn_core::model::Metadata::new(),
+                },
+                score: 0.87,
+            }])
+        }
+        async fn list_entities(
+            &self,
+            _: Option<&str>,
+            _: i64,
+        ) -> muninn_core::MemoryResult<Vec<muninn_core::model::Entity>> {
+            unimplemented!()
+        }
+        async fn update_entity(
+            &self,
+            _: uuid::Uuid,
+            _: &muninn_core::ports::EntityUpdate,
+        ) -> muninn_core::MemoryResult<Option<muninn_core::model::Entity>> {
+            unimplemented!()
+        }
+        async fn delete_entity(&self, _: uuid::Uuid) -> muninn_core::MemoryResult<bool> {
+            unimplemented!()
+        }
+        async fn related_entities(
+            &self,
+            _: uuid::Uuid,
+            _: u8,
+        ) -> muninn_core::MemoryResult<Vec<muninn_core::ports::RelatedEntity>> {
+            unimplemented!()
+        }
+        async fn upsert_relationship(
+            &self,
+            _: &muninn_core::model::Relationship,
+        ) -> muninn_core::MemoryResult<Option<muninn_core::model::Relationship>> {
+            unimplemented!()
+        }
+        async fn merge_entities(
+            &self,
+            _: uuid::Uuid,
+            _: uuid::Uuid,
+        ) -> muninn_core::MemoryResult<
+            Option<(muninn_core::model::Entity, muninn_core::model::Entity)>,
+        > {
+            unimplemented!()
+        }
+        async fn link_same_as(
+            &self,
+            _: uuid::Uuid,
+            _: uuid::Uuid,
+            _: f64,
+            _: &str,
+            _: &str,
+        ) -> muninn_core::MemoryResult<()> {
+            unimplemented!()
+        }
+        async fn set_entity_feedback(
+            &self,
+            _: uuid::Uuid,
+            _: f64,
+            _: bool,
+        ) -> muninn_core::MemoryResult<bool> {
+            unimplemented!()
+        }
+        async fn link_message_to_entity(
+            &self,
+            _: uuid::Uuid,
+            _: uuid::Uuid,
+            _: f64,
+        ) -> muninn_core::MemoryResult<bool> {
+            unimplemented!()
+        }
+        async fn entity_mentions(
+            &self,
+            _: uuid::Uuid,
+        ) -> muninn_core::MemoryResult<Option<Vec<muninn_core::model::EntityMention>>> {
+            unimplemented!()
+        }
+        async fn entity_graph(
+            &self,
+            _: i64,
+        ) -> muninn_core::MemoryResult<muninn_core::model::EntityGraph> {
+            unimplemented!()
+        }
+        async fn create_preference(
+            &self,
+            _: &muninn_core::model::Preference,
+        ) -> muninn_core::MemoryResult<muninn_core::model::Preference> {
+            unimplemented!()
+        }
+        async fn find_duplicate_preference(
+            &self,
+            _: &[f64],
+            _: &str,
+            _: f64,
+            _: Option<&str>,
+        ) -> muninn_core::MemoryResult<Option<muninn_core::model::Preference>> {
+            unimplemented!()
+        }
+        async fn link_user_to_preference(
+            &self,
+            _: &str,
+            _: uuid::Uuid,
+        ) -> muninn_core::MemoryResult<()> {
+            unimplemented!()
+        }
+        async fn link_preference_to_entity(
+            &self,
+            _: uuid::Uuid,
+            _: uuid::Uuid,
+        ) -> muninn_core::MemoryResult<()> {
+            unimplemented!()
+        }
+        async fn supersede_preference(
+            &self,
+            _: &str,
+            _: uuid::Uuid,
+            _: uuid::Uuid,
+        ) -> muninn_core::MemoryResult<()> {
+            unimplemented!()
+        }
+        async fn preferences_for(
+            &self,
+            _: &str,
+            _: bool,
+        ) -> muninn_core::MemoryResult<Vec<muninn_core::model::Preference>> {
+            unimplemented!()
+        }
+        async fn search_preferences(
+            &self,
+            embedding: &[f64],
+            _limit: i64,
+            _threshold: f64,
+            _user_identifier: Option<&str>,
+        ) -> muninn_core::MemoryResult<
+            Vec<muninn_core::ports::Scored<muninn_core::model::Preference>>,
+        > {
+            assert_eq!(embedding, &[0.1, 0.2, 0.3]);
+            self.tracker.run_delayed(self.delay).await;
+            if self.fail_preferences {
+                return Err(muninn_core::MemoryError::invalid("preference store failed"));
+            }
+            Ok(vec![muninn_core::ports::Scored {
+                item: muninn_core::model::Preference {
+                    id: uuid::Uuid::new_v4(),
+                    category: "editor".to_owned(),
+                    preference: "vim".to_owned(),
+                    context: None,
+                    confidence: 0.95,
+                    embedding: None,
+                    valid_from: None,
+                    valid_until: None,
+                    created_at: chrono::Utc::now(),
+                    metadata: muninn_core::model::Metadata::new(),
+                },
+                score: 0.93,
+            }])
+        }
+        async fn preferences_by_category(
+            &self,
+            _: &str,
+            _: i64,
+            _: Option<&str>,
+        ) -> muninn_core::MemoryResult<Vec<muninn_core::model::Preference>> {
+            unimplemented!()
+        }
+        async fn create_fact(
+            &self,
+            _: &muninn_core::model::Fact,
+        ) -> muninn_core::MemoryResult<muninn_core::model::Fact> {
+            unimplemented!()
+        }
+        async fn find_duplicate_fact(
+            &self,
+            _: &[f64],
+            _: &str,
+            _: &str,
+            _: f64,
+        ) -> muninn_core::MemoryResult<Option<muninn_core::model::Fact>> {
+            unimplemented!()
+        }
+        async fn update_fact_confidence(
+            &self,
+            _: uuid::Uuid,
+            _: f64,
+            _: &str,
+        ) -> muninn_core::MemoryResult<()> {
+            unimplemented!()
+        }
+        async fn search_facts(
+            &self,
+            _: &[f64],
+            _: i64,
+            _: f64,
+        ) -> muninn_core::MemoryResult<Vec<muninn_core::ports::Scored<muninn_core::model::Fact>>>
+        {
+            unimplemented!()
+        }
+        async fn facts_by_subject(
+            &self,
+            _: &str,
+            _: i64,
+        ) -> muninn_core::MemoryResult<Vec<muninn_core::model::Fact>> {
+            unimplemented!()
+        }
+    }
+
+    #[tokio::test]
+    async fn default_memory_search_embeds_once_and_runs_stores_concurrently() {
+        let delay = std::time::Duration::from_millis(50);
+        let embedder = Arc::new(CountingFakeEmbedder::new(delay));
+        let tracker = Arc::new(ConcurrencyTracker::new());
+        let short_store = Arc::new(DelayedShortTermStore {
+            delay,
+            tracker: tracker.clone(),
+            fail_search: false,
+        });
+        let long_store = Arc::new(DelayedLongTermStore {
+            delay,
+            tracker: tracker.clone(),
+            fail_preferences: false,
+            fail_entities: false,
+        });
+        let mut server = super::core_server(
+            HostOwnerScope::parse(Some("owner-a")).unwrap(),
+            short_store,
+            long_store,
+            Some(embedder.clone()),
+        )
+        .unwrap();
+
+        let started = std::time::Instant::now();
+        let response = server
+            .handle(call(
+                "tools/call",
+                "memory_search",
+                json!({"query": "favorite editor"}),
+            ))
+            .await
+            .unwrap();
+        let elapsed = started.elapsed();
+        eprintln!(
+            "default memory_search latency: {:?}, embed_calls={}, max_in_flight={}",
+            elapsed,
+            embedder.calls(),
+            tracker.max_in_flight()
+        );
+
+        assert_ne!(response["result"]["isError"], true);
+        let body: serde_json::Value =
+            serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(body["preferences"].as_array().unwrap().len(), 1);
+        assert_eq!(body["entities"].as_array().unwrap().len(), 1);
+        assert_eq!(body["messages"][0]["metadata"]["similarity"], 0.91);
+        assert_eq!(body["preferences"][0]["metadata"]["similarity"], 0.93);
+        assert_eq!(body["entities"][0]["metadata"]["similarity"], 0.87);
+
+        assert_eq!(
+            embedder.calls(),
+            1,
+            "query must be embedded exactly once across all memory types"
+        );
+        assert_eq!(
+            tracker.max_in_flight(),
+            3,
+            "all three store searches must execute concurrently"
+        );
+        assert!(
+            elapsed < std::time::Duration::from_millis(220),
+            "expected concurrent ~100ms latency (well below sequential ~300ms), got {elapsed:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn memory_search_skips_embedding_for_none_embedder_empty_types_and_non_positive_limit() {
+        let tracker = Arc::new(ConcurrencyTracker::new());
+        let short_store = Arc::new(DelayedShortTermStore {
+            delay: std::time::Duration::ZERO,
+            tracker: tracker.clone(),
+            fail_search: false,
+        });
+        let long_store = Arc::new(DelayedLongTermStore {
+            delay: std::time::Duration::ZERO,
+            tracker: tracker.clone(),
+            fail_preferences: false,
+            fail_entities: false,
+        });
+
+        // 1. embedder = None returns empty lists without error.
+        let mut no_embedder_server = super::core_server(
+            HostOwnerScope::parse(Some("owner-a")).unwrap(),
+            short_store.clone(),
+            long_store.clone(),
+            None,
+        )
+        .unwrap();
+        let resp = no_embedder_server
+            .handle(call("tools/call", "memory_search", json!({"query": "x"})))
+            .await
+            .unwrap();
+        assert_ne!(resp["result"]["isError"], true);
+        let body: serde_json::Value =
+            serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            body,
+            json!({"messages": [], "preferences": [], "entities": []})
+        );
+
+        // 2. Empty memory_types skips embedding.
+        let embedder = Arc::new(CountingFakeEmbedder::new(std::time::Duration::ZERO));
+        let mut server = super::core_server(
+            HostOwnerScope::parse(Some("owner-a")).unwrap(),
+            short_store.clone(),
+            long_store.clone(),
+            Some(embedder.clone()),
+        )
+        .unwrap();
+        let empty_types_resp = server
+            .handle(call(
+                "tools/call",
+                "memory_search",
+                json!({"query": "x", "memory_types": []}),
+            ))
+            .await
+            .unwrap();
+        assert_ne!(empty_types_resp["result"]["isError"], true);
+        assert_eq!(embedder.calls(), 0);
+
+        // 3. limit <= 0 skips embedding on ApplicationCoreOps::search directly.
+        let ops = super::ApplicationCoreOps {
+            short_term: muninn_application::ShortTermMemory::new(
+                short_store,
+                Some(embedder.clone()),
+                true,
+            ),
+            long_term: muninn_application::LongTermMemory::new(
+                long_store,
+                Some(embedder.clone()),
+                true,
+            )
+            .unwrap(),
+            embedder: Some(embedder.clone()),
+        };
+        let zero_limit = super::CoreMemoryOps::search(
+            &ops,
+            "owner-a",
+            "x",
+            super::CoreSearchOptions {
+                limit: 0,
+                session_id: None,
+                memory_types: None,
+                threshold: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            zero_limit,
+            json!({"messages": [], "preferences": [], "entities": []})
+        );
+        assert_eq!(embedder.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn memory_search_maps_embed_and_identity_errors_consistently() {
+        let tracker = Arc::new(ConcurrencyTracker::new());
+        let short_store = Arc::new(DelayedShortTermStore {
+            delay: std::time::Duration::ZERO,
+            tracker: tracker.clone(),
+            fail_search: false,
+        });
+        let long_store = Arc::new(DelayedLongTermStore {
+            delay: std::time::Duration::ZERO,
+            tracker: tracker.clone(),
+            fail_preferences: false,
+            fail_entities: false,
+        });
+
+        // Embed failure maps to first enabled memory type.
+        let failing_embedder = Arc::new(CountingFakeEmbedder {
+            calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            delay: std::time::Duration::ZERO,
+            fail_embed: true,
+            identity_mode: IdentityMode::Valid,
+        });
+        let failing_ops = super::ApplicationCoreOps {
+            short_term: muninn_application::ShortTermMemory::new(
+                short_store.clone(),
+                Some(failing_embedder.clone()),
+                true,
+            ),
+            long_term: muninn_application::LongTermMemory::new(
+                long_store.clone(),
+                Some(failing_embedder.clone()),
+                true,
+            )
+            .unwrap(),
+            embedder: Some(failing_embedder),
+        };
+
+        let cases = [
+            (None, "Message search failed"),
+            (
+                Some(vec!["preferences".to_owned(), "entities".to_owned()]),
+                "Preference search failed",
+            ),
+            (Some(vec!["entities".to_owned()]), "Entity search failed"),
+        ];
+        for (memory_types, expected_err) in cases {
+            let err = super::CoreMemoryOps::search(
+                &failing_ops,
+                "owner-a",
+                "x",
+                super::CoreSearchOptions {
+                    limit: 5,
+                    session_id: None,
+                    memory_types,
+                    threshold: None,
+                },
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err, expected_err);
+        }
+
+        // Missing or mismatched embedder identity fails message search before inference,
+        // but does not break preference/entity-only searches.
+        for mode in [IdentityMode::Missing, IdentityMode::Mismatched] {
+            let bad_identity_embedder = Arc::new(CountingFakeEmbedder {
+                calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+                delay: std::time::Duration::ZERO,
+                fail_embed: false,
+                identity_mode: mode,
+            });
+            let id_ops = super::ApplicationCoreOps {
+                short_term: muninn_application::ShortTermMemory::new(
+                    short_store.clone(),
+                    Some(bad_identity_embedder.clone()),
+                    true,
+                ),
+                long_term: muninn_application::LongTermMemory::new(
+                    long_store.clone(),
+                    Some(bad_identity_embedder.clone()),
+                    true,
+                )
+                .unwrap(),
+                embedder: Some(bad_identity_embedder.clone()),
+            };
+
+            let msg_err = super::CoreMemoryOps::search(
+                &id_ops,
+                "owner-a",
+                "x",
+                super::CoreSearchOptions {
+                    limit: 5,
+                    session_id: None,
+                    memory_types: None,
+                    threshold: None,
+                },
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(msg_err, "Message search failed");
+            assert_eq!(
+                bad_identity_embedder.calls(),
+                0,
+                "identity must be validated before calling embed()"
+            );
+
+            let pref_ok = super::CoreMemoryOps::search(
+                &id_ops,
+                "owner-a",
+                "x",
+                super::CoreSearchOptions {
+                    limit: 5,
+                    session_id: None,
+                    memory_types: Some(vec!["preferences".to_owned(), "entities".to_owned()]),
+                    threshold: None,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(pref_ok["messages"].as_array().unwrap().len(), 0);
+            assert_eq!(pref_ok["preferences"].as_array().unwrap().len(), 1);
+            assert_eq!(pref_ok["entities"].as_array().unwrap().len(), 1);
+            assert_eq!(bad_identity_embedder.calls(), 1);
+        }
+
+        // Individual store failures preserve exact per-type error strings.
+        let valid_embedder = Arc::new(CountingFakeEmbedder::new(std::time::Duration::ZERO));
+        let store_error_cases = [
+            (true, false, false, "Message search failed"),
+            (false, true, false, "Preference search failed"),
+            (false, false, true, "Entity search failed"),
+        ];
+        for (fail_msg, fail_pref, fail_ent, expected_err) in store_error_cases {
+            let ops = super::ApplicationCoreOps {
+                short_term: muninn_application::ShortTermMemory::new(
+                    Arc::new(DelayedShortTermStore {
+                        delay: std::time::Duration::ZERO,
+                        tracker: tracker.clone(),
+                        fail_search: fail_msg,
+                    }),
+                    Some(valid_embedder.clone()),
+                    true,
+                ),
+                long_term: muninn_application::LongTermMemory::new(
+                    Arc::new(DelayedLongTermStore {
+                        delay: std::time::Duration::ZERO,
+                        tracker: tracker.clone(),
+                        fail_preferences: fail_pref,
+                        fail_entities: fail_ent,
+                    }),
+                    Some(valid_embedder.clone()),
+                    true,
+                )
+                .unwrap(),
+                embedder: Some(valid_embedder.clone()),
+            };
+            let err = super::CoreMemoryOps::search(
+                &ops,
+                "owner-a",
+                "x",
+                super::CoreSearchOptions {
+                    limit: 5,
+                    session_id: None,
+                    memory_types: None,
+                    threshold: None,
+                },
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err, expected_err);
+        }
     }
 }

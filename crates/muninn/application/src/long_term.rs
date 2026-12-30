@@ -418,6 +418,20 @@ impl LongTermMemory {
             return Ok(Vec::new());
         }
         let embedding = embedder.embed(query).await?;
+        self.search_entities_with_embedding(&embedding, options)
+            .await
+    }
+
+    /// Semantic entity search using a precomputed query embedding.
+    /// Each hit carries `metadata.similarity`.
+    pub async fn search_entities_with_embedding(
+        &self,
+        embedding: &[f64],
+        options: &SearchEntitiesOptions,
+    ) -> MemoryResult<Vec<Entity>> {
+        if options.limit <= 0 {
+            return Ok(Vec::new());
+        }
         let wanted: Vec<String> = options
             .entity_types
             .iter()
@@ -425,7 +439,7 @@ impl LongTermMemory {
             .collect();
         let hits = self
             .store
-            .search_entities(&embedding, options.limit, options.threshold)
+            .search_entities(embedding, options.limit, options.threshold)
             .await?;
         Ok(hits
             .into_iter()
@@ -796,10 +810,25 @@ impl LongTermMemory {
             };
         };
         let embedding = embedder.embed(query).await?;
+        self.search_preferences_with_embedding(&embedding, options)
+            .await
+    }
+
+    /// Semantic preference search using a precomputed query embedding,
+    /// optionally restricted to a category.
+    pub async fn search_preferences_with_embedding(
+        &self,
+        embedding: &[f64],
+        options: &SearchPreferencesOptions,
+    ) -> MemoryResult<Vec<Preference>> {
+        self.validate_preference_scope(options.user_identifier.as_deref())?;
+        if options.limit <= 0 {
+            return Ok(Vec::new());
+        }
         let hits = self
             .store
             .search_preferences(
-                &embedding,
+                embedding,
                 options.limit,
                 options.threshold,
                 options.user_identifier.as_deref(),
