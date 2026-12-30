@@ -1496,7 +1496,7 @@ mod tests {
         assert!(error.to_string().contains("bundle"));
     }
 
-    #[cfg(not(feature = "minilm-cpu"))]
+    #[cfg(not(all(feature = "minilm-cpu", any(target_os = "linux", target_os = "macos"))))]
     #[test]
     fn local_bundle_is_rejected_when_minilm_support_is_not_compiled() {
         let cli = parse_cli(&[
