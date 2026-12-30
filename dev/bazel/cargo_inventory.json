@@ -2004,6 +2004,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/application:pipeline",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "pipeline"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/application:reasoning_recorder",
       "manifest": "crates/muninn/application/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
@@ -2015,6 +2022,13 @@
       "manifest": "crates/muninn/application/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
       "target": "short_term_flows"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/application:streaming",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "streaming"
     },
     {
       "kinds": "test",
@@ -2071,6 +2085,20 @@
       "manifest": "crates/muninn/core/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/core#muninn-core@0.0.1",
       "target": "extraction"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/core:extraction_config",
+      "manifest": "crates/muninn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/core#muninn-core@0.0.1",
+      "target": "extraction_config"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/core:extraction_rules",
+      "manifest": "crates/muninn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/core#muninn-core@0.0.1",
+      "target": "extraction_rules"
     },
     {
       "kinds": "lib",
@@ -2402,6 +2430,13 @@
       "target": "muninn_observability"
     },
     {
+      "kinds": "test",
+      "label": "//crates/muninn/ontology:label_mapping",
+      "manifest": "crates/muninn/ontology/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/ontology#muninn-ontology@0.0.1",
+      "target": "label_mapping"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/muninn/ontology:muninn_ontology",
       "manifest": "crates/muninn/ontology/Cargo.toml",
@@ -2414,6 +2449,13 @@
       "manifest": "crates/muninn/ontology/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/ontology#muninn-ontology@0.0.1",
       "target": "ontology_view"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/ontology:relation_validation",
+      "manifest": "crates/muninn/ontology/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/ontology#muninn-ontology@0.0.1",
+      "target": "relation_validation"
     },
     {
       "kinds": "lib",

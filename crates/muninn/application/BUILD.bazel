@@ -48,6 +48,15 @@ rust_test(
 )
 
 rust_test(
+    name = "pipeline",
+    crate_name = "pipeline",
+    srcs = ["tests/pipeline.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_application"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "reasoning_recorder",
     crate_name = "reasoning_recorder",
     srcs = ["tests/reasoning_recorder.rs"],
@@ -60,6 +69,15 @@ rust_test(
     name = "short_term_flows",
     crate_name = "short_term_flows",
     srcs = ["tests/short_term_flows.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_application"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "streaming",
+    crate_name = "streaming",
+    srcs = ["tests/streaming.rs"],
     edition = crate_edition(),
     deps = ["//crates/muninn/core:muninn_core", ":muninn_application"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
