@@ -67,7 +67,7 @@ pnpm --filter @dallay/rook-dashboard run build
 For a specific test file, pass its path to Vitest:
 
 ```bash
-pnpm --filter @dallay/rook-dashboard exec vitest run src/views/LoginView.spec.ts
+pnpm --filter @dallay/rook-dashboard exec vitest run resources/js/views/LoginView.spec.ts
 ```
 
 ## Manual and end-to-end checks
