@@ -49,7 +49,7 @@ plan-then-persist path, the legacy duplicate loop, the Wikimedia and Diffbot ada
 4. **Builder, factory and schemas** (`extraction/factory.py`, `domain_schemas.py`, `label_mapping.py`).
    - `ExtractorBuilder` with every upstream method and default, and `create_extractor(ExtractionConfig)`.
    - The eight domain schemas, `get_schema` and `list_schemas`.
-   - The 58-entry `DEFAULT_LABEL_MAPPING` and `map_label_to_poleo`. These replace the divergent 20-entry
+   - The 61-entry `DEFAULT_LABEL_MAPPING` and `map_label_to_poleo`. These replace the divergent 20-entry
      table in `muninn-ontology`, which has no subtypes.
    - `label_map` layers the default mapping underneath.
    - `get_template` returns an error instead of panicking on an unknown name.

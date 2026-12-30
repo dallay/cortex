@@ -216,7 +216,7 @@ pipeline with more than one.
 The eight domain schemas MUST be available through `get_schema` and `list_schemas`: poleo, podcast,
 news, scientific, business, entertainment, medical and legal. An unknown name MUST be an error.
 
-`DEFAULT_LABEL_MAPPING` MUST be the verbatim 58-entry upstream table. `map_label_to_poleo` MUST
+`DEFAULT_LABEL_MAPPING` MUST be the verbatim 61-entry upstream table. `map_label_to_poleo` MUST
 resolve, in order:
 
 1. the table entry for the lowercased label;
