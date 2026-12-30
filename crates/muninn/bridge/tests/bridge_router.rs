@@ -1853,6 +1853,7 @@ impl muninn_core::extraction::EntityExtractor for IngestExtractor {
                     end_pos: Some(5),
                     confidence,
                     extractor: Some("spacy".into()),
+                    ..Default::default()
                 })
                 .collect(),
             ..Default::default()
@@ -2155,6 +2156,7 @@ fn extracted_alice() -> muninn_core::extraction::ExtractedEntity {
         end_pos: Some(5),
         confidence: 0.85,
         extractor: Some("spacy".into()),
+        ..Default::default()
     }
 }
 
