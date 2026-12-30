@@ -298,7 +298,7 @@ impl IngestionExtraction {
         };
         let mut counts = ExtractionCounts::default();
         // Upstream bounds the in-flight window to four times the concurrency.
-        for window in messages.chunks(concurrency * 4) {
+        for window in messages.chunks(concurrency.saturating_mul(4)) {
             let plans: Vec<ExtractionPlan> =
                 futures::stream::iter(window.iter().map(|(_, text)| self.prepare(text, &options)))
                     .buffered(concurrency)

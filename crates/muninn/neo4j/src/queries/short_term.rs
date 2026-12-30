@@ -639,7 +639,7 @@ MATCH (c:Conversation {session_id: $session_id, owner_scope: $owner_scope})
       -[:HAS_MESSAGE]->(m:Message)
 WHERE NOT $skip_existing OR NOT (m)-[:MENTIONS]->(:Entity)
 RETURN m.id AS id, m.content AS content
-ORDER BY m.index ASC, m.timestamp ASC
+ORDER BY m.index IS NOT NULL ASC, m.index ASC, m.timestamp ASC
 ";
 
 /// The session's messages without a vector, inside one owner namespace.
@@ -648,7 +648,7 @@ MATCH (c:Conversation {session_id: $session_id, owner_scope: $owner_scope})
       -[:HAS_MESSAGE]->(m:Message)
 WHERE m.embedding IS NULL
 RETURN m.id AS id, m.content AS content
-ORDER BY m.index ASC, m.timestamp ASC
+ORDER BY m.index IS NOT NULL ASC, m.index ASC, m.timestamp ASC
 ";
 
 /// Store a backfilled vector with its identity, so identity-filtered
@@ -670,7 +670,7 @@ fn session_maintenance_queries_stay_in_the_owner_namespace() {
         GET_SESSION_MESSAGES_WITHOUT_EMBEDDING,
     ] {
         assert!(query.contains("{session_id: $session_id, owner_scope: $owner_scope}"));
-        assert!(query.contains("ORDER BY m.index ASC, m.timestamp ASC"));
+        assert!(query.contains("ORDER BY m.index IS NOT NULL ASC, m.index ASC, m.timestamp ASC"));
     }
     assert!(SET_MESSAGE_EMBEDDING.contains("WHERE c.owner_scope = $owner_scope"));
     assert!(SET_MESSAGE_EMBEDDING.contains("m.embedding_identity = $embedding_identity"));

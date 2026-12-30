@@ -446,6 +446,7 @@ impl ShortTermMemory {
             .await?;
         let total = pending.len();
         let mut processed = 0;
+        let mut embedded = 0;
         for batch in pending.chunks(batch_size.max(1)) {
             let texts: Vec<String> = batch.iter().map(|m| m.content.clone()).collect();
             let vectors = embedder.embed_batch(&texts).await?;
@@ -455,16 +456,21 @@ impl ShortTermMemory {
                 ));
             }
             for (message, vector) in batch.iter().zip(vectors) {
-                self.store
+                // `false`: the message was deleted after it was read; it is not counted.
+                if self
+                    .store
                     .set_message_embedding(message.id, &scope, &vector, &identity)
-                    .await?;
+                    .await?
+                {
+                    embedded += 1;
+                }
             }
             processed += batch.len();
             if let Some(progress) = &on_progress {
                 progress(processed, total);
             }
         }
-        Ok(processed)
+        Ok(embedded)
     }
 
     /// `add`: [`Self::add_message`] with upstream's defaults (session
