@@ -28,3 +28,12 @@ rust_test(
     deps = ["//crates/muninn/core:muninn_core"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
+
+rust_test(
+    name = "enrichment_fidelity",
+    crate_name = "enrichment_fidelity",
+    srcs = ["tests/enrichment_fidelity.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_providers"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)

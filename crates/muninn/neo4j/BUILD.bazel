@@ -84,6 +84,24 @@ rust_test(
 )
 
 rust_test(
+    name = "enrichment_fold",
+    crate_name = "enrichment_fold",
+    srcs = ["tests/enrichment_fold.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", ":muninn_neo4j"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "enrichment_round_trip",
+    crate_name = "enrichment_round_trip",
+    srcs = ["tests/common/fixture.rs", "tests/enrichment_round_trip.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", ":muninn_neo4j"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "entity_enrichment",
     crate_name = "entity_enrichment",
     srcs = ["tests/entity_enrichment.rs"],

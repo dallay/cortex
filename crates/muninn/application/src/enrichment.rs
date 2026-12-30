@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use async_trait::async_trait;
 use serde::Serialize;
 use tracing::warn;
 
@@ -22,26 +23,13 @@ use muninn_core::enrichment::{
 use muninn_core::model::Entity;
 use muninn_core::{MemoryError, MemoryResult};
 
-/// Deterministic result cache (`factory.CachedEnrichmentProvider`).
-///
-/// Only useful answers are cached (success and absence) and only for `ttl`; the
-/// entry cap evicts the oldest tenth, as the reference does. A hit returns the
-/// properties computed at insert time, so repeating an enrichment repeats
-/// identical values instead of new timestamps.
-pub struct EnrichmentCache {
-    entries: Mutex<HashMap<String, CachedEnrichment>>,
-    ttl: Duration,
-    max_size: usize,
-}
+/// Upstream `CachedEnrichmentProvider` default `max_cache_size`.
+pub const DEFAULT_ENRICHMENT_CACHE_SIZE: usize = 10_000;
+/// Upstream `CachedEnrichmentProvider` default `ttl_hours` (one week).
+pub const DEFAULT_ENRICHMENT_CACHE_TTL: Duration = Duration::from_secs(168 * 3600);
 
-#[derive(Clone)]
-struct CachedEnrichment {
-    result: EnrichmentResult,
-    attributes: Option<EnrichmentAttributes>,
-    stored_at: Instant,
-}
-
-/// `TYPE:name` with the name lower-cased and trimmed, as upstream.
+/// `TYPE:name` with the type upper-cased and the name lower-cased and trimmed,
+/// as upstream.
 fn cache_key(entity_type: &str, entity_name: &str) -> String {
     format!(
         "{}:{}",
@@ -50,18 +38,58 @@ fn cache_key(entity_type: &str, entity_name: &str) -> String {
     )
 }
 
-impl EnrichmentCache {
-    pub fn new(ttl: Duration, max_size: usize) -> Self {
+/// Caching decorator for one provider (`factory.CachedEnrichmentProvider`).
+///
+/// Each provider owns its cache, so one provider's `not_found` can never answer
+/// for another provider in a composite chain. Only `success` and `not_found`
+/// answers are cached; an expired entry is removed when it is read. When the
+/// cache is full, the oldest tenth (by insertion time) is evicted. Upstream
+/// evicts `max_cache_size // 10` entries, which is zero for a capacity below
+/// ten and lets the cache grow past its bound; at least one entry is evicted
+/// here so the bound always holds.
+pub struct CachedEnrichmentProvider {
+    inner: Arc<dyn EnrichmentProvider>,
+    entries: Mutex<HashMap<String, (EnrichmentResult, Instant)>>,
+    max_cache_size: usize,
+    ttl: Duration,
+}
+
+impl CachedEnrichmentProvider {
+    /// Upstream defaults: 10000 entries, 168 hours.
+    pub fn new(inner: Arc<dyn EnrichmentProvider>) -> Self {
+        Self::with_limits(
+            inner,
+            DEFAULT_ENRICHMENT_CACHE_SIZE,
+            DEFAULT_ENRICHMENT_CACHE_TTL,
+        )
+    }
+
+    /// A capacity of zero is raised to one.
+    pub fn with_limits(
+        inner: Arc<dyn EnrichmentProvider>,
+        max_cache_size: usize,
+        ttl: Duration,
+    ) -> Self {
         Self {
+            inner,
             entries: Mutex::new(HashMap::new()),
+            max_cache_size: max_cache_size.max(1),
             ttl,
-            max_size: max_size.max(1),
         }
     }
 
-    /// Cache the answer for the entity it was produced for, together with the
-    /// properties computed for it, so a hit repeats identical values.
-    pub fn insert(&self, result: &EnrichmentResult, attributes: Option<&EnrichmentAttributes>) {
+    /// The cached answer, removing it when expired.
+    fn cached(&self, key: &str) -> Option<EnrichmentResult> {
+        let mut entries = self.entries.lock().unwrap();
+        let (result, stored_at) = entries.get(key)?;
+        if stored_at.elapsed() < self.ttl {
+            return Some(result.clone());
+        }
+        entries.remove(key);
+        None
+    }
+
+    fn store(&self, key: String, result: &EnrichmentResult) {
         if !matches!(
             result.status,
             EnrichmentStatus::Success | EnrichmentStatus::NotFound
@@ -69,46 +97,263 @@ impl EnrichmentCache {
             return;
         }
         let mut entries = self.entries.lock().unwrap();
-        if entries.len() >= self.max_size {
+        if !entries.contains_key(&key) && entries.len() >= self.max_cache_size {
             let mut stored: Vec<(String, Instant)> = entries
                 .iter()
-                .map(|(key, entry)| (key.clone(), entry.stored_at))
+                .map(|(key, (_, stored_at))| (key.clone(), *stored_at))
                 .collect();
             stored.sort_by_key(|(_, stored_at)| *stored_at);
-            for (key, _) in stored.into_iter().take(self.max_size.div_ceil(10)) {
+            let evict = (self.max_cache_size / 10).max(1);
+            for (key, _) in stored.into_iter().take(evict) {
                 entries.remove(&key);
             }
         }
-        entries.insert(
-            cache_key(&result.entity_type, &result.entity_name),
-            CachedEnrichment {
-                result: result.clone(),
-                attributes: attributes.cloned(),
-                stored_at: Instant::now(),
-            },
-        );
+        entries.insert(key, (result.clone(), Instant::now()));
     }
 
-    /// The cached answer and the properties computed with it.
-    pub fn get(
+    /// Enrich through the cache and report whether the answer was a hit.
+    pub async fn enrich_tracked(
         &self,
-        entity_type: &str,
         entity_name: &str,
-    ) -> Option<(EnrichmentResult, Option<EnrichmentAttributes>)> {
+        entity_type: &str,
+        context: Option<&str>,
+        language: &str,
+    ) -> (EnrichmentResult, bool) {
         let key = cache_key(entity_type, entity_name);
-        let mut entries = self.entries.lock().unwrap();
-        let entry = entries.get(&key)?;
-        let expired = entry.stored_at.elapsed() >= self.ttl;
-        let value = (!expired).then(|| (entry.result.clone(), entry.attributes.clone()));
-        if expired {
-            entries.remove(&key);
+        if let Some(result) = self.cached(&key) {
+            return (result, true);
         }
-        drop(entries);
-        value
+        let result = self
+            .inner
+            .enrich(entity_name, entity_type, context, language)
+            .await;
+        self.store(key, &result);
+        (result, false)
     }
 
-    pub fn clear(&self) {
+    pub fn clear_cache(&self) {
         self.entries.lock().unwrap().clear();
+    }
+
+    pub fn cache_size(&self) -> usize {
+        self.entries.lock().unwrap().len()
+    }
+}
+
+#[async_trait]
+impl EnrichmentProvider for CachedEnrichmentProvider {
+    fn name(&self) -> &'static str {
+        self.inner.name()
+    }
+
+    fn supported_entity_types(&self) -> Vec<String> {
+        self.inner.supported_entity_types()
+    }
+
+    fn supports_entity_type(&self, entity_type: &str) -> bool {
+        self.inner.supports_entity_type(entity_type)
+    }
+
+    async fn enrich(
+        &self,
+        entity_name: &str,
+        entity_type: &str,
+        context: Option<&str>,
+        language: &str,
+    ) -> EnrichmentResult {
+        self.enrich_tracked(entity_name, entity_type, context, language)
+            .await
+            .0
+    }
+}
+
+/// One link of a fallback chain, cached or not.
+#[derive(Clone)]
+enum ChainLink {
+    Plain(Arc<dyn EnrichmentProvider>),
+    Cached(Arc<CachedEnrichmentProvider>),
+}
+
+impl ChainLink {
+    fn provider(&self) -> &dyn EnrichmentProvider {
+        match self {
+            Self::Plain(provider) => provider.as_ref(),
+            Self::Cached(provider) => provider.as_ref(),
+        }
+    }
+
+    async fn call(
+        &self,
+        entity_name: &str,
+        entity_type: &str,
+        context: Option<&str>,
+        language: &str,
+    ) -> (EnrichmentResult, bool) {
+        match self {
+            Self::Plain(provider) => (
+                provider
+                    .enrich(entity_name, entity_type, context, language)
+                    .await,
+                false,
+            ),
+            Self::Cached(provider) => {
+                provider
+                    .enrich_tracked(entity_name, entity_type, context, language)
+                    .await
+            }
+        }
+    }
+}
+
+/// The composite policy, shared by [`CompositeEnrichmentProvider`] and
+/// [`EnrichmentService`]: providers are tried in order, skipping those that do
+/// not support the type; the first answer with data wins; a rate limit stops
+/// the chain; otherwise the last answer is returned. `None` means no provider
+/// supports the type.
+async fn first_useful(
+    chain: &[ChainLink],
+    entity_name: &str,
+    entity_type: &str,
+    context: Option<&str>,
+    language: &str,
+) -> Option<(EnrichmentResult, bool)> {
+    let mut last = None;
+    for link in chain {
+        if !link.provider().supports_entity_type(entity_type) {
+            continue;
+        }
+        let (result, cache_hit) = link.call(entity_name, entity_type, context, language).await;
+        if result.has_data() || result.status == EnrichmentStatus::RateLimited {
+            return Some((result, cache_hit));
+        }
+        last = Some((result, cache_hit));
+    }
+    last
+}
+
+/// Fallback chain over several providers (`factory.CompositeEnrichmentProvider`).
+pub struct CompositeEnrichmentProvider {
+    chain: Vec<ChainLink>,
+    providers: Vec<Arc<dyn EnrichmentProvider>>,
+}
+
+impl CompositeEnrichmentProvider {
+    /// An empty provider list is rejected, as upstream.
+    pub fn new(providers: Vec<Arc<dyn EnrichmentProvider>>) -> MemoryResult<Self> {
+        if providers.is_empty() {
+            return Err(MemoryError::invalid(
+                "composite enrichment requires at least one provider",
+            ));
+        }
+        Ok(Self {
+            chain: providers.iter().cloned().map(ChainLink::Plain).collect(),
+            providers,
+        })
+    }
+
+    pub fn providers(&self) -> &[Arc<dyn EnrichmentProvider>] {
+        &self.providers
+    }
+}
+
+#[async_trait]
+impl EnrichmentProvider for CompositeEnrichmentProvider {
+    fn name(&self) -> &'static str {
+        "composite"
+    }
+
+    /// Union of the providers' types, in first-seen order.
+    fn supported_entity_types(&self) -> Vec<String> {
+        let mut types: Vec<String> = Vec::new();
+        for provider in &self.providers {
+            for kind in provider.supported_entity_types() {
+                if !types.contains(&kind) {
+                    types.push(kind);
+                }
+            }
+        }
+        types
+    }
+
+    fn supports_entity_type(&self, entity_type: &str) -> bool {
+        self.providers
+            .iter()
+            .any(|provider| provider.supports_entity_type(entity_type))
+    }
+
+    async fn enrich(
+        &self,
+        entity_name: &str,
+        entity_type: &str,
+        context: Option<&str>,
+        language: &str,
+    ) -> EnrichmentResult {
+        first_useful(&self.chain, entity_name, entity_type, context, language)
+            .await
+            .map_or_else(
+                || EnrichmentResult::absent(entity_name, entity_type, self.name()),
+                |(result, _)| result,
+            )
+    }
+}
+
+fn cache_ttl(config: &EnrichmentConfig) -> Duration {
+    let hours = u64::try_from(config.cache_ttl_hours).unwrap_or(1).max(1);
+    Duration::from_secs(hours.saturating_mul(3600))
+}
+
+/// The adapters whose kind the configuration selects, in the order given.
+/// Adapters the configuration does not select are ignored.
+fn selected_adapters(
+    config: &EnrichmentConfig,
+    adapters: Vec<Arc<dyn EnrichmentProvider>>,
+) -> Vec<Arc<dyn EnrichmentProvider>> {
+    adapters
+        .into_iter()
+        .filter(|adapter| {
+            EnrichmentProviderKind::from_name(adapter.name())
+                .is_some_and(|kind| kind != EnrichmentProviderKind::None && config.selects(kind))
+        })
+        .collect()
+}
+
+/// Build the enrichment provider for a configuration
+/// (`factory.create_enrichment_service`).
+///
+/// `adapters` are the concrete providers built by the composition root (see
+/// `muninn_providers::enrichment::enrichment_adapters`, which builds them in
+/// configuration order). The result is `None`
+/// when enrichment is disabled, when `none` is selected or when no selected
+/// adapter was supplied. Each adapter is wrapped in its own
+/// [`CachedEnrichmentProvider`] when `cache_results` is on; one adapter is
+/// returned as is and several are combined in a
+/// [`CompositeEnrichmentProvider`], in configuration order.
+pub fn create_enrichment_provider(
+    config: &EnrichmentConfig,
+    adapters: Vec<Arc<dyn EnrichmentProvider>>,
+) -> MemoryResult<Option<Arc<dyn EnrichmentProvider>>> {
+    config.validate()?;
+    if !config.enabled || config.providers.contains(&EnrichmentProviderKind::None) {
+        return Ok(None);
+    }
+    let mut providers: Vec<Arc<dyn EnrichmentProvider>> = selected_adapters(config, adapters)
+        .into_iter()
+        .map(|adapter| -> Arc<dyn EnrichmentProvider> {
+            if config.cache_results {
+                Arc::new(CachedEnrichmentProvider::with_limits(
+                    adapter,
+                    DEFAULT_ENRICHMENT_CACHE_SIZE,
+                    cache_ttl(config),
+                ))
+            } else {
+                adapter
+            }
+        })
+        .collect();
+    match providers.len() {
+        0 => Ok(None),
+        1 => Ok(providers.pop()),
+        _ => Ok(Some(Arc::new(CompositeEnrichmentProvider::new(providers)?))),
     }
 }
 
@@ -137,13 +382,15 @@ impl EnrichmentOutcome {
     }
 }
 
-/// Enrichment use case. Construction validates the configuration; nothing is
-/// called, cached or written before it succeeds.
+/// Synchronous enrichment use case. Construction validates the configuration;
+/// nothing is called, cached or written before it succeeds.
+///
+/// The providers form a composite fallback chain, each with its own cache when
+/// `cache_results` is on.
 pub struct EnrichmentService {
     config: EnrichmentConfig,
-    providers: Vec<Arc<dyn EnrichmentProvider>>,
+    chain: Vec<ChainLink>,
     writer: Option<Arc<dyn EntityEnrichmentStore>>,
-    cache: Option<EnrichmentCache>,
 }
 
 impl EnrichmentService {
@@ -156,27 +403,30 @@ impl EnrichmentService {
         writer: Option<Arc<dyn EntityEnrichmentStore>>,
     ) -> MemoryResult<Self> {
         config.validate()?;
-        let selected: Vec<Arc<dyn EnrichmentProvider>> = providers
-            .into_iter()
-            .filter(|provider| {
-                EnrichmentProviderKind::from_name(provider.name())
-                    .is_some_and(|kind| config.selects(kind))
-            })
-            .collect();
+        let selected = selected_adapters(&config, providers);
         if config.is_active() && selected.is_empty() {
             return Err(MemoryError::invalid(
                 "enrichment requires at least one configured provider adapter",
             ));
         }
-        let cache = config.cache_results.then(|| {
-            let hours = u64::try_from(config.cache_ttl_hours).unwrap_or(1);
-            EnrichmentCache::new(Duration::from_secs(hours.saturating_mul(3600)), 10_000)
-        });
+        let chain = selected
+            .into_iter()
+            .map(|provider| {
+                if config.cache_results {
+                    ChainLink::Cached(Arc::new(CachedEnrichmentProvider::with_limits(
+                        provider,
+                        DEFAULT_ENRICHMENT_CACHE_SIZE,
+                        cache_ttl(&config),
+                    )))
+                } else {
+                    ChainLink::Plain(provider)
+                }
+            })
+            .collect();
         Ok(Self {
             config,
-            providers: selected,
+            chain,
             writer,
-            cache,
         })
     }
 
@@ -194,55 +444,38 @@ impl EnrichmentService {
         {
             return Ok(EnrichmentOutcome::idle());
         }
-        let mut outcome = EnrichmentOutcome::idle();
-        for provider in &self.providers {
-            if !provider.supports_entity_type(&entity.entity_type) {
-                continue;
-            }
-            let cached = self
-                .cache
-                .as_ref()
-                .and_then(|cache| cache.get(&entity.entity_type, &entity.name));
-            let (result, attributes, cache_hit) = match cached {
-                Some((result, attributes)) => (result, attributes, true),
-                None => {
-                    let result = provider
-                        .enrich(
-                            &entity.name,
-                            &entity.entity_type,
-                            entity.description.as_deref(),
-                            &self.config.language,
-                        )
-                        .await;
-                    let attributes = result.has_data().then(|| result.attributes());
-                    if let Some(cache) = &self.cache {
-                        cache.insert(&result, attributes.as_ref());
-                    }
-                    (result, attributes, false)
-                }
-            };
-            outcome.status = result.status;
-            outcome.provider = Some(result.provider.clone());
-            outcome.failure = result.failure;
-            outcome.cache_hit = cache_hit;
-            if attributes.is_some() {
-                outcome.attributes = attributes;
-                break;
-            }
-            if result.status == EnrichmentStatus::RateLimited {
-                warn!(
-                    provider = result.provider.as_str(),
-                    "enrichment provider rate limited the request"
-                );
-                return Ok(outcome);
-            }
-        }
-        let Some(attributes) = outcome.attributes.clone() else {
-            if outcome.provider.is_none() {
-                outcome.failure = Some(EnrichmentFailure::UnsupportedType);
-            }
-            return Ok(outcome);
+        let Some((result, cache_hit)) = first_useful(
+            &self.chain,
+            &entity.name,
+            &entity.entity_type,
+            entity.description.as_deref(),
+            &self.config.language,
+        )
+        .await
+        else {
+            return Ok(EnrichmentOutcome {
+                failure: Some(EnrichmentFailure::UnsupportedType),
+                ..EnrichmentOutcome::idle()
+            });
         };
+        let mut outcome = EnrichmentOutcome {
+            status: result.status,
+            provider: Some(result.provider.clone()),
+            failure: result.failure,
+            cache_hit,
+            persisted: false,
+            attributes: None,
+        };
+        if result.status == EnrichmentStatus::RateLimited {
+            warn!(
+                provider = result.provider.as_str(),
+                "enrichment provider rate limited the request"
+            );
+        }
+        if !result.has_data() {
+            return Ok(outcome);
+        }
+        let attributes = result.attributes();
         let writer = self
             .writer
             .as_ref()
@@ -250,6 +483,7 @@ impl EnrichmentService {
         if !writer.write_enrichment(entity.id, &attributes).await? {
             return Err(MemoryError::not_found(format!("entity {}", entity.id)));
         }
+        outcome.attributes = Some(attributes);
         outcome.persisted = true;
         Ok(outcome)
     }
@@ -385,7 +619,6 @@ impl GeocodingService {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
-    use std::time::Duration;
 
     use async_trait::async_trait;
     use chrono::Utc;
@@ -418,19 +651,12 @@ mod tests {
 
     fn success(entity_name: &str, entity_type: &str) -> EnrichmentResult {
         EnrichmentResult {
-            entity_name: entity_name.to_owned(),
-            entity_type: entity_type.to_owned(),
-            provider: "wikimedia".to_owned(),
-            status: EnrichmentStatus::Success,
             description: Some("Polish physicist".to_owned()),
             summary: Some("A long summary.".to_owned()),
             wikipedia_url: Some("https://en.wikipedia.org/wiki/Marie_Curie".to_owned()),
             wikidata_id: Some("Q7186".to_owned()),
-            diffbot_uri: None,
-            image_url: None,
             confidence: 0.9,
-            source_url: None,
-            failure: None,
+            ..EnrichmentResult::success(entity_name, entity_type, "wikimedia")
         }
     }
 
@@ -907,21 +1133,6 @@ mod tests {
                 .to_string(),
             "storage error: entity location coordinates require the entity_location_idx point index on (:Entity {location}); run schema setup; no schema was changed"
         );
-    }
-
-    #[test]
-    fn cache_entries_expire_and_drop_only_the_oldest_entries() {
-        let cache = EnrichmentCache::new(Duration::ZERO, 10);
-        cache.insert(&success("a", "PERSON"), None);
-        assert!(cache.get("PERSON", "a").is_none(), "a zero ttl never hits");
-
-        let cache = EnrichmentCache::new(Duration::from_secs(60), 1);
-        cache.insert(&success("a", "PERSON"), None);
-        cache.insert(&success("b", "PERSON"), None);
-        assert!(cache.get("PERSON", "a").is_none());
-        assert!(cache.get("PERSON", "b").is_some());
-        cache.clear();
-        assert!(cache.get("PERSON", "b").is_none());
     }
 
     struct FixedGeocoder {

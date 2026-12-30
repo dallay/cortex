@@ -6,12 +6,14 @@
 //! vocabulary, applies the declared request spacing, and never logs an
 //! endpoint, credential or payload.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use muninn_core::enrichment::{
-    EnrichmentFailure, EnrichmentProvider, EnrichmentResult, EnrichmentStatus, GeoCoordinates,
-    GeocodeOutcome, Geocoder, GeocodingResult,
+    EnrichmentConfig, EnrichmentFailure, EnrichmentProvider, EnrichmentProviderKind,
+    EnrichmentRelation, EnrichmentResult, GeoCoordinates, GeocodeOutcome, Geocoder,
+    GeocodingResult,
 };
 use muninn_core::{MemoryError, MemoryResult};
 use serde::Deserialize;
@@ -129,9 +131,32 @@ const fn status_failure(status: reqwest::StatusCode) -> EnrichmentFailure {
     }
 }
 
+/// Language placeholder of a Wikimedia base template.
+const LANGUAGE_PLACEHOLDER: &str = "{lang}";
+/// Upstream `WikimediaProvider` default timeout.
+pub const WIKIMEDIA_TIMEOUT: Duration = Duration::from_secs(10);
+/// Upstream `DiffbotProvider` default timeout.
+pub const DIFFBOT_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// A Wikipedia language code: ASCII letters, digits and `-`, as in `zh-min-nan`.
+fn valid_language(language: &str) -> bool {
+    !language.is_empty()
+        && language.len() <= 20
+        && language
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 /// Wikimedia/Wikipedia summary enrichment (`enrichment/wikimedia.py`).
+///
+/// The base may contain a `{lang}` placeholder (the default is
+/// `https://{lang}.wikipedia.org/api/rest_v1`); a per-call language then
+/// selects the wiki, and an empty one selects the configured default. A base
+/// without the placeholder always serves its configured language.
 pub struct WikimediaEnrichment {
     client: reqwest::Client,
+    template: String,
+    language: String,
     base: reqwest::Url,
     user_agent: String,
     limiter: RateLimiter,
@@ -142,17 +167,18 @@ struct WikimediaSummary {
     #[serde(rename = "type")]
     page_type: Option<String>,
     title: Option<String>,
-    #[allow(dead_code)] // Deserialized for fidelity; the pinned stage writes
-    // the raw extract into enrichment_data, not a summary property.
+    pageid: Option<serde_json::Value>,
     extract: Option<String>,
     description: Option<String>,
     wikibase_item: Option<String>,
-    thumbnail: Option<WikimediaThumbnail>,
+    coordinates: Option<serde_json::Value>,
+    thumbnail: Option<WikimediaImage>,
+    originalimage: Option<WikimediaImage>,
     content_urls: Option<WikimediaContentUrls>,
 }
 
 #[derive(Deserialize)]
-struct WikimediaThumbnail {
+struct WikimediaImage {
     source: Option<String>,
 }
 
@@ -166,8 +192,25 @@ struct WikimediaDesktopUrl {
     page: Option<String>,
 }
 
+#[derive(Deserialize, Default)]
+struct WikimediaSearch {
+    #[serde(default)]
+    query: WikimediaSearchQuery,
+}
+
+#[derive(Deserialize, Default)]
+struct WikimediaSearchQuery {
+    #[serde(default)]
+    search: Vec<WikimediaSearchHit>,
+}
+
+#[derive(Deserialize)]
+struct WikimediaSearchHit {
+    title: String,
+}
+
 impl WikimediaEnrichment {
-    pub const DEFAULT_BASE: &'static str = "https://en.wikipedia.org/api/rest_v1";
+    pub const DEFAULT_BASE: &'static str = "https://{lang}.wikipedia.org/api/rest_v1";
     /// Entity types the provider claims to serve
     /// (`WikimediaProvider.SUPPORTED_TYPES`).
     const SUPPORTED_TYPES: [&'static str; 6] = [
@@ -179,7 +222,8 @@ impl WikimediaEnrichment {
         "CONCEPT",
     ];
 
-    /// `base` is the REST root, e.g. `https://en.wikipedia.org/api/rest_v1`.
+    /// `base` is the REST root, e.g. `https://en.wikipedia.org/api/rest_v1`,
+    /// optionally with a `{lang}` placeholder. The default language is `en`.
     pub fn new(
         base: &str,
         user_agent: &str,
@@ -191,14 +235,30 @@ impl WikimediaEnrichment {
                 "wikimedia enrichment user agent is required",
             ));
         }
-        let (base, interval) =
-            configuration(base, rate_limit_seconds, timeout, "wikimedia enrichment")?;
+        let language = "en";
+        let (resolved, interval) = configuration(
+            &base.replace(LANGUAGE_PLACEHOLDER, language),
+            rate_limit_seconds,
+            timeout,
+            "wikimedia enrichment",
+        )?;
         Ok(Self {
             client: client(timeout)?,
-            base,
+            template: base.to_owned(),
+            language: language.to_owned(),
+            base: resolved,
             user_agent: user_agent.to_owned(),
             limiter: RateLimiter::new(interval),
         })
+    }
+
+    /// Set the default language (`WikimediaProvider(language=...)`).
+    pub fn with_language(mut self, language: &str) -> MemoryResult<Self> {
+        self.base = self
+            .root_for(language)
+            .ok_or_else(|| MemoryError::provider("wikimedia enrichment language is invalid"))?;
+        language.clone_into(&mut self.language);
+        Ok(self)
     }
 
     /// Pin the language subdomain used by the reference
@@ -209,33 +269,187 @@ impl WikimediaEnrichment {
         rate_limit_seconds: f64,
         timeout: Duration,
     ) -> MemoryResult<Self> {
-        if language.is_empty()
-            || !language
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-')
-        {
-            return Err(MemoryError::provider(
-                "wikimedia enrichment language is invalid",
-            ));
-        }
-        Self::new(
-            &format!("https://{language}.wikipedia.org/api/rest_v1"),
-            user_agent,
-            rate_limit_seconds,
-            timeout,
-        )
+        Self::new(Self::DEFAULT_BASE, user_agent, rate_limit_seconds, timeout)?
+            .with_language(language)
     }
 
+    /// The REST root of the default language.
     pub const fn base(&self) -> &reqwest::Url {
         &self.base
     }
 
-    fn page_url(&self, entity_name: &str) -> MemoryResult<reqwest::Url> {
-        url_with(
-            &self.base,
-            &["page", "summary", &entity_name.replace(' ', "_")],
-        )
+    /// The validated REST root for one language.
+    fn root_for(&self, language: &str) -> Option<reqwest::Url> {
+        if !valid_language(language) {
+            return None;
+        }
+        let url =
+            reqwest::Url::parse(&self.template.replace(LANGUAGE_PLACEHOLDER, language)).ok()?;
+        (matches!(url.scheme(), "http" | "https")
+            && url.username().is_empty()
+            && url.password().is_none())
+        .then_some(url)
     }
+
+    /// The effective language and REST root of one call.
+    fn resolve(&self, language: &str) -> Option<(String, reqwest::Url)> {
+        if language.is_empty()
+            || language == self.language
+            || !self.template.contains(LANGUAGE_PLACEHOLDER)
+        {
+            return Some((self.language.clone(), self.base.clone()));
+        }
+        self.root_for(language)
+            .map(|root| (language.to_owned(), root))
+    }
+
+    /// `{root}/page/summary/{Title_With_Underscores}`.
+    fn summary_url(root: &reqwest::Url, title: &str) -> MemoryResult<reqwest::Url> {
+        url_with(root, &["page", "summary", &title.replace(' ', "_")])
+    }
+
+    /// The action API next to the REST root (`/w/api.php`).
+    fn search_url(root: &reqwest::Url, query: &str) -> reqwest::Url {
+        let mut url = root.clone();
+        let path = root.path().trim_end_matches('/');
+        let prefix = path.strip_suffix("/api/rest_v1").unwrap_or(path);
+        url.set_path(&format!("{prefix}/w/api.php"));
+        url.query_pairs_mut()
+            .clear()
+            .append_pair("action", "query")
+            .append_pair("list", "search")
+            .append_pair("srsearch", query)
+            .append_pair("format", "json")
+            .append_pair("srlimit", "1");
+        url
+    }
+
+    /// One rate-limited request.
+    async fn get(&self, url: reqwest::Url) -> Result<reqwest::Response, EnrichmentFailure> {
+        self.limiter.wait().await;
+        self.client
+            .get(url)
+            .header(reqwest::header::USER_AGENT, &self.user_agent)
+            .send()
+            .await
+            .map_err(|error| transport_failure(&error))
+    }
+
+    async fn summary(
+        &self,
+        entity_name: &str,
+        entity_type: &str,
+        context: Option<&str>,
+        language: &str,
+        root: &reqwest::Url,
+    ) -> Result<EnrichmentResult, EnrichmentFailure> {
+        let url = Self::summary_url(root, entity_name).map_err(|_| EnrichmentFailure::Response)?;
+        let response = self.get(url).await?;
+        let status = response.status();
+        if status.as_u16() == 404 {
+            return self
+                .search(entity_name, entity_type, context, language, root)
+                .await;
+        }
+        if !status.is_success() {
+            return Err(status_failure(status));
+        }
+        let page = parse::<WikimediaSummary>(response).await?;
+        Ok(self.parse_summary(page, entity_name, entity_type, language))
+    }
+
+    /// `_search_and_enrich`: search, then the summary of the top hit.
+    async fn search(
+        &self,
+        entity_name: &str,
+        entity_type: &str,
+        context: Option<&str>,
+        language: &str,
+        root: &reqwest::Url,
+    ) -> Result<EnrichmentResult, EnrichmentFailure> {
+        let query = match context.filter(|context| !context.is_empty()) {
+            Some(context) => format!("{entity_name} {context}"),
+            None => entity_name.to_owned(),
+        };
+        let response = self.get(Self::search_url(root, &query)).await?;
+        if !response.status().is_success() {
+            return Err(status_failure(response.status()));
+        }
+        let hits = parse::<WikimediaSearch>(response).await?;
+        let Some(hit) = hits.query.search.into_iter().next() else {
+            return Ok(EnrichmentResult::absent(
+                entity_name,
+                entity_type,
+                self.name(),
+            ));
+        };
+        let url = Self::summary_url(root, &hit.title).map_err(|_| EnrichmentFailure::Response)?;
+        let response = self.get(url).await?;
+        if !response.status().is_success() {
+            return Err(status_failure(response.status()));
+        }
+        let page = parse::<WikimediaSummary>(response).await?;
+        Ok(self.parse_summary(page, entity_name, entity_type, language))
+    }
+
+    /// `_parse_summary_response`.
+    fn parse_summary(
+        &self,
+        page: WikimediaSummary,
+        entity_name: &str,
+        entity_type: &str,
+        language: &str,
+    ) -> EnrichmentResult {
+        // A disambiguation page cannot identify the requested entity.
+        if page.page_type.as_deref() == Some("disambiguation") {
+            return EnrichmentResult::absent(entity_name, entity_type, self.name());
+        }
+        let title = page.title.unwrap_or_default();
+        let confidence = if title.to_lowercase() == entity_name.to_lowercase() {
+            0.9
+        } else {
+            0.7
+        };
+        let wikipedia_url = page
+            .content_urls
+            .and_then(|urls| urls.desktop)
+            .and_then(|desktop| desktop.page);
+        let mut metadata = muninn_core::model::Metadata::new();
+        metadata.insert("title".into(), title.into());
+        metadata.insert(
+            "pageid".into(),
+            page.pageid.unwrap_or(serde_json::Value::Null),
+        );
+        metadata.insert("lang".into(), language.into());
+        metadata.insert("type".into(), page.page_type.into());
+        metadata.insert(
+            "coordinates".into(),
+            page.coordinates.unwrap_or(serde_json::Value::Null),
+        );
+        metadata.insert(
+            "originalimage".into(),
+            page.originalimage.and_then(|image| image.source).into(),
+        );
+        EnrichmentResult {
+            description: page.description,
+            summary: page.extract,
+            wikipedia_url: wikipedia_url.clone(),
+            wikidata_id: page.wikibase_item,
+            image_url: page.thumbnail.and_then(|thumbnail| thumbnail.source),
+            source_url: wikipedia_url,
+            metadata,
+            confidence,
+            ..EnrichmentResult::success(entity_name, entity_type, self.name())
+        }
+    }
+}
+
+/// Read a bounded body and decode it.
+async fn parse<T: serde::de::DeserializeOwned>(
+    response: reqwest::Response,
+) -> Result<T, EnrichmentFailure> {
+    let bytes = body(response).await?;
+    serde_json::from_slice(&bytes).map_err(|_| EnrichmentFailure::Response)
 }
 
 #[async_trait]
@@ -244,20 +458,25 @@ impl EnrichmentProvider for WikimediaEnrichment {
         "wikimedia"
     }
 
+    fn supported_entity_types(&self) -> Vec<String> {
+        Self::SUPPORTED_TYPES
+            .iter()
+            .map(|kind| (*kind).to_owned())
+            .collect()
+    }
+
     fn supports_entity_type(&self, entity_type: &str) -> bool {
         Self::SUPPORTED_TYPES.contains(&entity_type.to_uppercase().as_str())
     }
 
-    /// `context` and `language` are accepted for interface parity but unused:
-    /// the reference feeds `context` only to its fuzzy search fallback, which
-    /// this adapter does not implement, and it fixes the subdomain when the
-    /// adapter is built (`for_language`).
+    /// Summary lookup, with a search fallback on 404 that uses `context`.
+    /// An invalid per-call language is refused before any request.
     async fn enrich(
         &self,
         entity_name: &str,
         entity_type: &str,
-        _context: Option<&str>,
-        _language: &str,
+        context: Option<&str>,
+        language: &str,
     ) -> EnrichmentResult {
         let fail = |failure: EnrichmentFailure| {
             EnrichmentResult::failed(entity_name, entity_type, self.name(), failure)
@@ -265,66 +484,12 @@ impl EnrichmentProvider for WikimediaEnrichment {
         if !self.supports_entity_type(entity_type) {
             return fail(EnrichmentFailure::UnsupportedType);
         }
-        let Ok(url) = self.page_url(entity_name) else {
+        let Some((language, root)) = self.resolve(language) else {
             return fail(EnrichmentFailure::Response);
         };
-        self.limiter.wait().await;
-        let response = match self
-            .client
-            .get(url)
-            .header(reqwest::header::USER_AGENT, &self.user_agent)
-            .send()
+        self.summary(entity_name, entity_type, context, &language, &root)
             .await
-        {
-            Ok(response) => response,
-            Err(error) => return fail(transport_failure(&error)),
-        };
-        let status = response.status();
-        if status.as_u16() == 404 {
-            return EnrichmentResult::absent(entity_name, entity_type, self.name());
-        }
-        if !status.is_success() {
-            return fail(status_failure(status));
-        }
-        let bytes = match body(response).await {
-            Ok(bytes) => bytes,
-            Err(failure) => return fail(failure),
-        };
-        let Ok(summary) = serde_json::from_slice::<WikimediaSummary>(&bytes) else {
-            return fail(EnrichmentFailure::Response);
-        };
-        // The reference reports a disambiguation page as "not found" because the
-        // requested entity cannot be identified from it.
-        if summary.page_type.as_deref() == Some("disambiguation") {
-            return EnrichmentResult::absent(entity_name, entity_type, self.name());
-        }
-        let title = summary.title.unwrap_or_default();
-        let confidence = if title.eq_ignore_ascii_case(entity_name.trim()) {
-            0.9
-        } else {
-            0.7
-        };
-        let wikipedia_url = summary
-            .content_urls
-            .and_then(|urls| urls.desktop)
-            .and_then(|desktop| desktop.page);
-        EnrichmentResult {
-            entity_name: entity_name.to_owned(),
-            entity_type: entity_type.to_owned(),
-            provider: self.name().to_owned(),
-            status: EnrichmentStatus::Success,
-            description: summary.description,
-            // The pinned enrichment stage never writes enriched_summary; the
-            // raw extract travels in the enrichment_data payload instead.
-            summary: None,
-            wikipedia_url: wikipedia_url.clone(),
-            wikidata_id: summary.wikibase_item,
-            diffbot_uri: None,
-            image_url: summary.thumbnail.and_then(|thumbnail| thumbnail.source),
-            confidence,
-            source_url: wikipedia_url,
-            failure: None,
-        }
+            .unwrap_or_else(fail)
     }
 }
 
@@ -339,18 +504,133 @@ pub struct DiffbotEnrichment {
 #[derive(Deserialize)]
 struct DiffbotPayload {
     #[serde(default)]
-    data: Vec<DiffbotEntity>,
+    data: Vec<serde_json::Value>,
 }
 
-#[derive(Deserialize)]
-struct DiffbotEntity {
-    #[serde(rename = "diffbotUri")]
-    diffbot_uri: Option<String>,
-    description: Option<String>,
-    summary: Option<String>,
-    image: Option<String>,
-    #[serde(default)]
-    importance: f64,
+/// `DiffbotProvider._parse_response` relation fields.
+const DIFFBOT_RELATIONS: [&str; 8] = [
+    "employers",
+    "subsidiaries",
+    "founders",
+    "locations",
+    "parent",
+    "children",
+    "spouses",
+    "affiliations",
+];
+/// Type-specific metadata fields, with whether a missing field defaults to `[]`.
+const DIFFBOT_PERSON_FIELDS: [(&str, bool); 6] = [
+    ("birthDate", false),
+    ("deathDate", false),
+    ("gender", false),
+    ("nationalities", true),
+    ("educations", true),
+    ("employments", true),
+];
+const DIFFBOT_ORGANIZATION_FIELDS: [(&str, bool); 9] = [
+    ("foundingDate", false),
+    ("nbEmployees", false),
+    ("nbEmployeesMin", false),
+    ("nbEmployeesMax", false),
+    ("revenue", false),
+    ("industries", true),
+    ("categories", true),
+    ("isPublic", false),
+    ("stock", false),
+];
+const DIFFBOT_LOCATION_FIELDS: [(&str, bool); 6] = [
+    ("country", false),
+    ("region", false),
+    ("city", false),
+    ("latitude", false),
+    ("longitude", false),
+    ("population", false),
+];
+
+/// A non-empty string field (Python truthiness of a `str`).
+fn diffbot_text(entity: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<String> {
+    entity
+        .get(key)
+        .and_then(serde_json::Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+/// `_parse_response` for one Knowledge Graph entity.
+fn diffbot_fields(
+    entity: &serde_json::Map<String, serde_json::Value>,
+    entity_type: &str,
+    result: &mut EnrichmentResult,
+) {
+    let text = |key: &str| diffbot_text(entity, key);
+    result.summary = entity
+        .get("summary")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    result.description = text("description").or_else(|| text("summary"));
+    result.diffbot_uri = entity
+        .get("diffbotUri")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    if let Some(image) = text("image") {
+        result.images.push(image);
+    }
+    if let Some(serde_json::Value::Array(images)) = entity.get("images") {
+        result.images.extend(
+            images
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::to_owned),
+        );
+    }
+    result.image_url = result.images.first().cloned();
+    for relation in DIFFBOT_RELATIONS {
+        let Some(serde_json::Value::Array(items)) = entity.get(relation) else {
+            continue;
+        };
+        for item in items.iter().filter_map(serde_json::Value::as_object) {
+            result.related_entities.push(EnrichmentRelation {
+                name: item
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+                relation: relation.to_owned(),
+                diffbot_uri: item
+                    .get("diffbotUri")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned),
+            });
+        }
+    }
+    // `importance or 0`: a missing, null or zero importance is 0.
+    let importance = entity
+        .get("importance")
+        .filter(|value| value.as_f64().is_some_and(|number| number != 0.0))
+        .cloned()
+        .unwrap_or_else(|| serde_json::Value::from(0));
+    result.confidence = (importance.as_f64().unwrap_or(0.0) / 100.0 + 0.5).min(1.0);
+    result.source_url = text("origin").or_else(|| text("homepageUri"));
+
+    let field = |key: &str, list: bool| match entity.get(key) {
+        Some(value) => value.clone(),
+        None if list => serde_json::Value::Array(Vec::new()),
+        None => serde_json::Value::Null,
+    };
+    let mut metadata = muninn_core::model::Metadata::new();
+    metadata.insert("types".into(), field("types", true));
+    metadata.insert("importance".into(), importance);
+    metadata.insert("nbIncomingEdges".into(), field("nbIncomingEdges", false));
+    let specific: &[(&str, bool)] = match entity_type.to_uppercase().as_str() {
+        "PERSON" => &DIFFBOT_PERSON_FIELDS,
+        "ORGANIZATION" => &DIFFBOT_ORGANIZATION_FIELDS,
+        "LOCATION" => &DIFFBOT_LOCATION_FIELDS,
+        _ => &[],
+    };
+    for (key, list) in specific {
+        metadata.insert((*key).to_owned(), field(key, *list));
+    }
+    metadata.retain(|_, value| !value.is_null());
+    result.metadata = metadata;
 }
 
 impl DiffbotEnrichment {
@@ -407,6 +687,13 @@ impl EnrichmentProvider for DiffbotEnrichment {
         "diffbot"
     }
 
+    fn supported_entity_types(&self) -> Vec<String> {
+        Self::TYPE_MAPPING
+            .iter()
+            .map(|(kind, _)| (*kind).to_owned())
+            .collect()
+    }
+
     fn supports_entity_type(&self, entity_type: &str) -> bool {
         Self::TYPE_MAPPING
             .iter()
@@ -445,33 +732,64 @@ impl EnrichmentProvider for DiffbotEnrichment {
         if !status.is_success() {
             return fail(status_failure(status));
         }
-        let bytes = match body(response).await {
-            Ok(bytes) => bytes,
+        let payload = match parse::<DiffbotPayload>(response).await {
+            Ok(payload) => payload,
             Err(failure) => return fail(failure),
-        };
-        let Ok(payload) = serde_json::from_slice::<DiffbotPayload>(&bytes) else {
-            return fail(EnrichmentFailure::Response);
         };
         let Some(entity) = payload.data.into_iter().next() else {
             return EnrichmentResult::absent(entity_name, entity_type, self.name());
         };
-        let description = entity.description.or_else(|| entity.summary.clone());
-        EnrichmentResult {
-            entity_name: entity_name.to_owned(),
-            entity_type: entity_type.to_owned(),
-            provider: self.name().to_owned(),
-            status: EnrichmentStatus::Success,
-            description,
-            summary: entity.summary,
-            wikipedia_url: None,
-            wikidata_id: None,
-            diffbot_uri: entity.diffbot_uri,
-            image_url: entity.image,
-            confidence: (entity.importance / 100.0 + 0.5).min(1.0),
-            source_url: None,
-            failure: None,
+        let Some(entity) = entity.as_object() else {
+            return fail(EnrichmentFailure::Response);
+        };
+        let mut result = EnrichmentResult::success(entity_name, entity_type, self.name());
+        diffbot_fields(entity, entity_type, &mut result);
+        result
+    }
+}
+
+/// The concrete adapters an [`EnrichmentConfig`] selects, in configuration
+/// order (`factory.create_wikimedia_provider` / `create_diffbot_provider`).
+///
+/// Combine them with `muninn_application::enrichment::create_enrichment_provider`,
+/// which adds the per-provider cache and the composite chain. Nothing is built
+/// unless the configuration is active. A Diffbot selection without a key is
+/// refused (upstream warns and skips it): a configuration that cannot do what
+/// it says fails closed.
+pub fn enrichment_adapters(
+    config: &EnrichmentConfig,
+) -> MemoryResult<Vec<Arc<dyn EnrichmentProvider>>> {
+    config.validate()?;
+    if !config.is_active() {
+        return Ok(Vec::new());
+    }
+    let mut adapters: Vec<Arc<dyn EnrichmentProvider>> = Vec::new();
+    for kind in &config.providers {
+        if adapters.iter().any(|adapter| adapter.name() == kind.name()) {
+            continue;
+        }
+        match kind {
+            EnrichmentProviderKind::Wikimedia => {
+                adapters.push(Arc::new(WikimediaEnrichment::for_language(
+                    &config.language,
+                    &config.user_agent,
+                    config.wikimedia_rate_limit,
+                    WIKIMEDIA_TIMEOUT,
+                )?));
+            }
+            EnrichmentProviderKind::Diffbot => {
+                let key = config.diffbot_api_key.as_deref().unwrap_or_default();
+                adapters.push(Arc::new(DiffbotEnrichment::new(
+                    DiffbotEnrichment::DEFAULT_BASE,
+                    key,
+                    config.diffbot_rate_limit,
+                    DIFFBOT_TIMEOUT,
+                )?));
+            }
+            EnrichmentProviderKind::None => {}
         }
     }
+    Ok(adapters)
 }
 
 /// OpenStreetMap Nominatim geocoder (`services/geocoder.py::NominatimGeocoder`).
@@ -643,6 +961,16 @@ mod tests {
         .unwrap()
     }
 
+    /// A 404 summary falls back to the search API; answer it with no hits.
+    async fn mount_empty_search(server: &MockServer) {
+        Mock::given(method("GET"))
+            .and(path("/w/api.php"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"query":{"search":[]}}"#))
+            .expect(1)
+            .mount(server)
+            .await;
+    }
+
     fn no_leak(text: &str, server: &MockServer) {
         for secret in [
             server.uri().as_str(),
@@ -671,9 +999,11 @@ mod tests {
             result.description.as_deref(),
             Some("Polish and naturalised-French physicist and chemist (1867-1934)")
         );
-        // The pinned stage never writes enriched_summary; the raw extract
-        // travels in the enrichment_data payload instead.
-        assert_eq!(result.summary, None);
+        // agent-memory 0.9.0 reports the page extract as the summary.
+        assert_eq!(
+            result.summary.as_deref(),
+            Some("Marie Salomea Sklodowska Curie was a Polish and naturalised-French physicist and chemist who conducted pioneering research on radioactivity.")
+        );
         assert_eq!(
             result.wikipedia_url.as_deref(),
             Some("https://en.wikipedia.org/wiki/Marie_Curie")
@@ -708,6 +1038,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(404).set_body_string("no such page"))
             .mount(&server)
             .await;
+        mount_empty_search(&server).await;
         let missing = wikimedia(&server, 0.5)
             .enrich("Missing Page", "LOCATION", None, "en")
             .await;
@@ -1048,6 +1379,7 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
+        mount_empty_search(&server).await;
         assert_eq!(
             wikimedia(&server, 0.5)
                 .enrich("A/B", "OBJECT", None, "en")

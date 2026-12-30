@@ -2,7 +2,9 @@
 
 use async_trait::async_trait;
 use muninn_core::codec::{deserialize_metadata, python_json_dumps, serialize_metadata};
-use muninn_core::enrichment::{EnrichmentAttributes, EntityEnrichmentStore, GeoCoordinates};
+use muninn_core::enrichment::{
+    isoformat, EnrichmentAttributes, EntityEnrichmentStore, GeoCoordinates,
+};
 use muninn_core::model::{
     Entity, EntityGraph, EntityGraphEdge, EntityGraphNode, EntityMention, Fact, Metadata,
     Preference, Relationship,
@@ -13,7 +15,7 @@ use neo4rs::{BoltNull, BoltType, Row};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::bolt::{column, opt_string, opt_vector, row_values, to_json, Props};
+use crate::bolt::{column, opt_string, opt_vector, row_values, to_datetime, to_json, Props};
 use crate::client::{transaction_rows, Neo4jClient, Params};
 use crate::queries::long_term as q;
 
@@ -141,8 +143,58 @@ fn metadata_param(metadata: &Metadata) -> BoltType {
     opt_string(serialize_metadata(metadata).as_deref())
 }
 
+/// Enrichment node properties folded into `Entity.metadata`
+/// (`long_term._ENRICHMENT_NODE_PROPERTIES`).
+const ENRICHMENT_NODE_PROPERTIES: [&str; 6] = [
+    "enriched_description",
+    "enriched_summary",
+    "wikipedia_url",
+    "wikidata_id",
+    "image_url",
+    "enrichment_provider",
+];
+
+/// `long_term._ENRICHMENT_DATA_RENAMES`: blob keys renamed on the way out.
+fn enrichment_data_key(key: &str) -> &str {
+    match key {
+        "description" => "enriched_description",
+        "summary" => "enriched_summary",
+        "metadata" => "enrichment_metadata",
+        "confidence" => "enrichment_confidence",
+        "retrieved_at" => "enriched_at",
+        other => other,
+    }
+}
+
+/// Upstream `_enrichment_metadata`: the `enrichment_data` blob (corrupt JSON
+/// is ignored), then the node properties, which win; `enriched_at` as ISO
+/// 8601. An entity that was never enriched gains nothing.
+fn fold_enrichment(props: &Props<'_>, metadata: &mut Metadata) {
+    if let Some(Ok(Value::Object(data))) = props
+        .string("enrichment_data")
+        .map(|raw| serde_json::from_str::<Value>(&raw))
+    {
+        for (key, value) in data {
+            if !value.is_null() {
+                metadata.insert(enrichment_data_key(&key).to_owned(), value);
+            }
+        }
+    }
+    for property in ENRICHMENT_NODE_PROPERTIES {
+        if let Some(value) = props.raw(property) {
+            metadata.insert(property.to_owned(), to_json(value));
+        }
+    }
+    if let Some(value) = props.raw("enriched_at") {
+        let enriched_at =
+            to_datetime(value).map_or_else(|| to_json(value), |at| Value::String(isoformat(at)));
+        metadata.insert("enriched_at".to_owned(), enriched_at);
+    }
+}
+
 /// Upstream `_parse_entity`. Aliases live in a top-level list; older nodes
 /// kept them inside the metadata JSON, which is used as a fallback.
+/// Enrichment results are folded into the metadata (`_enrichment_metadata`).
 pub fn entity_from_value(value: &BoltType) -> MemoryResult<Entity> {
     let props = Props::of(value)?;
     let mut metadata = deserialize_metadata(props.string("metadata").as_deref());
@@ -156,6 +208,7 @@ pub fn entity_from_value(value: &BoltType) -> MemoryResult<Entity> {
                 .collect();
         }
     }
+    fold_enrichment(&props, &mut metadata);
     Ok(Entity {
         id: props.uuid("id")?,
         name: props.string("name").unwrap_or_default(),
@@ -1491,6 +1544,10 @@ impl EntityEnrichmentStore for Neo4jLongTermStore {
                     (
                         "enriched_at",
                         attributes.enrichment_timestamp.to_rfc3339().into(),
+                    ),
+                    (
+                        "enrichment_data",
+                        attributes.enrichment_data.as_str().into(),
                     ),
                 ],
             )
