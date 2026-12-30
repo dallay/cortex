@@ -11,8 +11,10 @@ use std::fmt;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use uuid::Uuid;
 
+use crate::model::Metadata;
 use crate::{MemoryError, MemoryResult};
 
 /// Default `User-Agent` of the enrichment providers (upstream
@@ -335,8 +337,20 @@ impl EnrichmentFailure {
     }
 }
 
-/// One provider answer (`enrichment.base.EnrichmentResult`, minus the fields
-/// this unit does not persist).
+/// One related entity reported by a provider (`EnrichmentResult.related_entities`
+/// items: `{"name", "relation", "diffbot_uri"}`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnrichmentRelation {
+    pub name: Option<String>,
+    pub relation: String,
+    pub diffbot_uri: Option<String>,
+}
+
+/// One provider answer (`enrichment.base.EnrichmentResult`).
+///
+/// `failure` replaces upstream's free-text `error_message` with the closed
+/// [`EnrichmentFailure`] vocabulary, so no provider URL, credential or payload
+/// can travel with a result.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnrichmentResult {
     pub entity_name: String,
@@ -345,16 +359,46 @@ pub struct EnrichmentResult {
     pub status: EnrichmentStatus,
     pub description: Option<String>,
     pub summary: Option<String>,
+    /// Structured provider metadata (`EnrichmentResult.metadata`).
+    pub metadata: Metadata,
     pub wikipedia_url: Option<String>,
     pub wikidata_id: Option<String>,
     pub diffbot_uri: Option<String>,
     pub image_url: Option<String>,
+    pub images: Vec<String>,
+    pub related_entities: Vec<EnrichmentRelation>,
     pub confidence: f64,
     pub source_url: Option<String>,
+    /// When the provider produced the answer; a cache hit keeps the original.
+    pub retrieved_at: DateTime<Utc>,
     pub failure: Option<EnrichmentFailure>,
 }
 
 impl EnrichmentResult {
+    /// A successful answer without data yet; callers fill the fields they have.
+    /// The confidence default is upstream's `1.0`.
+    pub fn success(entity_name: &str, entity_type: &str, provider: &str) -> Self {
+        Self {
+            entity_name: entity_name.to_owned(),
+            entity_type: entity_type.to_owned(),
+            provider: provider.to_owned(),
+            status: EnrichmentStatus::Success,
+            description: None,
+            summary: None,
+            metadata: Metadata::new(),
+            wikipedia_url: None,
+            wikidata_id: None,
+            diffbot_uri: None,
+            image_url: None,
+            images: Vec::new(),
+            related_entities: Vec::new(),
+            confidence: 1.0,
+            source_url: None,
+            retrieved_at: Utc::now(),
+            failure: None,
+        }
+    }
+
     /// An attempt with no provider data, carrying only its outcome.
     pub fn failed(
         entity_name: &str,
@@ -363,19 +407,10 @@ impl EnrichmentResult {
         failure: EnrichmentFailure,
     ) -> Self {
         Self {
-            entity_name: entity_name.to_owned(),
-            entity_type: entity_type.to_owned(),
-            provider: provider.to_owned(),
             status: failure.status(),
-            description: None,
-            summary: None,
-            wikipedia_url: None,
-            wikidata_id: None,
-            diffbot_uri: None,
-            image_url: None,
             confidence: 0.0,
-            source_url: None,
             failure: Some(failure),
+            ..Self::success(entity_name, entity_type, provider)
         }
     }
 
@@ -384,25 +419,44 @@ impl EnrichmentResult {
     pub fn absent(entity_name: &str, entity_type: &str, provider: &str) -> Self {
         Self {
             status: EnrichmentStatus::NotFound,
-            ..Self::failed(
-                entity_name,
-                entity_type,
-                provider,
-                EnrichmentFailure::Service,
-            )
+            confidence: 0.0,
+            ..Self::success(entity_name, entity_type, provider)
         }
-        .without_failure()
     }
 
-    const fn without_failure(mut self) -> Self {
-        self.failure = None;
-        self
-    }
-
-    /// `has_data`, as upstream: only a success with content is useful.
+    /// `has_data`, as upstream: a success with a description, a summary or
+    /// non-empty metadata.
     pub fn has_data(&self) -> bool {
         self.status == EnrichmentStatus::Success
-            && (self.description.is_some() || self.summary.is_some())
+            && (self.description.is_some() || self.summary.is_some() || !self.metadata.is_empty())
+    }
+
+    /// The `enrichment_data` JSON object persisted with an enrichment
+    /// (`background.py::_update_entity`): the data fields of the answer, with
+    /// absent values removed.
+    pub fn enrichment_data(&self) -> Metadata {
+        let mut data = Metadata::new();
+        let mut put = |key: &str, value: Option<&String>| {
+            if let Some(value) = value {
+                data.insert(key.to_owned(), Value::String(value.clone()));
+            }
+        };
+        put("description", self.description.as_ref());
+        put("summary", self.summary.as_ref());
+        put("wikipedia_url", self.wikipedia_url.as_ref());
+        put("wikidata_id", self.wikidata_id.as_ref());
+        put("diffbot_uri", self.diffbot_uri.as_ref());
+        put("image_url", self.image_url.as_ref());
+        put("source_url", self.source_url.as_ref());
+        if let Some(confidence) = serde_json::Number::from_f64(self.confidence) {
+            data.insert("confidence".to_owned(), Value::Number(confidence));
+        }
+        data.insert(
+            "retrieved_at".to_owned(),
+            Value::String(self.retrieved_at.to_rfc3339()),
+        );
+        data.insert("metadata".to_owned(), Value::Object(self.metadata.clone()));
+        data
     }
 
     /// The only entity properties enrichment may write
@@ -415,8 +469,10 @@ impl EnrichmentResult {
             wikidata_id: self.wikidata_id.clone(),
             diffbot_uri: self.diffbot_uri.clone(),
             image_url: self.image_url.clone(),
+            enrichment_metadata: (!self.metadata.is_empty()).then(|| self.metadata.clone()),
             enrichment_provider: self.provider.clone(),
-            enrichment_timestamp: Utc::now(),
+            enrichment_timestamp: self.retrieved_at,
+            enrichment_data: Value::Object(self.enrichment_data()).to_string(),
         }
     }
 }
@@ -436,8 +492,15 @@ pub struct EnrichmentAttributes {
     pub diffbot_uri: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enrichment_metadata: Option<Metadata>,
     pub enrichment_provider: String,
+    /// The answer's `retrieved_at`.
     pub enrichment_timestamp: DateTime<Utc>,
+    /// Serialized [`EnrichmentResult::enrichment_data`], persisted as the
+    /// `enrichment_data` node property. Not part of the attribute view.
+    #[serde(skip)]
+    pub enrichment_data: String,
 }
 
 /// A WGS84 coordinate pair.
@@ -500,8 +563,18 @@ impl GeocodeOutcome {
 pub trait EnrichmentProvider: Send + Sync {
     fn name(&self) -> &'static str;
 
+    /// Entity types the provider can enrich (`supported_entity_types`).
+    ///
+    /// The default is empty for adapters that only answer
+    /// [`Self::supports_entity_type`]; every bundled adapter overrides it.
+    fn supported_entity_types(&self) -> Vec<String> {
+        Vec::new()
+    }
+
     fn supports_entity_type(&self, entity_type: &str) -> bool;
 
+    /// `context` disambiguates; an empty `language` selects the provider's
+    /// configured default (upstream `language=None`).
     async fn enrich(
         &self,
         entity_name: &str,
@@ -786,19 +859,12 @@ mod tests {
     #[test]
     fn attributes_are_the_documented_properties_only() {
         let result = EnrichmentResult {
-            entity_name: "Alice".into(),
-            entity_type: "PERSON".into(),
-            provider: "wikimedia".into(),
-            status: EnrichmentStatus::Success,
             description: Some("mathematician".into()),
             summary: Some("Alice was a mathematician.".into()),
             wikipedia_url: Some("https://en.wikipedia.org/wiki/Alice".into()),
             wikidata_id: Some("Q1".into()),
-            diffbot_uri: None,
-            image_url: None,
             confidence: 0.9,
-            source_url: None,
-            failure: None,
+            ..EnrichmentResult::success("Alice", "PERSON", "wikimedia")
         };
         assert!(result.has_data());
         let attributes = result.attributes();

@@ -324,6 +324,7 @@ impl EnrichmentProvider for WikimediaEnrichment {
             confidence,
             source_url: wikipedia_url,
             failure: None,
+            ..EnrichmentResult::success(entity_name, entity_type, self.name())
         }
     }
 }
@@ -470,6 +471,7 @@ impl EnrichmentProvider for DiffbotEnrichment {
             confidence: (entity.importance / 100.0 + 0.5).min(1.0),
             source_url: None,
             failure: None,
+            ..EnrichmentResult::success(entity_name, entity_type, self.name())
         }
     }
 }
