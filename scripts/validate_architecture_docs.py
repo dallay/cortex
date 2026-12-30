@@ -15,7 +15,6 @@ Checks performed without compiling the Rust workspace:
 
 from __future__ import annotations
 
-import argparse
 import fnmatch
 import re
 import sys
@@ -83,7 +82,7 @@ SEQUENCE_KEYWORDS = (
     "box ",
 )
 
-SEQUENCE_ARROW_RE = re.compile(r"(-->>|->>|--x|-x|--\)|-\)|-->|->)")
+SEQUENCE_ARROWS = ("-->>", "->>", "--x", "-x", "--)", "-)", "-->", "->")
 FENCED_MERMAID_RE = re.compile(r"^```mermaid[ \t]*\n(.*?)^```[ \t]*$", re.MULTILINE | re.DOTALL)
 
 PROVIDER_STREAM_SOURCES = {
@@ -106,9 +105,12 @@ def load_workspace_crates(root: Path) -> tuple[set[str], set[str]]:
     members = data.get("workspace", {}).get("members", [])
     package_names: set[str] = set()
     member_paths: set[str] = set()
+    resolved_root = root.resolve()
     for member in members:
         member_paths.add(member)
-        member_manifest = root / member / "Cargo.toml"
+        member_manifest = (resolved_root / member / "Cargo.toml").resolve()
+        if not member_manifest.is_relative_to(resolved_root):
+            raise ValueError(f"Workspace member escapes repository root: {member!r}")
         if member_manifest.exists():
             pkg = tomllib.loads(member_manifest.read_text(encoding="utf-8")).get("package", {})
             if "name" in pkg:
@@ -246,7 +248,7 @@ def _validate_sequence_diagram_block(lines: list[tuple[int, str]], location: str
     for line_no, line in lines:
         if any(line == kw or line.startswith(kw) for kw in SEQUENCE_KEYWORDS):
             continue
-        if not SEQUENCE_ARROW_RE.search(line):
+        if not any(arrow in line for arrow in SEQUENCE_ARROWS):
             errors.append(
                 f"{location}:{line_no}: invalid sequenceDiagram statement (missing arrow): {line!r}"
             )
@@ -425,10 +427,7 @@ def validate(root: Path) -> list[str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=ROOT, help="Repository root directory")
-    args = parser.parse_args()
-    errors = validate(args.root)
+    errors = validate(ROOT)
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)

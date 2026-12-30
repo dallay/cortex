@@ -46,6 +46,30 @@ class ValidateArchitectureDocsTest(unittest.TestCase):
         errors = validator.validate_mermaid_block(bad_seq, "test.md:block#1")
         self.assertTrue(any("missing arrow" in e for e in errors), errors)
 
+    def test_mermaid_accepts_valid_sequence_arrows(self) -> None:
+        good_seq = """sequenceDiagram
+    participant Client
+    participant Rook
+    Client->>Rook: POST /v1/chat/completions
+    Rook-->Client: 200 OK
+    Client--xRook: cancel
+"""
+        errors = validator.validate_mermaid_block(good_seq, "test.md:block#1")
+        self.assertEqual(errors, [])
+
+    def test_load_workspace_crates_rejects_path_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Cargo.toml").write_text(
+                '[workspace]\nmembers = ["../outside"]\n',
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                validator.load_workspace_crates(root)
+
+    def test_main_succeeds_on_current_repository(self) -> None:
+        self.assertEqual(validator.main(), 0)
+
     def test_detects_unknown_crate_missing_strategy_and_stale_symbol(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
