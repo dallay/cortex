@@ -36,17 +36,17 @@
 
 ## 4. Enrichment
 
-- [ ] 4.1 `EnrichmentResult` gains `metadata`, `images`, `related_entities` and `retrieved_at`;
+- [x] 4.1 `EnrichmentResult` gains `metadata`, `images`, `related_entities` and `retrieved_at`;
       `has_data` and the attributes use them; providers expose `supported_entity_types`.
-- [ ] 4.2 `CachedEnrichmentProvider` (per provider) and `CompositeEnrichmentProvider` (`not_found`
+- [x] 4.2 `CachedEnrichmentProvider` (per provider) and `CompositeEnrichmentProvider` (`not_found`
       when no provider supports the type), plus a factory from config. Regression test for the shared
       cache bug.
-- [ ] 4.3 `BackgroundEnrichmentService`:
+- [x] 4.3 `BackgroundEnrichmentService`:
       - queue, enqueue checks, retries and callback;
       - `start`/`stop` and the status accessors.
-- [ ] 4.4 Wikimedia: search fallback, summary, metadata, per-call language.
+- [x] 4.4 Wikimedia: search fallback, summary, metadata, per-call language.
       Diffbot: images, related entities, `source_url`, metadata, nullable `importance`.
-- [ ] 4.5 `enrichment_data` write and read fold; `AddEntityOptions.enrich` auto-enqueue.
+- [x] 4.5 `enrichment_data` write and read fold; `AddEntityOptions.enrich` auto-enqueue.
 
 ## 5. Extractors and SDK
 
