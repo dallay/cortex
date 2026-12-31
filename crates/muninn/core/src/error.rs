@@ -27,6 +27,19 @@ pub enum MemoryError {
 }
 
 impl MemoryError {
+    /// The category alone, without the message. Provider messages can carry
+    /// response bodies, so results and logs that outlive the call use this.
+    pub const fn category(&self) -> &'static str {
+        match self {
+            Self::InvalidInput(_) => "invalid input",
+            Self::NotFound(_) => "not found",
+            Self::Storage(_) => "storage error",
+            Self::Provider(_) => "provider error",
+            Self::DimensionMismatch(_) => "embedding dimension mismatch",
+            Self::NotSupported(_) => "not supported",
+        }
+    }
+
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::InvalidInput(message.into())
     }

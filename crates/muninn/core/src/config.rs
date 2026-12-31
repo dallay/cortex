@@ -797,8 +797,8 @@ fn default_ontology_template() -> String {
 /// Entity extraction configuration (`config.settings.ExtractionConfig`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExtractionConfig {
-    /// Type of entity extractor.
-    #[serde(default)]
+    /// Type of entity extractor (upstream default: pipeline).
+    #[serde(default = "default_extractor_type")]
     pub extractor_type: ExtractorType,
     /// Enable spaCy in extraction pipeline.
     #[serde(default = "default_true")]
@@ -809,8 +809,9 @@ pub struct ExtractionConfig {
     /// Enable LLM as fallback in pipeline.
     #[serde(default = "default_true")]
     pub enable_llm_fallback: bool,
-    /// Strategy for merging results from multiple extractors.
-    #[serde(default)]
+    /// Strategy for merging results from multiple extractors (upstream
+    /// default: confidence).
+    #[serde(default = "default_merge_strategy")]
     pub merge_strategy: MergeStrategy,
     /// Continue to next stage if current stage returns no results.
     #[serde(default = "default_true")]
@@ -871,14 +872,22 @@ pub struct ExtractionConfig {
     pub confidence_threshold: f64,
 }
 
+const fn default_extractor_type() -> ExtractorType {
+    ExtractorType::Pipeline
+}
+
+const fn default_merge_strategy() -> MergeStrategy {
+    MergeStrategy::Confidence
+}
+
 impl Default for ExtractionConfig {
     fn default() -> Self {
         Self {
-            extractor_type: ExtractorType::Pipeline,
+            extractor_type: default_extractor_type(),
             enable_spacy: true,
             enable_gliner: true,
             enable_llm_fallback: true,
-            merge_strategy: MergeStrategy::Confidence,
+            merge_strategy: default_merge_strategy(),
             fallback_on_empty: true,
             spacy_model: default_spacy_model(),
             spacy_confidence: default_spacy_confidence(),

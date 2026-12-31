@@ -799,6 +799,7 @@ impl muninn_core::extraction::EntityExtractor for CountingExtractor {
                     end_pos: Some(5),
                     confidence: 0.95,
                     extractor: Some("test".into()),
+                    ..Default::default()
                 },
                 muninn_core::extraction::ExtractedEntity {
                     name: "Neo4j".into(),
@@ -808,6 +809,7 @@ impl muninn_core::extraction::EntityExtractor for CountingExtractor {
                     end_pos: Some(20),
                     confidence: 0.95,
                     extractor: Some("test".into()),
+                    ..Default::default()
                 },
             ],
             relations: vec![muninn_core::extraction::ExtractedRelation {
@@ -815,6 +817,7 @@ impl muninn_core::extraction::EntityExtractor for CountingExtractor {
                 target: "Neo4j".into(),
                 relation_type: "WORKS_AT".into(),
                 confidence: 0.95,
+                ..Default::default()
             }],
             preferences: vec![],
         })

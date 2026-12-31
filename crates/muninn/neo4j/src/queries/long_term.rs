@@ -209,6 +209,182 @@ ORDER BY score DESC, node.id ASC
 LIMIT $limit
 ";
 
+// =============================================================================
+// Ontology resolver blocking (`FIND_ENTITIES_BY_NORMALIZED_KEYS`,
+// `FIND_ENTITIES_BY_TOKEN_PREFIX`, `FIND_SIMILAR_ENTITIES_BY_EMBEDDING` and
+// their `_FOR_USER` variants).
+//
+// `:Entity` nodes are global, so the owner namespace is enforced through the
+// mention path `(:Conversation {owner_scope})-[:HAS_MESSAGE]->(:Message)
+// -[:MENTIONS]->(:Entity)`, the same edge the upstream `_FOR_USER` variants
+// follow. The `OWNED` statements start from the caller's conversations (and
+// user, under `scope = "user"`). The `SHARED` statements serve the unowned
+// namespace without a user: every entity no other owner has mentioned, which
+// includes entities written directly through `add_entity`.
+// =============================================================================
+
+/// Shared-namespace visibility: mentioned by the unowned namespace, or by no
+/// owned conversation at all.
+const SHARED_VISIBLE: &str = "(EXISTS { MATCH (:Conversation {owner_scope: $owner_scope})\
+-[:HAS_MESSAGE]->(:Message)-[:MENTIONS]->(e) } \
+OR NOT EXISTS { MATCH (other:Conversation)-[:HAS_MESSAGE]->(:Message)-[:MENTIONS]->(e) \
+WHERE other.owner_scope <> $owner_scope })";
+
+/// Owned-namespace visibility, for the vector bucket's index-first shape.
+const OWNED_VISIBLE: &str = "EXISTS { MATCH (c:Conversation {owner_scope: $owner_scope})\
+-[:HAS_MESSAGE]->(:Message)-[:MENTIONS]->(e) \
+WHERE $user_identifier IS NULL OR c.user_identifier = $user_identifier }";
+
+pub static FIND_ENTITIES_BY_NORMALIZED_KEYS_SHARED: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "
+UNWIND $keys AS key
+MATCH (e:Entity)
+WHERE e.surface_keys CONTAINS ('|' + key + '|')
+  AND e.type = $type AND e.merged_into IS NULL
+  AND {SHARED_VISIBLE}
+RETURN DISTINCT e
+LIMIT $limit
+"
+    )
+});
+
+pub const FIND_ENTITIES_BY_NORMALIZED_KEYS_OWNED: &str = "
+MATCH (c:Conversation {owner_scope: $owner_scope})-[:HAS_MESSAGE]->(:Message)
+      -[:MENTIONS]->(e:Entity {type: $type})
+WHERE ($user_identifier IS NULL OR c.user_identifier = $user_identifier)
+  AND e.merged_into IS NULL
+  AND any(key IN $keys WHERE e.surface_keys CONTAINS ('|' + key + '|'))
+RETURN DISTINCT e
+LIMIT $limit
+";
+
+pub static FIND_ENTITIES_BY_TOKEN_PREFIX_SHARED: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "
+CALL () {{
+    MATCH (e:Entity)
+    WHERE $head IS NOT NULL AND e.name_key STARTS WITH $head
+    RETURN e
+    UNION
+    MATCH (e:Entity)
+    WHERE $tail IS NOT NULL AND e.name_key ENDS WITH $tail
+    RETURN e
+}}
+WITH e
+WHERE e.type = $type AND e.merged_into IS NULL
+  AND {SHARED_VISIBLE}
+RETURN e
+LIMIT $limit
+"
+    )
+});
+
+pub const FIND_ENTITIES_BY_TOKEN_PREFIX_OWNED: &str = "
+MATCH (c:Conversation {owner_scope: $owner_scope})-[:HAS_MESSAGE]->(:Message)
+      -[:MENTIONS]->(e:Entity {type: $type})
+WHERE ($user_identifier IS NULL OR c.user_identifier = $user_identifier)
+  AND e.merged_into IS NULL
+  AND (($head IS NOT NULL AND e.name_key STARTS WITH $head)
+       OR ($tail IS NOT NULL AND e.name_key ENDS WITH $tail))
+RETURN DISTINCT e
+LIMIT $limit
+";
+
+/// The index's own `$limit` applies before the namespace filter, so a
+/// namespace holding a small slice of the graph may see fewer candidates
+/// (upstream `FIND_SIMILAR_ENTITIES_BY_EMBEDDING_FOR_USER` trade-off).
+pub static FIND_SIMILAR_ENTITIES_BY_EMBEDDING_SHARED: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "
+CALL db.index.vector.queryNodes('entity_embedding_idx', $limit, $embedding)
+YIELD node, score
+WITH node AS e, score
+WHERE e.type = $type AND e.merged_into IS NULL
+  AND {SHARED_VISIBLE}
+RETURN e, score
+ORDER BY score DESC
+"
+    )
+});
+
+pub static FIND_SIMILAR_ENTITIES_BY_EMBEDDING_OWNED: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "
+CALL db.index.vector.queryNodes('entity_embedding_idx', $limit, $embedding)
+YIELD node, score
+WITH node AS e, score
+WHERE e.type = $type AND e.merged_into IS NULL
+  AND {OWNED_VISIBLE}
+RETURN e, score
+ORDER BY score DESC
+"
+    )
+});
+
+/// Upstream `ADD_ENTITY_ALIAS`: one write, so concurrent ingesters cannot drop
+/// each other's alias.
+pub static ADD_ENTITY_ALIAS: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "
+MATCH (e:Entity {{id: $id}})
+SET e.aliases = CASE
+    WHEN e.aliases IS NULL THEN [$alias]
+    WHEN NOT $alias IN e.aliases THEN e.aliases + $alias
+    ELSE e.aliases
+END
+SET {}
+RETURN e
+",
+        entity_keys_set_clause("e")
+    )
+});
+
+/// Upstream `GET_POTENTIAL_DUPLICATES`, directed so each pair surfaces once.
+pub const GET_POTENTIAL_DUPLICATES: &str = "
+MATCH (e1:Entity)-[r:SAME_AS]->(e2:Entity)
+WHERE r.status = 'pending'
+RETURN e1, e2,
+       r.confidence AS confidence,
+       r.match_type AS match_type
+ORDER BY r.confidence DESC, e1.id ASC, e2.id ASC
+LIMIT $limit
+";
+
+/// Upstream `GET_SAME_AS_CLUSTER`, without `rejected` links: a rejected pair
+/// is, by review, not the same entity.
+pub const GET_SAME_AS_CLUSTER: &str = "
+MATCH (e:Entity {id: $entity_id})
+MATCH path = (e)-[:SAME_AS*1..3]-(other:Entity)
+WHERE other <> e
+  AND all(r IN relationships(path) WHERE coalesce(r.status, '') <> 'rejected')
+WITH other, min(length(path)) AS distance
+RETURN other AS e, distance
+ORDER BY distance ASC, other.id ASC
+";
+
+/// Upstream `GET_ENTITIES_WITHOUT_EMBEDDINGS`, without merged-away nodes and
+/// the ids that already failed in this run.
+pub const GET_ENTITIES_WITHOUT_EMBEDDINGS: &str = "
+MATCH (e:Entity)
+WHERE e.embedding IS NULL AND e.merged_into IS NULL AND NOT e.id IN $exclude
+RETURN e.id AS id, e.name AS name
+ORDER BY e.created_at ASC, e.id ASC
+LIMIT $limit
+";
+
+pub const COUNT_ENTITIES_WITHOUT_EMBEDDINGS: &str = "
+MATCH (e:Entity)
+WHERE e.embedding IS NULL AND e.merged_into IS NULL
+RETURN count(e) AS count
+";
+
+pub const UPDATE_ENTITY_EMBEDDING: &str = "
+MATCH (e:Entity {id: $id})
+SET e.embedding = $embedding
+RETURN e.id AS id
+";
+
 pub const GET_ENTITY: &str = "
 MATCH (e:Entity {id: $id})
 RETURN e
@@ -536,16 +712,23 @@ RETURN r
 /// (`enrichment/background.py::_update_entity` and the reference
 /// `_ENRICHMENT_PROPERTY_MAP`).
 ///
-/// `enriched_description`, `enriched_summary`, `enrichment_provider` and
-/// `enriched_at` are replaced on every successful enrichment; the
-/// provider-specific surfaces keep a previously stored value when the new
+/// `enriched_description`, `enrichment_provider`, `enriched_at` and the
+/// `enrichment_data` JSON blob are replaced on every successful enrichment;
+/// the provider-specific surfaces keep a previously stored value when the new
 /// answer does not carry one, exactly like upstream's `coalesce`.
+///
+/// Two deliberate additions to the reference write: `enriched_summary` and
+/// `diffbot_uri` are also node properties (the reference read path already
+/// folds `enriched_summary` from the node), and `enriched_at` is the answer's
+/// `retrieved_at` rather than the server clock, so a cached answer repeats the
+/// same value.
 pub const SET_ENTITY_ENRICHMENT: &str = "
 MATCH (e:Entity {id: $id})
 SET e.enriched_description = $enriched_description,
     e.enriched_summary = $enriched_summary,
     e.enrichment_provider = $enrichment_provider,
     e.enriched_at = datetime($enriched_at),
+    e.enrichment_data = $enrichment_data,
     e.wikipedia_url = coalesce($wikipedia_url, e.wikipedia_url),
     e.wikidata_id = coalesce($wikidata_id, e.wikidata_id),
     e.diffbot_uri = coalesce($diffbot_uri, e.diffbot_uri),
@@ -978,15 +1161,17 @@ mod tests {
     }
 
     /// The enrichment writer may touch exactly the documented property set and
-    /// nothing else: no ontology label, embedding, alias, metadata blob, vector,
-    /// credential or provider payload.
+    /// nothing else: no ontology label, embedding, alias, entity metadata,
+    /// vector or credential. The provider answer travels only in the redacted
+    /// `enrichment_data` blob built by `EnrichmentResult::enrichment_data`.
     #[test]
     fn set_entity_enrichment_writes_only_documented_properties() {
-        const DOCUMENTED: [&str; 8] = [
+        const DOCUMENTED: [&str; 9] = [
             "e.enriched_description =",
             "e.enriched_summary =",
             "e.enrichment_provider =",
             "e.enriched_at = datetime($enriched_at)",
+            "e.enrichment_data = $enrichment_data",
             "e.wikipedia_url = coalesce($wikipedia_url, e.wikipedia_url)",
             "e.wikidata_id = coalesce($wikidata_id, e.wikidata_id)",
             "e.diffbot_uri = coalesce($diffbot_uri, e.diffbot_uri)",
@@ -1011,7 +1196,6 @@ mod tests {
             DOCUMENTED.len()
         );
         for forbidden in [
-            "enrichment_data",
             "enrichment_metadata",
             "SET e:",
             "embedding",

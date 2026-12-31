@@ -402,6 +402,42 @@ impl OntologyDocument {
     }
 }
 
+impl muninn_core::ontology::OntologyView for OntologyDocument {
+    fn label_for(&self, pole_type: &str, subtype: Option<&str>) -> Option<String> {
+        OntologyDocument::label_for(self, pole_type, subtype).map(str::to_owned)
+    }
+
+    fn entity_types(&self) -> Vec<muninn_core::ontology::OntologyEntityType> {
+        self.entity_types
+            .iter()
+            .map(|et| {
+                let mut aliases: Vec<(String, Vec<String>)> = et
+                    .aliases
+                    .iter()
+                    .map(|(canonical, forms)| (canonical.clone(), forms.clone()))
+                    .collect();
+                // HashMap order is arbitrary; keep the view deterministic.
+                aliases.sort_by(|left, right| left.0.cmp(&right.0));
+                muninn_core::ontology::OntologyEntityType {
+                    label: et.label.clone(),
+                    pole_type: et.pole_type.to_uppercase(),
+                    subtype: et.subtype.as_deref().map(str::to_uppercase),
+                    aliases,
+                    resolution_threshold: et.resolution_threshold,
+                    review_threshold: et.review_threshold,
+                }
+            })
+            .collect()
+    }
+
+    fn patterns(&self) -> Vec<(String, String, String)> {
+        OntologyDocument::patterns(self)
+            .into_iter()
+            .map(|(source, rel, target)| (source.to_owned(), rel.to_owned(), target.to_owned()))
+            .collect()
+    }
+}
+
 fn is_upper_snake(s: &str) -> bool {
     if s.is_empty() {
         return false;

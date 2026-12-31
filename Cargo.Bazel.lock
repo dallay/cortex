@@ -4342,6 +4342,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "futures",
+ "icu_normalizer",
  "muninn-core",
  "serde",
  "serde_json",
@@ -4477,15 +4478,19 @@ dependencies = [
 name = "muninn-sdk"
 version = "0.0.1"
 dependencies = [
+ "async-trait",
  "muninn-application",
  "muninn-core",
  "muninn-neo4j",
+ "muninn-ontology",
  "muninn-providers",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]
