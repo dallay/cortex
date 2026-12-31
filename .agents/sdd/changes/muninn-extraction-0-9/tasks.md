@@ -63,16 +63,16 @@
 
 ## 6. Resolution, graph and ingest
 
-- [ ] 6.1 Neo4j `ResolutionCandidates` adapter (exact, prefix, vector; owner and user scope), with live
+- [x] 6.1 Neo4j `ResolutionCandidates` adapter (exact, prefix, vector; owner and user scope), with live
       tests.
-- [ ] 6.2 Review flows: `find_potential_duplicates`, `review_duplicate(confirm = false)`,
+- [x] 6.2 Review flows: `find_potential_duplicates`, `review_duplicate(confirm = false)`,
       `get_same_as_cluster`; `add_entity(resolve)` sets canonical name and confidence.
-- [ ] 6.3 `surface_keys` string fix on the schema adoption path, with a regression test.
-- [ ] 6.4 Ingest:
+- [x] 6.3 `surface_keys` string fix on the schema adoption path, with a regression test.
+- [x] 6.4 Ingest:
       - `resolve_episode` on by default, writing each action;
       - ontology enforcement and `extraction_drops`;
       - frozen evidence pins `resolution: none`.
-- [ ] 6.5 `extract_entities_from_session(generate_embeddings)` and `generate_entity_embeddings_batch`.
+- [x] 6.5 `extract_entities_from_session(generate_embeddings)` and `generate_entity_embeddings_batch`.
 
 ## 7. Close
 

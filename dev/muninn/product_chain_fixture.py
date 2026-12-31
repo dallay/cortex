@@ -34,6 +34,8 @@ class ProductFixture:
         env = {**os.environ, 'NAM_NEO4J__URI': self.uri,
                'NAM_NEO4J__PASSWORD': self.password, 'NAM_EMBEDDING__PROVIDER': 'hash',
                'NAM_NEO4J__USERNAME': 'neo4j',
+               # Frozen 0.8.0 evidence: ingest stores one node per surface form.
+               'NAM_RESOLUTION__STRATEGY': 'none',
                'MUNINN_BRIDGE_HTTP_BEARER_TOKEN': self.owner_token,
                'MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN': self.admin_token,
                'MUNINN_BRIDGE_OWNER_IDENTIFIER': self.owner_identifier}

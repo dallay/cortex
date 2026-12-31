@@ -46,7 +46,31 @@ pub struct AddEntityOptions {
     /// [`crate::background::BackgroundEnrichmentService`] is attached, and
     /// never on the auto-merge path.
     pub enrich: bool,
+    /// Resolve the name against the existing names of its type and store the
+    /// resolver's canonical name and confidence (upstream `resolve=True`).
+    /// Only takes effect when a resolver is attached with
+    /// [`LongTermMemory::with_resolver`].
+    pub resolve: bool,
 }
+
+/// Values a caller decided before the write (ingest resolution, `resolve`).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct EntityOverrides {
+    pub canonical_name: Option<String>,
+    pub confidence: Option<f64>,
+}
+
+/// What [`LongTermMemory::generate_entity_embeddings_batch`] did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct EntityEmbeddingBackfill {
+    pub embedded: usize,
+    pub failed: usize,
+    /// Entities still without an embedding afterwards.
+    pub remaining: usize,
+}
+
+/// Upstream `_get_existing_entity_names` cap.
+const EXISTING_NAMES_LIMIT: i64 = 1000;
 
 impl Default for AddEntityOptions {
     fn default() -> Self {
@@ -58,6 +82,7 @@ impl Default for AddEntityOptions {
             metadata: Metadata::new(),
             resolution: None,
             enrich: true,
+            resolve: true,
         }
     }
 }
@@ -182,6 +207,7 @@ pub struct LongTermMemory {
     enrichment: Option<Arc<crate::enrichment::EnrichmentService>>,
     geocoding: Option<Arc<crate::enrichment::GeocodingService>>,
     background_enrichment: Option<Arc<crate::background::BackgroundEnrichmentService>>,
+    resolver: Option<Arc<crate::ontology_resolver::OntologyResolver>>,
 }
 
 fn require_text(value: &str, what: &str) -> MemoryResult<()> {
@@ -228,6 +254,7 @@ impl LongTermMemory {
             enrichment: None,
             geocoding: None,
             background_enrichment: None,
+            resolver: None,
         }
     }
 
@@ -249,6 +276,17 @@ impl LongTermMemory {
         service: Arc<crate::background::BackgroundEnrichmentService>,
     ) -> Self {
         self.background_enrichment = Some(service);
+        self
+    }
+
+    /// Attach the resolver `add_entity(resolve = true)` uses. A resolver
+    /// configured with strategy `none` is ignored.
+    pub fn with_resolver(
+        mut self,
+        resolver: Arc<crate::ontology_resolver::OntologyResolver>,
+    ) -> Self {
+        self.resolver = (resolver.config().strategy != muninn_core::config::ResolverStrategy::None)
+            .then_some(resolver);
         self
     }
 
@@ -316,8 +354,33 @@ impl LongTermMemory {
         if let Some(config) = &options.resolution {
             config.validate()?;
         }
+        let mut overrides = EntityOverrides::default();
+        if let Some(resolver) = self.resolver.as_ref().filter(|_| options.resolve) {
+            // Upstream resolves against the names (and canonical names) of the
+            // existing entities of this type, in memory.
+            let mut existing: Vec<String> = Vec::new();
+            for entity in self
+                .store
+                .list_entities(Some(&kind), EXISTING_NAMES_LIMIT)
+                .await?
+            {
+                existing.push(entity.name);
+                existing.extend(entity.canonical_name);
+            }
+            existing.sort();
+            existing.dedup();
+            let scope = crate::ontology_resolver::CandidateScope::new(
+                muninn_core::ports::OwnerScope::unowned(),
+                None,
+            );
+            let resolved = resolver
+                .resolve_in_scope(name, &kind, Some(&existing), &scope)
+                .await?;
+            overrides.canonical_name = Some(resolved.canonical_name);
+            overrides.confidence = Some(resolved.confidence);
+        }
         let embedding = self.embed(options.generate_embedding, name).await?;
-        self.add_entity_prepared(name, entity_type, options, embedding)
+        self.add_entity_prepared(name, entity_type, options, embedding, overrides)
             .await
     }
 
@@ -328,6 +391,7 @@ impl LongTermMemory {
         entity_type: &str,
         options: AddEntityOptions,
         embedding: Option<Vec<f64>>,
+        overrides: EntityOverrides,
     ) -> MemoryResult<(Entity, DeduplicationResult)> {
         require_text(name, "entity name")?;
         let (kind, parsed_subtype) = parse_entity_type(entity_type);
@@ -384,11 +448,11 @@ impl LongTermMemory {
         let entity = Entity {
             id: Uuid::new_v4(),
             name: name.to_owned(),
-            canonical_name: Some(name.to_owned()),
+            canonical_name: Some(overrides.canonical_name.unwrap_or_else(|| name.to_owned())),
             entity_type: kind,
             subtype: options.subtype.or(parsed_subtype),
             description: options.description,
-            confidence: 1.0,
+            confidence: overrides.confidence.unwrap_or(1.0),
             aliases: options.aliases,
             embedding,
             created_at: Utc::now(),
@@ -634,6 +698,135 @@ impl LongTermMemory {
             .link_same_as(source_id, target_id, 1.0, "manual", "confirmed")
             .await?;
         Ok(Some(target))
+    }
+
+    /// Pending `SAME_AS` pairs, highest confidence first (upstream
+    /// `find_potential_duplicates`): the flagged entity, then its match.
+    pub async fn find_potential_duplicates(
+        &self,
+        limit: i64,
+    ) -> MemoryResult<Vec<muninn_core::ports::DuplicatePair>> {
+        if limit <= 0 {
+            return Ok(Vec::new());
+        }
+        self.store.potential_duplicates(limit).await
+    }
+
+    /// Settle a flagged pair (upstream `review_duplicate`). `confirm` merges
+    /// `source` into `target` and confirms the link; otherwise the link is
+    /// marked `rejected` and both entities stay. Returns whether the review
+    /// was processed: a confirmation needs both entities, a rejection always
+    /// succeeds, as upstream.
+    pub async fn review_duplicate(
+        &self,
+        source_id: Uuid,
+        target_id: Uuid,
+        confirm: bool,
+    ) -> MemoryResult<bool> {
+        if confirm {
+            return Ok(self.merge_entities(source_id, target_id).await?.is_some());
+        }
+        self.store
+            .set_same_as_status(source_id, target_id, "rejected")
+            .await?;
+        Ok(true)
+    }
+
+    /// The entity and every entity linked to it through up to three
+    /// non-rejected `SAME_AS` hops, nearest first (upstream
+    /// `get_same_as_cluster`).
+    pub async fn get_same_as_cluster(&self, entity_id: Uuid) -> MemoryResult<Vec<Entity>> {
+        let mut cluster: Vec<Entity> = self
+            .store
+            .get_entity(entity_id)
+            .await?
+            .into_iter()
+            .collect();
+        cluster.extend(self.store.same_as_cluster(entity_id).await?);
+        Ok(cluster)
+    }
+
+    /// Append `alias` to an entity's aliases (upstream `_add_alias_to_entity`).
+    /// Returns whether the entity exists.
+    pub async fn add_entity_alias(&self, id: Uuid, alias: &str) -> MemoryResult<bool> {
+        require_text(alias, "alias")?;
+        self.store.add_entity_alias(id, alias.trim()).await
+    }
+
+    /// Record a pending `SAME_AS` for review.
+    pub(crate) async fn flag_same_as(
+        &self,
+        source_id: Uuid,
+        target_id: Uuid,
+        confidence: f64,
+        match_type: &str,
+    ) -> MemoryResult<()> {
+        self.store
+            .link_same_as(source_id, target_id, confidence, match_type, "pending")
+            .await
+    }
+
+    /// Embed the entities that have none (upstream
+    /// `generate_entity_embeddings_batch`): pages of `batch_size` names go
+    /// through `embed_batch`, with a per-name `embed` fallback. A name that
+    /// still fails is counted once and skipped; the run stops when a page
+    /// embeds nothing. `on_progress` receives `(embedded, total)`.
+    pub async fn generate_entity_embeddings_batch(
+        &self,
+        batch_size: usize,
+        on_progress: Option<crate::short_term::ProgressFn>,
+    ) -> MemoryResult<EntityEmbeddingBackfill> {
+        let Some(embedder) = &self.embedder else {
+            return Ok(EntityEmbeddingBackfill::default());
+        };
+        let page = i64::try_from(batch_size.max(1)).unwrap_or(i64::MAX);
+        let total =
+            usize::try_from(self.store.count_entities_without_embedding().await?).unwrap_or(0);
+        let mut report = EntityEmbeddingBackfill::default();
+        let mut failed: Vec<Uuid> = Vec::new();
+        loop {
+            let rows = self.store.entities_without_embedding(page, &failed).await?;
+            if rows.is_empty() {
+                break;
+            }
+            let names: Vec<String> = rows.iter().map(|(_, name)| name.clone()).collect();
+            let batch = match embedder.embed_batch(&names).await {
+                Ok(vectors) if vectors.len() == names.len() => {
+                    vectors.into_iter().map(Some).collect()
+                }
+                _ => vec![None; names.len()],
+            };
+            let mut progressed = false;
+            for ((id, name), vector) in rows.into_iter().zip(batch) {
+                let vector = match vector {
+                    Some(vector) => Some(vector),
+                    None if !name.trim().is_empty() => embedder.embed(&name).await.ok(),
+                    None => None,
+                };
+                let Some(vector) = vector else {
+                    warn!(entity_id = %id, "entity embedding failed");
+                    failed.push(id);
+                    report.failed += 1;
+                    continue;
+                };
+                if self.store.set_entity_embedding(id, &vector).await? {
+                    report.embedded += 1;
+                    progressed = true;
+                    if let Some(progress) = &on_progress {
+                        progress(report.embedded, total);
+                    }
+                } else {
+                    // Deleted since the page was read: nothing left to embed.
+                    failed.push(id);
+                }
+            }
+            if !progressed {
+                break;
+            }
+        }
+        report.remaining =
+            usize::try_from(self.store.count_entities_without_embedding().await?).unwrap_or(0);
+        Ok(report)
     }
 
     /// Store a `[0, 1]` score and a human-confirmation flag on an entity.

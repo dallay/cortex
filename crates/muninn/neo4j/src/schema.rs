@@ -544,7 +544,7 @@ impl<'a> SchemaManager<'a> {
                          n.canonical_name = coalesce(n.canonical_name, toString(n.`{name_prop}`)), \
                          n.type = coalesce(n.type, $type), \
                          n.name_key = coalesce(n.name_key, toLower(trim(toString(n.`{name_prop}`)))), \
-                         n.surface_keys = coalesce(n.surface_keys, [toLower(trim(toString(n.`{name_prop}`))) ]), \
+                         n.surface_keys = coalesce(n.surface_keys, '|' + replace(toLower(trim(toString(n.`{name_prop}`))), '|', ' ') + '|'), \
                          n.adopted_at = coalesce(n.adopted_at, datetime()), \
                          n.adopted_from_label = coalesce(n.adopted_from_label, $label_lc) \
                      RETURN count(n) AS count",

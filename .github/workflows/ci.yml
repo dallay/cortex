@@ -893,6 +893,18 @@ jobs:
         options: >-
           --tmpfs /data:rw,noexec,nosuid,size=1g
           --tmpfs /logs:rw,noexec,nosuid,size=256m
+      # The resolution 0.9.0 scenarios count every entity without a vector, so
+      # they require an empty database without application indexes.
+      resolution:
+        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        env:
+          NEO4J_db_transaction_timeout: 5s
+          NEO4J_db_lock_acquisition_timeout: 5s
+          NEO4J_db_transaction_monitor_check_interval: 500ms
+          NEO4J_AUTH: neo4j/${{ github.run_id }}-${{ github.run_attempt }}-coverage
+        options: >-
+          --tmpfs /data:rw,noexec,nosuid,size=1g
+          --tmpfs /logs:rw,noexec,nosuid,size=256m
     needs: [ changes, build-dashboard ]
     if: (github.event_name == 'pull_request' && needs.changes.outputs.docs_only == 'false') || needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.github == 'true'
     permissions:
@@ -910,6 +922,7 @@ jobs:
       MUNINN_SDK_URI: bolt://sdk:7687
       MUNINN_SHORT_TERM_0_9_URI: bolt://shortterm:7687
       MUNINN_ENRICHMENT_0_9_URI: bolt://enrichment:7687
+      MUNINN_RESOLUTION_0_9_URI: bolt://resolution:7687
       MUNINN_FIXTURE_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}-coverage
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
