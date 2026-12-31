@@ -32,9 +32,9 @@ The live graph scenarios run in order inside
   keeps its resolver.
 
 Without resolution, every surface form gets its own node, which was the 0.8.0
-behavior. The binary builds its resolver without an ontology, so the alias
-gazetteer and per-type thresholds are off there. An embedder, when configured,
-is shared with the resolver.
+behavior. The binary builds its resolver with the POLE+O ontology, like the
+SDK and upstream's client, so the alias gazetteer and per-type thresholds apply.
+An embedder, when configured, is shared with the resolver.
 
 The frozen 0.8.0 evidence launchers pin `NAM_RESOLUTION__STRATEGY=none`, so
 their captures stay reproducible: `dev/muninn/product_chain_fixture.py`,

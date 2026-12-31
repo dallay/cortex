@@ -1573,3 +1573,18 @@ async fn find_matches_scores_candidates() {
     assert_eq!(matches[1].match_type, "prefix");
     assert!(fake.calls().is_empty());
 }
+
+#[test]
+fn ontology_accessor_returns_the_configured_view() {
+    let (without, _) = Builder::new(FakeCandidates::default()).build();
+    assert!(without.ontology().is_none());
+
+    let (with, _) = Builder::new(FakeCandidates::default())
+        .ontology(FakeOntology::vendor(None, None))
+        .build();
+    let view = with.ontology().expect("the configured ontology");
+    assert_eq!(
+        view.label_for("ORGANIZATION", None).as_deref(),
+        Some("Vendor")
+    );
+}

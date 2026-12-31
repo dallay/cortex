@@ -650,7 +650,9 @@ async fn main() -> Result<()> {
             let resolver = resolution.map(|config| {
                 Arc::new(OntologyResolver::new(
                     Arc::new(Neo4jResolutionCandidates::new(client.clone())),
-                    None,
+                    // Upstream's client always resolves an ontology; POLE+O
+                    // supplies the alias gazetteer and per-type thresholds.
+                    Some(Arc::new(muninn_ontology::builtin::poleo_ontology())),
                     embedder.clone(),
                     config,
                 ))

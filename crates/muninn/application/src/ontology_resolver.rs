@@ -674,6 +674,11 @@ impl OntologyResolver {
         &self.config
     }
 
+    /// The ontology supplying aliases and per-type thresholds, if any.
+    pub fn ontology(&self) -> Option<&Arc<dyn OntologyView>> {
+        self.ontology.as_ref()
+    }
+
     /// `(auto_merge, review)` thresholds for a type, with the ontology's
     /// per-type overrides applied.
     pub fn thresholds(&self, entity_type: &str, subtype: Option<&str>) -> (f64, f64) {
