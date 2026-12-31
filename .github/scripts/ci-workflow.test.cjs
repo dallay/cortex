@@ -1307,6 +1307,45 @@ it('runs E2E using the locally loaded BuildKit image', () => {
       /if \[ "\$\{E2E_USE_PREBUILT_IMAGE:-0\}" = "1" \]; then[\s\S]+?docker image inspect rook:e2e-api-keys >\/dev\/null\nelse\n[\s\S]+?docker build /);
 });
 
+it('uploads E2E failure diagnostics and skips the port 4747 dev server in CI',
+    () => {
+      const e2e = jobBlock('test-e2e');
+      assert.match(e2e,
+          /E2E_ARTIFACTS_DIR: \$\{\{ runner\.temp \}\}\/e2e-artifacts/);
+
+      const uploadStep = yamlBlock(e2e,
+          /^\s+- name: Upload E2E diagnostics on failure$/);
+      assert.ok(uploadStep, 'test-e2e uploads failure diagnostics');
+      assert.match(uploadStep, /^\s+if: failure\(\)$/m);
+      assert.match(uploadStep,
+          pinnedAction('actions/upload-artifact', '\\d+\\.\\d+\\.\\d+'));
+      assert.match(uploadStep, /^\s+name: playwright-e2e-diagnostics$/m);
+      assert.match(uploadStep,
+          /^\s+path: \$\{\{ runner\.temp \}\}\/e2e-artifacts$/m);
+      assert.match(uploadStep, /^\s+retention-days: 7$/m);
+      assert.match(uploadStep, /^\s+if-no-files-found: warn$/m);
+
+      const uploadIdx = e2e.indexOf('name: Upload E2E diagnostics on failure');
+      const cleanupIdx = e2e.indexOf('name: Cleanup');
+      assert.ok(uploadIdx !== -1 && cleanupIdx !== -1 && uploadIdx < cleanupIdx,
+          'E2E failure diagnostics upload runs before Cleanup');
+
+      const script = fs.readFileSync(path.resolve(__dirname,
+          '../../dev/e2e/run-api-keys-e2e.sh'), 'utf8');
+      assert.match(script, /COOKIE_JAR="\$\{E2E_TMP_DIR\}\/cookies\.txt"/);
+      assert.match(script,
+          /docker logs "\$CONTAINER_NAME" > "\$\{E2E_ARTIFACTS_DIR\}\/rook-container\.log"[\s\S]+?docker rm -f "\$CONTAINER_NAME"/);
+      assert.match(script,
+          /if \[ -z "\$\{CI:-\}" \]; then[\s\S]+?pnpm run dev[\s\S]+?http:\/\/localhost:4747[\s\S]+?else/);
+
+      const playwrightConfig = fs.readFileSync(path.resolve(__dirname,
+          '../../apps/rook/playwright.config.ts'), 'utf8');
+      assert.match(playwrightConfig,
+          /reporter:\s*\[\["list"\],\s*\["html",\s*\{\s*open:\s*"never"\s*\}\]\]/);
+      assert.match(playwrightConfig, /trace:\s*"retain-on-failure"/);
+      assert.match(playwrightConfig, /screenshot:\s*"only-on-failure"/);
+    });
+
 it('gates website quality checks in CI / Required and shares them with Pages deployment',
     () => {
       const websiteJob = jobBlock('test-website');
