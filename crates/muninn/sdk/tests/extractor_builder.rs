@@ -444,3 +444,53 @@ fn settings_wire_an_extractor_only_when_a_sidecar_stage_is_configured() {
         .unwrap()
         .is_not_implemented());
 }
+
+#[tokio::test]
+async fn extract_preferences_toggles_preferences_in_the_result() {
+    let reply = "{\"entities\": [], \"relations\": [], \
+                 \"preferences\": [{\"category\": \"food\", \"preference\": \"likes pizza\"}]}";
+    let with = ExtractorBuilder::new()
+        .with_llm(llm(reply))
+        .build()
+        .unwrap();
+    let result = with
+        .extract("text", &ExtractOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(result.preferences.len(), 1);
+
+    let without = ExtractorBuilder::new()
+        .with_llm(llm(reply))
+        .extract_preferences(false)
+        .build()
+        .unwrap();
+    let result = without
+        .extract("text", &ExtractOptions::default())
+        .await
+        .unwrap();
+    assert!(result.preferences.is_empty());
+}
+
+#[tokio::test]
+async fn with_schema_sets_the_ontology_and_entity_types() {
+    let schema: muninn_ontology::EntitySchemaConfig = serde_json::from_value(json!({
+        "name": "legal",
+        "entity_types": [{"name": "PERSON"}, {"name": "ORGANIZATION"}]
+    }))
+    .unwrap();
+    let provider = llm("{}");
+    let built = ExtractorBuilder::new()
+        .with_llm(provider.clone())
+        .with_schema(&schema)
+        .build()
+        .unwrap();
+    built
+        .extract("text", &ExtractOptions::default())
+        .await
+        .unwrap();
+    let prompt = provider.prompts.lock().unwrap()[0].clone();
+    assert!(
+        prompt.contains("Extract entities of these types:\nPERSON, ORGANIZATION\n"),
+        "{prompt}"
+    );
+}
