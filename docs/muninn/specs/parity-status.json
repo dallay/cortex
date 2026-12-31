@@ -2205,6 +2205,15 @@
         "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_unconfigured_pipeline_keeps_every_relation"
       ]
     },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.extract_preferences": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::extract_preferences_toggles_preferences_in_the_result"
+      ]
+    },
     "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.extract_relations": {
       "muninn_location": [
         "crates/muninn/sdk/src/extraction.rs"
@@ -2318,6 +2327,15 @@
       "test_id": [
         "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_ontology_sets_sorted_types_and_the_llm_prompt_guidance",
         "cargo:crates/muninn/sdk/tests/extractor_builder.rs::naming_an_ontology_enables_no_stage"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_schema": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::with_schema_sets_the_ontology_and_entity_types"
       ]
     },
     "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_spacy": {
@@ -3649,6 +3667,15 @@
       "status": "implementado",
       "test_id": [
         "cargo:crates/muninn/application/tests/ontology_resolver.rs::find_matches_scores_candidates"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.ontology": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::ontology_accessor_returns_the_configured_view"
       ]
     },
     "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.resolve": {
