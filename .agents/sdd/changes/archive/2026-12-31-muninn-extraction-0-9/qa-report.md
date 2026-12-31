@@ -92,9 +92,9 @@
 
 | ID | Severity | Scenario / location | Evidence | Status |
 |---|---|---|---|---|
-| F-1 | P2 | QA-3; `LongTermMemory::find_potential_duplicates`, `get_same_as_cluster` (`crates/muninn/application/src/long_term.rs`) | The resolution spec says `find_potential_duplicates(limit)` lists pending pairs "within the owner scope" and `get_same_as_cluster` stays "within scope". The API takes no owner, and in multi-tenant mode a call without identity returns owner A's pair: `MT_POTENTIAL_DUPLICATES_NO_IDENTITY Ok([("Northwind","Northwind Logistics")])`. `docs/muninn/entity-resolution.md` says instead that these methods "are not scoped by owner". The spec, docs and code disagree. Either scope the methods by owner or amend the spec. `generate_entity_embeddings_batch` ("the caller's entities") is unscoped in the same way, but it discloses nothing | Open |
-| F-2 | P3 | QA-3; ingest `created` write | When owner B mentions a name that exists exactly in owner A's namespace (`Northwind Logistics`), the resolver reports `created` and ignores A's candidate. The write still lands on A's global node: one node id is mentioned by both owners' messages. The `strategy=none` baseline does the same, so this is the existing global `:Entity` model and not a regression. Still, docs "**created**: a new node" and the spec scenario "B's mention is `created`" read as a new node. Clarify the docs and the spec | Open |
-| F-3 | P3 | QA-4b/4c; pipeline `StageResult.error`, batch `get_errors()` / `fail_fast` | An LLM provider's error text passes through verbatim: the synthetic `SYNTH-LLM-SECRET` in the fake provider's message shows up in stage, batch and fail-fast errors. The GLiNER2 adapter redacts its errors. The pass-through comes from the existing LLM extractor's wrapping, which a unit test asserts. E3's new pipeline and batch results now expose that text to callers. Consider whether provider error text belongs in these results | Open |
+| F-1 | P2 | QA-3; `LongTermMemory::find_potential_duplicates`, `get_same_as_cluster` (`crates/muninn/application/src/long_term.rs`) | The resolution spec says `find_potential_duplicates(limit)` lists pending pairs "within the owner scope" and `get_same_as_cluster` stays "within scope". The API takes no owner, and in multi-tenant mode a call without identity returns owner A's pair: `MT_POTENTIAL_DUPLICATES_NO_IDENTITY Ok([("Northwind","Northwind Logistics")])`. `docs/muninn/entity-resolution.md` says instead that these methods "are not scoped by owner". The spec, docs and code disagree. Either scope the methods by owner or amend the spec. `generate_entity_embeddings_batch` ("the caller's entities") is unscoped in the same way, but it discloses nothing | Fixed after QA (`e740284f`) |
+| F-2 | P3 | QA-3; ingest `created` write | When owner B mentions a name that exists exactly in owner A's namespace (`Northwind Logistics`), the resolver reports `created` and ignores A's candidate. The write still lands on A's global node: one node id is mentioned by both owners' messages. The `strategy=none` baseline does the same, so this is the existing global `:Entity` model and not a regression. Still, docs "**created**: a new node" and the spec scenario "B's mention is `created`" read as a new node. Clarify the docs and the spec | Documented after QA |
+| F-3 | P3 | QA-4b/4c; pipeline `StageResult.error`, batch `get_errors()` / `fail_fast` | An LLM provider's error text passes through verbatim: the synthetic `SYNTH-LLM-SECRET` in the fake provider's message shows up in stage, batch and fail-fast errors. The GLiNER2 adapter redacts its errors. The pass-through comes from the existing LLM extractor's wrapping, which a unit test asserts. E3's new pipeline and batch results now expose that text to callers. Consider whether provider error text belongs in these results | Fixed after QA (`352d7ba9`) |
 
 ## Verdict
 
@@ -116,3 +116,23 @@ scope for the review flows and needs a decision. F-2 and F-3 are clarity and hyg
 - A Bolt connect to a refused port took about 50 s to fail, because of the existing driver retries. This is not
   E3-specific: the settings checks that run before connecting failed immediately.
 - No parity claim is made beyond the rows linked to tests in the overlay.
+
+## Addendum: findings resolved after QA (2026-12-31)
+
+QA ran at `5905419a`. The verdict above stands for that commit. The findings were then resolved, each with a test:
+
+- **F-1 (P2), fixed.** `find_potential_duplicates`, `review_duplicate`, `get_same_as_cluster` and
+  `generate_entity_embeddings_batch` act on the owner-less entity graph. A `multi_tenant` client now refuses them with
+  an invalid-input error before any query; single-tenant clients keep upstream's global behavior. The resolution spec
+  and `docs/muninn/entity-resolution.md` say so. Test: `multi_tenant_refuses_the_global_entity_review_flows` (failed
+  before the fix).
+- **F-2 (P3), documented.** `docs/muninn/entity-resolution.md` now states that isolation covers resolution decisions,
+  not node identity: a `created` mention with exactly the name and type of another owner's entity lands on that node,
+  as it did before E3.
+- **F-3 (P3), fixed.** Pipeline stage results, batch item errors and streaming chunk results, and their warning logs,
+  now carry `MemoryError::category()` (for example `provider error`), never the provider's message. The tests'
+  synthetic `SYNTH-SECRET` provider messages no longer appear in results; the parity overlay marks the four affected
+  rows `parcial`.
+
+Two more fixes landed after QA, from technical verification: windowed session extraction now resolves message by
+message (`827b1afd`), and the binary refuses single-strategy resolvers (`3a145578`). Both have regression tests.

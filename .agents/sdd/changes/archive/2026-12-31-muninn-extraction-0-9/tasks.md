@@ -78,5 +78,5 @@
 
 - [x] 7.1 Parity overlay and matrix regenerated; `no_aplica` rows justified.
 - [x] 7.2 Docs: extraction, resolution, enrichment, SDK.
-- [ ] 7.3 Bazel inventory and lockfiles; parity gate; repo invariants.
-- [ ] 7.4 Verify report, QA report, archive.
+- [x] 7.3 Bazel inventory and lockfiles; parity gate; repo invariants.
+- [x] 7.4 Verify report, QA report, archive.
