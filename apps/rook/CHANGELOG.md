@@ -5,6 +5,42 @@ All notable Rook releases are documented in this file.
 The file is maintained by Release Please. Rook releases use the independent
 `rook@vX.Y.Z` tag and never imply a repository-wide Cortex version.
 
+## [0.4.0](https://github.com/dallay/cortex/compare/rook@v0.3.0...rook@v0.4.0) (2026-12-31)
+
+
+### Features
+
+* **rook:** add chat playground route and SDK quickstart snippets ([cbf9e42](https://github.com/dallay/cortex/commit/cbf9e42f5e62f1423ba179f1e43e31b86ddbfdb5))
+* **rook:** add usage status filters, time presets, and request detail drawer ([5c46b8f](https://github.com/dallay/cortex/commit/5c46b8f846537a44ff6769833d6e6dab857d437a))
+* **rook:** add usage status filters, time presets, and request detail drawer ([#953](https://github.com/dallay/cortex/issues/953)) ([51afc61](https://github.com/dallay/cortex/commit/51afc61eb753a8a421922a9196f1f7511b3206a5))
+* **rook:** introduce shared AsyncViewState wrapper and HomeView error recovery ([#964](https://github.com/dallay/cortex/issues/964)) ([07205cf](https://github.com/dallay/cortex/commit/07205cf13efd2a2575ca99a05d5935dd7a5cc607))
+* **rook:** show read-only runtime settings and wire sidebar navigation ([#957](https://github.com/dallay/cortex/issues/957)) ([6350c29](https://github.com/dallay/cortex/commit/6350c2975c233fea2071bab345cc821291901455))
+
+
+### Bug Fixes
+
+* **dashboard:** add router-agnostic navigation helper and full-page sidebar flags ([#968](https://github.com/dallay/cortex/issues/968)) ([378b325](https://github.com/dallay/cortex/commit/378b325c677f2cd21d2cbdc9e723f2bb0ae4b1e0))
+* **rook:** add explicit ErrorBanner actions and fix HomeView states ([#951](https://github.com/dallay/cortex/issues/951)) ([18570fb](https://github.com/dallay/cortex/commit/18570fb9b3d116fa236040e1cbfe30a07f6b0a3c))
+* **rook:** add localized accessible names and unnest accordion checkbox ([#966](https://github.com/dallay/cortex/issues/966)) ([7b817d9](https://github.com/dallay/cortex/commit/7b817d9d4ecbfb4dde0afa2b691639aac08f2775))
+* **rook:** distinguish API key and quickstart copy actions ([#962](https://github.com/dallay/cortex/issues/962)) ([c09175c](https://github.com/dallay/cortex/commit/c09175c689d3aa031a5039976fa5dff9fd47f68d))
+* **rook:** fix secondary nav links, api-keys/new modal routing, and localized breadcrumbs ([9e41ca3](https://github.com/dallay/cortex/commit/9e41ca359a7be40fe6f9e10c85e4489972b1e2e3))
+
+
+### Performance
+
+* **rook:** add batched quota rollup query and composite usage index ([#970](https://github.com/dallay/cortex/issues/970)) ([c0bf4a2](https://github.com/dallay/cortex/commit/c0bf4a2919e945f20b9daa879192a41499ae61b0))
+* **rook:** enable SQLite WAL mode and offload calls to spawn_blocking ([#969](https://github.com/dallay/cortex/issues/969)) ([0e17dc6](https://github.com/dallay/cortex/commit/0e17dc6d3bd7267b7f34753ed80a0ae61834522e))
+
+
+### Documentation
+
+* **rook:** align dashboard docs and add CI path verification ([#979](https://github.com/dallay/cortex/issues/979)) ([bd03fbf](https://github.com/dallay/cortex/commit/bd03fbfa5298b9a7a0c26d997d76c953912b4124))
+
+
+### Chores
+
+* **bazel:** regenerate apps/rook/BUILD.bazel for laravel_playground ([f25fd9f](https://github.com/dallay/cortex/commit/f25fd9f26ea87a6cb6a14009ae67061e654b65a4))
+
 ## [0.3.0](https://github.com/dallay/cortex/compare/rook@v0.2.0...rook@v0.3.0) (2026-12-26)
 
 
