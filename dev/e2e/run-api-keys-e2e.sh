@@ -41,10 +41,17 @@ TEST_CONFIG="${REPO_ROOT}/dev/test-configs/rook-api-keys-test.toml"
 ADMIN_PASSWORD="Admin123456-"
 DASHBOARD_DIR="${REPO_ROOT}/apps/rook"
 E2E_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rook-e2e-api-keys.XXXXXX")"
+E2E_ARTIFACTS_DIR="${E2E_ARTIFACTS_DIR:-}"
+if [ -n "$E2E_ARTIFACTS_DIR" ]; then
+    mkdir -p "$E2E_ARTIFACTS_DIR"
+    ARTIFACT_ROOT="$E2E_ARTIFACTS_DIR"
+else
+    ARTIFACT_ROOT="$E2E_TMP_DIR"
+fi
 COOKIE_JAR="${E2E_TMP_DIR}/cookies.txt"
-DASHBOARD_LOG="${E2E_TMP_DIR}/dashboard-dev.log"
-PLAYWRIGHT_OUTPUT_DIR="${E2E_TMP_DIR}/test-results"
-export PLAYWRIGHT_HTML_OUTPUT_DIR="${E2E_TMP_DIR}/playwright-report"
+DASHBOARD_LOG="${ARTIFACT_ROOT}/dashboard-dev.log"
+PLAYWRIGHT_OUTPUT_DIR="${ARTIFACT_ROOT}/test-results"
+export PLAYWRIGHT_HTML_OUTPUT_DIR="${ARTIFACT_ROOT}/playwright-report"
 
 # Colors
 RED='\033[0;31m'
@@ -56,11 +63,21 @@ log_info() { echo -e "${GREEN}[INFO]${NC} $1"; }
 log_warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
 log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 
+CLEANUP_DONE=0
 cleanup() {
+    if [ "$CLEANUP_DONE" -eq 1 ]; then
+        return
+    fi
+    CLEANUP_DONE=1
+
     log_info "Cleaning up..."
     # Kill background dashboard process if running
     if [ -n "${DASHBOARD_PID:-}" ] && kill -0 "$DASHBOARD_PID" 2>/dev/null; then
         kill "$DASHBOARD_PID" 2>/dev/null || true
+    fi
+    if [ -n "$E2E_ARTIFACTS_DIR" ] && docker container inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
+        mkdir -p "$E2E_ARTIFACTS_DIR"
+        docker logs "$CONTAINER_NAME" > "${E2E_ARTIFACTS_DIR}/rook-container.log" 2>&1 || true
     fi
     docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
     if [ -n "${E2E_TMP_DIR:-}" ] && [ -d "$E2E_TMP_DIR" ]; then
@@ -236,28 +253,33 @@ log_info ""
 if [ "$MODE" = "--test" ]; then
     log_info "Running Playwright tests..."
 
-    # Start dashboard dev server in background
-    log_info "Starting dashboard dev server..."
-    cd "$DASHBOARD_DIR"
-    pnpm run dev > "$DASHBOARD_LOG" 2>&1 &
-    DASHBOARD_PID=$!
+    if [ -z "${CI:-}" ]; then
+        # Start dashboard dev server in background for local runs; in CI,
+        # Playwright starts the preview server on port 4173 via webServer.
+        log_info "Starting dashboard dev server..."
+        cd "$DASHBOARD_DIR"
+        pnpm run dev > "$DASHBOARD_LOG" 2>&1 &
+        DASHBOARD_PID=$!
 
-    # Wait for dashboard to be ready
-    DASHBOARD_READY=0
-    for i in {1..30}; do
-        if curl -sf http://localhost:4747 > /dev/null 2>&1; then
-            log_info "Dashboard is ready on port 4747"
-            DASHBOARD_READY=1
-            break
+        # Wait for dashboard to be ready
+        DASHBOARD_READY=0
+        for i in {1..30}; do
+            if curl -sf http://localhost:4747 > /dev/null 2>&1; then
+                log_info "Dashboard is ready on port 4747"
+                DASHBOARD_READY=1
+                break
+            fi
+            sleep 2
+        done
+
+        if [ "$DASHBOARD_READY" -ne 1 ]; then
+            log_error "Dashboard failed to bind to port 4747 after timeout"
+            kill "$DASHBOARD_PID" 2>/dev/null || true
+            cleanup
+            exit 1
         fi
-        sleep 2
-    done
-
-    if [ "$DASHBOARD_READY" -ne 1 ]; then
-        log_error "Dashboard failed to bind to port 4747 after timeout"
-        kill $DASHBOARD_PID 2>/dev/null || true
-        cleanup
-        exit 1
+    else
+        log_info "CI detected; skipping local Vite dev server on port 4747 (Playwright preview server on port 4173 will be used)"
     fi
 
     # Run the API keys, providers, login, and Vue suites. Laravel migration
@@ -277,8 +299,10 @@ if [ "$MODE" = "--test" ]; then
     fi
 
     # Cleanup
-    log_info "Stopping dashboard..."
-    kill $DASHBOARD_PID 2>/dev/null || true
+    if [ -z "${CI:-}" ] && [ -n "${DASHBOARD_PID:-}" ]; then
+        log_info "Stopping dashboard..."
+        kill "$DASHBOARD_PID" 2>/dev/null || true
+    fi
 
     cleanup
 
