@@ -9,9 +9,13 @@ use muninn_core::model::{
     Entity, EntityGraph, EntityGraphEdge, EntityGraphNode, EntityMention, Fact, Metadata,
     Preference, Relationship,
 };
-use muninn_core::ports::{DuplicatePair, EntityUpdate, LongTermStore, RelatedEntity, Scored};
+use muninn_core::ports::{
+    AtomicEntityResolution, AtomicEntityTarget, AtomicExtractionRelation, DuplicatePair,
+    EntityUpdate, ExtractionPersistenceCounts, LongTermStore, MessageExtractionBatch,
+    RelatedEntity, Scored,
+};
 use muninn_core::{MemoryError, MemoryResult};
-use neo4rs::{BoltNull, BoltType, Row};
+use neo4rs::{BoltMap, BoltNull, BoltType, Row};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -672,6 +676,529 @@ fn search_params(embedding: &[f64], limit: i64, threshold: f64) -> Params {
     ]
 }
 
+fn entity_batch_item_to_bolt(idx: usize, entity: &Entity) -> BoltType {
+    let aliases: Vec<BoltType> = entity
+        .aliases
+        .iter()
+        .map(|alias| BoltType::from(alias.as_str()))
+        .collect();
+    let mut map = BoltMap::new();
+    map.put("idx".into(), BoltType::from(idx as i64));
+    map.put("id".into(), id_param(entity.id));
+    map.put("name".into(), entity.name.as_str().into());
+    map.put("type".into(), entity.entity_type.as_str().into());
+    map.put("subtype".into(), opt_string(entity.subtype.as_deref()));
+    map.put(
+        "canonical_name".into(),
+        opt_string(entity.canonical_name.as_deref()),
+    );
+    map.put(
+        "description".into(),
+        opt_string(entity.description.as_deref()),
+    );
+    map.put("embedding".into(), opt_vector(entity.embedding.as_deref()));
+    map.put("confidence".into(), entity.confidence.into());
+    map.put("aliases".into(), BoltType::List(aliases.into()));
+    map.put("metadata".into(), entity_metadata_param(&entity.metadata));
+    map.put("location".into(), NULL);
+    BoltType::Map(map)
+}
+
+fn mention_batch_item_to_bolt(
+    idx: usize,
+    message_id: Uuid,
+    entity_id: Uuid,
+    provenance: &muninn_core::extraction::MentionProvenance,
+) -> BoltType {
+    let source_message_ids: Vec<String> = if provenance.source_message_ids.is_empty() {
+        vec![message_id.to_string()]
+    } else {
+        provenance
+            .source_message_ids
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    let mut map = BoltMap::new();
+    map.put("idx".into(), BoltType::from(idx as i64));
+    map.put("message_id".into(), id_param(message_id));
+    map.put("entity_id".into(), id_param(entity_id));
+    map.put("confidence".into(), provenance.confidence.into());
+    map.put(
+        "start_pos".into(),
+        provenance.start_pos.map_or(NULL, Into::into),
+    );
+    map.put(
+        "end_pos".into(),
+        provenance.end_pos.map_or(NULL, Into::into),
+    );
+    map.put("derived".into(), provenance.derived.into());
+    map.put(
+        "extractor".into(),
+        opt_string(provenance.extractor.as_deref()),
+    );
+    map.put("support".into(), provenance.support.into());
+    map.put("source_message_ids".into(), source_message_ids.into());
+    map.put(
+        "evidence".into(),
+        opt_string(provenance.evidence.as_deref()),
+    );
+    BoltType::Map(map)
+}
+
+fn relation_batch_item_to_bolt(
+    idx: usize,
+    source_id: Uuid,
+    target_id: Uuid,
+    relation: &AtomicExtractionRelation,
+) -> BoltType {
+    let mut map = BoltMap::new();
+    map.put("idx".into(), BoltType::from(idx as i64));
+    map.put("id".into(), id_param(Uuid::new_v4()));
+    map.put("source_id".into(), id_param(source_id));
+    map.put("target_id".into(), id_param(target_id));
+    map.put(
+        "relation_type".into(),
+        relation.relation_type.as_str().into(),
+    );
+    map.put("description".into(), NULL);
+    map.put("confidence".into(), relation.confidence.into());
+    map.put("derived".into(), false.into());
+    map.put("extractor".into(), NULL);
+    map.put("message_id".into(), NULL);
+    map.put("evidence".into(), NULL);
+    map.put("valid_from".into(), NULL);
+    map.put("valid_until".into(), NULL);
+    map.put("properties".into(), NULL);
+    BoltType::Map(map)
+}
+
+fn same_as_batch_item_to_bolt(
+    idx: usize,
+    source_id: Uuid,
+    target_id: Uuid,
+    confidence: f64,
+    match_type: &str,
+) -> BoltType {
+    let mut map = BoltMap::new();
+    map.put("idx".into(), BoltType::from(idx as i64));
+    map.put("source_id".into(), id_param(source_id));
+    map.put("target_id".into(), id_param(target_id));
+    map.put("confidence".into(), confidence.into());
+    map.put("match_type".into(), match_type.into());
+    map.put("status".into(), "pending".into());
+    BoltType::Map(map)
+}
+
+fn alias_batch_item_to_bolt(idx: usize, entity_id: Uuid, alias: &str) -> BoltType {
+    let mut map = BoltMap::new();
+    map.put("idx".into(), BoltType::from(idx as i64));
+    map.put("id".into(), id_param(entity_id));
+    map.put("alias".into(), alias.into());
+    BoltType::Map(map)
+}
+
+#[async_trait]
+pub(crate) trait ExtractionBatchRunner {
+    async fn run_entity_batch(
+        &mut self,
+        cypher: &str,
+        entities: Vec<BoltType>,
+    ) -> MemoryResult<Vec<(usize, Uuid)>>;
+
+    async fn run_index_batch(
+        &mut self,
+        cypher: &str,
+        param_name: &'static str,
+        items: Vec<BoltType>,
+    ) -> MemoryResult<Vec<usize>>;
+}
+
+struct TxnBatchRunner<'a>(&'a mut neo4rs::Txn);
+
+#[async_trait]
+impl ExtractionBatchRunner for TxnBatchRunner<'_> {
+    async fn run_entity_batch(
+        &mut self,
+        cypher: &str,
+        entities: Vec<BoltType>,
+    ) -> MemoryResult<Vec<(usize, Uuid)>> {
+        let rows = transaction_rows(
+            self.0,
+            cypher,
+            vec![("entities", BoltType::List(entities.into()))],
+        )
+        .await?;
+        let mut results = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let values = row_values(row, &["idx", "id"])?;
+            let props = Props::of(&values)?;
+            let idx = props
+                .i64("idx")
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or_else(|| MemoryError::storage("entity batch row missing valid idx"))?;
+            let id = props.uuid("id")?;
+            results.push((idx, id));
+        }
+        Ok(results)
+    }
+
+    async fn run_index_batch(
+        &mut self,
+        cypher: &str,
+        param_name: &'static str,
+        items: Vec<BoltType>,
+    ) -> MemoryResult<Vec<usize>> {
+        let rows = transaction_rows(
+            self.0,
+            cypher,
+            vec![(param_name, BoltType::List(items.into()))],
+        )
+        .await?;
+        let mut indices = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let values = row_values(row, &["idx"])?;
+            let props = Props::of(&values)?;
+            let idx = props
+                .i64("idx")
+                .and_then(|v| usize::try_from(v).ok())
+                .ok_or_else(|| MemoryError::storage("batch row missing valid idx"))?;
+            indices.push(idx);
+        }
+        Ok(indices)
+    }
+}
+
+/// Shared batched `UNWIND` extraction writer used by both
+/// [`Neo4jShortTermStore::append_message_atomic`] and
+/// [`Neo4jLongTermStore::persist_extraction_batches`].
+pub(crate) async fn persist_extraction_batches_in_txn(
+    txn: &mut neo4rs::Txn,
+    batches: &[MessageExtractionBatch],
+    require_existing_mentions: bool,
+) -> MemoryResult<ExtractionPersistenceCounts> {
+    let mut runner = TxnBatchRunner(txn);
+    persist_extraction_batches_with_runner(&mut runner, batches, require_existing_mentions).await
+}
+
+pub(crate) async fn persist_extraction_batches_with_runner(
+    runner: &mut impl ExtractionBatchRunner,
+    batches: &[MessageExtractionBatch],
+    require_existing_mentions: bool,
+) -> MemoryResult<ExtractionPersistenceCounts> {
+    if batches.iter().all(|batch| batch.extraction.is_empty()) {
+        return Ok(ExtractionPersistenceCounts::default());
+    }
+    let mut counts = ExtractionPersistenceCounts::default();
+
+    // 1. Existing mentions in one UNWIND query, with matched-count verification.
+    let mut existing_mentions = Vec::new();
+    let mut existing_bolt = Vec::new();
+    for batch in batches {
+        for (entity_id, provenance) in &batch.extraction.existing_mentions {
+            let idx = existing_mentions.len();
+            existing_mentions.push(*entity_id);
+            existing_bolt.push(mention_batch_item_to_bolt(
+                idx,
+                batch.message_id,
+                *entity_id,
+                provenance,
+            ));
+        }
+    }
+    if !existing_bolt.is_empty() {
+        let matched = runner
+            .run_index_batch(
+                q::LINK_MESSAGES_TO_ENTITIES_BATCH,
+                "mentions",
+                existing_bolt,
+            )
+            .await?;
+        if require_existing_mentions && matched.len() < existing_mentions.len() {
+            let matched_set: std::collections::HashSet<usize> = matched.into_iter().collect();
+            for (idx, entity_id) in existing_mentions.iter().enumerate() {
+                if !matched_set.contains(&idx) {
+                    return Err(MemoryError::not_found(format!(
+                        "mentioned entity {entity_id} not found during atomic ingestion"
+                    )));
+                }
+            }
+        }
+    }
+
+    let mut resolved_ids: Vec<Vec<Option<Uuid>>> = batches
+        .iter()
+        .map(|batch| vec![None; batch.extraction.entities.len()])
+        .collect();
+    let mut alias_writes: Vec<(Uuid, String)> = Vec::new();
+    let mut same_as_writes: Vec<(Uuid, Uuid, f64, String)> = Vec::new();
+
+    // 2a. Merge items targeting an existing entity ID in one UNWIND MENTIONS query.
+    let mut existing_merge_meta: Vec<(usize, usize, Uuid, Option<&str>)> = Vec::new();
+    let mut existing_merge_bolt: Vec<BoltType> = Vec::new();
+    for (batch_idx, batch) in batches.iter().enumerate() {
+        counts.entities_extracted += batch.extraction.entities.len();
+        for (item_idx, item) in batch.extraction.entities.iter().enumerate() {
+            if let AtomicEntityResolution::Merge {
+                target: AtomicEntityTarget::Existing(target_id),
+                alias,
+            } = &item.resolution
+            {
+                let idx = existing_merge_meta.len();
+                existing_merge_meta.push((batch_idx, item_idx, *target_id, alias.as_deref()));
+                existing_merge_bolt.push(mention_batch_item_to_bolt(
+                    idx,
+                    batch.message_id,
+                    *target_id,
+                    &item.provenance,
+                ));
+            }
+        }
+    }
+    if !existing_merge_bolt.is_empty() {
+        let matched = runner
+            .run_index_batch(
+                q::LINK_MESSAGES_TO_ENTITIES_BATCH,
+                "mentions",
+                existing_merge_bolt,
+            )
+            .await?;
+        for idx in matched {
+            if let Some(&(batch_idx, item_idx, target_id, alias)) = existing_merge_meta.get(idx) {
+                resolved_ids[batch_idx][item_idx] = Some(target_id);
+                counts.entities_merged += 1;
+                if let Some(alias) = alias {
+                    let trimmed = alias.trim();
+                    if !trimmed.is_empty() {
+                        alias_writes.push((target_id, trimmed.to_owned()));
+                    }
+                }
+            }
+        }
+    }
+
+    // 2b. Group all entities to upsert (Create, Review, or unmatched Merge(Existing)
+    //     fallback) by sanitized (entity_type, subtype) label signature + LOCATION flag.
+    struct EntityGroup<'a> {
+        entity_type: &'a str,
+        subtype: Option<&'a str>,
+        items: Vec<(usize, usize, &'a Entity)>,
+    }
+    let mut group_indices: std::collections::HashMap<q::EntityLabelGroupKey, usize> =
+        std::collections::HashMap::new();
+    let mut groups: Vec<EntityGroup<'_>> = Vec::new();
+    for (batch_idx, batch) in batches.iter().enumerate() {
+        for (item_idx, item) in batch.extraction.entities.iter().enumerate() {
+            if resolved_ids[batch_idx][item_idx].is_some() {
+                continue;
+            }
+            if matches!(
+                item.resolution,
+                AtomicEntityResolution::Merge {
+                    target: AtomicEntityTarget::Earlier(_),
+                    ..
+                }
+            ) {
+                continue;
+            }
+            let key =
+                q::entity_label_group_key(&item.entity.entity_type, item.entity.subtype.as_deref());
+            let group_idx = match group_indices.get(&key) {
+                Some(&idx) => idx,
+                None => {
+                    let idx = groups.len();
+                    group_indices.insert(key, idx);
+                    groups.push(EntityGroup {
+                        entity_type: &item.entity.entity_type,
+                        subtype: item.entity.subtype.as_deref(),
+                        items: Vec::new(),
+                    });
+                    idx
+                }
+            };
+            groups[group_idx]
+                .items
+                .push((batch_idx, item_idx, &item.entity));
+        }
+    }
+
+    let mut created_mentions_bolt: Vec<BoltType> = Vec::new();
+    for group in groups {
+        let cypher = q::create_entities_batch_query(group.entity_type, group.subtype);
+        let bolt_items: Vec<BoltType> = group
+            .items
+            .iter()
+            .enumerate()
+            .map(|(local_idx, (_, _, entity))| entity_batch_item_to_bolt(local_idx, entity))
+            .collect();
+        let rows = runner.run_entity_batch(&cypher, bolt_items).await?;
+        if rows.len() != group.items.len() {
+            return Err(MemoryError::storage("entity upsert returned no row"));
+        }
+        for (local_idx, stored_id) in rows {
+            let &(batch_idx, item_idx, _) = group
+                .items
+                .get(local_idx)
+                .ok_or_else(|| MemoryError::storage("entity upsert returned out-of-range idx"))?;
+            resolved_ids[batch_idx][item_idx] = Some(stored_id);
+            counts.entities_created += 1;
+            let batch = &batches[batch_idx];
+            let mention_idx = created_mentions_bolt.len();
+            created_mentions_bolt.push(mention_batch_item_to_bolt(
+                mention_idx,
+                batch.message_id,
+                stored_id,
+                &batch.extraction.entities[item_idx].provenance,
+            ));
+        }
+    }
+
+    // 2c. Resolve any Merge(Earlier(index)) items now that earlier nodes are persisted.
+    let mut earlier_merge_bolt: Vec<BoltType> = Vec::new();
+    for (batch_idx, batch) in batches.iter().enumerate() {
+        for (item_idx, item) in batch.extraction.entities.iter().enumerate() {
+            if resolved_ids[batch_idx][item_idx].is_some() {
+                continue;
+            }
+            if let AtomicEntityResolution::Merge {
+                target: AtomicEntityTarget::Earlier(earlier_idx),
+                alias,
+            } = &item.resolution
+            {
+                if let Some(Some(target_id)) = resolved_ids[batch_idx].get(*earlier_idx).copied() {
+                    let mention_idx = earlier_merge_bolt.len();
+                    earlier_merge_bolt.push(mention_batch_item_to_bolt(
+                        mention_idx,
+                        batch.message_id,
+                        target_id,
+                        &item.provenance,
+                    ));
+                    resolved_ids[batch_idx][item_idx] = Some(target_id);
+                    counts.entities_merged += 1;
+                    if let Some(alias) = alias {
+                        let trimmed = alias.trim();
+                        if !trimmed.is_empty() {
+                            alias_writes.push((target_id, trimmed.to_owned()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !earlier_merge_bolt.is_empty() {
+        runner
+            .run_index_batch(
+                q::LINK_MESSAGES_TO_ENTITIES_BATCH,
+                "mentions",
+                earlier_merge_bolt,
+            )
+            .await?;
+    }
+
+    // 2d. Link all created/reviewed entities to their messages in one UNWIND MENTIONS query.
+    if !created_mentions_bolt.is_empty() {
+        runner
+            .run_index_batch(
+                q::LINK_MESSAGES_TO_ENTITIES_BATCH,
+                "mentions",
+                created_mentions_bolt,
+            )
+            .await?;
+    }
+
+    // 2e. Create pending SAME_AS links for Review items and apply Merge aliases.
+    for (batch_idx, batch) in batches.iter().enumerate() {
+        for (item_idx, item) in batch.extraction.entities.iter().enumerate() {
+            if let AtomicEntityResolution::Review {
+                target,
+                confidence,
+                match_type,
+            } = &item.resolution
+            {
+                let stored_id = resolved_ids[batch_idx][item_idx];
+                let target_id = match *target {
+                    AtomicEntityTarget::Existing(id) => Some(id),
+                    AtomicEntityTarget::Earlier(earlier_idx) => {
+                        resolved_ids[batch_idx].get(earlier_idx).copied().flatten()
+                    }
+                };
+                if let (Some(stored_id), Some(target_id)) = (stored_id, target_id) {
+                    if target_id != stored_id {
+                        same_as_writes.push((
+                            stored_id,
+                            target_id,
+                            *confidence,
+                            match_type.clone(),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    if !same_as_writes.is_empty() {
+        let bolt_links: Vec<BoltType> = same_as_writes
+            .iter()
+            .enumerate()
+            .map(|(idx, (source_id, target_id, confidence, match_type))| {
+                same_as_batch_item_to_bolt(idx, *source_id, *target_id, *confidence, match_type)
+            })
+            .collect();
+        runner
+            .run_index_batch(q::CREATE_SAME_AS_RELATIONSHIPS_BATCH, "links", bolt_links)
+            .await?;
+    }
+    if !alias_writes.is_empty() {
+        let bolt_aliases: Vec<BoltType> = alias_writes
+            .iter()
+            .enumerate()
+            .map(|(idx, (entity_id, alias))| alias_batch_item_to_bolt(idx, *entity_id, alias))
+            .collect();
+        runner
+            .run_index_batch(&q::ADD_ENTITY_ALIASES_BATCH, "aliases", bolt_aliases)
+            .await?;
+    }
+
+    // 3. Upsert all RELATED_TO edges across the batches in one UNWIND query.
+    let mut relation_bolt: Vec<BoltType> = Vec::new();
+    for (batch_idx, batch) in batches.iter().enumerate() {
+        let mut names: std::collections::HashMap<&str, Uuid> = std::collections::HashMap::new();
+        for (item, maybe_id) in batch
+            .extraction
+            .entities
+            .iter()
+            .zip(&resolved_ids[batch_idx])
+        {
+            if let Some(id) = maybe_id {
+                names.insert(item.entity.name.as_str(), *id);
+            }
+        }
+        for relation in &batch.extraction.relations {
+            if let (Some(&source_id), Some(&target_id)) = (
+                names.get(relation.source_name.as_str()),
+                names.get(relation.target_name.as_str()),
+            ) {
+                let idx = relation_bolt.len();
+                relation_bolt.push(relation_batch_item_to_bolt(
+                    idx, source_id, target_id, relation,
+                ));
+            }
+        }
+    }
+    if !relation_bolt.is_empty() {
+        let relation_count = relation_bolt.len();
+        runner
+            .run_index_batch(
+                q::CREATE_ENTITY_RELATIONSHIPS_BATCH,
+                "relations",
+                relation_bolt,
+            )
+            .await?;
+        counts.relations_extracted += relation_count;
+    }
+
+    Ok(counts)
+}
+
 #[async_trait]
 impl LongTermStore for Neo4jLongTermStore {
     async fn resolution_candidates(
@@ -1066,6 +1593,29 @@ impl LongTermStore for Neo4jLongTermStore {
             )
             .await?;
         Ok(!rows.is_empty())
+    }
+
+    async fn persist_extraction_batches(
+        &self,
+        batches: &[MessageExtractionBatch],
+    ) -> MemoryResult<ExtractionPersistenceCounts> {
+        if batches.iter().all(|batch| batch.extraction.is_empty()) {
+            return Ok(ExtractionPersistenceCounts::default());
+        }
+        let mut txn = self.client.start_txn().await?;
+        let outcome = persist_extraction_batches_in_txn(&mut txn, batches, false).await;
+        match outcome {
+            Ok(counts) => {
+                txn.commit()
+                    .await
+                    .map_err(|err| MemoryError::storage(err.to_string()))?;
+                Ok(counts)
+            }
+            Err(error) => {
+                let _ = txn.rollback().await;
+                Err(error)
+            }
+        }
     }
 
     async fn entity_mentions(&self, id: Uuid) -> MemoryResult<Option<Vec<EntityMention>>> {
@@ -2588,5 +3138,216 @@ mod preference_lifecycle_tests {
         let rows = client.execute("MATCH (p:Preference {id:$id}) OPTIONAL MATCH (p)-[r:SUPERSEDED_BY]->() RETURN count(r) AS n, p.valid_until IS NULL AS open", vec![("id", id_param(existing.id))]).await.unwrap();
         assert_eq!(rows[0].get::<i64>("n").unwrap(), 0);
         assert!(rows[0].get::<bool>("open").unwrap());
+    }
+}
+
+#[cfg(test)]
+mod batch_persistence_tests {
+    use super::*;
+    use muninn_core::extraction::MentionProvenance;
+    use muninn_core::ports::{AtomicExtractionBatch, AtomicExtractionEntity};
+    use std::time::{Duration, Instant};
+
+    struct MockBatchRunner {
+        queries: Vec<(String, usize)>,
+        existing_entities: std::collections::HashSet<Uuid>,
+        per_query_delay: Duration,
+    }
+
+    impl MockBatchRunner {
+        fn new() -> Self {
+            Self {
+                queries: Vec::new(),
+                existing_entities: std::collections::HashSet::new(),
+                per_query_delay: Duration::ZERO,
+            }
+        }
+    }
+
+    #[async_trait]
+    impl ExtractionBatchRunner for MockBatchRunner {
+        async fn run_entity_batch(
+            &mut self,
+            cypher: &str,
+            entities: Vec<BoltType>,
+        ) -> MemoryResult<Vec<(usize, Uuid)>> {
+            if !self.per_query_delay.is_zero() {
+                tokio::time::sleep(self.per_query_delay).await;
+            }
+            self.queries.push((cypher.to_owned(), entities.len()));
+            let mut out = Vec::with_capacity(entities.len());
+            for item in &entities {
+                let props = Props::of(item)?;
+                let idx = usize::try_from(props.i64("idx").unwrap()).unwrap();
+                let id = props.uuid("id")?;
+                self.existing_entities.insert(id);
+                out.push((idx, id));
+            }
+            Ok(out)
+        }
+
+        async fn run_index_batch(
+            &mut self,
+            cypher: &str,
+            param_name: &'static str,
+            items: Vec<BoltType>,
+        ) -> MemoryResult<Vec<usize>> {
+            if !self.per_query_delay.is_zero() {
+                tokio::time::sleep(self.per_query_delay).await;
+            }
+            self.queries.push((cypher.to_owned(), items.len()));
+            let mut out = Vec::new();
+            for item in &items {
+                let props = Props::of(item)?;
+                let idx = usize::try_from(props.i64("idx").unwrap()).unwrap();
+                if param_name == "mentions" {
+                    let entity_id = props.uuid("entity_id")?;
+                    if self.existing_entities.contains(&entity_id) {
+                        out.push(idx);
+                    }
+                } else {
+                    out.push(idx);
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    fn make_entity(name: &str, entity_type: &str, subtype: Option<&str>) -> Entity {
+        Entity {
+            id: Uuid::new_v4(),
+            name: name.to_owned(),
+            canonical_name: Some(name.to_owned()),
+            entity_type: entity_type.to_owned(),
+            subtype: subtype.map(str::to_owned),
+            description: None,
+            confidence: 0.95,
+            aliases: Vec::new(),
+            embedding: Some(vec![0.1, 0.2]),
+            created_at: chrono::Utc::now(),
+            updated_at: None,
+            metadata: Metadata::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_explicit_mention_fails_atomic_batch_before_entity_writes() {
+        let mut runner = MockBatchRunner::new();
+        let present = Uuid::new_v4();
+        let missing = Uuid::new_v4();
+        runner.existing_entities.insert(present);
+
+        let batch = MessageExtractionBatch {
+            message_id: Uuid::new_v4(),
+            extraction: AtomicExtractionBatch {
+                existing_mentions: vec![
+                    (present, MentionProvenance::default()),
+                    (missing, MentionProvenance::default()),
+                ],
+                entities: vec![AtomicExtractionEntity {
+                    entity: make_entity("Alice", "PERSON", None),
+                    provenance: MentionProvenance::default(),
+                    resolution: AtomicEntityResolution::Create,
+                }],
+                relations: Vec::new(),
+            },
+        };
+
+        let err = persist_extraction_batches_with_runner(&mut runner, &[batch], true)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, MemoryError::NotFound(ref msg) if msg.contains(&missing.to_string())),
+            "unexpected error: {err:?}"
+        );
+        // Only the 1 existing-mentions UNWIND query ran; entity upserts never executed.
+        assert_eq!(runner.queries.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn bolt_query_count_and_latency_benchmark_100_messages_5_entities_2_relations() {
+        // 100 messages * (5 entities across L=3 distinct label signatures + 2 relations)
+        // Sequential baseline: 100 * (0 + 2*5 + 2) = 1200 Bolt queries.
+        // Batched UNWIND: L + 2 = 5 Bolt queries (3 entity label groups + 1 MENTIONS + 1 RELATED_TO).
+        let label_specs: &[(&str, Option<&str>)] = &[
+            ("PERSON", None),
+            ("ORGANIZATION", Some("COMPANY")),
+            ("LOCATION", Some("CITY")),
+            ("PERSON", None),
+            ("ORGANIZATION", Some("COMPANY")),
+        ];
+        let batches: Vec<MessageExtractionBatch> = (0..100)
+            .map(|m| {
+                let message_id = Uuid::new_v4();
+                let entities: Vec<AtomicExtractionEntity> = label_specs
+                    .iter()
+                    .enumerate()
+                    .map(|(e, (kind, sub))| AtomicExtractionEntity {
+                        entity: make_entity(&format!("m{m}_e{e}"), kind, *sub),
+                        provenance: MentionProvenance {
+                            source_message_ids: vec![message_id],
+                            evidence: Some(format!("msg {m}")),
+                            derived: true,
+                            ..Default::default()
+                        },
+                        resolution: AtomicEntityResolution::Create,
+                    })
+                    .collect();
+                let relations = vec![
+                    AtomicExtractionRelation {
+                        source_name: format!("m{m}_e0"),
+                        target_name: format!("m{m}_e1"),
+                        relation_type: "WORKS_AT".to_owned(),
+                        confidence: 0.95,
+                    },
+                    AtomicExtractionRelation {
+                        source_name: format!("m{m}_e1"),
+                        target_name: format!("m{m}_e2"),
+                        relation_type: "LOCATED_IN".to_owned(),
+                        confidence: 0.91,
+                    },
+                ];
+                MessageExtractionBatch {
+                    message_id,
+                    extraction: AtomicExtractionBatch {
+                        existing_mentions: Vec::new(),
+                        entities,
+                        relations,
+                    },
+                }
+            })
+            .collect();
+
+        let mut batched_runner = MockBatchRunner::new();
+        batched_runner.per_query_delay = Duration::from_micros(200);
+        let start_batched = Instant::now();
+        let counts = persist_extraction_batches_with_runner(&mut batched_runner, &batches, false)
+            .await
+            .unwrap();
+        let batched_elapsed = start_batched.elapsed();
+
+        assert_eq!(counts.entities_extracted, 500);
+        assert_eq!(counts.entities_created, 500);
+        assert_eq!(counts.entities_merged, 0);
+        assert_eq!(counts.relations_extracted, 200);
+
+        // L = 3 distinct label groups (PERSON, ORGANIZATION:COMPANY, LOCATION:CITY) + 1 MENTIONS + 1 RELATED_TO = 5 queries!
+        let distinct_labels = 3usize;
+        assert_eq!(batched_runner.queries.len(), distinct_labels + 2);
+        let sequential_query_count = 100 * (2 * 5 + 2);
+        assert_eq!(sequential_query_count, 1200);
+        assert!(batched_runner.queries.len() < sequential_query_count);
+
+        // Compare wall-clock against simulated sequential baseline (1200 queries * 200us = 240ms+).
+        // We simulate 50 queries (1/24th of sequential) and verify batched is still faster than even 50 sequential queries.
+        let start_seq_sample = Instant::now();
+        for _ in 0..50 {
+            tokio::time::sleep(Duration::from_micros(200)).await;
+        }
+        let seq_sample_elapsed = start_seq_sample.elapsed();
+        assert!(
+            batched_elapsed < seq_sample_elapsed,
+            "batched ({batched_elapsed:?}) should be faster than sequential sample ({seq_sample_elapsed:?})"
+        );
     }
 }

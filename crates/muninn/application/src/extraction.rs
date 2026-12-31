@@ -1,10 +1,9 @@
 //! Opt-in ingestion: prepare all external inference before any graph mutation.
-use crate::long_term::EntityOverrides;
 use crate::ontology_resolver::{
     CandidateScope, EntityResolution, OntologyResolver, ResolutionAction, ResolutionMention,
     MAX_STORED_CONTEXT_CHARS,
 };
-use crate::{AddEntityOptions, AddMessageOptions, AddRelationshipOptions, LongTermMemory};
+use crate::{AddMessageOptions, LongTermMemory};
 use futures::{StreamExt, TryStreamExt};
 use muninn_core::config::{ResolverStrategy, ValidationMode};
 use muninn_core::extraction::{
@@ -15,9 +14,8 @@ use muninn_core::model::{parse_entity_type, Entity, EntityRef, Metadata};
 use muninn_core::ontology::OntologyView;
 use muninn_core::ports::{
     AtomicEntityResolution, AtomicEntityTarget, AtomicExtractionBatch, AtomicExtractionEntity,
-    AtomicExtractionRelation, OwnerScope,
+    AtomicExtractionRelation, ExtractionPersistenceCounts, MessageExtractionBatch, OwnerScope,
 };
-use muninn_core::resolution::DeduplicationAction;
 use muninn_core::{MemoryError, MemoryResult};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -31,6 +29,17 @@ pub(crate) struct ExtractionCounts {
     pub entities_created: usize,
     pub entities_merged: usize,
     pub relations_extracted: usize,
+}
+
+impl From<ExtractionPersistenceCounts> for ExtractionCounts {
+    fn from(counts: ExtractionPersistenceCounts) -> Self {
+        Self {
+            entities_extracted: counts.entities_extracted,
+            entities_created: counts.entities_created,
+            entities_merged: counts.entities_merged,
+            relations_extracted: counts.relations_extracted,
+        }
+    }
 }
 
 impl std::ops::AddAssign for ExtractionCounts {
@@ -370,6 +379,19 @@ impl IngestionExtraction {
     /// Extract, validate, enforce the ontology and embed: everything but
     /// resolution, which depends on what earlier messages wrote.
     async fn plan(&self, text: &str, options: &AddMessageOptions) -> MemoryResult<ExtractionPlan> {
+        let mut plan = self.extract_unembedded(text, options).await?;
+        self.embed_plans(options.generate_embedding, std::slice::from_mut(&mut plan))
+            .await?;
+        Ok(plan)
+    }
+
+    /// Extract, validate, enforce the ontology and filter qualifying entities
+    /// (`confidence >= 0.85`) without calling the embedding provider yet.
+    async fn extract_unembedded(
+        &self,
+        text: &str,
+        options: &AddMessageOptions,
+    ) -> MemoryResult<ExtractionPlan> {
         let mut plan = ExtractionPlan::default();
         let mut entities = Vec::new();
         match options.extraction_mode.unwrap_or(ExtractionMode::Auto) {
@@ -468,14 +490,37 @@ impl IngestionExtraction {
             if entity.confidence < 0.85 {
                 continue;
             }
-            let embedding = self
-                .long_term
-                .embed(options.generate_embedding, &entity.name)
-                .await?;
-            plan.entities
-                .push(PlannedEntity::unresolved(entity, embedding));
+            plan.entities.push(PlannedEntity::unresolved(entity, None));
         }
         Ok(plan)
+    }
+
+    /// Embed every unique qualifying entity name across `plans` in one
+    /// `embed_batch` call, preserving first-seen order.
+    async fn embed_plans(&self, enabled: bool, plans: &mut [ExtractionPlan]) -> MemoryResult<()> {
+        let mut unique_names: Vec<String> = Vec::new();
+        let mut indices: HashMap<String, usize> = HashMap::new();
+        for plan in plans.iter() {
+            for planned in &plan.entities {
+                if !indices.contains_key(&planned.entity.name) {
+                    let index = unique_names.len();
+                    indices.insert(planned.entity.name.clone(), index);
+                    unique_names.push(planned.entity.name.clone());
+                }
+            }
+        }
+        if unique_names.is_empty() {
+            return Ok(());
+        }
+        let embeddings = self.long_term.embed_batch(enabled, &unique_names).await?;
+        for plan in plans.iter_mut() {
+            for planned in &mut plan.entities {
+                if let Some(&index) = indices.get(&planned.entity.name) {
+                    planned.embedding = embeddings[index].clone();
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn to_atomic_batch(
@@ -554,142 +599,27 @@ impl IngestionExtraction {
         text: &str,
         plan: ExtractionPlan,
     ) -> MemoryResult<ExtractionCounts> {
-        let mut counts = ExtractionCounts {
-            entities_extracted: plan.entities.len(),
-            ..ExtractionCounts::default()
+        // The declared reference configuration runs ingest extraction with
+        // the legacy resolution off: extracted entities upsert on `(name, type)`
+        // without vector deduplication.
+        let batch = MessageExtractionBatch {
+            message_id: message,
+            extraction: self.to_atomic_batch(message, text, &plan),
         };
-        let base = MentionProvenance {
-            source_message_ids: vec![message],
-            evidence: Some(text.to_owned()),
-            derived: plan.derived,
-            ..Default::default()
-        };
-        for id in plan.existing {
-            self.long_term
-                .link_entity_to_message_with_provenance(id, message, &base)
-                .await?;
-        }
-        let mut names = HashMap::new();
-        let mut nodes: Vec<Uuid> = Vec::with_capacity(plan.entities.len());
-        for planned in plan.entities {
-            let PlannedEntity {
-                entity,
-                embedding,
-                resolution,
-                canonical_name,
-                metadata,
-            } = planned;
-            let provenance = MentionProvenance {
-                confidence: entity.confidence,
-                start_pos: entity.start_pos,
-                end_pos: entity.end_pos,
-                extractor: entity.extractor.clone(),
-                ..base.clone()
-            };
-            let target = match &resolution {
-                AtomicEntityResolution::Merge { target, .. }
-                | AtomicEntityResolution::Review { target, .. } => match *target {
-                    AtomicEntityTarget::Existing(id) => Some(id),
-                    AtomicEntityTarget::Earlier(index) => nodes.get(index).copied(),
-                },
-                AtomicEntityResolution::Create => None,
-            };
-            if let (AtomicEntityResolution::Merge { alias, .. }, Some(target)) =
-                (&resolution, target)
-            {
-                // No new node: the mention lands on the resolved entity. A
-                // target deleted since planning falls through to a create.
-                if self
-                    .long_term
-                    .link_entity_to_message_with_provenance(target, message, &provenance)
-                    .await?
-                {
-                    if let Some(alias) = alias {
-                        self.long_term.add_entity_alias(target, alias).await?;
-                    }
-                    counts.entities_merged += 1;
-                    nodes.push(target);
-                    names.insert(entity.name, target);
-                    continue;
-                }
-            }
-            // The declared reference configuration runs ingest extraction with
-            // the legacy resolution off: extracted entities are created, not
-            // vector-deduplicated. The all-positive hash vectors would collide
-            // every same-type candidate above auto_merge otherwise.
-            let options = AddEntityOptions {
-                subtype: entity.subtype.clone(),
-                generate_embedding: false,
-                resolution: None,
-                resolve: false,
-                metadata,
-                ..Default::default()
-            };
-            let overrides = EntityOverrides {
-                canonical_name,
-                confidence: None,
-            };
-            let (stored, deduplication) = self
-                .long_term
-                .add_entity_prepared(
-                    &entity.name,
-                    &entity.entity_type,
-                    options,
-                    embedding,
-                    overrides,
-                )
-                .await?;
-            if deduplication.action == DeduplicationAction::Merged {
-                counts.entities_merged += 1;
-            } else {
-                counts.entities_created += 1;
-            }
-            if let (
-                AtomicEntityResolution::Review {
-                    confidence,
-                    match_type,
-                    ..
-                },
-                Some(target),
-            ) = (&resolution, target)
-            {
-                if target != stored.id {
-                    self.long_term
-                        .flag_same_as(stored.id, target, *confidence, match_type)
-                        .await?;
-                }
-            }
-            self.long_term
-                .link_entity_to_message_with_provenance(stored.id, message, &provenance)
-                .await?;
-            nodes.push(stored.id);
-            names.insert(entity.name, stored.id);
-        }
-        for relation in plan.relations.into_iter().filter(|r| r.confidence >= 0.85) {
-            if let (Some(source), Some(target)) =
-                (names.get(&relation.source), names.get(&relation.target))
-            {
-                self.long_term
-                    .add_relationship(
-                        *source,
-                        *target,
-                        &relation.relation_type,
-                        AddRelationshipOptions {
-                            confidence: relation.confidence,
-                            ..Default::default()
-                        },
-                    )
-                    .await?;
-                counts.relations_extracted += 1;
-            }
-        }
-        Ok(counts)
+        let counts = self
+            .long_term
+            .persist_extraction_batches(std::slice::from_ref(&batch))
+            .await?;
+        Ok(ExtractionCounts::from(counts))
     }
 
     /// Extract from already stored messages: up to `max_concurrency`
-    /// extractions run at once, then each message is resolved and written in
-    /// input order, so a later message resolves onto what an earlier one of
-    /// the same window wrote, as a sequential ingest would.
+    /// extractions run at once, all unique qualifying entity names in the
+    /// window are embedded in one `embed_batch` call, and the window is
+    /// persisted in input order. When an ingest-time ontology resolver is
+    /// active, each message is resolved and written in order so a later
+    /// message sees what an earlier one wrote; otherwise the entire window is
+    /// persisted in a single batched store call.
     pub async fn extract_in_order(
         &self,
         messages: &[(Uuid, &str)],
@@ -708,14 +638,33 @@ impl IngestionExtraction {
         let mut counts = ExtractionCounts::default();
         // Upstream bounds the in-flight window to four times the concurrency.
         for window in messages.chunks(concurrency.saturating_mul(4)) {
-            let plans: Vec<ExtractionPlan> =
-                futures::stream::iter(window.iter().map(|(_, text)| self.plan(text, &options)))
-                    .buffered(concurrency)
-                    .try_collect()
-                    .await?;
-            for ((id, text), mut plan) in window.iter().zip(plans) {
-                self.resolve_plan(&mut plan, &options, scope).await;
-                counts += self.persist(*id, text, plan).await?;
+            let mut plans: Vec<ExtractionPlan> = futures::stream::iter(
+                window
+                    .iter()
+                    .map(|(_, text)| self.extract_unembedded(text, &options)),
+            )
+            .buffered(concurrency)
+            .try_collect()
+            .await?;
+            self.embed_plans(options.generate_embedding, &mut plans)
+                .await?;
+            if self.active_resolver().is_some() {
+                for ((id, text), mut plan) in window.iter().zip(plans) {
+                    self.resolve_plan(&mut plan, &options, scope).await;
+                    counts += self.persist(*id, text, plan).await?;
+                }
+            } else {
+                let batches: Vec<MessageExtractionBatch> = window
+                    .iter()
+                    .zip(&plans)
+                    .map(|((id, text), plan)| MessageExtractionBatch {
+                        message_id: *id,
+                        extraction: self.to_atomic_batch(*id, text, plan),
+                    })
+                    .collect();
+                counts += ExtractionCounts::from(
+                    self.long_term.persist_extraction_batches(&batches).await?,
+                );
             }
         }
         Ok(counts)
@@ -730,4 +679,944 @@ pub(crate) struct OrderedExtraction {
     pub max_concurrency: usize,
     /// Candidate scope for ingest-time resolution.
     pub user_identifier: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::short_term::{AddMessagesBatchOptions, ExtractSessionOptions};
+    use crate::{MemoryClient, MemoryOptions, MemoryPorts};
+    use async_trait::async_trait;
+    use muninn_core::model::{
+        Conversation, EntityGraph, EntityMention, Fact, Message, MessageRole, NewMessage,
+        Observation, Preference, ReasoningStep, ReasoningTrace, Relationship, SessionInfo,
+    };
+    use muninn_core::ports::{
+        Embedder, EmbeddingIdentity, EntityUpdate, KeyedMessage, LongTermStore, MessageRecord,
+        ReasoningStore, RelatedEntity, Scored, ScoredMessage, ScoredTrace, SessionMessage,
+        SessionQuery, ShortTermStore, StepContext, StepRecord, TraceQuery, TraceRecord,
+    };
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use tokio::sync::Barrier;
+
+    struct RecordingEmbedder {
+        single_inputs: Mutex<Vec<String>>,
+        batch_inputs: Mutex<Vec<Vec<String>>>,
+        fail_single: AtomicBool,
+        mismatch_batch: AtomicBool,
+        single_barrier: Option<Arc<Barrier>>,
+    }
+
+    impl RecordingEmbedder {
+        fn new() -> Self {
+            Self {
+                single_inputs: Mutex::new(Vec::new()),
+                batch_inputs: Mutex::new(Vec::new()),
+                fail_single: AtomicBool::new(false),
+                mismatch_batch: AtomicBool::new(false),
+                single_barrier: None,
+            }
+        }
+
+        fn with_single_barrier(mut self, barrier: Arc<Barrier>) -> Self {
+            self.single_barrier = Some(barrier);
+            self
+        }
+
+        fn single_inputs(&self) -> Vec<String> {
+            self.single_inputs.lock().unwrap().clone()
+        }
+
+        fn batch_inputs(&self) -> Vec<Vec<String>> {
+            self.batch_inputs.lock().unwrap().clone()
+        }
+    }
+
+    #[async_trait]
+    impl Embedder for RecordingEmbedder {
+        fn dimensions(&self) -> usize {
+            4
+        }
+
+        fn identity(&self) -> MemoryResult<EmbeddingIdentity> {
+            EmbeddingIdentity::new("test", 4)
+        }
+
+        async fn embed(&self, text: &str) -> MemoryResult<Vec<f64>> {
+            if let Some(barrier) = &self.single_barrier {
+                barrier.wait().await;
+            }
+            self.single_inputs.lock().unwrap().push(text.to_owned());
+            if self.fail_single.load(Ordering::SeqCst) {
+                return Err(MemoryError::provider("synthetic embed failure"));
+            }
+            Ok(vec![0.1, 0.2, 0.3, 0.4])
+        }
+
+        async fn embed_batch(&self, texts: &[String]) -> MemoryResult<Vec<Vec<f64>>> {
+            self.batch_inputs.lock().unwrap().push(texts.to_vec());
+            if self.mismatch_batch.load(Ordering::SeqCst) {
+                return Ok(Vec::new());
+            }
+            Ok(texts
+                .iter()
+                .enumerate()
+                .map(|(i, _)| vec![i as f64, 1.0, 2.0, 3.0])
+                .collect())
+        }
+    }
+
+    struct FixtureExtractor {
+        entities_per_message: usize,
+        relations_per_message: usize,
+        include_low_confidence: bool,
+        fail: AtomicBool,
+        barrier: Option<Arc<Barrier>>,
+    }
+
+    impl FixtureExtractor {
+        fn new(entities_per_message: usize, relations_per_message: usize) -> Self {
+            Self {
+                entities_per_message,
+                relations_per_message,
+                include_low_confidence: false,
+                fail: AtomicBool::new(false),
+                barrier: None,
+            }
+        }
+    }
+
+    #[async_trait]
+    impl EntityExtractor for FixtureExtractor {
+        async fn extract(
+            &self,
+            text: &str,
+            options: &ExtractOptions,
+        ) -> MemoryResult<ExtractionResult> {
+            if let Some(barrier) = &self.barrier {
+                barrier.wait().await;
+            }
+            if self.fail.load(Ordering::SeqCst) {
+                return Err(MemoryError::provider("synthetic extraction failure"));
+            }
+            let prefix = text.split_whitespace().next().unwrap_or("msg");
+            let types = ["PERSON", "ORGANIZATION", "LOCATION", "OBJECT", "EVENT"];
+            let mut entities = Vec::new();
+            for i in 0..self.entities_per_message {
+                let name = if i == 0 {
+                    // Shared entity across messages to exercise window-level deduplication.
+                    "SharedEntity".to_owned()
+                } else {
+                    format!("{prefix}_Entity_{i}")
+                };
+                entities.push(ExtractedEntity {
+                    name,
+                    entity_type: types[i % types.len()].to_owned(),
+                    subtype: None,
+                    start_pos: None,
+                    end_pos: None,
+                    confidence: 0.95,
+                    extractor: Some("fixture".to_owned()),
+                    ..Default::default()
+                });
+            }
+            if self.include_low_confidence {
+                entities.push(ExtractedEntity {
+                    name: "LowConfidenceEntity".to_owned(),
+                    entity_type: "PERSON".to_owned(),
+                    subtype: None,
+                    start_pos: None,
+                    end_pos: None,
+                    confidence: 0.5,
+                    extractor: Some("fixture".to_owned()),
+                    ..Default::default()
+                });
+            }
+            let mut relations = Vec::new();
+            if options.extract_relations.unwrap_or(true) && entities.len() >= 2 {
+                for r in 0..self.relations_per_message {
+                    let src = r % entities.len();
+                    let dst = (r + 1) % entities.len();
+                    relations.push(ExtractedRelation {
+                        source: entities[src].name.clone(),
+                        target: entities[dst].name.clone(),
+                        relation_type: format!("REL_{r}"),
+                        confidence: 0.92,
+                        ..Default::default()
+                    });
+                }
+            }
+            Ok(ExtractionResult {
+                entities,
+                relations,
+                preferences: Vec::new(),
+                source_text: None,
+            })
+        }
+    }
+
+    struct BatchTestShortTerm {
+        messages: Mutex<Vec<Message>>,
+        atomic_batches: Mutex<Vec<AtomicExtractionBatch>>,
+    }
+
+    impl BatchTestShortTerm {
+        fn new() -> Self {
+            Self {
+                messages: Mutex::new(Vec::new()),
+                atomic_batches: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl ShortTermStore for BatchTestShortTerm {
+        async fn ensure_conversation(
+            &self,
+            _: &str,
+            _: Option<Uuid>,
+            _: &OwnerScope,
+        ) -> MemoryResult<Uuid> {
+            Ok(Uuid::nil())
+        }
+        async fn find_by_operation_key(
+            &self,
+            _: Uuid,
+            _: &OwnerScope,
+            _: &str,
+        ) -> MemoryResult<Option<KeyedMessage>> {
+            Ok(None)
+        }
+        async fn append_message(
+            &self,
+            conversation_id: Uuid,
+            _: &OwnerScope,
+            record: &MessageRecord,
+        ) -> MemoryResult<Message> {
+            let msg = Message {
+                id: record.id,
+                role: record.role.parse()?,
+                content: record.content.clone(),
+                conversation_id: Some(conversation_id),
+                created_at: chrono::Utc::now(),
+                embedding: record.embedding.clone(),
+                metadata: record.metadata.clone(),
+            };
+            self.messages.lock().unwrap().push(msg.clone());
+            Ok(msg)
+        }
+        async fn append_message_atomic(
+            &self,
+            conversation_id: Uuid,
+            _: &OwnerScope,
+            record: &MessageRecord,
+            extraction: &AtomicExtractionBatch,
+        ) -> MemoryResult<Option<Message>> {
+            let msg = Message {
+                id: record.id,
+                role: record.role.parse()?,
+                content: record.content.clone(),
+                conversation_id: Some(conversation_id),
+                created_at: chrono::Utc::now(),
+                embedding: record.embedding.clone(),
+                metadata: record.metadata.clone(),
+            };
+            self.messages.lock().unwrap().push(msg.clone());
+            self.atomic_batches.lock().unwrap().push(extraction.clone());
+            Ok(Some(msg))
+        }
+        async fn append_messages(
+            &self,
+            conversation_id: Uuid,
+            _: &OwnerScope,
+            records: &[MessageRecord],
+        ) -> MemoryResult<Vec<Message>> {
+            let mut out = Vec::with_capacity(records.len());
+            let mut guard = self.messages.lock().unwrap();
+            for record in records {
+                let msg = Message {
+                    id: record.id,
+                    role: record.role.parse()?,
+                    content: record.content.clone(),
+                    conversation_id: Some(conversation_id),
+                    created_at: chrono::Utc::now(),
+                    embedding: record.embedding.clone(),
+                    metadata: record.metadata.clone(),
+                };
+                guard.push(msg.clone());
+                out.push(msg);
+            }
+            Ok(out)
+        }
+        async fn get_conversation(
+            &self,
+            session_id: &str,
+            _: Option<Uuid>,
+            _: &OwnerScope,
+            _: Option<i64>,
+        ) -> MemoryResult<Option<Conversation>> {
+            Ok(Some(Conversation {
+                id: Uuid::nil(),
+                ..Conversation::empty(session_id)
+            }))
+        }
+        async fn get_conversation_by_id(
+            &self,
+            _: Uuid,
+            _: &OwnerScope,
+        ) -> MemoryResult<Option<Conversation>> {
+            Ok(None)
+        }
+        async fn append_observation(&self, _: &Observation, _: &OwnerScope) -> MemoryResult<()> {
+            Ok(())
+        }
+        async fn list_observations(
+            &self,
+            _: Uuid,
+            _: &OwnerScope,
+            _: i64,
+            _: i64,
+        ) -> MemoryResult<Vec<Observation>> {
+            Ok(Vec::new())
+        }
+        async fn list_conversations(
+            &self,
+            _: &OwnerScope,
+            _: i64,
+        ) -> MemoryResult<Vec<Conversation>> {
+            Ok(Vec::new())
+        }
+        async fn search_messages(
+            &self,
+            _: &[f64],
+            _: Option<&str>,
+            _: &OwnerScope,
+            _: i64,
+            _: f64,
+            _: &Metadata,
+        ) -> MemoryResult<Vec<ScoredMessage>> {
+            Ok(Vec::new())
+        }
+        async fn list_sessions(
+            &self,
+            _: &SessionQuery,
+            _: &OwnerScope,
+        ) -> MemoryResult<Vec<SessionInfo>> {
+            Ok(Vec::new())
+        }
+        async fn delete_message(&self, _: Uuid, _: &OwnerScope, _: bool) -> MemoryResult<bool> {
+            Ok(false)
+        }
+        async fn clear_session(&self, _: &str, _: &OwnerScope) -> MemoryResult<()> {
+            Ok(())
+        }
+        async fn delete_conversation(&self, _: Uuid, _: &OwnerScope) -> MemoryResult<()> {
+            Ok(())
+        }
+        async fn summary_entities(&self, _: &str, _: &OwnerScope) -> MemoryResult<Vec<String>> {
+            Ok(Vec::new())
+        }
+        async fn session_messages_for_extraction(
+            &self,
+            _: &str,
+            _: &OwnerScope,
+            _: bool,
+        ) -> MemoryResult<Vec<SessionMessage>> {
+            Ok(self
+                .messages
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|m| SessionMessage {
+                    id: m.id,
+                    content: m.content.clone(),
+                })
+                .collect())
+        }
+    }
+
+    struct BatchTestLongTerm {
+        batch_calls: AtomicUsize,
+        total_batches_received: AtomicUsize,
+        upsert_entity_calls: AtomicUsize,
+    }
+
+    impl BatchTestLongTerm {
+        fn new() -> Self {
+            Self {
+                batch_calls: AtomicUsize::new(0),
+                total_batches_received: AtomicUsize::new(0),
+                upsert_entity_calls: AtomicUsize::new(0),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl LongTermStore for BatchTestLongTerm {
+        fn supports_atomic_preference_write(&self) -> bool {
+            true
+        }
+        async fn upsert_entity(&self, entity: &Entity) -> MemoryResult<Entity> {
+            self.upsert_entity_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(entity.clone())
+        }
+        async fn get_entity(&self, _: Uuid) -> MemoryResult<Option<Entity>> {
+            Ok(None)
+        }
+        async fn get_entity_by_name(&self, _: &str) -> MemoryResult<Option<Entity>> {
+            Ok(None)
+        }
+        async fn search_entities(
+            &self,
+            _: &[f64],
+            _: i64,
+            _: f64,
+        ) -> MemoryResult<Vec<Scored<Entity>>> {
+            Ok(Vec::new())
+        }
+        async fn list_entities(&self, _: Option<&str>, _: i64) -> MemoryResult<Vec<Entity>> {
+            Ok(Vec::new())
+        }
+        async fn update_entity(&self, _: Uuid, _: &EntityUpdate) -> MemoryResult<Option<Entity>> {
+            Ok(None)
+        }
+        async fn delete_entity(&self, _: Uuid) -> MemoryResult<bool> {
+            Ok(false)
+        }
+        async fn related_entities(&self, _: Uuid, _: u8) -> MemoryResult<Vec<RelatedEntity>> {
+            Ok(Vec::new())
+        }
+        async fn upsert_relationship(
+            &self,
+            relationship: &Relationship,
+        ) -> MemoryResult<Option<Relationship>> {
+            Ok(Some(relationship.clone()))
+        }
+        async fn merge_entities(&self, _: Uuid, _: Uuid) -> MemoryResult<Option<(Entity, Entity)>> {
+            Ok(None)
+        }
+        async fn link_same_as(
+            &self,
+            _: Uuid,
+            _: Uuid,
+            _: f64,
+            _: &str,
+            _: &str,
+        ) -> MemoryResult<()> {
+            Ok(())
+        }
+        async fn set_entity_feedback(&self, _: Uuid, _: f64, _: bool) -> MemoryResult<bool> {
+            Ok(false)
+        }
+        async fn link_message_to_entity(&self, _: Uuid, _: Uuid, _: f64) -> MemoryResult<bool> {
+            Ok(true)
+        }
+        async fn link_message_to_entity_with_provenance(
+            &self,
+            _: Uuid,
+            _: Uuid,
+            _: &MentionProvenance,
+        ) -> MemoryResult<bool> {
+            Ok(true)
+        }
+        async fn persist_extraction_batches(
+            &self,
+            batches: &[MessageExtractionBatch],
+        ) -> MemoryResult<ExtractionPersistenceCounts> {
+            self.batch_calls.fetch_add(1, Ordering::SeqCst);
+            self.total_batches_received
+                .fetch_add(batches.len(), Ordering::SeqCst);
+            let mut counts = ExtractionPersistenceCounts::default();
+            for batch in batches {
+                counts.entities_extracted += batch.extraction.entities.len();
+                counts.entities_created += batch.extraction.entities.len();
+                let names: std::collections::HashSet<&str> = batch
+                    .extraction
+                    .entities
+                    .iter()
+                    .map(|e| e.entity.name.as_str())
+                    .collect();
+                counts.relations_extracted += batch
+                    .extraction
+                    .relations
+                    .iter()
+                    .filter(|r| {
+                        names.contains(r.source_name.as_str())
+                            && names.contains(r.target_name.as_str())
+                    })
+                    .count();
+            }
+            Ok(counts)
+        }
+        async fn entity_mentions(&self, _: Uuid) -> MemoryResult<Option<Vec<EntityMention>>> {
+            Ok(None)
+        }
+        async fn entity_graph(&self, _: i64) -> MemoryResult<EntityGraph> {
+            Ok(EntityGraph::default())
+        }
+        async fn create_preference(&self, preference: &Preference) -> MemoryResult<Preference> {
+            Ok(preference.clone())
+        }
+        async fn find_duplicate_preference(
+            &self,
+            _: &[f64],
+            _: &str,
+            _: f64,
+            _: Option<&str>,
+        ) -> MemoryResult<Option<Preference>> {
+            Ok(None)
+        }
+        async fn link_user_to_preference(&self, _: &str, _: Uuid) -> MemoryResult<()> {
+            Ok(())
+        }
+        async fn link_preference_to_entity(&self, _: Uuid, _: Uuid) -> MemoryResult<()> {
+            Ok(())
+        }
+        async fn supersede_preference(&self, _: &str, _: Uuid, _: Uuid) -> MemoryResult<()> {
+            Ok(())
+        }
+        async fn preferences_for(&self, _: &str, _: bool) -> MemoryResult<Vec<Preference>> {
+            Ok(Vec::new())
+        }
+        async fn search_preferences(
+            &self,
+            _: &[f64],
+            _: i64,
+            _: f64,
+            _: Option<&str>,
+        ) -> MemoryResult<Vec<Scored<Preference>>> {
+            Ok(Vec::new())
+        }
+        async fn preferences_by_category(
+            &self,
+            _: &str,
+            _: i64,
+            _: Option<&str>,
+        ) -> MemoryResult<Vec<Preference>> {
+            Ok(Vec::new())
+        }
+        async fn create_fact(&self, fact: &Fact) -> MemoryResult<Fact> {
+            Ok(fact.clone())
+        }
+        async fn find_duplicate_fact(
+            &self,
+            _: &[f64],
+            _: &str,
+            _: &str,
+            _: f64,
+        ) -> MemoryResult<Option<Fact>> {
+            Ok(None)
+        }
+        async fn update_fact_confidence(&self, _: Uuid, _: f64, _: &str) -> MemoryResult<()> {
+            Ok(())
+        }
+        async fn search_facts(&self, _: &[f64], _: i64, _: f64) -> MemoryResult<Vec<Scored<Fact>>> {
+            Ok(Vec::new())
+        }
+        async fn facts_by_subject(&self, _: &str, _: i64) -> MemoryResult<Vec<Fact>> {
+            Ok(Vec::new())
+        }
+    }
+
+    struct DummyReasoningStore;
+    #[async_trait]
+    impl ReasoningStore for DummyReasoningStore {
+        async fn create_trace(
+            &self,
+            _: &TraceRecord,
+            _: &OwnerScope,
+            _: Option<Uuid>,
+        ) -> MemoryResult<ReasoningTrace> {
+            unreachable!()
+        }
+        async fn validate_message_scope(&self, _: Uuid, _: &OwnerScope) -> MemoryResult<()> {
+            unreachable!()
+        }
+        async fn add_conversation_step(
+            &self,
+            _: Uuid,
+            _: Uuid,
+            _: &OwnerScope,
+            _: &StepRecord,
+        ) -> MemoryResult<ReasoningStep> {
+            unreachable!()
+        }
+        async fn link_user_to_trace(&self, _: &str, _: Uuid) -> MemoryResult<()> {
+            unreachable!()
+        }
+        async fn add_step(&self, _: Uuid, _: &StepRecord) -> MemoryResult<ReasoningStep> {
+            unreachable!()
+        }
+        async fn set_step_observation(&self, _: Uuid, _: &str) -> MemoryResult<()> {
+            unreachable!()
+        }
+        async fn steps_without_embedding(&self, _: Uuid) -> MemoryResult<Vec<ReasoningStep>> {
+            unreachable!()
+        }
+        async fn set_step_embedding(&self, _: Uuid, _: &[f64]) -> MemoryResult<()> {
+            unreachable!()
+        }
+        async fn record_tool_call(
+            &self,
+            _: &muninn_core::model::ToolCall,
+            _: &OwnerScope,
+            _: Option<Uuid>,
+        ) -> MemoryResult<()> {
+            unreachable!()
+        }
+        async fn complete_trace(
+            &self,
+            _: Uuid,
+            _: Option<&str>,
+            _: Option<bool>,
+        ) -> MemoryResult<Option<ReasoningTrace>> {
+            unreachable!()
+        }
+        async fn get_trace_with_steps(&self, _: Uuid) -> MemoryResult<Option<ReasoningTrace>> {
+            unreachable!()
+        }
+        async fn list_traces(&self, _: &TraceQuery) -> MemoryResult<Vec<ReasoningTrace>> {
+            unreachable!()
+        }
+        async fn tool_stats(
+            &self,
+            _: Option<&str>,
+        ) -> MemoryResult<Vec<muninn_core::model::ToolStats>> {
+            unreachable!()
+        }
+        async fn search_traces(
+            &self,
+            _: &[f64],
+            _: i64,
+            _: f64,
+            _: bool,
+        ) -> MemoryResult<Vec<ScoredTrace>> {
+            unreachable!()
+        }
+        async fn search_steps(
+            &self,
+            _: &[f64],
+            _: i64,
+            _: f64,
+            _: bool,
+        ) -> MemoryResult<Vec<muninn_core::model::ReasoningStepWithContext>> {
+            unreachable!()
+        }
+        async fn link_trace_to_message(
+            &self,
+            _: Uuid,
+            _: Uuid,
+            _: &OwnerScope,
+        ) -> MemoryResult<bool> {
+            unreachable!()
+        }
+        async fn link_conversation_to_trace(
+            &self,
+            _: Uuid,
+            _: Uuid,
+            _: &OwnerScope,
+        ) -> MemoryResult<bool> {
+            unreachable!()
+        }
+        async fn link_tool_call_to_message(
+            &self,
+            _: Uuid,
+            _: Uuid,
+            _: &OwnerScope,
+        ) -> MemoryResult<bool> {
+            unreachable!()
+        }
+        async fn record_touched(
+            &self,
+            _: Uuid,
+            _: &muninn_core::model::EntityRef,
+        ) -> MemoryResult<bool> {
+            unreachable!()
+        }
+        async fn open_conversation_trace(
+            &self,
+            _: Uuid,
+            _: &OwnerScope,
+        ) -> MemoryResult<Option<Uuid>> {
+            unreachable!()
+        }
+        async fn ensure_conversation_trace(
+            &self,
+            _: Uuid,
+            _: &TraceRecord,
+            _: &OwnerScope,
+        ) -> MemoryResult<Uuid> {
+            unreachable!()
+        }
+        async fn conversation_steps(
+            &self,
+            _: Uuid,
+            _: &OwnerScope,
+        ) -> MemoryResult<Option<Vec<ReasoningStep>>> {
+            unreachable!()
+        }
+        async fn step_context(&self, _: Uuid, _: &OwnerScope) -> MemoryResult<Option<StepContext>> {
+            unreachable!()
+        }
+        async fn entity_provenance(
+            &self,
+            _: &str,
+            _: &OwnerScope,
+        ) -> MemoryResult<Vec<muninn_core::ports::ConversationStep>> {
+            unreachable!()
+        }
+    }
+
+    fn build_client(
+        short_term: Arc<BatchTestShortTerm>,
+        long_term: Arc<BatchTestLongTerm>,
+        embedder: Arc<RecordingEmbedder>,
+        extractor: Arc<FixtureExtractor>,
+    ) -> MemoryClient {
+        MemoryClient::new(
+            MemoryPorts {
+                short_term,
+                long_term,
+                reasoning: Arc::new(DummyReasoningStore),
+                embedder: Some(embedder),
+                cypher_query: None,
+            },
+            &MemoryOptions::default(),
+        )
+        .unwrap()
+        .with_extractor(extractor)
+    }
+
+    #[tokio::test]
+    async fn add_message_batches_qualifying_entity_embeddings_and_skips_low_confidence() {
+        let short_term = Arc::new(BatchTestShortTerm::new());
+        let long_term = Arc::new(BatchTestLongTerm::new());
+        let embedder = Arc::new(RecordingEmbedder::new());
+        let mut extractor = FixtureExtractor::new(5, 2);
+        extractor.include_low_confidence = true;
+        let client = build_client(
+            short_term.clone(),
+            long_term,
+            embedder.clone(),
+            Arc::new(extractor),
+        );
+
+        let message = client
+            .short_term()
+            .add_message(
+                "sess-1",
+                MessageRole::User,
+                "m0 mentions five entities",
+                AddMessageOptions::default(),
+            )
+            .await
+            .unwrap();
+
+        assert!(message.embedding.is_some());
+        // Regression assertion: `embed` is called ONLY for the message content,
+        // NEVER for extracted entity names.
+        assert_eq!(embedder.single_inputs(), vec!["m0 mentions five entities"]);
+        // Qualifying entities (>= 0.85) are embedded in ONE `embed_batch` call.
+        let batches = embedder.batch_inputs();
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].len(), 5);
+        assert!(!batches[0].iter().any(|n| n == "LowConfidenceEntity"));
+        let committed = short_term.atomic_batches.lock().unwrap();
+        assert_eq!(committed.len(), 1);
+        assert_eq!(committed[0].entities.len(), 5);
+        assert!(committed[0]
+            .entities
+            .iter()
+            .all(|e| e.entity.embedding.is_some()));
+    }
+
+    #[tokio::test]
+    async fn add_message_overlaps_prepare_and_message_embedding_and_preserves_error_semantics() {
+        // 1. Prove concurrency with a 2-party Barrier: sequential execution would deadlock.
+        let barrier = Arc::new(Barrier::new(2));
+        let short_term = Arc::new(BatchTestShortTerm::new());
+        let long_term = Arc::new(BatchTestLongTerm::new());
+        let embedder = Arc::new(RecordingEmbedder::new().with_single_barrier(barrier.clone()));
+        let mut extractor = FixtureExtractor::new(3, 1);
+        extractor.barrier = Some(barrier);
+        let client = build_client(
+            short_term.clone(),
+            long_term.clone(),
+            embedder.clone(),
+            Arc::new(extractor),
+        );
+
+        let msg = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            client.short_term().add_message(
+                "sess-concurrent",
+                MessageRole::User,
+                "overlap test",
+                AddMessageOptions::default(),
+            ),
+        )
+        .await
+        .expect("ingestion.prepare and message embedder.embed must run concurrently")
+        .unwrap();
+        assert!(msg.embedding.is_some());
+
+        // 2. Message embedding failure logs warning and stores None, while extraction still commits.
+        let short_term = Arc::new(BatchTestShortTerm::new());
+        let embedder = Arc::new(RecordingEmbedder::new());
+        embedder.fail_single.store(true, Ordering::SeqCst);
+        let client = build_client(
+            short_term.clone(),
+            long_term.clone(),
+            embedder,
+            Arc::new(FixtureExtractor::new(2, 1)),
+        );
+        let msg = client
+            .short_term()
+            .add_message(
+                "sess-embed-fail",
+                MessageRole::User,
+                "embed fails",
+                AddMessageOptions::default(),
+            )
+            .await
+            .unwrap();
+        assert!(msg.embedding.is_none());
+        assert_eq!(
+            short_term.atomic_batches.lock().unwrap()[0].entities.len(),
+            2
+        );
+
+        // 3. Extraction failure aborts add_message before any store mutation.
+        let short_term = Arc::new(BatchTestShortTerm::new());
+        let embedder = Arc::new(RecordingEmbedder::new());
+        let extractor = Arc::new(FixtureExtractor::new(2, 1));
+        extractor.fail.store(true, Ordering::SeqCst);
+        let client = build_client(short_term.clone(), long_term, embedder, extractor);
+        let err = client
+            .short_term()
+            .add_message(
+                "sess-extract-fail",
+                MessageRole::User,
+                "extract fails",
+                AddMessageOptions::default(),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "provider error: synthetic extraction failure"
+        );
+        assert!(short_term.messages.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn embed_batch_rejects_mismatched_vector_count_before_store_mutation() {
+        let short_term = Arc::new(BatchTestShortTerm::new());
+        let long_term = Arc::new(BatchTestLongTerm::new());
+        let embedder = Arc::new(RecordingEmbedder::new());
+        embedder.mismatch_batch.store(true, Ordering::SeqCst);
+        let client = build_client(
+            short_term.clone(),
+            long_term,
+            embedder,
+            Arc::new(FixtureExtractor::new(3, 1)),
+        );
+        let err = client
+            .short_term()
+            .add_message(
+                "sess-mismatch",
+                MessageRole::User,
+                "mismatch test",
+                AddMessageOptions::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("embedder returned a different number of vectors"));
+        assert!(short_term.messages.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn add_messages_batch_and_extract_session_use_deduplicated_embed_batch_and_batched_persist(
+    ) {
+        let short_term = Arc::new(BatchTestShortTerm::new());
+        let long_term = Arc::new(BatchTestLongTerm::new());
+        let embedder = Arc::new(RecordingEmbedder::new());
+        let extractor = Arc::new(FixtureExtractor::new(5, 2));
+        let client = build_client(
+            short_term.clone(),
+            long_term.clone(),
+            embedder.clone(),
+            extractor,
+        );
+
+        let messages: Vec<NewMessage> = (0..100)
+            .map(|i| NewMessage {
+                role: MessageRole::User,
+                content: format!("m{i} text"),
+                metadata: Metadata::default(),
+                timestamp: None,
+            })
+            .collect();
+
+        // max_concurrency = 25 => window = 100 messages => 1 embed_batch for messages + 1 embed_batch for all entities.
+        client
+            .short_term()
+            .add_messages_batch(
+                "sess-100",
+                &messages,
+                AddMessagesBatchOptions {
+                    batch_size: 100,
+                    generate_embeddings: true,
+                    extract_entities: true,
+                    extract_relations: true,
+                    max_concurrency: 25,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        // Regression assertion: ZERO per-entity single `embed` calls.
+        assert!(embedder.single_inputs().is_empty());
+        let batch_calls = embedder.batch_inputs();
+        // Call 0: 100 message contents; Call 1: deduplicated entity names (1 shared + 400 unique = 401).
+        assert_eq!(batch_calls.len(), 2);
+        assert_eq!(batch_calls[0].len(), 100);
+        assert_eq!(batch_calls[1].len(), 401);
+        assert_eq!(long_term.batch_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(long_term.total_batches_received.load(Ordering::SeqCst), 100);
+        assert_eq!(long_term.upsert_entity_calls.load(Ordering::SeqCst), 0);
+
+        // Now test extract_entities_from_session over the same 100 stored messages.
+        let stats = client
+            .short_term()
+            .extract_entities_from_session(
+                "sess-100",
+                ExtractSessionOptions {
+                    batch_size: 100,
+                    skip_existing: false,
+                    extract_relations: true,
+                    max_concurrency: 25,
+                    generate_embeddings: true,
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(embedder.single_inputs().is_empty());
+        let batch_calls = embedder.batch_inputs();
+        // Only 1 additional embed_batch call for the entire 100-message session extraction window!
+        assert_eq!(batch_calls.len(), 3);
+        assert_eq!(batch_calls[2].len(), 401);
+        assert_eq!(stats.messages_processed, 100);
+        assert_eq!(stats.entities_extracted, 500);
+        assert_eq!(stats.entities_created, 500);
+        assert_eq!(stats.entities_merged, 0);
+        assert_eq!(stats.relations_extracted, 200);
+        assert_eq!(long_term.batch_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(long_term.upsert_entity_calls.load(Ordering::SeqCst), 0);
+    }
 }

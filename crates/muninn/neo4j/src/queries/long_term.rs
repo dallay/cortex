@@ -183,6 +183,75 @@ SET {}",
     query
 }
 
+/// Grouping key for batched entity upserts: entities sharing the same
+/// sanitized `(primary_label, subtype_label)` and `LOCATION` flag execute in
+/// one `UNWIND` query without APOC.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct EntityLabelGroupKey {
+    pub primary_label: Option<String>,
+    pub subtype_label: Option<String>,
+    pub is_location: bool,
+}
+
+/// Compute the sanitized label signature and `LOCATION` flag for an entity.
+pub fn entity_label_group_key(entity_type: &str, subtype: Option<&str>) -> EntityLabelGroupKey {
+    let primary_label = sanitize_label(entity_type);
+    let subtype_label = if primary_label.is_some() {
+        subtype.and_then(|s| subtype_label(entity_type, s))
+    } else {
+        None
+    };
+    EntityLabelGroupKey {
+        primary_label,
+        subtype_label,
+        is_location: entity_type.eq_ignore_ascii_case("LOCATION"),
+    }
+}
+
+/// Batched `UNWIND` counterpart to [`create_entity_query`]: MERGE each item on
+/// `(item.name, item.type)`, apply the exact same `entity_keys_set_clause`,
+/// conditional `LOCATION` point handling, and sanitized type/subtype labels,
+/// and return `(item.idx AS idx, e.id AS id)`.
+pub fn create_entities_batch_query(entity_type: &str, subtype: Option<&str>) -> String {
+    let (location_on_create, location_on_match) = if entity_type.eq_ignore_ascii_case("LOCATION") {
+        (
+            ",\n    e.location = CASE WHEN item.location IS NOT NULL THEN point({latitude: item.location.latitude, longitude: item.location.longitude}) ELSE null END",
+            ",\n    e.location = CASE WHEN item.location IS NOT NULL THEN point({latitude: item.location.latitude, longitude: item.location.longitude}) ELSE e.location END",
+        )
+    } else {
+        ("", "")
+    };
+    let mut query = format!(
+        "UNWIND $entities AS item
+MERGE (e:Entity {{name: item.name, type: item.type}})
+ON CREATE SET
+    e.id = item.id,
+    e.subtype = item.subtype,
+    e.canonical_name = item.canonical_name,
+    e.description = item.description,
+    e.embedding = item.embedding,
+    e.confidence = item.confidence,
+    e.created_at = datetime(),
+    e.metadata = item.metadata,
+    e.aliases = coalesce(item.aliases, []){location_on_create}
+ON MATCH SET
+    e.subtype = COALESCE(item.subtype, e.subtype),
+    e.canonical_name = COALESCE(item.canonical_name, e.canonical_name),
+    e.description = COALESCE(item.description, e.description),
+    e.embedding = COALESCE(item.embedding, e.embedding),
+    e.updated_at = datetime(),
+    e.aliases = coalesce(e.aliases, []) + [a IN coalesce(item.aliases, []) WHERE NOT a IN coalesce(e.aliases, [])]{location_on_match}
+SET {}",
+        entity_keys_set_clause("e")
+    );
+    if let Some(labels) = label_set_clause(entity_type, subtype, "e") {
+        query.push('\n');
+        query.push_str(&labels);
+    }
+    query.push_str("\nRETURN item.idx AS idx, e.id AS id");
+    query
+}
+
 /// Single-entity textual blocking. Active, optionally same-type, bounded before
 /// returning to the application. Lookup surfaces use the existing entity shape.
 pub const RESOLUTION_LEXICAL_CANDIDATES: &str = "
@@ -335,6 +404,24 @@ SET e.aliases = CASE
 END
 SET {}
 RETURN e
+",
+        entity_keys_set_clause("e")
+    )
+});
+
+/// Batched `UNWIND` counterpart to [`ADD_ENTITY_ALIAS`].
+pub static ADD_ENTITY_ALIASES_BATCH: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "
+UNWIND $aliases AS item
+MATCH (e:Entity {{id: item.id}})
+SET e.aliases = CASE
+    WHEN e.aliases IS NULL THEN [item.alias]
+    WHEN NOT item.alias IN e.aliases THEN e.aliases + item.alias
+    ELSE e.aliases
+END
+SET {}
+RETURN item.idx AS idx
 ",
         entity_keys_set_clause("e")
     )
@@ -496,6 +583,39 @@ RETURN r.id AS id,
        r.confidence AS confidence,
        r.properties AS properties,
        r.created_at AS created_at
+";
+
+/// Batched `UNWIND` counterpart to [`CREATE_ENTITY_RELATIONSHIP`].
+pub const CREATE_ENTITY_RELATIONSHIPS_BATCH: &str = "
+UNWIND $relations AS item
+MATCH (e1:Entity {id: item.source_id})
+MATCH (e2:Entity {id: item.target_id})
+MERGE (e1)-[r:RELATED_TO {type: item.relation_type}]->(e2)
+ON CREATE SET
+    r.id = item.id,
+    r.relation_type = item.relation_type,
+    r.description = item.description,
+    r.confidence = item.confidence,
+    r.support = 1,
+    r.derived = item.derived,
+    r.extractor = item.extractor,
+    r.source_message_ids = CASE WHEN item.message_id IS NULL THEN [] ELSE [item.message_id] END,
+    r.evidence = CASE WHEN item.evidence IS NULL THEN [] ELSE [item.evidence] END,
+    r.valid_from = item.valid_from,
+    r.valid_until = item.valid_until,
+    r.properties = item.properties,
+    r.created_at = datetime()
+ON MATCH SET
+    r.confidence = CASE WHEN item.confidence > r.confidence THEN item.confidence ELSE r.confidence END,
+    r.support = coalesce(r.support, 1) + 1,
+    r.derived = coalesce(r.derived, false) AND item.derived,
+    r.source_message_ids = (coalesce(r.source_message_ids, []) +
+        [x IN [item.message_id] WHERE x IS NOT NULL AND NOT x IN coalesce(r.source_message_ids, [])])[..25],
+    r.evidence = (coalesce(r.evidence, []) +
+        [x IN [item.evidence] WHERE x IS NOT NULL AND NOT x IN coalesce(r.evidence, [])])[..3],
+    r.properties = coalesce(item.properties, r.properties),
+    r.updated_at = datetime()
+RETURN item.idx AS idx
 ";
 
 /// Upstream `GET_ENTITY_RELATIONSHIPS` (undirected, one hop), plus the
@@ -708,6 +828,21 @@ CREATE (e1)-[r:SAME_AS {
 RETURN r
 ";
 
+/// Batched `UNWIND` counterpart to [`CREATE_SAME_AS_RELATIONSHIP`].
+pub const CREATE_SAME_AS_RELATIONSHIPS_BATCH: &str = "
+UNWIND $links AS item
+MATCH (e1:Entity {id: item.source_id})
+MATCH (e2:Entity {id: item.target_id})
+WHERE NOT (e1)-[:SAME_AS]-(e2)
+CREATE (e1)-[r:SAME_AS {
+    confidence: item.confidence,
+    match_type: item.match_type,
+    created_at: datetime(),
+    status: item.status
+}]->(e2)
+RETURN item.idx AS idx
+";
+
 /// The documented enrichment properties, and nothing else
 /// (`enrichment/background.py::_update_entity` and the reference
 /// `_ENRICHMENT_PROPERTY_MAP`).
@@ -784,6 +919,26 @@ ON CREATE SET
     r.source_message_ids = $source_message_ids,
     r.evidence = $evidence
 RETURN r
+";
+
+/// Batched `UNWIND` counterpart to [`LINK_MESSAGE_TO_ENTITY`], returning
+/// `item.idx AS idx` for every matched `(message_id, entity_id)` pair so
+/// callers can verify matched counts and roll back on missing mentions.
+pub const LINK_MESSAGES_TO_ENTITIES_BATCH: &str = "
+UNWIND $mentions AS item
+MATCH (m:Message {id: item.message_id})
+MATCH (e:Entity {id: item.entity_id})
+MERGE (m)-[r:MENTIONS]->(e)
+ON CREATE SET
+    r.confidence = item.confidence,
+    r.start_pos = item.start_pos,
+    r.end_pos = item.end_pos,
+    r.derived = item.derived,
+    r.extractor = item.extractor,
+    r.support = item.support,
+    r.source_message_ids = item.source_message_ids,
+    r.evidence = item.evidence
+RETURN item.idx AS idx
 ";
 
 /// Muninn: cross-conversation mentions (hosted `GET /entities/{id}/history`).
@@ -1251,6 +1406,106 @@ mod tests {
         assert_eq!(ENTITY_LOCATION_INDEX_PROPERTY, "location");
         for forbidden in ["CREATE", "DROP"] {
             assert!(!ENTITY_LOCATION_INDEX.contains(forbidden));
+        }
+    }
+
+    fn assert_satisfies_neo4j_with_clause_rules(query: &str) {
+        // In Neo4j Cypher, a reading clause (MATCH / OPTIONAL MATCH) cannot
+        // follow a writing clause (MERGE / CREATE / SET) without an intervening WITH.
+        let mut saw_write = false;
+        for raw_line in query.lines() {
+            let line = raw_line.trim();
+            if line.starts_with("WITH ") {
+                saw_write = false;
+            } else if line.starts_with("MATCH ") || line.starts_with("OPTIONAL MATCH ") {
+                assert!(
+                    !saw_write,
+                    "reading clause `{line}` follows a writing clause without WITH in:\n{query}"
+                );
+            } else if line.starts_with("MERGE ")
+                || line.starts_with("CREATE ")
+                || line.starts_with("SET ")
+            {
+                saw_write = true;
+            }
+        }
+    }
+
+    #[test]
+    fn create_entities_batch_query_matches_single_entity_labels_keys_and_location() {
+        let cases: &[(&str, Option<&str>)] = &[
+            ("LOCATION", Some("CITY")),
+            ("LOCATION", None),
+            ("PERSON", None),
+            ("OBJECT", Some("VEHICLE")),
+            ("OBJECT", Some("SPACESHIP")),
+            ("CUSTOM_KIND", Some("anything")),
+            ("Bad`) DETACH DELETE n //", None),
+        ];
+        for &(entity_type, subtype) in cases {
+            let single = create_entity_query(entity_type, subtype);
+            let batch = create_entities_batch_query(entity_type, subtype);
+
+            assert!(batch.starts_with(
+                "UNWIND $entities AS item\nMERGE (e:Entity {name: item.name, type: item.type})"
+            ));
+            assert!(batch.ends_with("\nRETURN item.idx AS idx, e.id AS id"));
+            assert!(batch.contains(&entity_keys_set_clause("e")));
+
+            // Exact same sanitized label SET clause as create_entity_query.
+            match label_set_clause(entity_type, subtype, "e") {
+                Some(labels) => {
+                    assert!(single.contains(&labels));
+                    assert!(batch.contains(&labels));
+                }
+                None => {
+                    assert!(!batch.contains("SET e:"));
+                }
+            }
+
+            // Exact same conditional LOCATION point handling.
+            if entity_type.eq_ignore_ascii_case("LOCATION") {
+                assert!(batch.contains(
+                    "point({latitude: item.location.latitude, longitude: item.location.longitude})"
+                ));
+            } else {
+                assert!(!batch.contains("e.location"));
+            }
+
+            assert_satisfies_neo4j_with_clause_rules(&batch);
+        }
+    }
+
+    #[test]
+    fn entity_label_group_key_groups_by_sanitized_labels_and_location_flag() {
+        // Unknown POLE+O subtype produces the same SET e:Object clause as None.
+        assert_eq!(
+            entity_label_group_key("OBJECT", Some("SPACESHIP")),
+            entity_label_group_key("OBJECT", None)
+        );
+        assert_ne!(
+            entity_label_group_key("OBJECT", Some("VEHICLE")),
+            entity_label_group_key("OBJECT", None)
+        );
+        assert_ne!(
+            entity_label_group_key("LOCATION", None),
+            entity_label_group_key("PERSON", None)
+        );
+        assert!(entity_label_group_key("LOCATION", Some("CITY")).is_location);
+        assert!(!entity_label_group_key("PERSON", None).is_location);
+    }
+
+    #[test]
+    fn batch_unwind_queries_satisfy_neo4j_with_clause_rules_and_return_idx() {
+        for query in [
+            LINK_MESSAGES_TO_ENTITIES_BATCH,
+            CREATE_ENTITY_RELATIONSHIPS_BATCH,
+            CREATE_SAME_AS_RELATIONSHIPS_BATCH,
+            ADD_ENTITY_ALIASES_BATCH.as_str(),
+        ] {
+            assert!(query.contains("UNWIND $"));
+            assert!(query.contains("RETURN item.idx AS idx"));
+            assert_satisfies_neo4j_with_clause_rules(query);
         }
     }
 }

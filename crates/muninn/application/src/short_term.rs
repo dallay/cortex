@@ -278,31 +278,43 @@ impl ShortTermMemory {
                 return Ok(existing.message);
             }
         }
-        let plan = if configured || self.ingestion.is_some() {
+        let ingestion_for_plan = if configured || self.ingestion.is_some() {
             // Pinned default: `extraction_mode="auto"`. Without explicit args
             // the plan's Auto arm decides, and stays a no-op when the binary
             // configured no extraction stage.
-            let ingestion = self
-                .ingestion
-                .as_ref()
-                .ok_or_else(|| MemoryError::NotSupported("message extraction wiring".into()))?;
-            Some(ingestion.prepare(content, &options, &scope).await?)
+            Some(
+                self.ingestion
+                    .as_ref()
+                    .ok_or_else(|| MemoryError::NotSupported("message extraction wiring".into()))?,
+            )
         } else {
             None
         };
-        let (embedding, embedding_identity) = match (&self.embedder, options.generate_embedding) {
-            (Some(embedder), true) => {
-                let identity = checked_identity(embedder.as_ref())?;
-                match embedder.embed(content).await {
-                    Ok(vector) => (Some(vector), Some(identity)),
-                    Err(_) => {
-                        warn_embedding_failed(1);
-                        (None, None)
-                    }
+        let embed_target = match (&self.embedder, options.generate_embedding) {
+            (Some(embedder), true) => Some((embedder, checked_identity(embedder.as_ref())?)),
+            _ => None,
+        };
+        let (plan_result, (embedding, embedding_identity)) = tokio::join!(
+            async {
+                match ingestion_for_plan {
+                    Some(ingestion) => ingestion.prepare(content, &options, &scope).await.map(Some),
+                    None => Ok(None),
+                }
+            },
+            async {
+                match embed_target {
+                    Some((embedder, identity)) => match embedder.embed(content).await {
+                        Ok(vector) => (Some(vector), Some(identity)),
+                        Err(_) => {
+                            warn_embedding_failed(1);
+                            (None, None)
+                        }
+                    },
+                    None => (None, None),
                 }
             }
-            _ => (None, None),
-        };
+        );
+        let plan = plan_result?;
         let conversation_id = match existing_conversation {
             Some(id) => id,
             None => {

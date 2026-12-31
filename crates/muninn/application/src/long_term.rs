@@ -337,6 +337,35 @@ impl LongTermMemory {
         }
     }
 
+    pub(crate) async fn embed_batch(
+        &self,
+        enabled: bool,
+        texts: &[String],
+    ) -> MemoryResult<Vec<Option<Vec<f64>>>> {
+        if texts.is_empty() {
+            return Ok(Vec::new());
+        }
+        match (&self.embedder, enabled) {
+            (Some(embedder), true) => {
+                let vectors = embedder.embed_batch(texts).await?;
+                if vectors.len() != texts.len() {
+                    return Err(MemoryError::provider(
+                        "embedder returned a different number of vectors",
+                    ));
+                }
+                Ok(vectors.into_iter().map(Some).collect())
+            }
+            _ => Ok(vec![None; texts.len()]),
+        }
+    }
+
+    pub(crate) async fn persist_extraction_batches(
+        &self,
+        batches: &[muninn_core::ports::MessageExtractionBatch],
+    ) -> MemoryResult<muninn_core::ports::ExtractionPersistenceCounts> {
+        self.store.persist_extraction_batches(batches).await
+    }
+
     /// Add (or update, when `(name, type)` exists) an entity.
     ///
     /// The type is upper-cased and may carry a subtype as `TYPE:SUBTYPE`.
@@ -754,19 +783,6 @@ impl LongTermMemory {
     pub async fn add_entity_alias(&self, id: Uuid, alias: &str) -> MemoryResult<bool> {
         require_text(alias, "alias")?;
         self.store.add_entity_alias(id, alias.trim()).await
-    }
-
-    /// Record a pending `SAME_AS` for review.
-    pub(crate) async fn flag_same_as(
-        &self,
-        source_id: Uuid,
-        target_id: Uuid,
-        confidence: f64,
-        match_type: &str,
-    ) -> MemoryResult<()> {
-        self.store
-            .link_same_as(source_id, target_id, confidence, match_type, "pending")
-            .await
     }
 
     /// Embed the entities that have none (upstream
