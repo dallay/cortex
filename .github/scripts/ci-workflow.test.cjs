@@ -1349,3 +1349,11 @@ it('gates website quality checks in CI / Required and shares them with Pages dep
       assert.match(websiteBiome, /root: "apps\/website\/"/);
       assert.match(websiteBiome, /--error-on-warnings/);
     });
+
+it('validates C4 and Rook architecture docs in the markdown job', () => {
+  const markdown = jobBlock('markdown');
+  assert.match(markdown,
+      /run: python3 scripts\/validate_architecture_docs\.py\s*$/m);
+  assert.match(markdown,
+      /run: python3 -B -m unittest discover -s scripts -p test_validate_architecture_docs\.py\s*$/m);
+});

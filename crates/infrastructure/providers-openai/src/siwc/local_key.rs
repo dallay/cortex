@@ -84,6 +84,15 @@ pub struct ConnectHome {
     _lock: fs::File,
 }
 
+impl Drop for ConnectHome {
+    fn drop(&mut self) {
+        // A concurrent fork may temporarily hold a duplicate descriptor before
+        // exec closes it. Release this guard's lock rather than waiting for the
+        // last inherited descriptor to close.
+        let _ = fs2::FileExt::unlock(&self._lock);
+    }
+}
+
 impl std::fmt::Debug for ConnectHome {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ConnectHome").finish_non_exhaustive()
@@ -226,3 +235,7 @@ impl ConnectHome {
         sync_dir(&self.path)
     }
 }
+
+#[cfg(test)]
+#[path = "tests/local_key_lock.rs"]
+mod inherited_lock_tests;

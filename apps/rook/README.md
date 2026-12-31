@@ -207,7 +207,6 @@ The Vue 3 dashboard is **embedded in the binary** at build time.
 │   ├── /dashboard/providers  → Manage providers                        │
 │   ├── /dashboard/api-keys   → API key management                       │
 │   ├── /dashboard/combos     → Fallback chains                         │
-│   ├── /dashboard/audit      → Audit logs                              │
 │   └── /dashboard/settings   → Server settings                          │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -236,18 +235,17 @@ just run-dashboard
 apps/rook/
 ├── src/
 │   └── main.rs          # Entry point, CLI parsing, server setup
-├── dashboard/           # Vue 3 SPA (embedded in binary)
-│   ├── src/
-│   │   ├── views/      # Page components
-│   │   ├── components/  # UI components
-│   │   ├── stores/     # Pinia state
-│   │   ├── lib/        # API client
-│   │   └── locales/    # i18n (en, es)
-│   └── e2e/           # Playwright tests
-├── tests/              # Integration tests
-├── Dockerfile          # Production container
-├── build.rs           # Build script (embeds dashboard)
-└── Cargo.toml         # Dependencies
+├── resources/js/        # Vue 3 SPA (embedded in binary)
+│   ├── views/           # Page components
+│   ├── components/      # UI components
+│   ├── stores/          # Pinia state
+│   ├── lib/             # API client
+│   └── locales/         # i18n (en, es)
+├── e2e/                 # Playwright tests
+├── tests/               # Integration tests
+├── Dockerfile           # Production container
+├── build.rs             # Build script (embeds dashboard)
+└── Cargo.toml           # Dependencies
 ```
 
 ---
@@ -337,7 +335,7 @@ just test-e2e
 | [API Reference](../../docs/rook/api.md)           | HTTP endpoints          |
 | [Configuration](../../docs/rook/configuration.md) | Config options          |
 | [Providers](../../docs/rook/providers.md)         | Provider setup          |
-| [Dashboard](dashboard/README.md)                  | Dashboard development   |
+| [Dashboard](resources/js/README.md)               | Dashboard development   |
 | [Architecture](../../docs/rook/architecture.md)   | Internal design         |
 
 ---
