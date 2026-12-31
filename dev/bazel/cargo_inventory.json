@@ -361,7 +361,7 @@
       "kinds": "test",
       "label": "//apps/rook:onboarding_docs",
       "manifest": "apps/rook/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/rook#0.3.0",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
       "target": "onboarding_docs"
     },
     {

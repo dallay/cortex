@@ -457,3 +457,27 @@ fn validator_rejects_invalid_cli_flags() {
         );
     }
 }
+
+#[test]
+fn siwc_is_guided_identifies_guided_subcommands() {
+    use rook::cli::SiwcCommands;
+
+    assert!(SiwcCommands::ConnectStatus.is_guided());
+    assert!(SiwcCommands::Connect {
+        to: "user@host".to_owned(),
+        expect_host_id: "urn:uuid:00000000-0000-0000-0000-000000000000".to_owned(),
+        account: None,
+        label: None,
+    }
+    .is_guided());
+    assert!(SiwcCommands::ConnectResolve {
+        account: "acct".to_owned(),
+        imported: true,
+        not_imported: false,
+    }
+    .is_guided());
+
+    assert!(!SiwcCommands::HostId.is_guided());
+    assert!(!SiwcCommands::List.is_guided());
+    assert!(!SiwcCommands::Import.is_guided());
+}
