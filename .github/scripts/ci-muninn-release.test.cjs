@@ -51,7 +51,21 @@ test('Muninn builds its exact release and only publishes the tested artifacts',
       const build = read('.github/workflows/muninn-image.yml');
       assert.match(build, /pull_request:/);
       assert.match(build, /workflow_call:/);
+      assert.match(build,
+          /^concurrency:\n  group: muninn-image-\$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.number \|\| github\.run_id \}\}\n  cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/m);
+      assert.match(build,
+          /uses: docker\/setup-buildx-action@[0-9a-f]{40} # v4/);
+      assert.match(build,
+          /uses: docker\/build-push-action@[0-9a-f]{40} # v7/);
+      assert.match(build, /platforms: linux\/\$\{\{ matrix\.arch \}\}/);
+      assert.match(build, /tags: \$\{\{ env\.IMAGE \}\}/);
+      assert.match(build, /load: true/);
+      assert.match(build,
+          /cache-from: type=gha,scope=muninn-\$\{\{ matrix\.arch \}\}/);
+      assert.match(build,
+          /cache-to: \$\{\{ \(github\.event_name == 'workflow_call' \|\| \(github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.repo\.full_name == github\.repository\)\) && format\('type=gha,scope=muninn-\{0\},mode=max,ignore-error=true', matrix\.arch\) \|\| '' \}\}/);
       assert.doesNotMatch(build, /packages: write|docker push|secrets\.|--provenance=/);
+      assert.ok(build.includes('docker image inspect "$IMAGE"'));
       assert.ok(
           build.includes('docker run --rm --network none "$IMAGE" --version'));
       assert.ok(build.includes('git rev-parse HEAD'));
