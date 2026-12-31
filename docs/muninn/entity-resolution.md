@@ -151,8 +151,12 @@ These `LongTermMemory` methods (upstream `memory/long_term.py`) act on the `SAME
   `SAME_AS` hops away, nearest first. Unlike upstream, the walk skips
   `rejected` links.
 
-Like the other entity methods of `LongTermMemory`, these are not scoped by
-owner. Live scenario: `review_flows_settle_pending_pairs`.
+The entity graph has no owner, so these flows (and
+`generate_entity_embeddings_batch`) would reach every tenant's entities. A
+`multi_tenant` client refuses them with an invalid-input error before any query
+(`multi_tenant_refuses_the_global_entity_review_flows`); single-tenant clients
+keep upstream's global behavior. Live scenario:
+`review_flows_settle_pending_pairs`.
 
 ## Ontology enforcement and `extraction_drops`
 

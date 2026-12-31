@@ -171,10 +171,18 @@ Configuring `resolve_on_ingest = false`, or strategy `none`, MUST restore the pr
 
 The review flows MUST behave as follows:
 
-- `find_potential_duplicates(limit)` lists pending `SAME_AS` pairs within the owner scope.
+- `find_potential_duplicates(limit)` lists pending `SAME_AS` pairs.
 - `review_duplicate(source, target, confirm = false)` marks the pair `rejected` without merging.
-- `get_same_as_cluster(entity)` returns the entities connected to it by non-rejected `SAME_AS`, within
-  scope.
+- `get_same_as_cluster(entity)` returns the entities connected to it by non-rejected `SAME_AS`.
+- The entity graph has no owner, so in `multi_tenant` mode these flows and
+  `generate_entity_embeddings_batch` MUST be refused before any query; single-tenant clients keep the
+  global upstream behavior.
+
+#### Scenario: Multi-tenant clients cannot reach another owner's pairs
+
+- GIVEN a `multi_tenant` client
+- WHEN it calls `find_potential_duplicates`, `review_duplicate` or `get_same_as_cluster`
+- THEN the call fails with an invalid-input error and no store query runs
 
 #### Scenario: Rejecting a duplicate keeps both entities
 

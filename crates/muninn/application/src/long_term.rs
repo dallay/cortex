@@ -706,6 +706,7 @@ impl LongTermMemory {
         &self,
         limit: i64,
     ) -> MemoryResult<Vec<muninn_core::ports::DuplicatePair>> {
+        self.require_single_tenant("find_potential_duplicates")?;
         if limit <= 0 {
             return Ok(Vec::new());
         }
@@ -723,6 +724,7 @@ impl LongTermMemory {
         target_id: Uuid,
         confirm: bool,
     ) -> MemoryResult<bool> {
+        self.require_single_tenant("review_duplicate")?;
         if confirm {
             return Ok(self.merge_entities(source_id, target_id).await?.is_some());
         }
@@ -736,6 +738,7 @@ impl LongTermMemory {
     /// non-rejected `SAME_AS` hops, nearest first (upstream
     /// `get_same_as_cluster`).
     pub async fn get_same_as_cluster(&self, entity_id: Uuid) -> MemoryResult<Vec<Entity>> {
+        self.require_single_tenant("get_same_as_cluster")?;
         let mut cluster: Vec<Entity> = self
             .store
             .get_entity(entity_id)
@@ -776,6 +779,7 @@ impl LongTermMemory {
         batch_size: usize,
         on_progress: Option<crate::short_term::ProgressFn>,
     ) -> MemoryResult<EntityEmbeddingBackfill> {
+        self.require_single_tenant("generate_entity_embeddings_batch")?;
         let Some(embedder) = &self.embedder else {
             return Ok(EntityEmbeddingBackfill::default());
         };
@@ -1071,6 +1075,17 @@ impl LongTermMemory {
             })
             .map(|hit| with_similarity(hit, |preference| &mut preference.metadata))
             .collect())
+    }
+
+    /// The entity graph has no owner, so entity-wide operations would reach
+    /// every tenant's entities: they stay single-tenant only.
+    fn require_single_tenant(&self, operation: &str) -> MemoryResult<()> {
+        if self.multi_tenant {
+            return Err(MemoryError::invalid(format!(
+                "{operation} spans every owner's entities and is refused in multi_tenant mode"
+            )));
+        }
+        Ok(())
     }
 
     fn validate_preference_scope(&self, user_identifier: Option<&str>) -> MemoryResult<()> {
@@ -1893,6 +1908,29 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, MemoryError::InvalidInput(_)));
     }
+    #[tokio::test]
+    async fn multi_tenant_refuses_the_global_entity_review_flows() {
+        let memory = LongTermMemory::new(Arc::new(FakeStore::default()), None, true).unwrap();
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let refused = |err: MemoryError| matches!(err, MemoryError::InvalidInput(_));
+        assert!(refused(
+            memory.find_potential_duplicates(10).await.unwrap_err()
+        ));
+        assert!(refused(
+            memory.review_duplicate(a, b, false).await.unwrap_err()
+        ));
+        assert!(refused(
+            memory.review_duplicate(a, b, true).await.unwrap_err()
+        ));
+        assert!(refused(memory.get_same_as_cluster(a).await.unwrap_err()));
+        assert!(refused(
+            memory
+                .generate_entity_embeddings_batch(10, None)
+                .await
+                .unwrap_err()
+        ));
+    }
+
     #[tokio::test]
     async fn blank_preference_owner_is_rejected_before_store() {
         let memory = LongTermMemory::new(Arc::new(FakeStore::default()), None, true).unwrap();
