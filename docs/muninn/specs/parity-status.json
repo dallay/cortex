@@ -1730,6 +1730,22 @@
         "cargo:crates/muninn/core/tests/enrichment_result.rs::attributes_carry_metadata_and_the_retrieval_time"
       ]
     },
+    "api:src/neo4j_agent_memory/enrichment/base.py:NoOpEnrichmentProvider.enrich": {
+      "reason": "Disabled enrichment is an absent provider (Option::None), so no no-op provider type exists.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/enrichment/base.py:NoOpEnrichmentProvider.name": {
+      "reason": "Disabled enrichment is an absent provider (Option::None), so no no-op provider type exists.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/enrichment/base.py:NoOpEnrichmentProvider.supported_entity_types": {
+      "reason": "Disabled enrichment is an absent provider (Option::None), so no no-op provider type exists.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/enrichment/base.py:NoOpEnrichmentProvider.supports_entity_type": {
+      "reason": "Disabled enrichment is an absent provider (Option::None), so no no-op provider type exists.",
+      "status": "no_aplica"
+    },
     "api:src/neo4j_agent_memory/enrichment/diffbot.py:DiffbotProvider.__init__": {
       "muninn_location": [
         "crates/muninn/providers/src/enrichment.rs"
@@ -2167,6 +2183,322 @@
         "cargo:crates/muninn/ontology/tests/label_mapping.rs::the_eight_domain_schemas"
       ]
     },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.__init__": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_empty_builder_builds_the_noop_extractor",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::one_stage_is_returned_bare_without_a_confidence_floor"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.build": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_empty_builder_builds_the_noop_extractor",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::one_stage_is_returned_bare_without_a_confidence_floor",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::several_stages_build_a_pipeline_with_the_merge_ontology_and_floor",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_unconfigured_pipeline_keeps_every_relation"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.extract_relations": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::entity_types_reach_the_llm_and_lowercased_gliner_labels"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.merge_by_cascade": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::merge_methods_select_their_strategy"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.merge_by_confidence": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::merge_methods_select_their_strategy"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.merge_by_intersection": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::merge_methods_select_their_strategy"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.merge_by_union": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::merge_methods_select_their_strategy"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_confidence_threshold": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::a_confidence_threshold_outside_the_unit_interval_is_rejected",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::several_stages_build_a_pipeline_with_the_merge_ontology_and_floor"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_entity_types": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::entity_types_reach_the_llm_and_lowercased_gliner_labels"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_gliner": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Takes a sidecar endpoint instead of a model name (and no device): the sidecar chooses the model.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::entity_types_reach_the_llm_and_lowercased_gliner_labels"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_gliner_schema": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Takes a sidecar endpoint instead of a model name (and no device): the sidecar chooses the model.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::a_gliner_schema_template_wins_over_the_ontology",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_unknown_gliner_schema_fails_the_build"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_llm": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Takes an explicit LlmProvider instead of a model name; LLM settings are deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::entity_types_reach_the_llm_and_lowercased_gliner_labels"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_llm_fallback": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Takes an explicit LlmProvider instead of a model name; LLM settings are deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_ontology_sets_sorted_types_and_the_llm_prompt_guidance"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_ontology": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_ontology_sets_sorted_types_and_the_llm_prompt_guidance",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::naming_an_ontology_enables_no_stage"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_spacy": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Takes a sidecar endpoint instead of a model name, and the spaCy stage keeps Muninn's 0.85 confidence floor.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_ontology_with_subtypes_remaps_spacy_and_drops_unmapped_labels"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:create_extraction_pipeline": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Reached through create_extractor with extractor_type pipeline, not as a public function; stages without a sidecar endpoint or LLM provider are skipped.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::the_pipeline_follows_the_enable_flags_and_endpoints",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::a_pipeline_without_buildable_stages_holds_the_noop_stage"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:create_extractor": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Takes no schema_config, and an LLM stage needs an explicit provider: building one from settings returns NotImplemented until E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::extractor_type_none_builds_the_noop_extractor",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::single_extractor_types_need_their_backend",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::the_pipeline_follows_the_enable_flags_and_endpoints"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:create_gliner_extractor": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Reached through create_extractor with extractor_type gliner, not as a public function, and it needs a sidecar endpoint; model/device/quantize/compile belong to the sidecar.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::the_factory_gliner_stage_extracts_against_the_resolved_ontology",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::single_extractor_types_need_their_backend"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:create_llm_extractor": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Reached through create_extractor with extractor_type llm and an explicit provider; LLMConfig and schema_config inputs are deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::single_extractor_types_need_their_backend"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:create_spacy_extractor": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Reached through create_extractor with extractor_type spacy, not as a public function, and it needs a sidecar endpoint.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::single_extractor_types_need_their_backend"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:resolve_ontology": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::resolve_ontology_prefers_the_template_then_the_argument_then_poleo"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "GLiNER2 runs in a loopback Python sidecar that chooses the model; model, device, quantize and compile settings are not accepted here.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::defaults_match_upstream",
+        "cargo:crates/muninn/providers/tests/gliner.rs::invalid_options_are_rejected"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.extract": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "Decoding runs in the GLiNER2 sidecar, which chooses the model; the adapter forwards the schema and per-call options and validates the reply.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::extract_posts_the_schema_and_keeps_ids_context_and_relations",
+        "cargo:crates/muninn/providers/tests/gliner.rs::schemas_and_per_call_options_shape_the_request",
+        "cargo:crates/muninn/providers/tests/gliner.rs::blank_text_never_reaches_the_sidecar"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.extract_batch": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "Batches go to the sidecar's /extract_batch route, at most 64 texts per request, and the sidecar chooses the model.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::batches_are_split_and_returned_in_order",
+        "cargo:crates/muninn/providers/tests/gliner.rs::a_batch_reply_with_the_wrong_length_is_rejected"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.for_ontology": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs",
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "No named constructor: Gliner2Options.schema (Gliner2Schema::Poleo or ::Ontology) selects the schema the sidecar compiles.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::schemas_and_per_call_options_shape_the_request",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::the_factory_gliner_stage_extracts_against_the_resolved_ontology"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.for_poleo": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "No named constructor: Gliner2Options.schema (Gliner2Schema::Poleo or ::Ontology) selects the schema the sidecar compiles.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::defaults_match_upstream"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.for_schema": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "No named constructor: ExtractorBuilder::with_gliner_schema resolves the template and passes it to the sidecar as an ontology schema.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::a_gliner_schema_template_wins_over_the_ontology",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_unknown_gliner_schema_fails_the_build"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.joint": {
+      "reason": "The JointIE object lives in the sidecar process; Muninn holds only an HTTP client.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.model": {
+      "reason": "The loaded GLiNER2 model object lives in the sidecar process; Muninn holds only an HTTP client.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.model_id": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "Reported by the sidecar's async health() reply (`model`), not a property.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::health_reports_the_sidecar_identity"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.version": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "Reported by the sidecar's async health() reply (`gliner2_version`), not a property.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::health_reports_the_sidecar_identity"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:is_gliner2_available": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "Availability is the per-endpoint sidecar health() probe, not an import check.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::health_reports_the_sidecar_identity",
+        "cargo:crates/muninn/providers/tests/gliner.rs::transport_failures_are_explicit_and_redacted"
+      ]
+    },
     "api:src/neo4j_agent_memory/extraction/label_mapping.py:map_label_to_poleo": {
       "muninn_location": [
         "crates/muninn/ontology/src/label_mapping.rs"
@@ -2176,6 +2508,60 @@
         "cargo:crates/muninn/ontology/tests/label_mapping.rs::the_table_is_the_verbatim_upstream_table",
         "cargo:crates/muninn/ontology/tests/label_mapping.rs::table_first_then_pole_names_then_object_fallback",
         "cargo:crates/muninn/ontology/tests/label_mapping.rs::label_mapping_keeps_subtypes"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/extraction.rs"
+      ],
+      "reason": "Takes an explicit LlmProvider; building a default provider from model/api_key belongs to the LLM settings deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::an_ontology_without_types_keeps_the_poleo_defaults",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::explicit_types_and_subtypes_win_over_the_ontology",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::a_custom_prompt_uses_python_format_slots_and_escapes",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::a_malformed_custom_prompt_is_rejected_without_echoing_it",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::empty_explicit_types_fall_back_like_upstream"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.extract": {
+      "muninn_location": [
+        "crates/muninn/providers/src/extraction.rs"
+      ],
+      "reason": "Only upstream's prompt-and-JSON path exists: the provider-native structured-output path, including labelled extraction against a custom ontology, is deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::an_empty_entity_type_list_falls_back_to_the_configured_types",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::ontology_subtypes_filter_the_reply"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.for_custom_types": {
+      "muninn_location": [
+        "crates/muninn/providers/src/extraction.rs"
+      ],
+      "reason": "Takes an explicit LlmProvider; building a default provider from model/api_key belongs to the LLM settings deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::custom_types_carry_no_subtype_hints"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.for_poleo": {
+      "muninn_location": [
+        "crates/muninn/providers/src/extraction.rs"
+      ],
+      "reason": "Takes an explicit LlmProvider; building a default provider from model/api_key belongs to the LLM settings deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::an_ontology_without_types_keeps_the_poleo_defaults"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.name": {
+      "muninn_location": [
+        "crates/muninn/providers/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::the_extractor_is_named_llm"
       ]
     },
     "api:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult.failed_items": {
@@ -2418,6 +2804,43 @@
         "cargo:crates/muninn/application/tests/pipeline.rs::merging_zero_inputs_is_empty_and_one_input_is_unchanged"
       ]
     },
+    "api:src/neo4j_agent_memory/extraction/spacy_extractor.py:SpacyEntityExtractor.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/spacy.rs"
+      ],
+      "reason": "spaCy runs in a loopback sidecar that chooses the model (an endpoint replaces `model`), and Muninn keeps its inclusive 0.85 ingest confidence floor.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::default_options_match_upstream",
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::invalid_options_are_rejected_without_echo"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/spacy_extractor.py:SpacyEntityExtractor.extract": {
+      "muninn_location": [
+        "crates/muninn/providers/src/spacy.rs"
+      ],
+      "reason": "spaCy runs in a loopback sidecar that chooses the model (an endpoint replaces `model`), and Muninn keeps its inclusive 0.85 ingest confidence floor.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::default_options_request_upstream_context_and_keep_it",
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::custom_options_travel_in_the_request",
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::the_085_floor_still_applies_to_a_lower_default_confidence"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/spacy_extractor.py:SpacyEntityExtractor.from_config": {
+      "muninn_location": [
+        "crates/muninn/providers/src/spacy.rs"
+      ],
+      "reason": "SpacyEntityExtractor::with_options(endpoint, timeout, SpacyOptions) plays this role; the sidecar chooses the model.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::custom_options_travel_in_the_request"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/spacy_extractor.py:SpacyEntityExtractor.nlp": {
+      "reason": "The spaCy Language object lives in the sidecar process; Muninn holds only an HTTP client.",
+      "status": "no_aplica"
+    },
     "api:src/neo4j_agent_memory/extraction/streaming.py:ChunkInfo.approx_token_count": {
       "muninn_location": [
         "crates/muninn/application/src/streaming.rs"
@@ -2562,9 +2985,12 @@
       "muninn_location": [
         "crates/muninn/application/src/long_term.rs"
       ],
-      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "reason": "resolve (on by default, when a resolver is attached) and the alias-on-merge path follow upstream, but deduplication runs only when the caller passes a per-call ResolutionConfig, and the call takes no attributes, geocode or coordinates.",
       "status": "parcial",
       "test_id": [
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph",
+        "cargo:crates/muninn/application/src/long_term.rs::add_entity_normalises_type_and_embeds_the_name",
+        "cargo:crates/muninn/application/src/long_term.rs::add_entity_queues_background_enrichment_only_when_asked_and_running",
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddEntity::test_add_entity_basic",
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddEntity::test_add_entity_id_is_uuid"
       ]
@@ -2591,6 +3017,25 @@
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddPreference::test_add_preference_with_context"
       ]
     },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.find_potential_duplicates": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.generate_entity_embeddings_batch": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "reason": "Ids that fail are excluded from later pages, so each failure is counted once, and merged-away entities are never selected.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
+    },
     "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.get_entity_by_name": {
       "muninn_location": [
         "crates/muninn/application/src/long_term.rs"
@@ -2615,6 +3060,16 @@
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestGetRelatedEntities::test_get_related_entities_empty"
       ]
     },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.get_same_as_cluster": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "reason": "The walk skips rejected SAME_AS links, where upstream follows every SAME_AS edge whatever its status.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
+    },
     "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.merge_duplicate_entities": {
       "muninn_location": [
         "crates/muninn/application/src/long_term.rs"
@@ -2623,6 +3078,15 @@
       "status": "parcial",
       "test_id": [
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestMergeDuplicateEntities::test_merge_duplicate_entities"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.review_duplicate": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
       ]
     },
     "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.search_entities": {
@@ -2802,16 +3266,22 @@
         "crates/muninn/application/src/short_term.rs",
         "crates/muninn/application/src/extraction.rs"
       ],
-      "reason": "generate_embeddings=False (deferred entity embeddings) is E3 scope: entity names are always embedded when an embedder is configured. Messages are read only in the caller's owner namespace.",
+      "reason": "Messages are read only in the caller's owner namespace.",
       "status": "parcial",
       "test_id": [
-        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_live_scenarios",
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph",
         "cargo:crates/muninn/application/tests/short_term_flows.rs::backfill_and_session_extraction_are_no_ops_without_their_ports"
       ]
     },
     "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.extraction_drops": {
-      "reason": "It counts what ontology enforcement drops, and Muninn does not enforce the ontology during extraction yet (E3).",
-      "status": "no_implementado"
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/application/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
     },
     "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.generate_embeddings_batch": {
       "muninn_location": [
@@ -3150,6 +3620,77 @@
       "status": "no_aplica",
       "test_id": []
     },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.__init__": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs",
+        "crates/muninn/neo4j/src/resolution.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::thresholds_come_from_the_config",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::per_type_overrides_win",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::embedding_blocking_is_optional",
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.config": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::thresholds_come_from_the_config"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.find_matches": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::find_matches_scores_candidates"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.resolve": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::existing_entities_are_scored_in_memory",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::existing_entities_without_a_match",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::resolve_without_existing_entities_queries_the_graph",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::protocol_exact_match_and_batch"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.resolve_episode": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs",
+        "crates/muninn/neo4j/src/resolution.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::two_new_mentions_in_one_episode_cluster",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::one_keys_query_per_type_per_episode",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::user_scope_passes_the_user_to_every_bucket",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::caller_embeddings_skip_the_embedder",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::mentions_are_embedded_in_one_batch",
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.resolve_one": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs",
+        "crates/muninn/neo4j/src/resolution.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::resolve_one_can_skip_embedding",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::exact_normalized_match_merges",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::bare_prefix_lands_in_the_review_band",
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
+    },
     "api:src/neo4j_agent_memory/resolution/ontology.py:context_similarity": {
       "muninn_location": [
         "crates/muninn/application/src/ontology_resolver.rs"
@@ -3279,6 +3820,10 @@
         "cargo:crates/muninn/application/tests/background_enrichment.rs::higher_priority_runs_first_and_equal_priorities_keep_their_order",
         "cargo:crates/muninn/application/tests/background_enrichment.rs::enqueue_rejects_low_confidence_filtered_unsupported_pending_and_overflow"
       ]
+    },
+    "type:src/neo4j_agent_memory/enrichment/base.py:NoOpEnrichmentProvider": {
+      "reason": "Disabled enrichment is an absent provider (Option::None), so no no-op provider type exists.",
+      "status": "no_aplica"
     },
     "type:src/neo4j_agent_memory/enrichment/diffbot.py:DiffbotProvider": {
       "muninn_location": [
@@ -3419,6 +3964,39 @@
         "cargo:crates/muninn/ontology/tests/label_mapping.rs::the_eight_domain_schemas"
       ]
     },
+    "type:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "spaCy and GLiNER2 stages take sidecar endpoints instead of model names, and the LLM stage takes an explicit provider because LLM settings are deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_empty_builder_builds_the_noop_extractor",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::several_stages_build_a_pipeline_with_the_merge_ontology_and_floor"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "GLiNER2 runs in a loopback Python sidecar that chooses the model; model, device, quantize and compile settings are not accepted here.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::defaults_match_upstream",
+        "cargo:crates/muninn/providers/tests/gliner.rs::extract_posts_the_schema_and_keeps_ids_context_and_relations"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor": {
+      "muninn_location": [
+        "crates/muninn/providers/src/extraction.rs"
+      ],
+      "reason": "Only upstream's prompt-and-JSON path exists: the provider-native structured-output path, including labelled extraction against a custom ontology, is deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::an_ontology_replaces_the_subtype_block_with_its_fragment",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::ontology_subtypes_filter_the_reply"
+      ]
+    },
     "type:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult": {
       "muninn_location": [
         "crates/muninn/application/src/pipeline.rs"
@@ -3502,6 +4080,28 @@
       "test_id": [
         "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_runs_all_stages_and_merges",
         "cargo:crates/muninn/application/tests/pipeline.rs::failing_stage_falls_back"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/spacy_extractor.py:SpacyConfig": {
+      "muninn_location": [
+        "crates/muninn/providers/src/spacy.rs"
+      ],
+      "reason": "SpacyOptions carries the mappings, default confidence and context window but no `model`, which the sidecar chooses.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::default_options_match_upstream",
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::custom_options_travel_in_the_request"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/spacy_extractor.py:SpacyEntityExtractor": {
+      "muninn_location": [
+        "crates/muninn/providers/src/spacy.rs"
+      ],
+      "reason": "spaCy runs in a loopback sidecar that chooses the model (an endpoint replaces `model`), and Muninn keeps its inclusive 0.85 ingest confidence floor.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::default_options_match_upstream",
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::the_085_floor_still_applies_to_a_lower_default_confidence"
       ]
     },
     "type:src/neo4j_agent_memory/extraction/streaming.py:ChunkInfo": {
@@ -3647,6 +4247,20 @@
         "cargo:crates/muninn/application/tests/ontology_resolver.rs::tokens_head_tail_and_initials",
         "cargo:crates/muninn/application/tests/ontology_resolver.rs::acronym_flag",
         "cargo:crates/muninn/application/tests/ontology_resolver.rs::entropy_is_low_for_short_repetitive_names"
+      ]
+    },
+    "type:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs",
+        "crates/muninn/neo4j/src/resolution.rs"
+      ],
+      "reason": "Exposes no `ontology` accessor; everything else follows upstream, with blocking behind the ResolutionCandidates port.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::thresholds_come_from_the_config",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::two_new_mentions_in_one_episode_cluster",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::find_matches_scores_candidates",
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
       ]
     },
     "type:src/neo4j_agent_memory/resolution/semantic.py:SemanticMatchResolver": {
