@@ -971,18 +971,76 @@ async fn clear_all_data_is_refused_unless_explicitly_enabled() {
         post(state(None, None), "clear_all_data", "{}").await,
         StatusCode::FORBIDDEN
     );
+    let admin_response =
+        request_with_admin_token(state(None, None), "clear_all_data", "{}", "bridge-admin").await;
+    assert_eq!(admin_response.status(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
-async fn clear_all_data_wipes_when_enabled() {
+async fn clear_all_data_rejects_an_ordinary_owner_token() {
     let maintenance = Arc::new(RecordingMaintenance::default());
-    let status = post(
+    let cypher = Arc::new(RecordingCypherQuery {
+        called: AtomicBool::new(false),
+    });
+    let state = state(Some(maintenance.clone()), Some(cypher.clone()));
+
+    for (method, body) in [
+        ("cypher_query", r#"{"cypher":"RETURN 1 AS ok","params":{}}"#),
+        ("clear_all_data", "{}"),
+    ] {
+        let config = BridgeHttpConfig {
+            bind_addr: "127.0.0.1:0".parse().unwrap(),
+            auth: Some(BridgeStaticToken::new("owner-bearer-token-12345", "tenant-a").unwrap()),
+            admin_auth: Some(
+                BridgeAdminToken::new("admin-bearer-token-67890", "tenant-a").unwrap(),
+            ),
+        };
+        let req = Request::post(format!("/{method}"))
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer owner-bearer-token-12345")
+            .body(Body::from(body))
+            .unwrap();
+        let response = send_request(config, state.clone(), req).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{method}");
+        let payload: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            payload["error"],
+            format!("{method} requires bridge:admin scope")
+        );
+    }
+    assert!(!cypher.called.load(Ordering::SeqCst));
+    assert!(!maintenance.0.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn clear_all_data_fails_closed_when_admin_auth_is_unconfigured() {
+    let maintenance = Arc::new(RecordingMaintenance::default());
+    let response = request(
         state(Some(maintenance.clone()), None),
         "clear_all_data",
         "{}",
     )
     .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(!maintenance.0.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn clear_all_data_wipes_when_enabled() {
+    let maintenance = Arc::new(RecordingMaintenance::default());
+    let response = request_with_admin_token(
+        state(Some(maintenance.clone()), None),
+        "clear_all_data",
+        "{}",
+        "bridge-admin",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
     assert!(maintenance.0.load(Ordering::SeqCst));
 }
 
