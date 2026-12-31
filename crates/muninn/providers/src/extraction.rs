@@ -14,6 +14,7 @@ use muninn_core::extraction::{
     ChatMessage, CompletionOptions, EntityExtractor, ExtractOptions, ExtractedEntity,
     ExtractedPreference, ExtractedRelation, ExtractionResult, LlmProvider,
 };
+use muninn_core::ontology::OntologyView;
 use muninn_core::{MemoryError, MemoryResult};
 use serde::Deserialize;
 
@@ -154,32 +155,216 @@ const fn one() -> f64 {
     1.0
 }
 
+/// Ontology guidance for the prompt (`LLMEntityExtractor(ontology=...)`).
+///
+/// `muninn-ontology` depends on the persistence adapter, so this crate
+/// cannot render the ontology itself: the composition root passes the
+/// compiled `prompt_fragment` (rendered with the extractor's
+/// `extract_relations` flag, as upstream) together with the ontology view the
+/// declared types and subtypes come from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LlmOntology {
+    entity_types: Vec<String>,
+    subtypes: HashMap<String, Vec<String>>,
+    prompt_fragment: String,
+}
+
+impl LlmOntology {
+    pub fn new(ontology: &dyn OntologyView, prompt_fragment: impl Into<String>) -> Self {
+        let mut entity_types: Vec<String> = Vec::new();
+        let mut subtypes: HashMap<String, Vec<String>> = HashMap::new();
+        for entity_type in ontology.entity_types() {
+            let pole = entity_type.pole_type.to_uppercase();
+            if !entity_types.contains(&pole) {
+                entity_types.push(pole.clone());
+            }
+            if let Some(subtype) = entity_type.subtype {
+                let bucket = subtypes.entry(pole).or_default();
+                let subtype = subtype.to_uppercase();
+                if !bucket.contains(&subtype) {
+                    bucket.push(subtype);
+                }
+            }
+        }
+        Self {
+            entity_types,
+            subtypes,
+            prompt_fragment: prompt_fragment.into(),
+        }
+    }
+}
+
+/// Wrapper for the ontology fragment in the `{subtype_info}` slot
+/// (upstream `ONTOLOGY_INFO_TEMPLATE`).
+const ONTOLOGY_INFO_TEMPLATE: &str = "
+The graph is governed by this ontology. Use only the entity types and
+relationship names it declares; emit the POLE+O type shown in parentheses as
+``type`` and the part after the colon (when present) as ``subtype``. Emit a
+relation only when the ontology declares that exact source/target pair.
+
+{fragment}
+";
+
+/// Constructor arguments of upstream `LLMEntityExtractor`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LlmExtractorOptions {
+    /// Types to emit. `None` or empty: the ontology's POLE+O types, else
+    /// the POLE+O defaults.
+    pub entity_types: Option<Vec<String>>,
+    /// Per-type subtype hints. `None`: the ontology's subtypes, else the
+    /// POLE+O table.
+    pub subtypes: Option<HashMap<String, Vec<String>>>,
+    /// Prompt template override, in Python `str.format` syntax with the
+    /// `{entity_types}`, `{subtype_info}` and `{text}` slots.
+    pub extraction_prompt: Option<String>,
+    pub temperature: f64,
+    pub extract_relations: bool,
+    pub extract_preferences: bool,
+    pub ontology: Option<LlmOntology>,
+}
+
+impl Default for LlmExtractorOptions {
+    fn default() -> Self {
+        Self {
+            entity_types: None,
+            subtypes: None,
+            extraction_prompt: None,
+            temperature: 0.0,
+            extract_relations: true,
+            extract_preferences: true,
+            ontology: None,
+        }
+    }
+}
+
 pub struct LlmEntityExtractor {
     provider: Arc<dyn LlmProvider>,
     entity_types: Vec<String>,
     subtypes: HashMap<String, Vec<String>>,
+    extraction_prompt: Option<String>,
+    ontology_fragment: Option<String>,
     extract_relations: bool,
     extract_preferences: bool,
     temperature: f64,
 }
 
 impl LlmEntityExtractor {
+    /// Build an extractor with upstream constructor semantics.
+    ///
+    /// # Errors
+    ///
+    /// An invalid-input error when `extraction_prompt` is not a valid
+    /// template. The message never repeats the template.
+    pub fn new(provider: Arc<dyn LlmProvider>, options: LlmExtractorOptions) -> MemoryResult<Self> {
+        if let Some(template) = &options.extraction_prompt {
+            format_template(
+                template,
+                &[("entity_types", ""), ("subtype_info", ""), ("text", "")],
+            )?;
+        }
+        let explicit_types = options.entity_types.filter(|types| !types.is_empty());
+        let (entity_types, subtypes, ontology_fragment) = match options.ontology {
+            Some(ontology) => {
+                let types = explicit_types.unwrap_or_else(|| {
+                    if ontology.entity_types.is_empty() {
+                        default_entity_types()
+                    } else {
+                        ontology.entity_types
+                    }
+                });
+                (
+                    types,
+                    options.subtypes.unwrap_or(ontology.subtypes),
+                    Some(ontology.prompt_fragment),
+                )
+            }
+            None => (
+                explicit_types.unwrap_or_else(default_entity_types),
+                options.subtypes.unwrap_or_else(poleo_subtypes),
+                None,
+            ),
+        };
+        Ok(Self {
+            provider,
+            entity_types,
+            subtypes,
+            extraction_prompt: options.extraction_prompt,
+            ontology_fragment,
+            extract_relations: options.extract_relations,
+            extract_preferences: options.extract_preferences,
+            temperature: options.temperature,
+        })
+    }
+
     /// POLE+O configuration (`LLMEntityExtractor.for_poleo`).
     pub fn for_poleo(provider: Arc<dyn LlmProvider>) -> Self {
         Self {
             provider,
-            entity_types: DEFAULT_ENTITY_TYPES
-                .iter()
-                .map(|t| (*t).to_owned())
-                .collect(),
+            entity_types: default_entity_types(),
             subtypes: poleo_subtypes(),
+            extraction_prompt: None,
+            ontology_fragment: None,
             extract_relations: true,
             extract_preferences: true,
             temperature: 0.0,
         }
     }
 
+    /// Custom entity types without subtype hints
+    /// (`LLMEntityExtractor.for_custom_types`). An empty list keeps the
+    /// POLE+O defaults, as upstream.
+    pub fn for_custom_types(provider: Arc<dyn LlmProvider>, entity_types: Vec<String>) -> Self {
+        let entity_types = if entity_types.is_empty() {
+            default_entity_types()
+        } else {
+            entity_types
+        };
+        Self {
+            subtypes: HashMap::new(),
+            entity_types,
+            ..Self::for_poleo(provider)
+        }
+    }
+
+    /// Stage name in a pipeline.
+    #[allow(clippy::unused_self)]
+    pub const fn name(&self) -> &'static str {
+        "llm"
+    }
+
+    /// The configured entity types.
+    pub fn entity_types(&self) -> &[String] {
+        &self.entity_types
+    }
+
+    /// The prompt for one call.
     pub fn build_prompt(&self, text: &str, types: &[String]) -> String {
+        let subtype_info = self.subtype_info(types);
+        let entity_types = types.join(", ");
+        match &self.extraction_prompt {
+            // Validated at construction, so formatting cannot fail here.
+            Some(template) => format_template(
+                template,
+                &[
+                    ("entity_types", &entity_types),
+                    ("subtype_info", &subtype_info),
+                    ("text", text),
+                ],
+            )
+            .unwrap_or_default(),
+            // The text goes in last so its content is never treated as a slot.
+            None => DEFAULT_EXTRACTION_PROMPT
+                .replace(slot("entity_types").as_str(), &entity_types)
+                .replace(slot("subtype_info").as_str(), &subtype_info)
+                .replace(slot("text").as_str(), text),
+        }
+    }
+
+    /// Upstream `_build_subtype_info`.
+    fn subtype_info(&self, types: &[String]) -> String {
+        if let Some(fragment) = &self.ontology_fragment {
+            return ONTOLOGY_INFO_TEMPLATE.replace("{fragment}", fragment);
+        }
         let subtype_lines: Vec<String> = types
             .iter()
             .filter_map(|kind| {
@@ -189,19 +374,14 @@ impl LlmEntityExtractor {
                     .map(|subtypes| format!("- {kind}: {}", subtypes.join(", ")))
             })
             .collect();
-        let subtype_info = if subtype_lines.is_empty() {
+        if subtype_lines.is_empty() {
             String::new()
         } else {
             format!(
                 "\nSubtypes (optional, use when you can determine a more specific type):\n{}\n",
                 subtype_lines.join("\n")
             )
-        };
-        // The text goes in last so its content is never treated as a slot.
-        DEFAULT_EXTRACTION_PROMPT
-            .replace(slot("entity_types").as_str(), &types.join(", "))
-            .replace(slot("subtype_info").as_str(), &subtype_info)
-            .replace(slot("text").as_str(), text)
+        }
     }
 
     fn to_result(
@@ -236,6 +416,7 @@ impl LlmEntityExtractor {
                     end_pos: None,
                     confidence: entity.confidence.clamp(0.0, 1.0),
                     extractor: Some("llm".to_owned()),
+                    ..Default::default()
                 }
             })
             .collect();
@@ -253,6 +434,7 @@ impl LlmEntityExtractor {
                     target: rel.target,
                     relation_type: rel.relation_type.to_uppercase(),
                     confidence: rel.confidence.clamp(0.0, 1.0),
+                    ..Default::default()
                 })
                 .collect()
         } else {
@@ -279,6 +461,52 @@ impl LlmEntityExtractor {
             source_text: Some(source_text.to_owned()),
         }
     }
+}
+
+fn default_entity_types() -> Vec<String> {
+    DEFAULT_ENTITY_TYPES
+        .iter()
+        .map(|t| (*t).to_owned())
+        .collect()
+}
+
+/// Python `str.format` with named slots only: `{{`/`}}` escape a brace and
+/// every `{name}` must be one of `values`.
+fn format_template(template: &str, values: &[(&str, &str)]) -> MemoryResult<String> {
+    let invalid = || MemoryError::invalid("extraction prompt is not a valid template");
+    let mut out = String::with_capacity(template.len());
+    let mut chars = template.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '{' if chars.peek() == Some(&'{') => {
+                chars.next();
+                out.push('{');
+            }
+            '}' if chars.peek() == Some(&'}') => {
+                chars.next();
+                out.push('}');
+            }
+            '{' => {
+                let mut name = String::new();
+                loop {
+                    match chars.next() {
+                        Some('}') => break,
+                        Some('{') | None => return Err(invalid()),
+                        Some(other) => name.push(other),
+                    }
+                }
+                let value = values
+                    .iter()
+                    .find(|(slot, _)| *slot == name)
+                    .ok_or_else(invalid)?
+                    .1;
+                out.push_str(value);
+            }
+            '}' => return Err(invalid()),
+            other => out.push(other),
+        }
+    }
+    Ok(out)
 }
 
 /// `{name}` placeholder of the prompt template.
@@ -328,9 +556,12 @@ impl EntityExtractor for LlmEntityExtractor {
                 ..ExtractionResult::default()
             });
         }
+        // Upstream `entity_types or self._entity_types`: an empty list falls
+        // back to the configured types.
         let types = options
             .entity_types
             .clone()
+            .filter(|types| !types.is_empty())
             .unwrap_or_else(|| self.entity_types.clone());
         let messages = [
             ChatMessage::system(SYSTEM_MESSAGE),

@@ -94,6 +94,9 @@ pub struct ExtractSessionOptions {
     pub on_progress: Option<ProgressFn>,
     pub user_identifier: Option<String>,
     pub max_concurrency: usize,
+    /// Embed the extracted entity names. `false` stores them without vectors;
+    /// [`crate::LongTermMemory::generate_entity_embeddings_batch`] backfills them.
+    pub generate_embeddings: bool,
 }
 
 impl Default for ExtractSessionOptions {
@@ -105,6 +108,7 @@ impl Default for ExtractSessionOptions {
             on_progress: None,
             user_identifier: None,
             max_concurrency: 1,
+            generate_embeddings: true,
         }
     }
 }
@@ -186,6 +190,15 @@ impl ShortTermMemory {
             multi_tenant,
             ingestion: None,
         }
+    }
+
+    /// What ontology enforcement has dropped since this client was built
+    /// (upstream `extraction_drops`). Empty without an ingestion stage.
+    pub fn extraction_drops(&self) -> crate::extraction::ExtractionDrops {
+        self.ingestion
+            .as_ref()
+            .map(crate::extraction::IngestionExtraction::extraction_drops)
+            .unwrap_or_default()
     }
 
     fn enforce_multi_tenant(&self, user_identifier: Option<&str>) -> MemoryResult<OwnerScope> {
@@ -273,7 +286,7 @@ impl ShortTermMemory {
                 .ingestion
                 .as_ref()
                 .ok_or_else(|| MemoryError::NotSupported("message extraction wiring".into()))?;
-            Some(ingestion.prepare(content, &options).await?)
+            Some(ingestion.prepare(content, &options, &scope).await?)
         } else {
             None
         };
@@ -367,9 +380,13 @@ impl ShortTermMemory {
                 ingestion
                     .extract_in_order(
                         &stored,
-                        options.extract_relations,
-                        options.generate_embeddings,
-                        options.max_concurrency,
+                        &scope,
+                        crate::extraction::OrderedExtraction {
+                            extract_relations: options.extract_relations,
+                            generate_embeddings: options.generate_embeddings,
+                            max_concurrency: options.max_concurrency,
+                            user_identifier: options.user_identifier.clone(),
+                        },
                     )
                     .await?;
             }
@@ -404,13 +421,16 @@ impl ShortTermMemory {
                 .iter()
                 .map(|message| (message.id, message.content.as_str()))
                 .collect();
-            // Entity-name embeddings stay on: deferring them is E3 scope.
             let counts = ingestion
                 .extract_in_order(
                     &items,
-                    options.extract_relations,
-                    true,
-                    options.max_concurrency,
+                    &scope,
+                    crate::extraction::OrderedExtraction {
+                        extract_relations: options.extract_relations,
+                        generate_embeddings: options.generate_embeddings,
+                        max_concurrency: options.max_concurrency,
+                        user_identifier: options.user_identifier.clone(),
+                    },
                 )
                 .await?;
             stats.messages_processed += batch.len();

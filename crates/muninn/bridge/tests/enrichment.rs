@@ -15,8 +15,8 @@ use muninn_application::{MemoryClient, MemoryOptions, MemoryPorts};
 use muninn_bridge::{BridgeHttpConfig, BridgeState, BridgeStaticToken};
 use muninn_core::enrichment::{
     EnrichmentAttributes, EnrichmentConfig, EnrichmentFailure, EnrichmentProvider,
-    EnrichmentResult, EnrichmentStatus, EntityEnrichmentStore, GeoCoordinates, GeocodeOutcome,
-    Geocoder, GeocodingConfig, GeocodingResult,
+    EnrichmentResult, EntityEnrichmentStore, GeoCoordinates, GeocodeOutcome, Geocoder,
+    GeocodingConfig, GeocodingResult,
 };
 use muninn_core::model::{
     Conversation, Entity, EntityGraph, EntityMention, EntityRef, Fact, Message, Metadata,
@@ -457,19 +457,12 @@ impl EnrichmentProvider for CannedProvider {
             return EnrichmentResult::failed(entity_name, entity_type, "wikimedia", failure);
         }
         EnrichmentResult {
-            entity_name: entity_name.to_owned(),
-            entity_type: entity_type.to_owned(),
-            provider: "wikimedia".to_owned(),
-            status: EnrichmentStatus::Success,
             description: Some("Polish physicist".to_owned()),
             summary: Some("A long summary.".to_owned()),
             wikipedia_url: Some("https://en.wikipedia.org/wiki/Marie_Curie".to_owned()),
             wikidata_id: Some("Q7186".to_owned()),
-            diffbot_uri: None,
-            image_url: None,
             confidence: 0.9,
-            source_url: None,
-            failure: None,
+            ..EnrichmentResult::success(entity_name, entity_type, "wikimedia")
         }
     }
 }

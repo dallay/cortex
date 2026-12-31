@@ -38,7 +38,9 @@ def main():
         url = f'http://127.0.0.1:{port}'
         password = Path('/run/secrets/neo4j_auth').read_text().strip().split('/', 1)[1]
         env = {**os.environ, 'NAM_NEO4J__URI': 'bolt://neo4j:7687',
-               'NAM_NEO4J__PASSWORD': password, 'NAM_EMBEDDING__PROVIDER': 'hash'}
+               'NAM_NEO4J__PASSWORD': password, 'NAM_EMBEDDING__PROVIDER': 'hash',
+               # Frozen 0.8.0 evidence: ingest stores one node per surface form.
+               'NAM_RESOLUTION__STRATEGY': 'none'}
         with (private / 'bridge.log').open('w') as log:
             process = subprocess.Popen(['/usr/local/bin/muninn', 'bridge', '--host', '127.0.0.1',
                                         '--port', str(port), '--allow-destructive-clear'],

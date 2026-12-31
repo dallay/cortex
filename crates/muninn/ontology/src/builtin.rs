@@ -322,18 +322,18 @@ pub fn list_templates() -> &'static [&'static str] {
 
 /// Return a built-in domain template by name.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if `name` is not a known template.
-pub fn get_template(name: &str) -> OntologyDocument {
+/// An invalid-input error naming the available templates when `name` is
+/// unknown. The name is untrusted input, so it never panics.
+pub fn get_template(name: &str) -> muninn_core::MemoryResult<OntologyDocument> {
     if name == "poleo" {
-        return poleo_ontology();
+        return Ok(poleo_ontology());
     }
-    let available: Vec<&str> = list_templates().to_vec();
-    panic!(
-        "Unknown ontology template {:?}. Available: {:?}",
-        name, available
-    );
+    Err(muninn_core::MemoryError::invalid(format!(
+        "Unknown ontology template {name:?}. Available: {:?}",
+        list_templates()
+    )))
 }
 
 #[cfg(test)]
@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn get_template_returns_poleo() {
-        let template = get_template("poleo");
+        let template = get_template("poleo").expect("built-in template");
         assert_eq!(template.domain.id, "poleo");
     }
 

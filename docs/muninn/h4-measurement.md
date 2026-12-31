@@ -308,6 +308,27 @@ servers): `gm06-closed-failure-vocabulary`, `gm06-geocode-requires-point-index`,
 `gm06-no-background-worker`, `gm06-no-fuzzy-fallback`. Any other divergence id
 fails.
 
+**Note (2026-12-31): this capture predates E3.** The frozen U5c capture, its
+contract and its evidence are unchanged, and they describe the product before
+E3. Two declared divergences no longer describe the current source:
+
+- `gm06-no-fuzzy-fallback` is stale. The Wikimedia adapter now falls back to
+  search on a `404` (`WikimediaEnrichment::summary` in
+  `crates/muninn/providers/src/enrichment.rs`; test
+  `wikimedia_falls_back_to_search_on_404` in
+  `crates/muninn/providers/tests/enrichment_fidelity.rs`). A re-run should see
+  the reference's two requests on `enrich-not-found`, not the one in the table.
+- `gm06-no-background-worker` still holds for the measured bridge. E3 added
+  `BackgroundEnrichmentService`, and the SDK `MemoryClient` starts it when
+  enrichment settings enable it. The `muninn bridge` binary
+  (`apps/muninn/src/main.rs`) builds no background worker, so this id stays
+  accurate for a bridge run.
+
+Follow-up, not done: a GM-06 re-run must first drop `gm06-no-fuzzy-fallback`
+from the declared divergences in `dev/muninn/gm_h4_contract.py`. The contract
+fails closed on a declared divergence that is absent, as well as on an
+undeclared one (`_divergences`).
+
 ### GM-07 — ranked lists compared, never sorted
 
 Run order on the fresh database is GM-04, GM-07, GM-02, GM-06, so the search

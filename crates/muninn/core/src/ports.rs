@@ -672,11 +672,50 @@ pub trait WriteExecutor: Send + Sync {
     ) -> MemoryResult<()>;
 }
 
+/// A flagged duplicate: `source` carries a pending `SAME_AS` to `target`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DuplicatePair {
+    pub source: Entity,
+    pub target: Entity,
+    pub confidence: f64,
+    pub match_type: Option<String>,
+}
+
+/// The node an ingest-time resolution points a mention at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AtomicEntityTarget {
+    /// A stored entity.
+    Existing(Uuid),
+    /// The node written for an earlier entity of the same batch, by index.
+    Earlier(usize),
+}
+
+/// What the writer does with one prepared entity (upstream `_persist_entity`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum AtomicEntityResolution {
+    /// Create (or MERGE onto) the `(name, type)` node.
+    #[default]
+    Create,
+    /// No new node: link the mention to `target` and append `alias` to its
+    /// aliases. Falls back to [`Self::Create`] when the target is missing.
+    Merge {
+        target: AtomicEntityTarget,
+        alias: Option<String>,
+    },
+    /// Create the node plus a pending `SAME_AS` to `target`.
+    Review {
+        target: AtomicEntityTarget,
+        confidence: f64,
+        match_type: String,
+    },
+}
+
 /// Prepared extracted entity and mention provenance for single-transaction ingestion.
 #[derive(Debug, Clone)]
 pub struct AtomicExtractionEntity {
     pub entity: Entity,
     pub provenance: crate::extraction::MentionProvenance,
+    pub resolution: AtomicEntityResolution,
 }
 
 /// Prepared extracted relationship between two entities in the same ingestion batch.
@@ -1135,6 +1174,60 @@ pub trait LongTermStore: Send + Sync {
     async fn entity_mentions(&self, id: Uuid) -> MemoryResult<Option<Vec<EntityMention>>>;
 
     async fn entity_graph(&self, limit: i64) -> MemoryResult<EntityGraph>;
+
+    /// Pending `SAME_AS` pairs, highest confidence first
+    /// (`GET_POTENTIAL_DUPLICATES`): the flagged entity, then its match.
+    async fn potential_duplicates(&self, _limit: i64) -> MemoryResult<Vec<DuplicatePair>> {
+        Err(MemoryError::NotSupported("potential duplicates".into()))
+    }
+
+    /// Set the status of the `SAME_AS` between two entities, in either
+    /// direction (`UPDATE_SAME_AS_STATUS`). Returns whether one exists.
+    async fn set_same_as_status(
+        &self,
+        _source_id: Uuid,
+        _target_id: Uuid,
+        _status: &str,
+    ) -> MemoryResult<bool> {
+        Err(MemoryError::NotSupported("SAME_AS status".into()))
+    }
+
+    /// Entities reached from `entity_id` through up to three `SAME_AS` hops
+    /// that are not `rejected`, nearest first, without the entity itself.
+    async fn same_as_cluster(&self, _entity_id: Uuid) -> MemoryResult<Vec<Entity>> {
+        Err(MemoryError::NotSupported("SAME_AS cluster".into()))
+    }
+
+    /// Append `alias` to the entity's aliases unless present, refreshing its
+    /// lookup keys (`ADD_ENTITY_ALIAS`). Returns whether the entity exists.
+    async fn add_entity_alias(&self, _id: Uuid, _alias: &str) -> MemoryResult<bool> {
+        Err(MemoryError::NotSupported("entity alias write".into()))
+    }
+
+    /// Active entities with no embedding, oldest first, skipping `exclude`
+    /// (`GET_ENTITIES_WITHOUT_EMBEDDINGS`): `(id, name)` pairs.
+    async fn entities_without_embedding(
+        &self,
+        _limit: i64,
+        _exclude: &[Uuid],
+    ) -> MemoryResult<Vec<(Uuid, String)>> {
+        Err(MemoryError::NotSupported(
+            "entities without embedding".into(),
+        ))
+    }
+
+    /// How many entities have no embedding (`COUNT_ENTITIES_WITHOUT_EMBEDDINGS`).
+    async fn count_entities_without_embedding(&self) -> MemoryResult<i64> {
+        Err(MemoryError::NotSupported(
+            "entities without embedding".into(),
+        ))
+    }
+
+    /// Store an entity vector (`UPDATE_ENTITY_EMBEDDING`). Returns whether the
+    /// entity exists.
+    async fn set_entity_embedding(&self, _id: Uuid, _embedding: &[f64]) -> MemoryResult<bool> {
+        Err(MemoryError::NotSupported("entity embedding write".into()))
+    }
 
     /// Capacidad explícita: implementa write_preference y
     /// supersede_preference_atomic bajo el mismo protocolo compuesto.

@@ -16,7 +16,7 @@ rust_library(
     crate_name = "muninn_neo4j",
     crate_root = "src/lib.rs",
     edition = crate_edition(),
-    deps = ["//crates/muninn/core:muninn_core"] + all_crate_deps(normal = True),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core"] + all_crate_deps(normal = True),
     proc_macro_deps = all_crate_deps(proc_macro = True),
 )
 
@@ -78,6 +78,24 @@ rust_test(
     name = "durability_reconnect",
     crate_name = "durability_reconnect",
     srcs = ["tests/common/fixture.rs", "tests/durability_reconnect.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", ":muninn_neo4j"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "enrichment_fold",
+    crate_name = "enrichment_fold",
+    srcs = ["tests/enrichment_fold.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", ":muninn_neo4j"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "enrichment_round_trip",
+    crate_name = "enrichment_round_trip",
+    srcs = ["tests/common/fixture.rs", "tests/enrichment_round_trip.rs"],
     edition = crate_edition(),
     deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", ":muninn_neo4j"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
@@ -223,6 +241,15 @@ rust_test(
     name = "reasoning_owner_scope",
     crate_name = "reasoning_owner_scope",
     srcs = ["tests/reasoning_owner_scope.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", ":muninn_neo4j"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "resolution_graph",
+    crate_name = "resolution_graph",
+    srcs = ["tests/common/fixture.rs", "tests/resolution_graph.rs"],
     edition = crate_edition(),
     deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", ":muninn_neo4j"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),

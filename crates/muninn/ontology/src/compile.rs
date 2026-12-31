@@ -250,7 +250,9 @@ pub fn compile_schema(
 /// The ontology's own labels win; the shared default table stays underneath
 /// so labels the ontology does not declare still land somewhere sensible.
 pub fn label_map(doc: &OntologyDocument) -> HashMap<String, (String, Option<String>)> {
-    doc.label_map()
+    let mut merged = crate::label_mapping::default_label_mapping();
+    merged.extend(doc.label_map());
+    merged
 }
 
 /// Render the ontology as a Markdown fragment for an LLM extractor prompt.
@@ -774,7 +776,7 @@ mod tests {
     fn label_map_returns_ontology_labels() {
         let doc = make_doc(vec![person_entity(), org_entity()], vec![]);
         let lm = label_map(&doc);
-        assert_eq!(lm.len(), 2);
+        assert_eq!(lm.len(), crate::label_mapping::DEFAULT_LABEL_MAPPING.len());
         assert_eq!(lm["person"], ("PERSON".to_string(), None));
         assert_eq!(lm["organization"], ("ORGANIZATION".to_string(), None));
     }

@@ -58,6 +58,62 @@ class SpacyServiceTests(unittest.TestCase):
             self.assertEqual(service.extract({"text": "x", "entity_types": ["PERSON"]}, nlp)
                              ["entities"], [entity] if kind == "PERSON" else [])
 
+    def test_old_requests_are_unchanged_by_the_fidelity_options(self):
+        service = stage()
+        span = SimpleNamespace(text="Paris", label_="GPE", start_char=4, end_char=9)
+        nlp = lambda _: SimpleNamespace(ents=[span])
+        entity = service.extract({"text": "see Paris now"}, nlp)["entities"][0]
+        self.assertNotIn("context", entity)
+        self.assertNotIn("attributes", entity)
+
+    def test_context_window_adds_upstream_context_and_attributes(self):
+        service = stage()
+        text = "We flew from Paris to Berlin."
+        span = SimpleNamespace(text="Paris", label_="GPE", start_char=13, end_char=18)
+        nlp = lambda _: SimpleNamespace(ents=[span])
+        for window, context in [(50, text), (5, "from Paris to B"), (0, "Paris")]:
+            entity = service.extract({"text": text, "context_window": window}, nlp)["entities"][0]
+            self.assertEqual(entity["context"], context)
+            # Upstream records the raw label as its own description.
+            self.assertEqual(entity["attributes"],
+                             {"spacy_label": "GPE", "spacy_label_description": "GPE"})
+
+    def test_custom_mappings_replace_the_defaults(self):
+        service = stage()
+        spans = [SimpleNamespace(text="Acme", label_="ORG", start_char=0, end_char=4),
+                 SimpleNamespace(text="Paris", label_="GPE", start_char=5, end_char=10)]
+        nlp = lambda _: SimpleNamespace(ents=spans)
+        payload = {"text": "Acme Paris", "type_mapping": {"ORG": "ORGANIZATION"},
+                   "subtype_mapping": {"ORG": "COMPANY"}}
+        entities = service.extract(payload, nlp)["entities"]
+        self.assertEqual([(e["name"], e["type"], e["subtype"]) for e in entities],
+                         [("Acme", "ORGANIZATION", "COMPANY"), ("Paris", "OBJECT", None)])
+        entities = service.extract({**payload, "drop_unmapped": True}, nlp)["entities"]
+        self.assertEqual([e["name"] for e in entities], ["Acme"])
+
+    def test_default_confidence_comes_from_the_request(self):
+        service = stage()
+        span = SimpleNamespace(text="Alice", label_="PERSON", start_char=0, end_char=5)
+        nlp = lambda _: SimpleNamespace(ents=[span])
+        entity = service.extract({"text": "Alice", "default_confidence": 0.9}, nlp)["entities"][0]
+        self.assertEqual(entity["confidence"], 0.9)
+        # Muninn's 0.85 floor still applies to a lower request default.
+        self.assertEqual(service.extract({"text": "Alice", "default_confidence": 0.5}, nlp)
+                         ["entities"], [])
+
+    def test_malformed_fidelity_options_never_call_model(self):
+        service = stage()
+        def forbidden(_):
+            self.fail("invalid options reached model")
+        for extra in [{"type_mapping": []}, {"type_mapping": {"ORG": 1}},
+                      {"subtype_mapping": "x"}, {"drop_unmapped": "yes"},
+                      {"default_confidence": "0.9"}, {"default_confidence": True},
+                      {"default_confidence": 1.5}, {"context_window": -1},
+                      {"context_window": 1.5}, {"context_window": True},
+                      {"type_mapping": {str(i): "OBJECT" for i in range(257)}}]:
+            with self.assertRaises(ValueError, msg=extra):
+                service.extract({"text": "x", **extra}, forbidden)
+
     def test_http_errors_are_static_without_network_or_model(self):
         service = stage()
         def forbidden(_):

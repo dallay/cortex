@@ -65,35 +65,13 @@ pub fn resolve(
     best.unwrap_or_default()
 }
 
-/// RapidFuzz `fuzz.ratio`: normalized indel similarity over the lowercased raw
-/// strings. Linear-space LCS avoids a quadratic allocation; no model dependency.
+/// RapidFuzz `fuzz.ratio` over the lowercased raw strings. An empty side
+/// scores 0 here, so an empty name never contributes fuzzy evidence.
 fn ratio(left: &str, right: &str) -> f64 {
-    let left: Vec<char> = left.to_lowercase().chars().collect();
-    let right: Vec<char> = right.to_lowercase().chars().collect();
-    indel_similarity(&left, &right)
-}
-
-fn indel_similarity(left: &[char], right: &[char]) -> f64 {
     if left.is_empty() || right.is_empty() {
         return 0.0;
     }
-    let mut row = vec![0_usize; right.len() + 1];
-    for a in left {
-        let mut diagonal = 0;
-        for (index, b) in right.iter().enumerate() {
-            let previous = row[index + 1];
-            row[index + 1] = if a == b {
-                diagonal + 1
-            } else {
-                row[index + 1].max(row[index])
-            };
-            diagonal = previous;
-        }
-    }
-    #[allow(clippy::cast_precision_loss)]
-    {
-        2.0 * row[right.len()] as f64 / (left.len() + right.len()) as f64
-    }
+    crate::fuzzy::ratio(&left.to_lowercase(), &right.to_lowercase())
 }
 
 #[cfg(test)]

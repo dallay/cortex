@@ -45,7 +45,9 @@ def start_bridge(binary, uri, password):
         port = probe.getsockname()[1]
     url = f'http://127.0.0.1:{port}'
     env = {**os.environ, 'NAM_NEO4J__URI': uri, 'NAM_NEO4J__PASSWORD': password,
-           'NAM_EMBEDDING__PROVIDER': 'hash', 'NAM_EMBEDDING__DIMENSIONS': '1536'}
+           'NAM_EMBEDDING__PROVIDER': 'hash', 'NAM_EMBEDDING__DIMENSIONS': '1536',
+           # Frozen 0.8.0 evidence: ingest stores one node per surface form.
+           'NAM_RESOLUTION__STRATEGY': 'none'}
     log = open('/out/product-bridge.log', 'w')
     try:
         process = subprocess.Popen(
