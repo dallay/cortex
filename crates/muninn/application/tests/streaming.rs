@@ -293,7 +293,7 @@ impl EntityExtractor for Probe {
             .unwrap()
             .push(options.extract_preferences);
         if text.contains("boom") {
-            return Err(MemoryError::provider("chunk failed"));
+            return Err(MemoryError::provider("chunk failed: SYNTH-SECRET body"));
         }
         Ok(ExtractionResult {
             entities: vec![ExtractedEntity {
@@ -424,7 +424,7 @@ async fn extract_collects_stats_deduplicates_and_survives_failed_chunks() {
     assert_eq!(reported.len(), chunks);
     assert_eq!(*reported.last().unwrap(), (chunks, chunks));
     let failed = result.chunk_results.iter().find(|r| !r.success).unwrap();
-    assert!(failed.error.as_deref().unwrap().contains("chunk failed"));
+    assert_eq!(failed.error.as_deref(), Some("provider error"));
     assert_eq!(
         failed.result.source_text.as_deref(),
         Some(failed.chunk.text.as_str())

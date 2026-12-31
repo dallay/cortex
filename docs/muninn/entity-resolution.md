@@ -114,6 +114,12 @@ Tests: `user_scope_passes_the_user_to_every_bucket`,
 `another_owners_entity_is_never_a_candidate`, and the live
 `blocking_stays_in_the_owner_namespace` scenario.
 
+Isolation covers resolution decisions, not node identity. Entities are written
+with a `MERGE` on name and type, so when owner B's mention resolves to
+`created` but has exactly the name and type of an entity owner A already
+mentions, the write lands on that existing node and B's mention links to it.
+Turning resolution off behaves the same; this predates E3.
+
 ## Writes on ingest
 
 Each resolved mention leads to one write:

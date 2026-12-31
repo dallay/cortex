@@ -89,7 +89,7 @@ struct Failing;
 #[async_trait]
 impl EntityExtractor for Failing {
     async fn extract(&self, _: &str, _: &ExtractOptions) -> MemoryResult<ExtractionResult> {
-        Err(MemoryError::provider("stage exploded"))
+        Err(MemoryError::provider("stage exploded: SYNTH-SECRET body"))
     }
 }
 
@@ -126,7 +126,9 @@ impl EntityExtractor for Echo {
         }
         self.in_flight.fetch_sub(1, Ordering::SeqCst);
         if text.contains("fail") {
-            return Err(MemoryError::provider("Extraction failed"));
+            return Err(MemoryError::provider(
+                "Extraction failed: SYNTH-SECRET body",
+            ));
         }
         Ok(ExtractionResult {
             entities: (0..self.per_text)
@@ -492,7 +494,8 @@ async fn failing_stage_falls_back() {
     let first = &details.stage_results[0];
     assert_eq!(first.stage_name, "broken");
     assert!(!first.success);
-    assert!(first.error.as_deref().unwrap().contains("stage exploded"));
+    // Provider error text can carry response bodies: only the category is kept.
+    assert_eq!(first.error.as_deref(), Some("provider error"));
     assert_eq!(first.result.source_text.as_deref(), Some("Ada"));
     assert!(details.stage_results[1].success);
     assert_eq!(details.successful_stages(), 1);
@@ -743,7 +746,7 @@ async fn batch_progress_and_errors() {
     let errors = result.get_errors();
     assert_eq!(errors.len(), 1);
     assert_eq!(errors[0].0, 1);
-    assert!(errors[0].1.contains("Extraction failed"));
+    assert_eq!(errors[0].1, "provider error");
     assert_eq!(result.total_entities(), 4);
     assert_eq!(
         result.results[1].result.source_text.as_deref(),

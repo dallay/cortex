@@ -492,7 +492,11 @@ impl StreamingExtractor {
                         }
                     }
                     Err(error) => {
-                        tracing::warn!(chunk = chunk.index, %error, "chunk extraction failed");
+                        tracing::warn!(
+                            chunk = chunk.index,
+                            error = error.category(),
+                            "chunk extraction failed"
+                        );
                         StreamingChunkResult {
                             result: ExtractionResult {
                                 source_text: Some(chunk.text.clone()),
@@ -500,7 +504,7 @@ impl StreamingExtractor {
                             },
                             chunk,
                             success: false,
-                            error: Some(error.to_string()),
+                            error: Some(error.category().to_owned()),
                             duration_ms: elapsed_ms(start),
                         }
                     }

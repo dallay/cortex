@@ -246,6 +246,13 @@ is used to hide a missing match.
 
 ## Evidence, errors and replay
 
+Pipeline stage results, batch item errors (`get_errors`) and streaming chunk
+results record only the error category, such as `provider error`, never the
+provider's message: an LLM provider's message can carry the HTTP response body.
+Their warning logs carry the same category. Upstream records `str(e)`; this is a
+deliberate divergence. A `fail_fast` batch or a pipeline without fallback still
+returns the original error to the caller, as a direct extractor call does.
+
 The one Neo4j MENTIONS writer uses `MERGE` and `ON CREATE SET`. New ingestion
 links carry confidence, optional character offsets, `derived`, extractor name,
 `support=1`, the single source message UUID and the supplied message content as

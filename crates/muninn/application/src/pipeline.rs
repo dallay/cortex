@@ -616,7 +616,7 @@ impl ExtractionPipeline {
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(stage = %stage.name, %error, "extraction stage failed");
+                    tracing::warn!(stage = %stage.name, error = error.category(), "extraction stage failed");
                     stage_results.push(StageResult {
                         stage_name: stage.name.clone(),
                         result: ExtractionResult {
@@ -624,7 +624,7 @@ impl ExtractionPipeline {
                             ..ExtractionResult::default()
                         },
                         success: false,
-                        error: Some(error.to_string()),
+                        error: Some(error.category().to_owned()),
                         duration_ms: elapsed_ms(stage_start),
                     });
                     if !self.fallback_on_error {
@@ -922,7 +922,11 @@ pub async fn extract_batch(
                     duration_ms,
                 }),
                 Err(error) => {
-                    tracing::warn!(index, %error, "batch extraction failed for item");
+                    tracing::warn!(
+                        index,
+                        error = error.category(),
+                        "batch extraction failed for item"
+                    );
                     if options.fail_fast {
                         return Err(error);
                     }
@@ -933,7 +937,7 @@ pub async fn extract_batch(
                             ..ExtractionResult::default()
                         },
                         success: false,
-                        error: Some(error.to_string()),
+                        error: Some(error.category().to_owned()),
                         duration_ms,
                     });
                 }
