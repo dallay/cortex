@@ -340,6 +340,7 @@ async fn resolution_on_the_graph() {
     ingest_writes_each_resolution_action(&client).await;
     review_flows_settle_pending_pairs(&client).await;
     session_extraction_resolves_and_defers_vectors(&client).await;
+    concurrent_session_extraction_resolves_in_message_order(&client).await;
     resolution_off_restores_one_node_per_surface(&client).await;
     resolver_failure_stores_mentions_unresolved(&client).await;
     ontology_enforcement_counts_drops(&client).await;
@@ -842,6 +843,92 @@ async fn session_extraction_resolves_and_defers_vectors(client: &Neo4jClient) {
     let computer = entity_named(client, "Harvard Mark Computer").await;
     assert!(computer.embedding.is_none());
     assert_eq!(computer.metadata["resolution"]["action"], json!("created"));
+}
+
+/// One mention per message text, so a window of messages extracts different
+/// surface forms of one entity.
+struct ByText(Vec<(&'static str, &'static str)>);
+
+#[async_trait]
+impl EntityExtractor for ByText {
+    async fn extract(&self, text: &str, _: &ExtractOptions) -> MemoryResult<ExtractionResult> {
+        let entities = self
+            .0
+            .iter()
+            .filter(|(fragment, _)| text.contains(fragment))
+            .map(|(_, name)| ExtractedEntity {
+                name: (*name).to_owned(),
+                entity_type: "PERSON".into(),
+                ..ExtractedEntity::default()
+            })
+            .collect();
+        Ok(ExtractionResult {
+            entities,
+            ..ExtractionResult::default()
+        })
+    }
+}
+
+/// Upstream extracts a window concurrently but resolves and stores each
+/// message in order, so a later message resolves onto the entity an earlier
+/// message of the same window created.
+async fn concurrent_session_extraction_resolves_in_message_order(client: &Neo4jClient) {
+    let memory = plain_memory(client)
+        .with_extractor(Arc::new(ByText(vec![
+            ("first", "Katherine Johnson"),
+            ("second", "Dr. Katherine Johnson"),
+        ])))
+        .with_resolution(resolver(client, None));
+    let short_term = memory.short_term();
+    for text in [
+        "first: Katherine Johnson computed",
+        "second: Dr. Katherine Johnson flew",
+    ] {
+        short_term
+            .add_message(
+                "session-window",
+                MessageRole::User,
+                text,
+                AddMessageOptions {
+                    generate_embedding: false,
+                    extraction_mode: Some(ExtractionMode::Skip),
+                    ..AddMessageOptions::default()
+                },
+            )
+            .await
+            .unwrap();
+    }
+    let stats = short_term
+        .extract_entities_from_session(
+            "session-window",
+            ExtractSessionOptions {
+                generate_embeddings: false,
+                max_concurrency: 4,
+                ..ExtractSessionOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!((stats.entities_created, stats.entities_merged), (1, 1));
+    assert_eq!(
+        count(
+            client,
+            "MATCH (e:Entity) WHERE e.name CONTAINS $name RETURN count(e) AS count",
+            "Katherine Johnson"
+        )
+        .await,
+        1
+    );
+    let katherine = entity_named(client, "Katherine Johnson").await;
+    assert!(katherine
+        .aliases
+        .contains(&"Dr. Katherine Johnson".to_owned()));
+    let score = katherine.metadata["resolution"]["score"].as_f64().unwrap();
+    assert_eq!(
+        score,
+        (score * 10_000.0).round() / 10_000.0,
+        "score rounded to 4 places"
+    );
 }
 
 /// Without a resolver (strategy `none`, the frozen evidence configuration)

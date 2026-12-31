@@ -50,15 +50,15 @@
 
 ## 5. Extractors and SDK
 
-- [ ] 5.1 LLM extractor:
+- [x] 5.1 LLM extractor:
       - ontology prompt;
       - `for_custom_types`;
       - `extraction_prompt`;
       - an empty `entity_types` falls back to the defaults.
-- [ ] 5.2 spaCy extractor: context, attributes, mappings, `drop_unmapped`, default confidence. Sidecar
+- [x] 5.2 spaCy extractor: context, attributes, mappings, `drop_unmapped`, default confidence. Sidecar
       support.
-- [ ] 5.3 GLiNER2 HTTP adapter (mock-tested) and `dev/muninn/gliner_service.py`, off by default.
-- [ ] 5.4 SDK `ExtractorBuilder` and `create_extractor`. The `extraction`, `resolution`, `enrichment`
+- [x] 5.3 GLiNER2 HTTP adapter (mock-tested) and `dev/muninn/gliner_service.py`, off by default.
+- [x] 5.4 SDK `ExtractorBuilder` and `create_extractor`. The `extraction`, `resolution`, `enrichment`
       and `geocoding` settings are honored.
 
 ## 6. Resolution, graph and ingest
@@ -76,7 +76,7 @@
 
 ## 7. Close
 
-- [ ] 7.1 Parity overlay and matrix regenerated; `no_aplica` rows justified.
-- [ ] 7.2 Docs: extraction, resolution, enrichment, SDK.
+- [x] 7.1 Parity overlay and matrix regenerated; `no_aplica` rows justified.
+- [x] 7.2 Docs: extraction, resolution, enrichment, SDK.
 - [ ] 7.3 Bazel inventory and lockfiles; parity gate; repo invariants.
 - [ ] 7.4 Verify report, QA report, archive.

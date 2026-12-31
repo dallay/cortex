@@ -348,6 +348,28 @@ impl IngestionExtraction {
         options: &AddMessageOptions,
         scope: &OwnerScope,
     ) -> MemoryResult<ExtractionPlan> {
+        let mut plan = self.plan(text, options).await?;
+        self.resolve_plan(&mut plan, options, scope).await;
+        Ok(plan)
+    }
+
+    /// Resolve a plan's mentions against the graph as it stands now. Every
+    /// read happens before the plan's writes.
+    async fn resolve_plan(
+        &self,
+        plan: &mut ExtractionPlan,
+        options: &AddMessageOptions,
+        scope: &OwnerScope,
+    ) {
+        if let Some(resolver) = self.active_resolver() {
+            let scope = CandidateScope::new(scope.clone(), options.user_identifier.clone());
+            self.resolve(resolver, &mut plan.entities, &scope).await;
+        }
+    }
+
+    /// Extract, validate, enforce the ontology and embed: everything but
+    /// resolution, which depends on what earlier messages wrote.
+    async fn plan(&self, text: &str, options: &AddMessageOptions) -> MemoryResult<ExtractionPlan> {
         let mut plan = ExtractionPlan::default();
         let mut entities = Vec::new();
         match options.extraction_mode.unwrap_or(ExtractionMode::Auto) {
@@ -452,10 +474,6 @@ impl IngestionExtraction {
                 .await?;
             plan.entities
                 .push(PlannedEntity::unresolved(entity, embedding));
-        }
-        if let Some(resolver) = self.active_resolver() {
-            let scope = CandidateScope::new(scope.clone(), options.user_identifier.clone());
-            self.resolve(resolver, &mut plan.entities, &scope).await;
         }
         Ok(plan)
     }
@@ -669,8 +687,9 @@ impl IngestionExtraction {
     }
 
     /// Extract from already stored messages: up to `max_concurrency`
-    /// extractions run at once, then each result is written in input order,
-    /// so resolution sees entities in the order a sequential ingest would.
+    /// extractions run at once, then each message is resolved and written in
+    /// input order, so a later message resolves onto what an earlier one of
+    /// the same window wrote, as a sequential ingest would.
     pub async fn extract_in_order(
         &self,
         messages: &[(Uuid, &str)],
@@ -689,15 +708,13 @@ impl IngestionExtraction {
         let mut counts = ExtractionCounts::default();
         // Upstream bounds the in-flight window to four times the concurrency.
         for window in messages.chunks(concurrency.saturating_mul(4)) {
-            let plans: Vec<ExtractionPlan> = futures::stream::iter(
-                window
-                    .iter()
-                    .map(|(_, text)| self.prepare(text, &options, scope)),
-            )
-            .buffered(concurrency)
-            .try_collect()
-            .await?;
-            for ((id, text), plan) in window.iter().zip(plans) {
+            let plans: Vec<ExtractionPlan> =
+                futures::stream::iter(window.iter().map(|(_, text)| self.plan(text, &options)))
+                    .buffered(concurrency)
+                    .try_collect()
+                    .await?;
+            for ((id, text), mut plan) in window.iter().zip(plans) {
+                self.resolve_plan(&mut plan, &options, scope).await;
                 counts += self.persist(*id, text, plan).await?;
             }
         }
