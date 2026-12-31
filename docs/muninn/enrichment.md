@@ -42,7 +42,7 @@ and `memory/long_term.py::_enrichment_metadata`.
 | `diffbot_rate_limit`              | `0.2`                                   | Same unit quirk as above                          |
 | `cache_results`                   | `true`                                  | Successful and absent answers only                |
 | `cache_ttl_hours`                 | `168`                                   | Minimum `1`                                       |
-| `background_enabled`              | `true`                                  | Retained; nothing reads it (see limitations)      |
+| `background_enabled`              | `true`                                  | SDK starts the background worker; binary ignores  |
 | `queue_max_size`                  | `1000`                                  | Minimum `1`; background queue bound               |
 | `max_retries`                     | `3`                                     | Non-negative; background retries                  |
 | `retry_delay_seconds`             | `60.0`                                  | Minimum `1`; background retry delay               |
@@ -287,9 +287,10 @@ The `EntityEnrichmentStore` port keeps default implementations that return
 `not supported: entity location coordinates`, so a client configured without a
 writer still refuses loudly (`501`) instead of silently discarding data.
 
-- **Background service not started by any shipped surface.** It exists in the
-  application layer only; `background_enabled` is validated and retained but
-  nothing reads it, and no SDK or binary option starts the worker.
+- **Background service only in the SDK.** `MemoryClient::connect` in the SDK
+  starts the worker when enrichment and `background_enabled` are on, and
+  `close` stops it. The `muninn` binary (bridge and MCP) reads no
+  `background_enabled` and starts no worker.
 - **`images` and `related_entities` are not persisted.** Diffbot reports them
   on the result, but `enrichment_data` and the node properties omit them.
 - **Deliberate deviations from upstream.** The closed `EnrichmentFailure`

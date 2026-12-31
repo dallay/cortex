@@ -24,9 +24,11 @@ The live graph scenarios run in order inside
 `resolve_on_ingest = true`, as upstream does. The `muninn` binary
 (`apps/muninn/src/main.rs`, `ResolutionArgs`) exposes two switches:
 
-- `--resolution-strategy` / `NAM_RESOLUTION__STRATEGY`: `exact`, `fuzzy`,
-  `semantic`, `composite` (default) or `none`. With `none`, no resolver is
-  built at all.
+- `--resolution-strategy` / `NAM_RESOLUTION__STRATEGY`: `composite`
+  (default, the ontology resolver) or `none`. With `none`, no resolver is
+  built at all. `exact`, `fuzzy` and `semantic` are refused at startup, as in
+  the SDK, because only the ontology resolver is wired
+  (`single_resolver_strategies_are_rejected_not_run_as_composite`).
 - `--resolution-resolve-on-ingest` / `NAM_RESOLUTION__RESOLVE_ON_INGEST`
   (default `true`). With `false`, ingest stops resolving, but `add_entity`
   keeps its resolver.

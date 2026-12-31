@@ -149,7 +149,7 @@ struct ExtractionArgs {
 /// the frozen 0.8.0 evidence runners pin `none`.
 #[derive(Args)]
 struct ResolutionArgs {
-    /// `exact`, `fuzzy`, `semantic`, `composite` or `none`.
+    /// `composite` (the ontology resolver) or `none`.
     #[arg(long, env = "NAM_RESOLUTION__STRATEGY", default_value = "composite")]
     resolution_strategy: String,
     /// Resolve extracted mentions while storing a message.
@@ -169,8 +169,14 @@ impl ResolutionArgs {
             .resolution_strategy
             .parse()
             .map_err(|_| anyhow::anyhow!("unknown resolution strategy"))?;
-        if strategy == ResolverStrategy::None {
-            return Ok(None);
+        match strategy {
+            ResolverStrategy::None => return Ok(None),
+            ResolverStrategy::Composite => {}
+            // Only the ontology resolver is wired; running it under another
+            // strategy's name would misreport what resolves.
+            ResolverStrategy::Exact | ResolverStrategy::Fuzzy | ResolverStrategy::Semantic => {
+                anyhow::bail!("resolution strategy not supported; use composite or none")
+            }
         }
         let config = ResolutionConfig {
             strategy,
@@ -1354,6 +1360,33 @@ mod tests {
             for secret in ["synthetic-secret", endpoint] {
                 assert!(!message.contains(secret), "{message}");
             }
+        }
+    }
+
+    #[test]
+    fn single_resolver_strategies_are_rejected_not_run_as_composite() {
+        for strategy in ["exact", "fuzzy", "semantic"] {
+            let cli = parse_cli(&[
+                "muninn",
+                "--neo4j-password",
+                "synthetic-test-password",
+                "--resolution-strategy",
+                strategy,
+                "bridge",
+            ]);
+            let message = format!("{:#}", cli.resolution.config().unwrap_err());
+            assert!(message.contains("not supported"), "{message}");
+        }
+        for (strategy, on) in [("composite", true), ("none", false)] {
+            let cli = parse_cli(&[
+                "muninn",
+                "--neo4j-password",
+                "synthetic-test-password",
+                "--resolution-strategy",
+                strategy,
+                "bridge",
+            ]);
+            assert_eq!(cli.resolution.config().unwrap().is_some(), on);
         }
     }
 
