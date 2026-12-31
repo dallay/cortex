@@ -2605,7 +2605,8 @@
       "muninn_location": [
         "crates/muninn/application/src/pipeline.rs"
       ],
-      "status": "implementado",
+      "reason": "The error field holds the error category (for example 'provider error'), not upstream's str(e), because provider messages can carry HTTP response bodies.",
+      "status": "parcial",
       "test_id": [
         "cargo:crates/muninn/application/tests/pipeline.rs::batch_progress_and_errors",
         "cargo:crates/muninn/application/tests/pipeline.rs::batch_result_statistics"
@@ -4038,7 +4039,8 @@
       "muninn_location": [
         "crates/muninn/application/src/pipeline.rs"
       ],
-      "status": "implementado",
+      "reason": "The error field holds the error category (for example 'provider error'), not upstream's str(e), because provider messages can carry HTTP response bodies.",
+      "status": "parcial",
       "test_id": [
         "cargo:crates/muninn/application/tests/pipeline.rs::batch_result_statistics"
       ]
@@ -4103,7 +4105,8 @@
       "muninn_location": [
         "crates/muninn/application/src/pipeline.rs"
       ],
-      "status": "implementado",
+      "reason": "The error field holds the error category (for example 'provider error'), not upstream's str(e), because provider messages can carry HTTP response bodies.",
+      "status": "parcial",
       "test_id": [
         "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_runs_all_stages_and_merges",
         "cargo:crates/muninn/application/tests/pipeline.rs::failing_stage_falls_back"
@@ -4145,7 +4148,8 @@
       "muninn_location": [
         "crates/muninn/application/src/streaming.rs"
       ],
-      "status": "implementado",
+      "reason": "The error field holds the error category (for example 'provider error'), not upstream's str(e), because provider messages can carry HTTP response bodies.",
+      "status": "parcial",
       "test_id": [
         "cargo:crates/muninn/application/tests/streaming.rs::chunk_result_and_result_conversion"
       ]
