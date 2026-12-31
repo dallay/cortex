@@ -868,7 +868,7 @@ pub fn core_server(
 
 #[derive(Clone)]
 struct McpHttpState {
-    server: Arc<tokio::sync::Mutex<Server>>,
+    server: Arc<Server>,
     config: McpHttpConfig,
     owner: HostOwnerScope,
 }
@@ -884,7 +884,7 @@ pub fn http_router(
 ) -> Result<Router, &'static str> {
     config.validate().map_err(|err| err.public_message())?;
     let state = McpHttpState {
-        server: Arc::new(tokio::sync::Mutex::new(server)),
+        server: Arc::new(server),
         config,
         owner,
     };
@@ -965,8 +965,7 @@ async fn http_mcp_dispatch(
         return (status, body).into_response();
     }
 
-    let mut server = state.server.lock().await;
-    match server.handle(payload).await {
+    match state.server.handle(payload).await {
         Some(response) => (StatusCode::OK, Json(response)).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
     }
@@ -1081,7 +1080,7 @@ mod tests {
     #[tokio::test]
     async fn both_retrieval_handlers_use_only_the_fixed_host_owner() {
         let fake = Arc::new(OwnerAwareFake(Mutex::new(Vec::new())));
-        let mut server = super::test_server(
+        let server = super::test_server(
             HostOwnerScope::parse(Some("owner-a")).unwrap(),
             fake.clone(),
         )
@@ -1119,7 +1118,7 @@ mod tests {
     #[tokio::test]
     async fn command_catalog_contains_only_the_two_read_only_tools() {
         let fake = Arc::new(OwnerAwareFake(Mutex::new(Vec::new())));
-        let mut server =
+        let server =
             super::test_server(HostOwnerScope::parse(Some("owner-a")).unwrap(), fake).unwrap();
         let response = server
             .handle(call("tools/list", "", json!({})))
@@ -1209,7 +1208,7 @@ mod tests {
     #[tokio::test]
     async fn core_profile_registers_six_tools_and_blocks_scope_override() {
         let fake = Arc::new(FakeCoreOps(Mutex::new(Vec::new())));
-        let mut server = super::register_core_tools(
+        let server = super::register_core_tools(
             HostOwnerScope::parse(Some("owner-a")).unwrap(),
             fake.clone(),
         )
@@ -1294,9 +1293,7 @@ mod tests {
 
         let fake2 = Arc::new(FakeCoreOps(Mutex::new(Vec::new())));
         let state = super::McpHttpState {
-            server: Arc::new(tokio::sync::Mutex::new(
-                super::register_core_tools(owner.clone(), fake2).unwrap(),
-            )),
+            server: Arc::new(super::register_core_tools(owner.clone(), fake2).unwrap()),
             config: loopback,
             owner,
         };
@@ -1382,7 +1379,7 @@ mod tests {
         };
 
         let fake = Arc::new(OwnerAwareFake(Mutex::new(Vec::new())));
-        let mut server = super::test_server(
+        let server = super::test_server(
             HostOwnerScope::parse(Some("owner-a")).unwrap(),
             fake.clone(),
         )
@@ -1393,7 +1390,7 @@ mod tests {
             muninn_mcp::serve(
                 tokio::io::BufReader::new(server_read),
                 server_write,
-                &mut server,
+                &server,
             )
             .await
         });
@@ -1982,7 +1979,7 @@ mod tests {
             fail_preferences: false,
             fail_entities: false,
         });
-        let mut server = super::core_server(
+        let server = super::core_server(
             HostOwnerScope::parse(Some("owner-a")).unwrap(),
             short_store,
             long_store,
@@ -2050,7 +2047,7 @@ mod tests {
         });
 
         // 1. embedder = None returns empty lists without error.
-        let mut no_embedder_server = super::core_server(
+        let no_embedder_server = super::core_server(
             HostOwnerScope::parse(Some("owner-a")).unwrap(),
             short_store.clone(),
             long_store.clone(),
@@ -2071,7 +2068,7 @@ mod tests {
 
         // 2. Empty memory_types skips embedding.
         let embedder = Arc::new(CountingFakeEmbedder::new(std::time::Duration::ZERO));
-        let mut server = super::core_server(
+        let server = super::core_server(
             HostOwnerScope::parse(Some("owner-a")).unwrap(),
             short_store.clone(),
             long_store.clone(),
@@ -2295,5 +2292,243 @@ mod tests {
             .unwrap_err();
             assert_eq!(err, expected_err);
         }
+    }
+
+    async fn post_http_mcp(
+        addr: std::net::SocketAddr,
+        bearer_token: &str,
+        body: &serde_json::Value,
+    ) -> (u16, serde_json::Value) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let payload = serde_json::to_vec(body).unwrap();
+        let request = format!(
+            "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {bearer_token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            payload.len()
+        );
+        let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        stream.write_all(request.as_bytes()).await.unwrap();
+        stream.write_all(&payload).await.unwrap();
+        stream.flush().await.unwrap();
+
+        let mut raw = Vec::new();
+        stream.read_to_end(&mut raw).await.unwrap();
+        let header_end = raw
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .expect("HTTP response must include header terminator");
+        let head = std::str::from_utf8(&raw[..header_end]).unwrap();
+        let status = head
+            .lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .and_then(|code| code.parse::<u16>().ok())
+            .expect("HTTP status line must contain numeric status code");
+        let json_body: serde_json::Value = serde_json::from_slice(&raw[header_end + 4..]).unwrap();
+        (status, json_body)
+    }
+
+    fn ping_request(id: u64) -> serde_json::Value {
+        json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "ping",
+            "params": {
+                "_meta": {
+                    "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+                    "io.modelcontextprotocol/clientCapabilities": {},
+                    "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"}
+                }
+            }
+        })
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn http_mcp_dispatch_runs_concurrent_tool_calls_without_global_lock() {
+        use muninn_mcp::{
+            Catalog, McpHttpAuthMode, McpHttpConfig, RedactedToken, Server, ToolHandler,
+        };
+        use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+        struct BarrierTool {
+            barrier: Arc<tokio::sync::Barrier>,
+        }
+
+        #[async_trait]
+        impl ToolHandler for BarrierTool {
+            async fn call(
+                &self,
+                arguments: &serde_json::Value,
+            ) -> Result<serde_json::Value, String> {
+                self.barrier.wait().await;
+                Ok(json!({"query": arguments["query"]}))
+            }
+        }
+
+        let owner = HostOwnerScope::parse(Some("owner-a")).unwrap();
+        let ephemeral = uuid::Uuid::new_v4().to_string();
+        let token = RedactedToken::new(ephemeral.clone()).unwrap();
+        let barrier = Arc::new(tokio::sync::Barrier::new(2));
+
+        let mut server = Server::default();
+        server
+            .register(
+                Catalog::ScopedRetrieval,
+                "muninn_search_messages",
+                Box::new(BarrierTool { barrier }),
+            )
+            .unwrap();
+
+        let listener =
+            tokio::net::TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0))
+                .await
+                .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let config = McpHttpConfig {
+            bind_addr: addr,
+            auth: McpHttpAuthMode::LoopbackStaticToken { token },
+        };
+        let app = super::http_router(server, config, owner).unwrap();
+        let server_task = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let req_a = call(
+            "tools/call",
+            "muninn_search_messages",
+            json!({"query": "a"}),
+        );
+        let req_b = call(
+            "tools/call",
+            "muninn_search_messages",
+            json!({"query": "b"}),
+        );
+
+        let (resp_a, resp_b) = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            async {
+                tokio::join!(
+                    post_http_mcp(addr, &ephemeral, &req_a),
+                    post_http_mcp(addr, &ephemeral, &req_b),
+                )
+            },
+        )
+        .await
+        .expect("two concurrent POST /mcp calls must meet at the 2-party barrier without blocking on a global mutex");
+
+        server_task.abort();
+
+        assert_eq!(resp_a.0, 200);
+        assert_eq!(resp_b.0, 200);
+        assert_eq!(resp_a.1["result"]["isError"], false);
+        assert_eq!(resp_b.1["result"]["isError"], false);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn http_mcp_dispatch_parallelizes_slow_tools_and_keeps_ping_responsive() {
+        use muninn_mcp::{
+            Catalog, McpHttpAuthMode, McpHttpConfig, RedactedToken, Server, ToolHandler,
+        };
+        use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+        struct SlowTool {
+            delay: std::time::Duration,
+            first_started: Arc<tokio::sync::Notify>,
+            started_count: Arc<std::sync::atomic::AtomicUsize>,
+        }
+
+        #[async_trait]
+        impl ToolHandler for SlowTool {
+            async fn call(
+                &self,
+                arguments: &serde_json::Value,
+            ) -> Result<serde_json::Value, String> {
+                if self
+                    .started_count
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                    == 0
+                {
+                    self.first_started.notify_waiters();
+                }
+                tokio::time::sleep(self.delay).await;
+                Ok(json!({"query": arguments["query"]}))
+            }
+        }
+
+        let owner = HostOwnerScope::parse(Some("owner-a")).unwrap();
+        let ephemeral = uuid::Uuid::new_v4().to_string();
+        let token = RedactedToken::new(ephemeral.clone()).unwrap();
+        let first_started = Arc::new(tokio::sync::Notify::new());
+        let started_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+
+        let mut server = Server::default();
+        server
+            .register(
+                Catalog::ScopedRetrieval,
+                "muninn_search_messages",
+                Box::new(SlowTool {
+                    delay: std::time::Duration::from_millis(100),
+                    first_started: first_started.clone(),
+                    started_count,
+                }),
+            )
+            .unwrap();
+
+        let listener =
+            tokio::net::TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0))
+                .await
+                .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let config = McpHttpConfig {
+            bind_addr: addr,
+            auth: McpHttpAuthMode::LoopbackStaticToken { token },
+        };
+        let app = super::http_router(server, config, owner).unwrap();
+        let server_task = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let batch_started = std::time::Instant::now();
+        let mut tool_tasks = Vec::with_capacity(8);
+        for idx in 0..8 {
+            let token_clone = ephemeral.clone();
+            let req = call(
+                "tools/call",
+                "muninn_search_messages",
+                json!({"query": format!("q-{idx}")}),
+            );
+            tool_tasks.push(tokio::spawn(async move {
+                post_http_mcp(addr, &token_clone, &req).await
+            }));
+        }
+
+        // Wait until at least one slow tool call is actively executing, then send ping.
+        first_started.notified().await;
+        let ping_started = std::time::Instant::now();
+        let (ping_status, ping_body) = post_http_mcp(addr, &ephemeral, &ping_request(99)).await;
+        let ping_elapsed = ping_started.elapsed();
+
+        for task in tool_tasks {
+            let (status, body) = task.await.unwrap();
+            assert_eq!(status, 200);
+            assert_eq!(body["result"]["isError"], false);
+        }
+        let batch_elapsed = batch_started.elapsed();
+        server_task.abort();
+
+        eprintln!(
+            "http_mcp_dispatch 8x100ms batch_elapsed={batch_elapsed:?}, ping_elapsed={ping_elapsed:?}"
+        );
+
+        assert_eq!(ping_status, 200);
+        assert!(ping_body.get("result").is_some());
+        assert!(
+            ping_elapsed < std::time::Duration::from_millis(20),
+            "expected ping to finish under 20ms while slow tools are in-flight, got {ping_elapsed:?}"
+        );
+        assert!(
+            batch_elapsed < std::time::Duration::from_millis(350),
+            "expected 8 concurrent 100ms tool calls to finish near ~100ms (well below ~800ms sequential), got {batch_elapsed:?}"
+        );
     }
 }

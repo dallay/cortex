@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 #[tokio::test]
 async fn requests_are_independent_and_need_no_handshake() {
-    let mut server = Server::default();
+    let server = Server::default();
     let result = server
         .handle(request("tools/list", json!({})))
         .await
@@ -25,7 +25,7 @@ async fn requests_are_independent_and_need_no_handshake() {
 
 #[tokio::test]
 async fn validates_version_on_every_request_and_rejects_bad_envelopes() {
-    let mut server = Server::default();
+    let server = Server::default();
     let mut bad = request("ping", json!({}));
     bad["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"] = json!("1900-01-01");
     assert_eq!(server.handle(bad).await.unwrap()["error"]["code"], -32022);
