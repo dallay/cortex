@@ -136,8 +136,6 @@ fn invalid_values_are_rejected_by_name() {
 fn deferred_sections_name_their_epic() {
     let cases = [
         ("NAM_RESOLUTION__STRATEGY", "E3"),
-        ("NAM_ENRICHMENT__ENABLED", "E3"),
-        ("NAM_GEOCODING__ENABLED", "E3"),
         ("NAM_LLM__MODEL", "E4"),
         ("NAM_LLM", "E4"),
         ("NAM_EMBEDDING", "E4"),

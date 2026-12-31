@@ -2,9 +2,14 @@
 
 use std::sync::Arc;
 
+use muninn_application::background::{
+    BackgroundEnrichmentConfig, BackgroundEnrichmentService, DEFAULT_STOP_TIMEOUT,
+};
+use muninn_application::enrichment::GeocodingService;
 use muninn_application::{
     LongTermMemory, MemoryOptions, MemoryPorts, ReasoningMemory, ShortTermMemory, UserMemory,
 };
+use muninn_core::enrichment::EnrichmentProvider;
 use muninn_core::extraction::EntityExtractor;
 use muninn_core::model::MemoryStats;
 use muninn_core::ports::Embedder;
@@ -15,6 +20,7 @@ use muninn_neo4j::{
 };
 
 use crate::embedding::build_embedder;
+use crate::enrichment::{enrichment_provider_from_settings, geocoder_from_settings};
 use crate::extraction::{extractor_from_settings, BuiltExtractor};
 use crate::settings::{Backend, MemorySettings};
 use crate::{SdkError, SdkResult};
@@ -34,6 +40,7 @@ pub struct MemoryClientBuilder {
     settings: MemorySettings,
     embedder: Option<Arc<dyn Embedder>>,
     extractor: Option<Arc<dyn EntityExtractor>>,
+    enrichment_provider: Option<Arc<dyn EnrichmentProvider>>,
     schema: SchemaPolicy,
 }
 
@@ -56,6 +63,17 @@ impl MemoryClientBuilder {
         self
     }
 
+    /// Use this enrichment provider instead of the one the `enrichment`
+    /// settings describe (upstream `MemoryClient(enrichment_provider=...)`).
+    /// As upstream, the override does not need `enrichment.enabled`: the
+    /// background service starts whenever `background_enabled` is on, with
+    /// the queue options of the settings.
+    #[must_use]
+    pub fn enrichment_provider(mut self, provider: Arc<dyn EnrichmentProvider>) -> Self {
+        self.enrichment_provider = Some(provider);
+        self
+    }
+
     /// Choose what `connect` does to the schema. Defaults to
     /// [`SchemaPolicy::SetupAll`].
     #[must_use]
@@ -65,11 +83,15 @@ impl MemoryClientBuilder {
     }
 
     /// Connect, apply the schema policy and wire the memory tiers.
+    ///
+    /// With an enrichment provider and `enrichment.background_enabled`, it
+    /// also starts the background enrichment service, which `close` stops.
     pub async fn connect(self) -> SdkResult<MemoryClient> {
         let Self {
             settings,
             embedder,
             extractor,
+            enrichment_provider,
             schema,
         } = self;
         // Built before connecting, so a bad sidecar setting fails fast.
@@ -77,6 +99,11 @@ impl MemoryClientBuilder {
             Some(extractor) => Some(extractor),
             None => extractor_from_settings(&settings.extraction)?.map(BuiltExtractor::into_arc),
         };
+        let enrichment_provider = match enrichment_provider {
+            Some(provider) => Some(provider),
+            None => enrichment_provider_from_settings(&settings.enrichment)?,
+        };
+        let geocoding = geocoder_from_settings(&settings.geocoding)?;
         let embedder = match embedder {
             Some(embedder) => Some(embedder),
             None => build_embedder(&settings.embedding)?,
@@ -115,15 +142,40 @@ impl MemoryClientBuilder {
         if let Some(extractor) = extractor {
             memory = memory.with_extractor(extractor);
         }
+        let enrichment_store = Arc::new(Neo4jLongTermStore::new(graph.clone()));
+        if let Some((config, geocoder)) = geocoding {
+            let service = GeocodingService::new(config, geocoder, Some(enrichment_store.clone()))?;
+            memory = memory.with_geocoding(Arc::new(service));
+        }
+        // Upstream builds the provider either way but starts a service only
+        // with `background_enabled`; there is no synchronous path.
+        let background = enrichment_provider
+            .filter(|_| settings.enrichment.config.background_enabled)
+            .map(|provider| {
+                Arc::new(BackgroundEnrichmentService::new(
+                    enrichment_store,
+                    provider,
+                    BackgroundEnrichmentConfig::from_enrichment(&settings.enrichment.config),
+                    None,
+                ))
+            });
+        if let Some(service) = &background {
+            memory = memory.with_background_enrichment(service.clone());
+        }
         let users = UserMemory::new(
             Arc::new(Neo4jUserStore::new(graph.clone())),
             settings.memory.multi_tenant,
         );
+        // Started last, so a failed connect leaves no worker behind.
+        if let Some(service) = &background {
+            service.start().await;
+        }
         Ok(MemoryClient {
             memory,
             users,
             graph,
             backend: settings.backend,
+            background,
         })
     }
 }
@@ -137,6 +189,7 @@ pub struct MemoryClient {
     users: UserMemory,
     graph: Neo4jClient,
     backend: Backend,
+    background: Option<Arc<BackgroundEnrichmentService>>,
 }
 
 impl MemoryClient {
@@ -146,6 +199,7 @@ impl MemoryClient {
             settings,
             embedder: None,
             extractor: None,
+            enrichment_provider: None,
             schema: SchemaPolicy::default(),
         }
     }
@@ -200,16 +254,32 @@ impl MemoryClient {
         &self.memory
     }
 
+    /// The running background enrichment service, when `connect` started
+    /// one (enrichment provider and `enrichment.background_enabled`).
+    pub fn background_enrichment(&self) -> Option<&BackgroundEnrichmentService> {
+        self.background.as_deref()
+    }
+
     /// Node counts per memory type.
     pub async fn get_stats(&self) -> SdkResult<MemoryStats> {
         Ok(muninn_neo4j::stats::memory_stats(&self.graph).await?)
     }
 
-    /// Release the connection pool.
-    #[allow(clippy::unused_async)]
+    /// Stop the background enrichment service, then release the connection
+    /// pool.
+    ///
+    /// As upstream, the enrichment queue is not drained: the current task
+    /// may finish within 30 s, then the worker is aborted and the entities
+    /// left pending are only counted in the log. Dropping the client without
+    /// `close` leaves the worker running until the runtime shuts down.
     pub async fn close(self) -> SdkResult<()> {
-        // neo4rs releases its pool on drop. The method is async so a later
-        // backend can flush without changing the signature.
+        if let Some(service) = &self.background {
+            let abandoned = service.stop(DEFAULT_STOP_TIMEOUT).await;
+            if abandoned > 0 {
+                tracing::warn!(abandoned, "closed with entities left pending enrichment");
+            }
+        }
+        // neo4rs releases its pool on drop.
         drop(self);
         Ok(())
     }

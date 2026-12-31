@@ -38,6 +38,7 @@
 
 pub mod client;
 pub mod embedding;
+pub mod enrichment;
 pub mod error;
 pub mod extraction;
 pub mod secret;
@@ -53,4 +54,6 @@ pub use muninn_application::{
 };
 pub use muninn_core::model;
 pub use secret::Secret;
-pub use settings::{Backend, ExtractionSettings, MemorySettings};
+pub use settings::{
+    Backend, EnrichmentSettings, ExtractionSettings, GeocodingSettings, MemorySettings,
+};

@@ -30,9 +30,27 @@ rust_test(
 )
 
 rust_test(
+    name = "background_enrichment",
+    crate_name = "background_enrichment",
+    srcs = ["//crates/muninn/neo4j:tests/common/fixture.rs", "tests/background_enrichment.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", ":muninn_sdk"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "bolt_client",
     crate_name = "bolt_client",
     srcs = ["//crates/muninn/neo4j:tests/common/fixture.rs", "tests/bolt_client.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", ":muninn_sdk"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "enrichment_settings",
+    crate_name = "enrichment_settings",
+    srcs = ["tests/enrichment_settings.rs"],
     edition = crate_edition(),
     deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", ":muninn_sdk"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),

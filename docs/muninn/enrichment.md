@@ -5,8 +5,8 @@ Both features are **disabled by default**, like the pinned reference: without
 explicit configuration no provider is reachable and every existing call,
 payload, stored property, counter and vector is unchanged. Nothing here runs
 automatically unless an embedder attaches a running background service: see
-[Background enrichment](#background-enrichment). Neither the SDK nor the
-`muninn` binary does so today.
+[Background enrichment](#background-enrichment). The SDK does when
+`enrichment` settings enable it; the `muninn` binary does not.
 
 ```text
 POST /enrich_entity  {"entity_id": "..."}
@@ -254,10 +254,10 @@ the entity write and any `SAME_AS` link, carrying the entity's confidence and
 its description as context. The auto-merge path, which returns an existing
 entity, never enqueues.
 
-Not wired: neither `MemoryClient` nor the SDK nor the `muninn` binary builds,
-attaches or starts a background service, so in shipped surfaces `add_entity`
-still never calls a provider. Only embedders that compose `LongTermMemory`
-themselves can opt in.
+The SDK's `MemoryClient::connect` builds, attaches and starts the service when
+`enrichment.enabled` and `background_enabled` are on, and `close` stops it (see
+[SDK settings](sdk.md#enrichment-and-geocoding)). The `muninn` binary still
+never starts one.
 
 ## Persistence and the point-index prerequisite
 
