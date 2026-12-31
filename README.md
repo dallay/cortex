@@ -10,7 +10,7 @@ The AI Infrastructure Stack for Production
 [![License](https://img.shields.io/github/license/dallay/cortex)](LICENSE)
 [![Rust MSRV](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdallay%2Fcortex%2Fmain%2FCargo.toml&query=%24.workspace.package%5B%27rust-version%27%5D&label=Rust%20MSRV&suffix=%2B&color=DEA584&logo=rust&labelColor=4A4A4A)](https://www.rust-lang.org)
 [![Node](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdallay%2Fcortex%2Fmain%2Fpackage.json&query=%24.engines.node&label=Node&color=339933&logo=nodedotjs&labelColor=4A4A4A)](https://nodejs.org)
-[![Vue](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/vue/main?filename=apps%2Frook%2Fdashboard%2Fpackage.json&logo=vuedotjs&color=4FC08D&labelColor=4A4A4A)](https://vuejs.org)
+[![Vue](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/vue/main?filename=apps%2Frook%2Fpackage.json&logo=vuedotjs&color=4FC08D&labelColor=4A4A4A)](https://vuejs.org)
 [![Docker](https://img.shields.io/badge/docker-ready-2496ED?logo=docker&labelColor=4A4A4A)](https://www.docker.com)
 [![Last Commit](https://img.shields.io/github/last-commit/dallay/cortex/main?label=last%20commit)](https://github.com/dallay/cortex/commits/main)
 [![Stars](https://img.shields.io/github/stars/dallay/cortex?style=flat&color=yellow)](https://github.com/dallay/cortex/stargazers)
@@ -395,13 +395,12 @@ cortex/
 │   ├── rook/                    # 🛡️ Rook binary
 │   │   ├── src/
 │   │   │   ├── main.rs          # Entry point
-│   │   │   ├── server.rs        # Axum server
-│   │   │   └── routes/          # HTTP handlers
-│   │   └── dashboard/           # 📊 Vue SPA (embedded)
-│   │       ├── src/views/       # Page components
-│   │       ├── src/components/ # UI components
-│   │       ├── src/stores/     # Pinia state
-│   │       └── e2e/            # Playwright tests
+│   │   │   └── server.rs        # Axum server & HTTP handlers
+│   │   ├── resources/js/        # 📊 Vue SPA (embedded)
+│   │   │   ├── views/           # Page components
+│   │   │   ├── components/      # UI components
+│   │   │   └── stores/          # Pinia state
+│   │   └── e2e/                 # Playwright tests
 │   │
 │   ├── huginn/                 # 🤖 Huginn binary
 │   │   └── src/
