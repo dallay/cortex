@@ -332,6 +332,9 @@ cat > ~/.cortex/rook/config.toml << 'EOF'
 host = "127.0.0.1"
 port = 3773
 
+[routing]
+strategy = "priority"
+
 [cache]
 enabled = true
 ttl_secs = 3600
