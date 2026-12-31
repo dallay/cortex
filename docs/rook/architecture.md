@@ -12,10 +12,11 @@ zooms into the components, ports, and data flows covered below.
 │                  (binary, DI bootstrap)                    │
 └────────────────────────┬────────────────────────────────────┘
                          │
-┌────────────────────────▼────────────────────────────────────┐
-│               transport-axum (infrastructure)              │  ← HTTP server, route handlers
-│            openai_adapter, anthropic_adapter                │  ← wire format ↔ domain model
-└────────────────────────┬────────────────────────────────────┘
+┌──────────────────────────────┐  ┌─────────────────────────────┐
+│   transport-axum (HTTP)      │  │ anthropic-compat-transport  │  ← wire format ↔ domain model
+│   routes, openai_adapter     │  │ Anthropic /v1/messages +SSE │
+└──────────────┬───────────────┘  └──────────────┬──────────────┘
+               └────────────────┬────────────────┘
                          │
 ┌────────────────────────▼────────────────────────────────────┐
 │                  rook-usecases (application)                │  ← RouteRequest, FallbackRouter
@@ -406,7 +407,7 @@ pub trait AuditPort: Send + Sync {
 Client HTTP Request
         │
         ▼
-transport-axum/routes.rs ─── OpenAI/Anthropic adapter (wire format → domain)
+transport-axum/routes.rs ─── openai_adapter / anthropic-compat-transport (wire format → domain)
         │
         ▼
 rook-usecases/RouteRequest::execute(req)

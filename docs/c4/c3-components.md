@@ -25,11 +25,6 @@ graph TD
         domain → wire
         Streaming SSE support"]
 
-        anthropic["anthropic_adapter.rs
-        ──────────────
-        wire → domain
-        domain → wire"]
-
         provider_routes["provider_routes.rs
         ──────────────
         Provider CRUD handlers
@@ -41,19 +36,26 @@ graph TD
         Always strips credentials"]
     end
 
+    anthropic_compat["anthropic-compat-transport
+    (separate crate)
+    ──────────────
+    Anthropic /v1/messages
+    wire ↔ domain + SSE"]
+
     routes --> openai
-    routes --> anthropic
+    routes --> anthropic_compat
     routes --> provider_routes
     provider_routes --> provider_dto
 ```
 
-| Component              | Responsibility                                          |
-|------------------------|---------------------------------------------------------|
-| `routes.rs`            | Axum router setup, endpoint mounting, request dispatch  |
-| `openai_adapter.rs`    | OpenAI `/v1/chat/completions` wire ↔ domain translation |
-| `anthropic_adapter.rs` | Anthropic `/v1/messages` wire ↔ domain translation      |
-| `provider_routes.rs`   | CRUD endpoints for runtime provider management          |
-| `provider_dto.rs`      | Data transfer objects (request/response serialization)  |
+| Component            | Responsibility                                          |
+|----------------------|---------------------------------------------------------|
+| `routes.rs`          | Axum router setup, endpoint mounting, request dispatch  |
+| `openai_adapter.rs`  | OpenAI `/v1/chat/completions` wire ↔ domain translation |
+| `provider_routes.rs` | CRUD endpoints for runtime provider management          |
+| `provider_dto.rs`    | Data transfer objects (request/response serialization)  |
+
+> Anthropic `/v1/messages` wire ↔ domain translation and SSE encoding live in the dedicated `anthropic-compat-transport` crate (`crates/infrastructure/anthropic-compat-transport`).
 
 ---
 
@@ -73,10 +75,13 @@ graph TD
         fallback["FallbackRouter
         ──────────────
         Implements RouterPort
-        3 strategies:
-        • Priority
-        • RoundRobin
-        • ModelBased
+        6 strategies:
+        • priority
+        • weighted
+        • round-robin
+        • least-latency
+        • least-cost
+        • auto
         Circuit breaker:
         3 failures → 30s cooldown"]
 
@@ -106,10 +111,10 @@ graph TD
 | Component           | Responsibility                                                                                     |
 |---------------------|----------------------------------------------------------------------------------------------------|
 | `RouteRequest`      | Main orchestrator: hit cache → select provider → execute → cache response → audit → handle failure |
-| `FallbackRouter`    | Implements `RouterPort` with Priority/RoundRobin/ModelBased strategies + circuit breaker           |
+| `FallbackRouter`    | Implements `RouterPort` with `priority`, `weighted`, `round-robin`, `least-latency`, `least-cost`, and `auto` strategies + circuit breaker |
 | `HealthCheck`       | Aggregated health status from all registered providers                                             |
 | `ManageProviders`   | Enable/disable providers (interface only for now)                                                  |
-| `ManageConnections` | Runtime provider connection CRUD and test workflow                                                 |
+| `ManageConnections` | Runtime provider connection CRUD, test workflow, and live router hot-registration via `ProviderRegistryPort::replace_all` |
 
 ---
 
@@ -224,7 +229,7 @@ graph TD
         ──────────────
         Implements ProviderPort
         • complete()
-        • stream() -- stub
+        • stream() (stub in Gemini)
         • health_check()
         • is_available()"]
 
@@ -241,7 +246,7 @@ graph TD
 | Method           | OpenAI | Anthropic | Ollama | Groq | Gemini |
 |------------------|--------|-----------|--------|------|--------|
 | `complete()`     | ✅     | ✅        | ✅     | ✅   | ✅     |
-| `stream()`       | stub   | stub      | stub   | stub | stub   |
+| `stream()`       | ✅     | ✅        | ✅     | ✅   | stub   |
 | `health_check()` | ✅     | ✅        | ✅     | ✅   | ✅     |
 | `is_available()` | ✅     | ✅        | ✅     | ✅   | ✅     |
 
@@ -276,8 +281,9 @@ graph TD
 
         server["server.rs
         ──────────────
-        axum::Server::bind
-        Router mount
+        laravel::Application
+        TcpListener::bind
+        laravel::axum::serve
         Graceful shutdown"]
     end
 
@@ -296,19 +302,19 @@ graph TD
 classDiagram
     class ProviderPort {
         <<trait>>
-        +fn id() -&PluginId
-        +fn supported_models() -&)~ModelId~
+        +fn id() &ProviderId
+        +fn supported_models() &[ModelId]
         +fn is_available() bool
         +async fn health_check() HealthStatus
         +async fn complete(&CompletionRequest) Result~CompletionResponse~
-        +async fn stream(&CompletionRequest) Result~BoxStream~()
+        +async fn stream(&CompletionRequest) Result~BoxStream~
     }
 
     class RouterPort {
         <<trait>>
         +async fn select(&CompletionRequest) Result~Arc~dyn ProviderPort~~
-        +async fn on_failure(&PluginId, &CortexError)
-        +fn providers() Vec~PluginId~
+        +async fn on_failure(&ProviderId, &CortexError)
+        +fn providers() Vec~ProviderId~
     }
 
     class CachePort {
@@ -340,6 +346,5 @@ classDiagram
 This diagram will be updated as:
 
 - Phase 2 components are added (`SseBuffer`, tool call support)
-- `streaming()` methods are implemented across providers
+- Gemini `stream()` implementation is completed
 - New ports/traits are introduced (e.g., `MetricsPort`, `RateLimitPort`)
-- `ManageConnections` gains full CRUD implementation

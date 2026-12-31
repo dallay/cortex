@@ -10,7 +10,9 @@
     "scripts/validate-skills.mjs",
     "scripts/validate-skills.test.mjs",
     "scripts/validate-doc-paths.mjs",
-    "scripts/validate-doc-paths.test.mjs"
+    "scripts/validate-doc-paths.test.mjs",
+    "scripts/validate_architecture_docs.py",
+    "scripts/test_validate_architecture_docs.py"
   ],
   "backend": [
     "apps/rook/**",
