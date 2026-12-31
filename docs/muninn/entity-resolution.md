@@ -185,8 +185,9 @@ Separately, `AddEntityOptions.resolve` defaults to `true`. With a resolver
 attached, it resolves the name against the existing names of its type and
 stores the resolver's canonical name and confidence
 (`add_entity_resolve_sets_canonical_name_and_confidence`). The HTTP bridge
-builds its options from `AddEntityOptions::default()`, so it always takes this
-step when the binary has a resolver.
+passes the request's `resolve` flag, which defaults to false, so a bridge
+`add_entity` takes this step only when it asks for it
+(`add_entity_without_resolve_skips_the_attached_resolver`).
 
 ### Request and response
 

@@ -4549,3 +4549,85 @@ async fn bridge_reasoning_get_trace_tool_stats_and_similar_traces() {
     assert_eq!(status, StatusCode::OK);
     assert!(body.is_array());
 }
+
+/// Candidate buckets for a resolver whose only input is the existing names.
+struct NoCandidates;
+
+#[async_trait]
+impl muninn_application::ontology_resolver::ResolutionCandidates for NoCandidates {
+    async fn exact(
+        &self,
+        _: &[String],
+        _: &str,
+        _: i64,
+        _: &muninn_application::ontology_resolver::CandidateScope,
+    ) -> MemoryResult<Vec<muninn_application::ontology_resolver::Candidate>> {
+        Ok(Vec::new())
+    }
+    async fn token_prefix(
+        &self,
+        _: Option<&str>,
+        _: Option<&str>,
+        _: &str,
+        _: &muninn_application::ontology_resolver::CandidateScope,
+    ) -> MemoryResult<Vec<muninn_application::ontology_resolver::Candidate>> {
+        Ok(Vec::new())
+    }
+    async fn vector(
+        &self,
+        _: &[f64],
+        _: &str,
+        _: i64,
+        _: &muninn_application::ontology_resolver::CandidateScope,
+    ) -> MemoryResult<Vec<muninn_application::ontology_resolver::Candidate>> {
+        Ok(Vec::new())
+    }
+}
+
+#[tokio::test]
+async fn add_entity_without_resolve_skips_the_attached_resolver() {
+    let store = Arc::new(RecordingLongTerm::default());
+    let mut existing = target_entity(Uuid::new_v4());
+    existing.name = "Acme Corporation".into();
+    existing.canonical_name = Some(existing.name.clone());
+    existing.entity_type = "ORGANIZATION".into();
+    store.entities.lock().unwrap().push(existing);
+    let resolver = Arc::new(
+        muninn_application::ontology_resolver::OntologyResolver::new(
+            Arc::new(NoCandidates),
+            None,
+            None,
+            muninn_core::config::ResolutionConfig::default(),
+        ),
+    );
+    let memory = MemoryClient::new(
+        MemoryPorts {
+            short_term: Arc::new(UnreachableStore::Never),
+            long_term: store.clone(),
+            reasoning: Arc::new(UnreachableReasoning),
+            embedder: None,
+            cypher_query: None,
+        },
+        &MemoryOptions::default(),
+    )
+    .unwrap()
+    .with_resolution(resolver);
+    let state = Arc::new(BridgeState {
+        memory: Arc::new(memory),
+        maintenance: None,
+    });
+
+    let response = request(
+        state,
+        "add_entity",
+        r#"{"name":"ACME CORPORATION","entity_type":"ORGANIZATION","generate_embedding":false}"#,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    // The bridge contract opts out of resolution unless the request asks.
+    assert_eq!(value["canonical_name"], "ACME CORPORATION", "{value}");
+}
