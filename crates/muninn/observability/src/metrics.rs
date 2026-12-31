@@ -470,8 +470,8 @@ impl Metrics {
 }
 
 /// Global metrics singleton.
-static GLOBAL_METRICS: once_cell::sync::Lazy<std::sync::Mutex<Metrics>> =
-    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(Metrics::new()));
+static GLOBAL_METRICS: std::sync::LazyLock<std::sync::Mutex<Metrics>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(Metrics::new()));
 
 /// Set the global metrics instance.
 pub fn set_global_metrics(metrics: Metrics) {
