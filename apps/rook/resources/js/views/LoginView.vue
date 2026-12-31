@@ -203,7 +203,7 @@ function clearLoginError() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-background flex items-center justify-center p-4">
+  <main id="main-content" tabindex="-1" class="min-h-screen bg-background flex items-center justify-center p-4 focus:outline-none">
     <div class="w-full max-w-sm space-y-6">
 
       <!-- ── Setup mode ─────────────────────────────────────────────────── -->
@@ -331,5 +331,5 @@ function clearLoginError() {
       </template>
 
     </div>
-  </div>
+  </main>
 </template>

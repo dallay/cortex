@@ -58,7 +58,8 @@
 		"next": "Siguiente",
 		"retry": "Reintentar",
 		"dismiss": "Descartar",
-		"selectLanguage": "Seleccionar idioma"
+		"selectLanguage": "Seleccionar idioma",
+		"skipToMainContent": "Saltar al contenido principal"
 	},
 	"errors": {
 		"requestFailed": "No se pudo completar la solicitud"

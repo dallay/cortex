@@ -343,4 +343,22 @@ describe("LoginView", () => {
 			"valid-secure-password-123",
 		);
 	});
+
+	it.each([false, true])(
+		"exposes a single main landmark with id main-content when bootstrapRequired=%s",
+		(bootstrapRequired) => {
+			const pinia = createPinia();
+			setActivePinia(pinia);
+			const auth = useAuthStore();
+			auth.bootstrapRequired = bootstrapRequired;
+
+			const wrapper = mount(LoginView, {
+				global: { plugins: [pinia, router, i18n] },
+			});
+
+			expect(wrapper.findAll("main")).toHaveLength(1);
+			const main = wrapper.get("main#main-content");
+			expect(main.attributes("tabindex")).toBe("-1");
+		},
+	);
 });

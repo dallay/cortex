@@ -58,7 +58,8 @@
 		"next": "Next",
 		"retry": "Retry",
 		"dismiss": "Dismiss",
-		"selectLanguage": "Select language"
+		"selectLanguage": "Select language",
+		"skipToMainContent": "Skip to main content"
 	},
 	"errors": {
 		"requestFailed": "Request failed"
