@@ -153,6 +153,17 @@ impl MemoryClient {
         self
     }
 
+    /// Attach a background enrichment service: `long_term().add_entity` with
+    /// `enrich = true` queues each stored entity while the service runs. The
+    /// caller owns the service's `start` and `stop`.
+    pub fn with_background_enrichment(
+        mut self,
+        service: Arc<crate::background::BackgroundEnrichmentService>,
+    ) -> Self {
+        self.long_term = self.long_term.clone().with_background_enrichment(service);
+        self
+    }
+
     /// Enable the in-process operator for a fixed, authorized owner at the
     /// trusted composition root. This does not grant writes to a read-only client.
     pub fn with_local_operator(mut self, trusted_owner: &str) -> MemoryResult<Self> {

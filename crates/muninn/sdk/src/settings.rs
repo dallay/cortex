@@ -16,6 +16,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use muninn_core::config::ExtractionConfig;
+use muninn_core::enrichment::{
+    ApiKey, EnrichmentConfig, EnrichmentProviderKind, GeocodingConfig, GeocodingProviderKind,
+};
 use serde_json::Value;
 
 use crate::{SdkError, SdkResult, Secret};
@@ -166,6 +169,47 @@ impl std::fmt::Debug for ExtractionSettings {
     }
 }
 
+/// Entity enrichment (`enrichment` section, upstream `EnrichmentConfig`).
+///
+/// `config` holds every upstream field except the Diffbot key, which lives in
+/// [`Secret`] so it never prints; [`EnrichmentSettings::core_config`] joins
+/// them for the provider factories. Disabled by default.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EnrichmentSettings {
+    pub config: EnrichmentConfig,
+    pub diffbot_api_key: Option<Secret>,
+}
+
+impl EnrichmentSettings {
+    /// The upstream configuration with the Diffbot key, if set.
+    pub fn core_config(&self) -> EnrichmentConfig {
+        let mut config = self.config.clone();
+        if let Some(key) = &self.diffbot_api_key {
+            config.diffbot_api_key = ApiKey::new(key.expose());
+        }
+        config
+    }
+}
+
+/// Geocoding of `LOCATION` entities (`geocoding` section, upstream
+/// `GeocodingConfig`). The API key lives in [`Secret`]; disabled by default.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GeocodingSettings {
+    pub config: GeocodingConfig,
+    pub api_key: Option<Secret>,
+}
+
+impl GeocodingSettings {
+    /// The upstream configuration with the API key, if set.
+    pub fn core_config(&self) -> GeocodingConfig {
+        let mut config = self.config.clone();
+        if let Some(key) = &self.api_key {
+            config.api_key = ApiKey::new(key.expose());
+        }
+        config
+    }
+}
+
 /// All SDK settings.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MemorySettings {
@@ -174,19 +218,30 @@ pub struct MemorySettings {
     pub embedding: EmbeddingSettings,
     pub memory: MemoryConfig,
     pub extraction: ExtractionSettings,
+    pub enrichment: EnrichmentSettings,
+    pub geocoding: GeocodingSettings,
 }
 
 /// Sections with at least one honored field.
-const HONORED_SECTIONS: &[&str] = &["neo4j", "embedding", "memory", "extraction"];
+const HONORED_SECTIONS: &[&str] = &[
+    "neo4j",
+    "embedding",
+    "memory",
+    "extraction",
+    "enrichment",
+    "geocoding",
+];
 
 /// Fields whose value is a list; `from_dict` accepts a JSON array for them.
-const LIST_FIELDS: &[(&str, &str)] = &[("extraction", "entity_types")];
+const LIST_FIELDS: &[(&str, &str)] = &[
+    ("extraction", "entity_types"),
+    ("enrichment", "providers"),
+    ("enrichment", "entity_types"),
+];
 
 /// Upstream sections Muninn does not read yet, with the epic that adds them.
 const DEFERRED_SECTIONS: &[(&str, &str)] = &[
     ("resolution", "E3"),
-    ("enrichment", "E3"),
-    ("geocoding", "E3"),
     ("llm", "E4"),
     ("judge", "E6"),
     ("search", "E8"),
@@ -379,6 +434,8 @@ impl Reader {
             ("embedding", "bundle_id") => embedding.bundle_id = Some(value.to_owned()),
             ("memory", "multi_tenant") => self.settings.memory.multi_tenant = boolean(value, name)?,
             ("extraction", _) => return self.extraction(field, value, name),
+            ("enrichment", _) => return self.enrichment(field, value, name),
+            ("geocoding", _) => return self.geocoding(field, value, name),
             _ => return Err(unknown(name)),
         }
         Ok(())
@@ -417,6 +474,47 @@ impl Reader {
             "gliner_timeout_secs" => {
                 extraction.gliner_timeout = seconds(value, name)?;
             }
+            _ => return Err(unknown(name)),
+        }
+        Ok(())
+    }
+
+    /// Bounds are upstream's pydantic constraints.
+    fn enrichment(&mut self, field: &str, value: &str, name: &str) -> SdkResult<()> {
+        let enrichment = &mut self.settings.enrichment;
+        let config = &mut enrichment.config;
+        match field {
+            "enabled" => config.enabled = boolean(value, name)?,
+            "providers" => config.providers = enrichment_providers(value, name)?,
+            "diffbot_api_key" => enrichment.diffbot_api_key = Some(Secret::new(value)),
+            "wikimedia_rate_limit" => config.wikimedia_rate_limit = above_zero(value, name)?,
+            "diffbot_rate_limit" => config.diffbot_rate_limit = above_zero(value, name)?,
+            "cache_results" => config.cache_results = boolean(value, name)?,
+            "cache_ttl_hours" => config.cache_ttl_hours = integer_from(value, 1, name)?,
+            "background_enabled" => config.background_enabled = boolean(value, name)?,
+            "queue_max_size" => config.queue_max_size = integer_from(value, 1, name)?,
+            "max_retries" => config.max_retries = integer_from(value, 0, name)?,
+            "retry_delay_seconds" => config.retry_delay_seconds = at_least_one(value, name)?,
+            // Unlike `extraction.entity_types`, an empty list is valid: every type.
+            "entity_types" => config.entity_types = string_list(value, name)?,
+            "min_confidence" => config.min_confidence = unit(value, name)?,
+            "language" => config.language = not_blank(value, name)?,
+            "user_agent" => config.user_agent = not_blank(value, name)?,
+            _ => return Err(unknown(name)),
+        }
+        Ok(())
+    }
+
+    fn geocoding(&mut self, field: &str, value: &str, name: &str) -> SdkResult<()> {
+        let geocoding = &mut self.settings.geocoding;
+        let config = &mut geocoding.config;
+        match field {
+            "enabled" => config.enabled = boolean(value, name)?,
+            "provider" => config.provider = geocoding_provider(value, name)?,
+            "api_key" => geocoding.api_key = Some(Secret::new(value)),
+            "cache_results" => config.cache_results = boolean(value, name)?,
+            "rate_limit_per_second" => config.rate_limit_per_second = above_zero(value, name)?,
+            "user_agent" => config.user_agent = not_blank(value, name)?,
             _ => return Err(unknown(name)),
         }
         Ok(())
@@ -522,6 +620,70 @@ fn seconds(value: &str, name: &str) -> SdkResult<Duration> {
         Ok(number) if number > 0 => Ok(Duration::from_secs(number)),
         _ => Err(SdkError::Configuration(format!(
             "{name} must be a positive number of seconds"
+        ))),
+    }
+}
+
+/// A finite number greater than 0 (pydantic `gt=0`).
+fn above_zero(value: &str, name: &str) -> SdkResult<f64> {
+    match value.trim().parse::<f64>() {
+        Ok(number) if number.is_finite() && number > 0.0 => Ok(number),
+        _ => Err(SdkError::Configuration(format!(
+            "{name} must be a number greater than 0"
+        ))),
+    }
+}
+
+/// A finite number of at least 1 (pydantic `ge=1`).
+fn at_least_one(value: &str, name: &str) -> SdkResult<f64> {
+    match value.trim().parse::<f64>() {
+        Ok(number) if number.is_finite() && number >= 1.0 => Ok(number),
+        _ => Err(SdkError::Configuration(format!(
+            "{name} must be a number of at least 1"
+        ))),
+    }
+}
+
+/// An integer of at least `minimum` (pydantic `ge=`).
+fn integer_from(value: &str, minimum: i64, name: &str) -> SdkResult<i64> {
+    match value.trim().parse::<i64>() {
+        Ok(number) if number >= minimum => Ok(number),
+        _ => Err(SdkError::Configuration(format!(
+            "{name} must be an integer of at least {minimum}"
+        ))),
+    }
+}
+
+fn not_blank(value: &str, name: &str) -> SdkResult<String> {
+    if value.trim().is_empty() {
+        return Err(SdkError::Configuration(format!("{name} must not be blank")));
+    }
+    Ok(value.to_owned())
+}
+
+/// A JSON list of `wikimedia`, `diffbot` or `none`, in priority order.
+fn enrichment_providers(value: &str, name: &str) -> SdkResult<Vec<EnrichmentProviderKind>> {
+    let invalid = || {
+        SdkError::Configuration(format!(
+            "{name} must be a JSON list of wikimedia, diffbot or none"
+        ))
+    };
+    let names: Vec<String> = serde_json::from_str(value.trim()).map_err(|_| invalid())?;
+    names
+        .iter()
+        .map(|provider| {
+            EnrichmentProviderKind::from_name(&provider.trim().to_ascii_lowercase())
+                .ok_or_else(invalid)
+        })
+        .collect()
+}
+
+fn geocoding_provider(value: &str, name: &str) -> SdkResult<GeocodingProviderKind> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "nominatim" => Ok(GeocodingProviderKind::Nominatim),
+        "google" => Ok(GeocodingProviderKind::Google),
+        _ => Err(SdkError::Configuration(format!(
+            "{name} must be nominatim or google"
         ))),
     }
 }
