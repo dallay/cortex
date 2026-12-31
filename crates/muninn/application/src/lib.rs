@@ -39,9 +39,10 @@ pub use eval::{
     ExpectedEntity, ExpectedRelation, ExtractionCase, PreferenceCase, ResolutionCase,
     RetrievalCase,
 };
+pub use extraction::ExtractionDrops;
 pub use long_term::{
-    AddEntityOptions, AddFactOptions, AddPreferenceOptions, AddRelationshipOptions, LongTermMemory,
-    SearchEntitiesOptions, SearchPreferencesOptions,
+    AddEntityOptions, AddFactOptions, AddPreferenceOptions, AddRelationshipOptions,
+    EntityEmbeddingBackfill, LongTermMemory, SearchEntitiesOptions, SearchPreferencesOptions,
 };
 pub use pipeline::{
     extract_batch, merge_extraction_results, BatchExtractionResult, BatchItemResult, BatchOptions,

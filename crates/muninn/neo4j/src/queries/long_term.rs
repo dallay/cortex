@@ -209,6 +209,182 @@ ORDER BY score DESC, node.id ASC
 LIMIT $limit
 ";
 
+// =============================================================================
+// Ontology resolver blocking (`FIND_ENTITIES_BY_NORMALIZED_KEYS`,
+// `FIND_ENTITIES_BY_TOKEN_PREFIX`, `FIND_SIMILAR_ENTITIES_BY_EMBEDDING` and
+// their `_FOR_USER` variants).
+//
+// `:Entity` nodes are global, so the owner namespace is enforced through the
+// mention path `(:Conversation {owner_scope})-[:HAS_MESSAGE]->(:Message)
+// -[:MENTIONS]->(:Entity)`, the same edge the upstream `_FOR_USER` variants
+// follow. The `OWNED` statements start from the caller's conversations (and
+// user, under `scope = "user"`). The `SHARED` statements serve the unowned
+// namespace without a user: every entity no other owner has mentioned, which
+// includes entities written directly through `add_entity`.
+// =============================================================================
+
+/// Shared-namespace visibility: mentioned by the unowned namespace, or by no
+/// owned conversation at all.
+const SHARED_VISIBLE: &str = "(EXISTS { MATCH (:Conversation {owner_scope: $owner_scope})\
+-[:HAS_MESSAGE]->(:Message)-[:MENTIONS]->(e) } \
+OR NOT EXISTS { MATCH (other:Conversation)-[:HAS_MESSAGE]->(:Message)-[:MENTIONS]->(e) \
+WHERE other.owner_scope <> $owner_scope })";
+
+/// Owned-namespace visibility, for the vector bucket's index-first shape.
+const OWNED_VISIBLE: &str = "EXISTS { MATCH (c:Conversation {owner_scope: $owner_scope})\
+-[:HAS_MESSAGE]->(:Message)-[:MENTIONS]->(e) \
+WHERE $user_identifier IS NULL OR c.user_identifier = $user_identifier }";
+
+pub static FIND_ENTITIES_BY_NORMALIZED_KEYS_SHARED: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "
+UNWIND $keys AS key
+MATCH (e:Entity)
+WHERE e.surface_keys CONTAINS ('|' + key + '|')
+  AND e.type = $type AND e.merged_into IS NULL
+  AND {SHARED_VISIBLE}
+RETURN DISTINCT e
+LIMIT $limit
+"
+    )
+});
+
+pub const FIND_ENTITIES_BY_NORMALIZED_KEYS_OWNED: &str = "
+MATCH (c:Conversation {owner_scope: $owner_scope})-[:HAS_MESSAGE]->(:Message)
+      -[:MENTIONS]->(e:Entity {type: $type})
+WHERE ($user_identifier IS NULL OR c.user_identifier = $user_identifier)
+  AND e.merged_into IS NULL
+  AND any(key IN $keys WHERE e.surface_keys CONTAINS ('|' + key + '|'))
+RETURN DISTINCT e
+LIMIT $limit
+";
+
+pub static FIND_ENTITIES_BY_TOKEN_PREFIX_SHARED: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "
+CALL () {{
+    MATCH (e:Entity)
+    WHERE $head IS NOT NULL AND e.name_key STARTS WITH $head
+    RETURN e
+    UNION
+    MATCH (e:Entity)
+    WHERE $tail IS NOT NULL AND e.name_key ENDS WITH $tail
+    RETURN e
+}}
+WITH e
+WHERE e.type = $type AND e.merged_into IS NULL
+  AND {SHARED_VISIBLE}
+RETURN e
+LIMIT $limit
+"
+    )
+});
+
+pub const FIND_ENTITIES_BY_TOKEN_PREFIX_OWNED: &str = "
+MATCH (c:Conversation {owner_scope: $owner_scope})-[:HAS_MESSAGE]->(:Message)
+      -[:MENTIONS]->(e:Entity {type: $type})
+WHERE ($user_identifier IS NULL OR c.user_identifier = $user_identifier)
+  AND e.merged_into IS NULL
+  AND (($head IS NOT NULL AND e.name_key STARTS WITH $head)
+       OR ($tail IS NOT NULL AND e.name_key ENDS WITH $tail))
+RETURN DISTINCT e
+LIMIT $limit
+";
+
+/// The index's own `$limit` applies before the namespace filter, so a
+/// namespace holding a small slice of the graph may see fewer candidates
+/// (upstream `FIND_SIMILAR_ENTITIES_BY_EMBEDDING_FOR_USER` trade-off).
+pub static FIND_SIMILAR_ENTITIES_BY_EMBEDDING_SHARED: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "
+CALL db.index.vector.queryNodes('entity_embedding_idx', $limit, $embedding)
+YIELD node, score
+WITH node AS e, score
+WHERE e.type = $type AND e.merged_into IS NULL
+  AND {SHARED_VISIBLE}
+RETURN e, score
+ORDER BY score DESC
+"
+    )
+});
+
+pub static FIND_SIMILAR_ENTITIES_BY_EMBEDDING_OWNED: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "
+CALL db.index.vector.queryNodes('entity_embedding_idx', $limit, $embedding)
+YIELD node, score
+WITH node AS e, score
+WHERE e.type = $type AND e.merged_into IS NULL
+  AND {OWNED_VISIBLE}
+RETURN e, score
+ORDER BY score DESC
+"
+    )
+});
+
+/// Upstream `ADD_ENTITY_ALIAS`: one write, so concurrent ingesters cannot drop
+/// each other's alias.
+pub static ADD_ENTITY_ALIAS: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "
+MATCH (e:Entity {{id: $id}})
+SET e.aliases = CASE
+    WHEN e.aliases IS NULL THEN [$alias]
+    WHEN NOT $alias IN e.aliases THEN e.aliases + $alias
+    ELSE e.aliases
+END
+SET {}
+RETURN e
+",
+        entity_keys_set_clause("e")
+    )
+});
+
+/// Upstream `GET_POTENTIAL_DUPLICATES`, directed so each pair surfaces once.
+pub const GET_POTENTIAL_DUPLICATES: &str = "
+MATCH (e1:Entity)-[r:SAME_AS]->(e2:Entity)
+WHERE r.status = 'pending'
+RETURN e1, e2,
+       r.confidence AS confidence,
+       r.match_type AS match_type
+ORDER BY r.confidence DESC, e1.id ASC, e2.id ASC
+LIMIT $limit
+";
+
+/// Upstream `GET_SAME_AS_CLUSTER`, without `rejected` links: a rejected pair
+/// is, by review, not the same entity.
+pub const GET_SAME_AS_CLUSTER: &str = "
+MATCH (e:Entity {id: $entity_id})
+MATCH path = (e)-[:SAME_AS*1..3]-(other:Entity)
+WHERE other <> e
+  AND all(r IN relationships(path) WHERE coalesce(r.status, '') <> 'rejected')
+WITH other, min(length(path)) AS distance
+RETURN other AS e, distance
+ORDER BY distance ASC, other.id ASC
+";
+
+/// Upstream `GET_ENTITIES_WITHOUT_EMBEDDINGS`, without merged-away nodes and
+/// the ids that already failed in this run.
+pub const GET_ENTITIES_WITHOUT_EMBEDDINGS: &str = "
+MATCH (e:Entity)
+WHERE e.embedding IS NULL AND e.merged_into IS NULL AND NOT e.id IN $exclude
+RETURN e.id AS id, e.name AS name
+ORDER BY e.created_at ASC, e.id ASC
+LIMIT $limit
+";
+
+pub const COUNT_ENTITIES_WITHOUT_EMBEDDINGS: &str = "
+MATCH (e:Entity)
+WHERE e.embedding IS NULL AND e.merged_into IS NULL
+RETURN count(e) AS count
+";
+
+pub const UPDATE_ENTITY_EMBEDDING: &str = "
+MATCH (e:Entity {id: $id})
+SET e.embedding = $embedding
+RETURN e.id AS id
+";
+
 pub const GET_ENTITY: &str = "
 MATCH (e:Entity {id: $id})
 RETURN e
