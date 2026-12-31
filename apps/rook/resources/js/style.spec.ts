@@ -326,7 +326,7 @@ describe("Rook OKLCH contrast tokens and focus indicators", () => {
 	it("removes alpha-diluted focus rings and outlines from all shared UI primitives", () => {
 		const offenders: string[] = [];
 		const translucentRingPattern =
-			/\b(?:[a-z0-9[\]=:-]+:)*(?:ring-ring|ring-destructive|outline-ring)\/\d+\b/g;
+			/\b(?:ring-ring|ring-destructive|outline-ring)\/\d+\b/g;
 
 		for (const [file, content] of Object.entries(uiSources)) {
 			if (file.endsWith(".spec.ts")) {
