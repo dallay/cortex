@@ -201,7 +201,46 @@ describe("HomeView", () => {
 		expect(
 			wrapper.findAll('[data-testid="home-health-skeleton"]'),
 		).toHaveLength(3);
-		expect(wrapper.text()).not.toContain("...");
+		const statsGrid = wrapper.get('[data-testid="home-stats-grid"]');
+		expect(statsGrid.attributes("aria-busy")).toBe("true");
+		expect(statsGrid.text()).not.toContain("...");
+		const loadingStatus = wrapper.get('[data-testid="home-loading-status"]');
+		expect(loadingStatus.attributes("role")).toBe("status");
+		expect(loadingStatus.attributes("aria-live")).toBe("polite");
+		expect(loadingStatus.text()).toBe(en.common.loading);
+	});
+	it("sets aria-busy on usage summary while metrics load and clears loading status when ready", () => {
+		homeMetrics.loading = true;
+		const loadingWrapper = mount(HomeView, { global: { plugins: [i18n] } });
+		expect(
+			loadingWrapper
+				.get('[data-testid="home-stats-grid"]')
+				.attributes("aria-busy"),
+		).toBe("true");
+		expect(
+			loadingWrapper
+				.get(`section[aria-label="${en.home.usageSummary}"]`)
+				.attributes("aria-busy"),
+		).toBe("true");
+		expect(
+			loadingWrapper.get('[data-testid="home-loading-status"]').text(),
+		).toBe(en.common.loading);
+
+		homeMetrics.loading = false;
+		const loadedWrapper = mount(HomeView, { global: { plugins: [i18n] } });
+		expect(
+			loadedWrapper
+				.get('[data-testid="home-stats-grid"]')
+				.attributes("aria-busy"),
+		).toBe("false");
+		expect(
+			loadedWrapper
+				.get(`section[aria-label="${en.home.usageSummary}"]`)
+				.attributes("aria-busy"),
+		).toBe("false");
+		expect(
+			loadedWrapper.get('[data-testid="home-loading-status"]').text(),
+		).toBe("");
 	});
 	it("renders a retryable ErrorBanner when useHomeMetrics fails while health succeeds", async () => {
 		homeMetrics.error = "Metrics service unavailable";

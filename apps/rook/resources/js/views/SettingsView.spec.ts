@@ -182,19 +182,33 @@ describe("SettingsView", () => {
 	});
 
 	it("fetches runtime settings via GET /api/settings in SPA mode", async () => {
-		mockGetSettings.mockResolvedValue({
+		let resolveSettings:
+			| ((value: typeof sampleRuntimeSettings) => void)
+			| undefined;
+		mockGetSettings.mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					resolveSettings = resolve;
+				}),
+		);
+
+		const wrapper = mount(SettingsView, {
+			global: {
+				plugins: [createTestI18n()],
+			},
+		});
+
+		const loadingStatus = wrapper.get('[role="status"]');
+		expect(loadingStatus.attributes("aria-live")).toBe("polite");
+		expect(loadingStatus.text()).toContain("Loading runtime configuration");
+
+		resolveSettings?.({
 			server: { host: "0.0.0.0", port: 4444 },
 			routing: { strategy: "round-robin" },
 			cache: { enabled: false, ttl_secs: 60 },
 			telemetry: { enabled: false },
 			rate_limiting: { enabled: true },
 			auth: { api_keys: { enabled: false } },
-		});
-
-		const wrapper = mount(SettingsView, {
-			global: {
-				plugins: [createTestI18n()],
-			},
 		});
 
 		await flushPromises();

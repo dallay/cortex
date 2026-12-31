@@ -1,10 +1,11 @@
 <script lang="ts" setup>
-import {onMounted, ref} from "vue";
+import {computed, onMounted, ref} from "vue";
 import {useI18n} from "vue-i18n";
 import AsyncViewState from "@/components/AsyncViewState.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import {Button} from "@/components/ui/button";
+import {FieldError} from "@/components/ui/field";
 import {Input} from "@/components/ui/input";
 import {NativeSelect, NativeSelectOption} from "@/components/ui/native-select";
 import {useModelAliases} from "@/composables/useModelAliases";
@@ -19,6 +20,19 @@ const canonical = ref("");
 const providerId = ref("");
 const issues = ref<string[]>([]);
 const operationError = ref<string | null>(null);
+
+const aliasErrors = computed(() =>
+  issues.value
+    .filter(
+      (code) => code === "alias_required" || code === "reserved_combo_prefix",
+    )
+    .map((code) => t(`modelAliases.errors.${code}`)),
+);
+const canonicalError = computed(() =>
+  issues.value.includes("canonical_required")
+    ? t("modelAliases.errors.canonical_required")
+    : null,
+);
 
 async function submit() {
   issues.value = validateModelAlias({
@@ -97,19 +111,28 @@ onMounted(() => void Promise.all([fetch(), fetchProviders()]));
       <div><label class="text-sm font-medium" for="model-alias">{{
           t("modelAliases.alias")
         }}</label><Input id="model-alias" v-model="alias"
+                         :aria-describedby="aliasErrors.length > 0 ? 'model-alias-error' : undefined"
+                         :aria-invalid="aliasErrors.length > 0 || undefined"
                          :placeholder="t('modelAliases.aliasPlaceholder')"
                          data-testid="model-alias-input"/>
-        <p v-if="issues.includes('alias_required')" class="text-xs text-destructive">
-          {{ t("modelAliases.errors.alias_required") }}</p>
-        <p v-if="issues.includes('reserved_combo_prefix')" class="text-xs text-destructive">
-          {{ t("modelAliases.errors.reserved_combo_prefix") }}</p></div>
+        <FieldError
+          v-if="aliasErrors.length > 0"
+          id="model-alias-error"
+          :errors="aliasErrors"
+          class="mt-1 text-xs"
+        /></div>
       <div><label class="text-sm font-medium" for="model-canonical">{{
           t("modelAliases.canonical")
         }}</label><Input id="model-canonical" v-model="canonical"
+                         :aria-describedby="canonicalError ? 'model-canonical-error' : undefined"
+                         :aria-invalid="Boolean(canonicalError) || undefined"
                          :placeholder="t('modelAliases.canonicalPlaceholder')"
                          data-testid="model-alias-canonical"/>
-        <p v-if="issues.includes('canonical_required')" class="text-xs text-destructive">
-          {{ t("modelAliases.errors.canonical_required") }}</p></div>
+        <FieldError
+          v-if="canonicalError"
+          id="model-canonical-error"
+          class="mt-1 text-xs"
+        >{{ canonicalError }}</FieldError></div>
       <div><label class="text-sm font-medium" for="model-provider">{{
           t("modelAliases.provider")
         }}</label>
