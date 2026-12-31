@@ -1357,3 +1357,45 @@ it('validates C4 and Rook architecture docs in the markdown job', () => {
   assert.match(markdown,
       /run: python3 -B -m unittest discover -s scripts -p test_validate_architecture_docs\.py\s*$/m);
 });
+
+it('pins dtolnay/rust-toolchain to master in release.yml and matches rust-toolchain.toml',
+    () => {
+      const rustToolchainToml = fs.readFileSync(
+          path.join(__dirname, '../../rust-toolchain.toml'), 'utf8');
+      const repoChannel = rustToolchainToml.match(
+          /^channel\s*=\s*"([^"]+)"\s*$/m)?.[1];
+      assert.ok(repoChannel, 'rust-toolchain.toml declares channel');
+
+      const releaseEnv = yamlBlock(releaseWorkflow, /^env:\s*$/m);
+      assert.ok(releaseEnv, 'release.yml declares top-level env');
+      const workflowToolchain = releaseEnv.match(
+          /^\s+RUST_TOOLCHAIN:\s*"?([^"\s]+)"?\s*$/m)?.[1];
+      assert.equal(workflowToolchain, repoChannel,
+          'release.yml RUST_TOOLCHAIN matches rust-toolchain.toml channel');
+
+      const totalReferences = (
+          releaseWorkflow.match(/dtolnay\/rust-toolchain/g) || []).length;
+      assert.ok(totalReferences >= 4,
+          'release.yml configures Rust toolchain in all Rust release jobs');
+
+      const steps = [...releaseWorkflow.matchAll(
+          /^      - [\s\S]*?(?=^      - |^  [\w-]+:|$(?![\s\S]))/gm)]
+          .map((match) => match[0])
+          .filter((step) => step.includes('dtolnay/rust-toolchain'));
+      assert.equal(steps.length, totalReferences,
+          'every dtolnay/rust-toolchain reference is parsed as a step');
+
+      for (const step of steps) {
+        assert.match(step,
+            /^\s+(?:-\s+)?uses:\s+dtolnay\/rust-toolchain@[0-9a-f]{40} # master\s*$/m,
+            'dtolnay/rust-toolchain pins a 40-char commit SHA on master');
+        assert.doesNotMatch(step,
+            /dd44c20b1206a46e25fba8503d5d7c9a33bd355a/,
+            'does not pin the fixed 1.86.0 branch commit');
+        const withBlock = yamlBlock(step, /^\s+with:\s*$/m);
+        assert.ok(withBlock, 'dtolnay/rust-toolchain step has a with block');
+        assert.match(withBlock,
+            /^\s+toolchain:\s+\$\{\{\s*env\.RUST_TOOLCHAIN\s*\}\}\s*$/m,
+            'dtolnay/rust-toolchain step passes env.RUST_TOOLCHAIN');
+      }
+    });
