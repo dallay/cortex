@@ -4,9 +4,13 @@
     "docs/*.md",
     "*.md",
     "README.md",
+    "apps/rook/README.md",
+    "apps/rook/resources/js/README.md",
     ".agents/**",
     "scripts/validate-skills.mjs",
-    "scripts/validate-skills.test.mjs"
+    "scripts/validate-skills.test.mjs",
+    "scripts/validate-doc-paths.mjs",
+    "scripts/validate-doc-paths.test.mjs"
   ],
   "backend": [
     "apps/rook/**",

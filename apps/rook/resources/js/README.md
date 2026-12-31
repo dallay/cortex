@@ -4,11 +4,11 @@
 
 Vue 3 Management Interface for Rook AI Proxy
 
-[![Vue](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/vue/main?filename=apps%2Frook%2Fdashboard%2Fpackage.json&logo=vuedotjs&color=4FC08D)](https://vuejs.org)
-[![TypeScript](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/dev/typescript/main?filename=apps%2Frook%2Fdashboard%2Fpackage.json&logo=typescript&color=3178C6)](https://www.typescriptlang.org)
-[![Vite](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/dev/vite/main?filename=apps%2Frook%2Fdashboard%2Fpackage.json&logo=vite&color=646CFF)](https://vitejs.dev)
-[![Vitest](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/dev/vitest/main?filename=apps%2Frook%2Fdashboard%2Fpackage.json&logo=vitest&color=6E9F18)](https://vitest.dev)
-[![Playwright](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/dev/@playwright%2Ftest/main?filename=apps%2Frook%2Fdashboard%2Fpackage.json&logo=playwright&color=2EAD33)](https://playwright.dev)
+[![Vue](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/vue/main?filename=apps%2Frook%2Fpackage.json&logo=vuedotjs&color=4FC08D)](https://vuejs.org)
+[![TypeScript](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/dev/typescript/main?filename=apps%2Frook%2Fpackage.json&logo=typescript&color=3178C6)](https://www.typescriptlang.org)
+[![Vite](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/dev/vite/main?filename=apps%2Frook%2Fpackage.json&logo=vite&color=646CFF)](https://vitejs.dev)
+[![Vitest](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/dev/vitest/main?filename=apps%2Frook%2Fpackage.json&logo=vitest&color=6E9F18)](https://vitest.dev)
+[![Playwright](https://img.shields.io/github/package-json/dependency-version/dallay/cortex/dev/@playwright%2Ftest/main?filename=apps%2Frook%2Fpackage.json&logo=playwright&color=2EAD33)](https://playwright.dev)
 [![pnpm](https://img.shields.io/static/v1?label=pnpm&message=12.23.0&color=C867F2&logo=pnpm)](https://pnpm.io)
 <!-- pnpm version from root package.json -->
 [![License](https://img.shields.io/github/license/dallay/cortex)](https://github.com/dallay/cortex/blob/main/LICENSE)
@@ -78,8 +78,8 @@ aliases, cache, rate limits, usage and costs, telemetry and circuit-breaker resi
 ## 🚀 Quick Start
 
 For repository setup, the two-process local workflow, Vite proxy configuration, and manual checks,
-see the [Dashboard Development Guide](../../../docs/development/dashboard.md). The shared
-prerequisites and setup commands are in the [repository Development Guide](../../../docs/development.md).
+see the [Dashboard Development Guide](../../../../docs/development/dashboard.md). The shared
+prerequisites and setup commands are in the [repository Development Guide](../../../../docs/development.md).
 
 ---
 
@@ -87,7 +87,7 @@ prerequisites and setup commands are in the [repository Development Guide](../..
 
 ```
 apps/rook/
-├── src/
+├── resources/js/
 │   ├── views/           # 📄 Page components
 │   │   ├── LoginView.vue
 │   │   ├── HomeView.vue
@@ -139,37 +139,38 @@ apps/rook/
 
 ## 🧪 Testing
 
-The [Dashboard Development Guide](../../../docs/development/dashboard.md) lists the Vitest,
+The [Dashboard Development Guide](../../../../docs/development/dashboard.md) lists the Vitest,
 typecheck, lint, and build commands. Docker-based Playwright setup and manual testing are in the
-[E2E Testing Guide](../../../dev/README.md#path-2--playwright-e2e-against-docker).
+[E2E Testing Guide](../../../../dev/README.md#path-2--playwright-e2e-against-docker).
 
 ### Bazel targets
 
 The dashboard also exposes Bazel targets from the repository root:
 
 ```bash
-bazel test //apps/rook:vitest     # Vitest suite
-bazel test //apps/rook:typecheck  # vue-tsc --noEmit
-bazel test //apps/rook:lint       # biome check
+bazel build //apps/rook:dashboard_dist  # Hermetic Vite production build
+bazel test //apps/rook:vitest           # Vitest suite
+bazel test //apps/rook:typecheck        # vue-tsc --noEmit
 ```
 
-These targets delegate dependency management and execution to pnpm. The root `pnpm-lock.yaml`
-stays authoritative: the targets never install, update, or lock packages, and they create no
-dashboard lockfile or workspace file. They are therefore not hermetic — `node_modules` must be
-installed first (`just dashboard-install`), and the targets run against the source tree so that
-the installed toolchain is the one under test.
+These targets are hermetic and run in the Bazel sandbox via `@aspect_rules_js`
+(`apps/rook/rook_dashboard.bzl`). Dependencies are resolved from the root `pnpm-lock.yaml` through
+`npm.npm_translate_lock` in `MODULE.bazel`, so no local `pnpm install` is required before running
+Bazel. The root `pnpm-lock.yaml` stays authoritative and no separate lockfile or workspace file is
+created under `apps/rook/`. See the [Bazel guide](../../../../docs/bazel.md) for the full Bazel
+workflow.
 
 ---
 
 ## 🎨 Development
 
 For typecheck, lint, build, and test commands, use the
-[Dashboard Development Guide](../../../docs/development/dashboard.md).
+[Dashboard Development Guide](../../../../docs/development/dashboard.md).
 
 ### Adding a New View
 
 ```typescript
-// src/views/NewFeatureView.vue
+// resources/js/views/NewFeatureView.vue
 <script setup lang="ts">
 // Your component logic
 </script>
@@ -184,7 +185,7 @@ For typecheck, lint, build, and test commands, use the
 ### Adding a Component
 
 ```typescript
-// src/components/common/MyButton.vue
+// resources/js/components/common/MyButton.vue
 <script setup lang="ts">
 interface Props {
   variant?: 'primary' | 'secondary'
@@ -215,23 +216,23 @@ defineProps<Props>()
 
 | Resource                                                              | Description                            |
 |-----------------------------------------------------------------------|----------------------------------------|
-| [Rook Docs](../../../docs/rook/README.md)                             | Rook proxy documentation               |
-| [API Reference](../../../docs/rook/api.md)                            | Backend API endpoints                  |
-| [Configuration](../../../docs/rook/configuration.md)                  | Rook config options                    |
-| [Dashboard Development Guide](../../../docs/development/dashboard.md) | Local dashboard development and checks |
-| [Docker E2E Guide](../../../dev/README.md)                            | Docker-based integration testing       |
+| [Rook Docs](../../../../docs/rook/README.md)                             | Rook proxy documentation               |
+| [API Reference](../../../../docs/rook/api.md)                            | Backend API endpoints                  |
+| [Configuration](../../../../docs/rook/configuration.md)                  | Rook config options                    |
+| [Dashboard Development Guide](../../../../docs/development/dashboard.md) | Local dashboard development and checks |
+| [Docker E2E Guide](../../../../dev/README.md)                            | Docker-based integration testing       |
 
 ---
 
 ## ♿ Accessibility
 
-Cortex is committed to accessibility. Please see the [Accessibility Statement](../../../ACCESSIBILITY.md). If you encounter an accessibility barrier, [file a report](https://github.com/dallay/cortex/issues/new?template=accessibility.yml).
+Cortex is committed to accessibility. Please see the [Accessibility Statement](../../../../ACCESSIBILITY.md). If you encounter an accessibility barrier, [file a report](https://github.com/dallay/cortex/issues/new?template=accessibility.yml).
 
 ---
 
 ## 🤝 Contributing
 
-See the [Contributing Guide](../../../CONTRIBUTING.md) in the repository root.
+See the [Contributing Guide](../../../../CONTRIBUTING.md) in the repository root.
 
 ---
 

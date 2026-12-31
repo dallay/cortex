@@ -12,7 +12,8 @@ use crate::{SdkError, SdkResult};
 ///
 /// Remote providers need an explicit immutable `identity`: a mutable model
 /// alias alone does not identify a stable vector space. MiniLM loads only an
-/// existing local bundle and needs the `minilm-cpu` feature.
+/// existing local bundle and needs the `minilm-cpu` feature on Linux or macOS,
+/// the targets `muninn-providers` compiles MiniLM for.
 pub fn build_embedder(settings: &EmbeddingSettings) -> SdkResult<Option<Arc<dyn Embedder>>> {
     match settings.provider {
         EmbeddingProvider::None => Ok(None),
@@ -52,17 +53,18 @@ fn minilm(settings: &EmbeddingSettings) -> SdkResult<Arc<dyn Embedder>> {
             "MiniLM requires an explicit bundle id (NAM_EMBEDDING__BUNDLE_ID)".to_owned(),
         )
     })?;
-    #[cfg(feature = "minilm-cpu")]
+    #[cfg(all(feature = "minilm-cpu", any(target_os = "linux", target_os = "macos")))]
     {
         Ok(Arc::new(muninn_providers::MiniLmEmbedder::load(
             path, bundle,
         )?))
     }
-    #[cfg(not(feature = "minilm-cpu"))]
+    #[cfg(not(all(feature = "minilm-cpu", any(target_os = "linux", target_os = "macos"))))]
     {
         let _ = (path, bundle);
         Err(SdkError::Configuration(
-            "MiniLM bundle support requires building with the minilm-cpu feature".to_owned(),
+            "MiniLM bundle support requires building with the minilm-cpu feature on Linux or macOS"
+                .to_owned(),
         ))
     }
 }
@@ -142,7 +144,7 @@ mod tests {
         assert!(message.contains("bundle id"), "{message}");
     }
 
-    #[cfg(not(feature = "minilm-cpu"))]
+    #[cfg(not(all(feature = "minilm-cpu", any(target_os = "linux", target_os = "macos"))))]
     #[test]
     fn minilm_needs_the_feature() {
         let message = configuration_error(&EmbeddingSettings {
