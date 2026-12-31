@@ -9,7 +9,7 @@ on:
     - cron: "43 4 * * 1"
 
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -352,7 +352,7 @@ jobs:
     if: needs.changes.outputs.muninn_c1 == 'true'
     concurrency:
       group: muninn-c1-test-${{ github.event.pull_request.number || github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     permissions:
       contents: read
     steps:
@@ -1270,17 +1270,11 @@ jobs:
 
   build-darwin:
     name: Build (Darwin validation)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     needs: [ changes, build-dashboard, test ]
     if: |
       (github.event_name == 'push' || github.event_name == 'schedule') &&
       (needs.changes.outputs.backend == 'true' || needs.changes.outputs.github == 'true')
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - x86_64-apple-darwin
-          - aarch64-apple-darwin
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1292,11 +1286,13 @@ jobs:
           path: apps/rook/public/build
       - uses: dtolnay/rust-toolchain@dd44c20b1206a46e25fba8503d5d7c9a33bd355a
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
       - name: Cache cargo
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
-      - name: Build for ${{ matrix.target }}
-        run: cargo build -p rook --release --target ${{ matrix.target }}
+      - name: Build for x86_64-apple-darwin
+        run: cargo build -p rook --release --target x86_64-apple-darwin
+      - name: Build for aarch64-apple-darwin
+        run: cargo build -p rook --release --target aarch64-apple-darwin
 
   # === Multi-platform tests on pushes and scheduled runs ===
   test-multi:
@@ -1309,7 +1305,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ macos-latest, windows-latest ]
+        os: [ macos-15-intel, windows-latest ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
