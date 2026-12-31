@@ -1,15 +1,5 @@
 use std::time::Duration;
 
-use std::net::SocketAddr;
-
-use axum::{extract::ConnectInfo, routing::get, Router};
-
-use super::make_service;
-
-async fn peer_address(ConnectInfo(address): ConnectInfo<SocketAddr>) -> String {
-    address.ip().to_string()
-}
-
 fn server_config(host: &str, port: u16) -> crate::config::ServerConfig {
     crate::config::ServerConfig {
         host: host.to_string(),
@@ -47,54 +37,21 @@ db_path = {:?}
 }
 
 #[tokio::test]
-async fn make_service_injects_actual_tcp_peer_address() {
-    let router = Router::new().route("/peer", get(peer_address));
-    let listener = tokio::net::TcpListener::bind("[::1]:0")
-        .await
-        .expect("bind test listener");
-    let address = listener.local_addr().expect("listener address");
-    let server = tokio::spawn(async move {
-        axum::serve(listener, make_service(router))
-            .await
-            .expect("serve test router");
-    });
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .local_address(
-            "::1"
-                .parse::<std::net::IpAddr>()
-                .expect("local peer address"),
-        )
-        .build()
-        .expect("HTTP client");
-
-    let response = client
-        .get(format!("http://{address}/peer"))
-        .send()
-        .await
-        .expect("peer response");
-
-    assert!(response.status().is_success());
-    assert_eq!(response.text().await.expect("peer body"), "::1");
-    server.abort();
-}
-
-#[tokio::test]
-async fn production_router_serves_http_over_a_tcp_listener() {
+async fn serve_laravel_serves_http_over_a_tcp_listener() {
     let root = tempfile::tempdir().expect("temporary data directory");
     let container = test_container(&root.path().join("rook.db")).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind ephemeral TCP port");
     let address = listener.local_addr().expect("listener address");
-    let router = super::build_router(&container);
+    let application = super::build_application(&container);
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
     let server = tokio::spawn(async move {
-        super::serve(listener, router, container, async move {
+        super::serve_laravel(listener, application, container, async move {
             let _ = shutdown_rx.await;
         })
         .await
-        .expect("serve production router");
+        .expect("serve production Laravel application");
     });
     let client = reqwest::Client::builder()
         .no_proxy()
@@ -104,6 +61,7 @@ async fn production_router_serves_http_over_a_tcp_listener() {
 
     let response = client
         .get(format!("http://{address}/login"))
+        .header("host", "localhost")
         .send()
         .await
         .expect("HTTP request reaches Rook");
@@ -225,15 +183,9 @@ db_path = {:?}
         })
         .await
         .unwrap();
-    let app = transport_axum::router(
-        container.usecases.clone(),
-        container.authz_config.clone(),
-        container.login_rate_limiter.clone(),
-        container.ip_rate_limiter.clone(),
-        container.api_key_rate_limiter.clone(),
-        container.csrf_guard.clone(),
-        container.rate_limit_store.clone(),
-    );
+    let application = super::build_application(&container);
+    application.boot().await.unwrap();
+    let app = application.into_router();
     let uri = "/api/codex/accounts";
     let denied = app
         .clone()
@@ -276,7 +228,7 @@ db_path = {:?}
         )
         .await
         .unwrap();
-    assert_eq!(callback.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(callback.status(), StatusCode::NOT_FOUND);
     let callback_not_routed = app
         .clone()
         .oneshot(
@@ -313,7 +265,7 @@ db_path = {:?}
 
     let invalid_session = shared_kernel::RequestId::new().to_string();
     let csrf_token = container
-        .csrf_guard
+        .laravel_csrf_guard
         .generate_token_for(Some(&invalid_session))
         .unwrap();
     let invalid_session_cookie = format!("auth_token={invalid_session}; csrf_token={csrf_token}");

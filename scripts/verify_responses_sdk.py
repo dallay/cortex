@@ -36,7 +36,7 @@ def main() -> None:
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix="rook-responses-") as directory:
         subprocess.run(
-            ["cargo", "test", "-p", "transport-axum", "--test", "gateway_e2e", "responses"],
+            ["cargo", "test", "-p", "rook", "--test", "gateway_e2e", "responses"],
             cwd=root,
             env={**os.environ, "ROOK_RESPONSES_FIXTURES_DIR": directory},
             check=True,

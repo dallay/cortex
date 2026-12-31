@@ -5,12 +5,11 @@ use laravel::http::{IntoResponse, Json, Request, Response};
 use laravel::routing::{Params, Router};
 use rook_core::{
     descriptor_for, ApiFormat, AuthKind, AuthType, ConnectionConfig, ConnectionId, Credentials,
-    Protocol, ProviderConnection, QuotaWindowThresholds, RepositoryError, TestStatus,
-    PROVIDER_DESCRIPTORS,
+    Protocol, ProviderConnection, QuotaWindowThresholds, TestStatus, PROVIDER_DESCRIPTORS,
 };
 use rook_usecases::manage_connections::{
-    CreateConnectionRequest, CredentialsInput as UsecaseCredentialsInput, ManageConnectionsError,
-    TestConnectionResult, TestCredentialsRequest, UpdateConnectionRequest,
+    CreateConnectionRequest, CredentialsInput as UsecaseCredentialsInput, TestConnectionResult,
+    TestCredentialsRequest, UpdateConnectionRequest,
 };
 use rook_usecases::{ManageConnections, RookUsecases, ValidateSession};
 use serde::de::DeserializeOwned;
@@ -18,9 +17,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use shared_kernel::{ModelId as SharedModelId, ProviderId};
 
+use super::connection_helpers::{self, map_error, not_found, validation_error};
 use crate::csrf::CsrfGuard;
 
-pub(super) type RouteResult<T> = Result<T, Box<Response>>;
+pub(super) type RouteResult<T> = connection_helpers::RouteResult<T>;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -499,9 +499,9 @@ pub(super) async fn authorize(
 fn parse_json<T: DeserializeOwned>(request: &Request) -> RouteResult<T> {
     let value: Value = request
         .json()
-        .map_err(|_| Box::new(validation_error("Invalid JSON request body.".to_string())))?;
+        .map_err(|_| Box::new(validation_error("Invalid JSON request body.")))?;
     serde_json::from_value(value)
-        .map_err(|_| Box::new(validation_error("Invalid JSON request body.".to_string())))
+        .map_err(|_| Box::new(validation_error("Invalid JSON request body.")))
 }
 
 impl CreateProviderRequest {
@@ -809,60 +809,9 @@ fn parse_auth_type(value: &str) -> Result<AuthType, String> {
 }
 
 fn manage_connections(usecases: &RookUsecases) -> RouteResult<&ManageConnections> {
-    usecases
-        .manage_connections
-        .as_ref()
-        .ok_or_else(|| Box::new(not_found("not found")))
+    connection_helpers::manage_connections(usecases, "not found")
 }
 
 fn parse_connection_id(id: &str) -> RouteResult<ConnectionId> {
-    ConnectionId::parse_str(id).map_err(|_| {
-        Box::new(provider_error(
-            StatusCode::BAD_REQUEST,
-            "VALIDATION_ERROR",
-            "invalid connection id",
-        ))
-    })
-}
-
-pub(super) fn map_error(error: ManageConnectionsError) -> Response {
-    match error {
-        ManageConnectionsError::Validation(error) => validation_error(error.to_string()),
-        ManageConnectionsError::OAuth(_) => provider_error(
-            StatusCode::BAD_REQUEST,
-            "OAUTH_ERROR",
-            "OAuth operation failed",
-        ),
-        ManageConnectionsError::Repository(RepositoryError::NotFound(_))
-        | ManageConnectionsError::ProviderRuntimeNotFound(_) => not_found("connection not found"),
-        ManageConnectionsError::Repository(RepositoryError::DuplicateConnection(_))
-        | ManageConnectionsError::Repository(RepositoryError::DuplicateId(_))
-        | ManageConnectionsError::Repository(RepositoryError::StaleUpdate) => {
-            provider_error(StatusCode::CONFLICT, "CONFLICT", "connection conflict")
-        }
-        ManageConnectionsError::Repository(_) | ManageConnectionsError::Encryption(_) => {
-            internal_error()
-        }
-        ManageConnectionsError::RegistryUpdateFailed(_) => internal_error(),
-    }
-}
-
-fn validation_error(message: String) -> Response {
-    provider_error(StatusCode::BAD_REQUEST, "VALIDATION_ERROR", &message)
-}
-
-fn not_found(message: &str) -> Response {
-    provider_error(StatusCode::NOT_FOUND, "NOT_FOUND", message)
-}
-
-fn internal_error() -> Response {
-    provider_error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "INTERNAL_ERROR",
-        "internal server error",
-    )
-}
-
-fn provider_error(status: StatusCode, code: &'static str, message: &str) -> Response {
-    (status, Json(json!({"error": message, "code": code}))).into_response()
+    connection_helpers::parse_connection_id(id, "invalid connection id")
 }

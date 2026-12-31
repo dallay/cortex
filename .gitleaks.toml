@@ -227,14 +227,14 @@ regexes = [
 description = "Pre-login token helper calls in CSRF session-binding tests"
 condition = "AND"
 regexTarget = "match"
-paths = ['''^crates/infrastructure/transport-axum/tests/csrf_session_binding\.rs$''']
+paths = ['''^apps/rook/tests/csrf_session_binding\.rs$''']
 regexes = ['''(?i)^token\s*=\s*fetch_pre_login_token$''']
 
 [[rules.allowlists]]
 description = "Random password generator calls and synthetic password fixtures in bootstrap route tests"
 condition = "AND"
 regexTarget = "match"
-paths = ['''^crates/infrastructure/transport-axum/tests/bootstrap_routes\.rs$''']
+paths = ['''^apps/rook/tests/bootstrap_routes\.rs$''']
 regexes = [
   '''(?i)^password["']?\s*:\s*random_strong_password$''',
   '''(?i)^password"\s*:\s*TEST_FIXTURE_PASSWORD$''',
@@ -361,7 +361,7 @@ regexes = ['''(?i)^token\s*:\s*"fake_google_access_token_data$''']
 description = "Synthetic password fixtures in the HTTP authentication integration tests"
 condition = "AND"
 regexTarget = "match"
-paths = ['''^crates/infrastructure/transport-axum/tests/auth_integration_tests\.rs$''']
+paths = ['''^apps/rook/tests/auth_integration_tests\.rs$''']
 regexes = ['''(?i)^password\s*:\s*TEST_FIXTURE_PASSWORD(?:_WRONG|_ANY)?$''']
 
 [[rules.allowlists]]

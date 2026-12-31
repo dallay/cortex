@@ -207,43 +207,117 @@ fn session_binding(auth_token_cookie: &str) -> [u8; BINDING_LEN] {
 
 #[cfg(test)]
 mod tests {
-    use super::{derive_csrf_signing_key, CsrfGuard, CsrfValidation};
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+
+    use super::{derive_csrf_signing_key, CsrfGuard, CsrfValidation, MAX_AGE_SECS};
 
     #[test]
-    fn tokens_are_compatible_with_the_existing_axum_guard() {
-        let secret = b"synthetic persistent CSRF secret for compatibility";
-        let key = derive_csrf_signing_key(secret);
-        assert_eq!(key, transport_axum::derive_csrf_signing_key(secret));
+    fn key_derivation_is_deterministic_and_distinct_per_secret() {
+        let key_a = derive_csrf_signing_key(b"synthetic-secret-a");
+        let key_a_repeat = derive_csrf_signing_key(b"synthetic-secret-a");
+        let key_b = derive_csrf_signing_key(b"synthetic-secret-b");
+        assert_eq!(key_a, key_a_repeat);
+        assert_ne!(key_a, key_b);
+    }
 
-        let laravel_guard = CsrfGuard::with_signing_key(key);
-        let axum_guard = transport_axum::middleware::csrf_guard::CsrfGuard::with_signing_key(key);
+    #[test]
+    fn token_generation_is_unique_and_validates_with_same_guard_and_secret() {
+        let secret = b"synthetic persistent CSRF secret";
+        let guard_a = CsrfGuard::from_persistent_secret(secret);
+        let guard_b = CsrfGuard::from_persistent_secret(secret);
         let auth_cookie = "synthetic-session-cookie";
 
-        let axum_token = axum_guard
+        let token_1 = guard_a
             .generate_token_for(Some(auth_cookie))
-            .expect("existing guard issues a token");
+            .expect("issues first token");
+        let token_2 = guard_a
+            .generate_token_for(Some(auth_cookie))
+            .expect("issues second token");
+        assert_ne!(token_1, token_2);
+
         assert_eq!(
-            laravel_guard.validate_for(Some(&axum_token), Some(&axum_token), Some(auth_cookie)),
+            guard_b.validate_for(Some(&token_1), Some(&token_1), Some(auth_cookie)),
             CsrfValidation::Valid
         );
-
-        let laravel_token = laravel_guard
-            .generate_token_for(Some(auth_cookie))
-            .expect("Laravel guard issues a token");
+        // Session binding rejects a different session or anonymous validation
         assert_eq!(
-            axum_guard.validate_for(
-                Some(&laravel_token),
-                Some(&laravel_token),
-                Some(auth_cookie)
-            ),
-            transport_axum::middleware::csrf_guard::CsrfValidation::Valid
+            guard_b.validate_for(Some(&token_1), Some(&token_1), Some("other-session")),
+            CsrfValidation::Mismatch
         );
         assert_eq!(
-            laravel_guard.build_cookie_header(&laravel_token, true),
-            axum_guard
-                .build_cookie_header(&laravel_token, true)
-                .to_str()
-                .expect("existing guard cookie header")
+            guard_b.validate_for(Some(&token_1), Some(&token_1), None),
+            CsrfValidation::Mismatch
+        );
+    }
+
+    #[test]
+    fn validation_rejects_missing_mismatched_tampered_invalid_and_wrong_key_tokens() {
+        let guard = CsrfGuard::from_persistent_secret(b"synthetic-secret-1");
+        let other_guard = CsrfGuard::from_persistent_secret(b"synthetic-secret-2");
+        let token = guard.generate_token().expect("issues anonymous token");
+
+        assert_eq!(
+            guard.validate_for(None, Some(&token), None),
+            CsrfValidation::MissingCookie
+        );
+        assert_eq!(
+            guard.validate_for(Some(&token), None, None),
+            CsrfValidation::MissingHeader
+        );
+        assert_eq!(
+            guard.validate_for(Some(&token), Some("different"), None),
+            CsrfValidation::Mismatch
+        );
+        assert_eq!(
+            guard.validate_for(Some("not!valid!base64"), Some("not!valid!base64"), None),
+            CsrfValidation::Mismatch
+        );
+        assert_eq!(
+            other_guard.validate_for(Some(&token), Some(&token), None),
+            CsrfValidation::Mismatch
+        );
+
+        // Tamper a single byte in the signed token
+        let mut raw = URL_SAFE_NO_PAD.decode(&token).expect("valid base64url");
+        raw[0] ^= 0x01;
+        let tampered = URL_SAFE_NO_PAD.encode(&raw);
+        assert_eq!(
+            guard.validate_for(Some(&tampered), Some(&tampered), None),
+            CsrfValidation::Mismatch
+        );
+    }
+
+    #[test]
+    fn token_validation_enforces_expiry_and_clock_skew() {
+        let guard = CsrfGuard::from_persistent_secret(b"synthetic-expiry-secret");
+        let token = guard.generate_token().expect("issues token");
+        let now = super::unix_time().expect("unix time");
+
+        assert_eq!(
+            guard.validate_token_at(&token, None, now),
+            CsrfValidation::Valid
+        );
+        assert_eq!(
+            guard.validate_token_at(&token, None, now + MAX_AGE_SECS + 1),
+            CsrfValidation::Mismatch
+        );
+    }
+
+    #[test]
+    fn cookie_header_sets_attributes_and_optional_secure_flag() {
+        let guard = CsrfGuard::from_persistent_secret(b"synthetic-cookie-secret");
+        let token = guard.generate_token().expect("issues token");
+
+        let insecure = guard.build_cookie_header(&token, false);
+        assert_eq!(
+            insecure,
+            format!("csrf_token={token}; SameSite=Strict; Path=/; Max-Age=86400")
+        );
+
+        let secure = guard.build_cookie_header(&token, true);
+        assert_eq!(
+            secure,
+            format!("csrf_token={token}; SameSite=Strict; Path=/; Max-Age=86400; Secure")
         );
     }
 }

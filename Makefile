@@ -304,7 +304,7 @@ check-providers:
 	cargo check -p providers-openai -p providers-anthropic -p providers-ollama -p providers-gemini -p providers-groq
 
 check-infra:
-	cargo check -p transport-axum -p cache-memory -p audit-sqlite -p observability
+	cargo check -p rook -p cache-memory -p audit-sqlite -p observability
 
 check-domain:
 	cargo check -p shared-kernel -p rook-core

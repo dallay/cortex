@@ -1,5 +1,5 @@
 ---
-applyTo: "crates/domain/rook-core/**,crates/application/rook-usecases/**,crates/infrastructure/transport-axum/**,crates/infrastructure/auth-sqlite/**,crates/infrastructure/cache-memory/**,crates/infrastructure/audit-sqlite/**,crates/infrastructure/observability/**,crates/infrastructure/providers-core/**,crates/infrastructure/providers-openai/**,crates/infrastructure/providers-anthropic/**,crates/infrastructure/providers-ollama/**,crates/infrastructure/providers-gemini/**,crates/infrastructure/providers-groq/**,crates/infrastructure/encryption-inmemory/**,crates/infrastructure/provider-sqlite/**,crates/infrastructure/db-migration/**,crates/infrastructure/models-catalog/**,crates/infrastructure/combo-sqlite/**,crates/infrastructure/alias-sqlite/**,apps/rook/**"
+applyTo: "crates/domain/rook-core/**,crates/application/rook-usecases/**,crates/infrastructure/auth-sqlite/**,crates/infrastructure/cache-memory/**,crates/infrastructure/audit-sqlite/**,crates/infrastructure/observability/**,crates/infrastructure/providers-core/**,crates/infrastructure/providers-openai/**,crates/infrastructure/providers-anthropic/**,crates/infrastructure/providers-ollama/**,crates/infrastructure/providers-gemini/**,crates/infrastructure/providers-groq/**,crates/infrastructure/encryption-inmemory/**,crates/infrastructure/provider-sqlite/**,crates/infrastructure/db-migration/**,crates/infrastructure/models-catalog/**,crates/infrastructure/combo-sqlite/**,crates/infrastructure/alias-sqlite/**,apps/rook/**"
 ---
 
 # Rook — Product instructions
@@ -41,7 +41,7 @@ All paths below are relative to the repository root.
 
 ## Routing and performance
 
-- Measure with `cargo test -p transport-axum --test gateway_perf -- --nocapture`;
+- Measure with `cargo test -p rook --test gateway_perf -- --nocapture`;
   consult `docs/perf-baseline.md` for the baseline and limits.
 - Preserve circuit-breaker behavior (3 failures, 30-second cooldown) and combo
   deadlines (10 seconds per step, 60 seconds overall), unless intentionally

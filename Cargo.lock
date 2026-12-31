@@ -5811,7 +5811,6 @@ dependencies = [
  "toml",
  "tower",
  "tracing",
- "transport-axum",
  "url",
  "uuid",
  "wiremock",
@@ -6983,7 +6982,6 @@ dependencies = [
  "tokio-util",
  "tower-layer",
  "tower-service",
- "tracing",
 ]
 
 [[package]]
@@ -7084,47 +7082,6 @@ dependencies = [
  "tracing-core",
  "tracing-log",
  "tracing-serde",
-]
-
-[[package]]
-name = "transport-axum"
-version = "0.0.1"
-dependencies = [
- "anthropic-compat-transport",
- "async-trait",
- "axum",
- "base64 0.23.1",
- "cache-memory",
- "chrono",
- "cortex-test-support",
- "dashmap",
- "encryption-inmemory",
- "futures",
- "hex",
- "http",
- "http-body-util",
- "models-catalog",
- "oauth-callback-page",
- "openai-compat-transport",
- "parking_lot 0.13.0",
- "providers-anthropic",
- "providers-ollama",
- "providers-openai",
- "reqwest",
- "ring",
- "rook-core",
- "rook-usecases",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "shared-kernel",
- "thiserror 2.0.21",
- "tokio",
- "tower",
- "tower-http 0.7.1",
- "tracing",
- "uuid",
- "wiremock",
 ]
 
 [[package]]
