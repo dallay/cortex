@@ -199,6 +199,40 @@ and is not validated, as upstream.
 - **Tests.** `MemoryClientBuilder::enrichment_provider` injects a provider in place of the settings-built one, like
   upstream's `enrichment_provider=` override. It starts the service whenever `background_enabled` is on.
 
+### Resolution
+
+The `resolution` section reads every upstream `ResolutionConfig` field into `resolution.config` (a
+`muninn_core::config::ResolutionConfig`), with upstream defaults and bounds. Resolution is on by default, as upstream:
+`connect` wires the ontology-aware `OntologyResolver` over the graph (`Neo4jResolutionCandidates`), with the client's
+embedder when there is one. Message ingest resolves each message's mentions, and `add_entity` takes its canonical name
+from the resolver.
+
+| Variable | Default |
+|---|---|
+| `NAM_RESOLUTION__STRATEGY` (`composite` or `none`) | `composite` |
+| `NAM_RESOLUTION__RESOLVE_ON_INGEST` | `true` |
+| `NAM_RESOLUTION__AUTO_MERGE_THRESHOLD`, `__REVIEW_THRESHOLD` (`0`–`1`, review `<=` auto-merge) | `0.90`, `0.85` |
+| `NAM_RESOLUTION__CANDIDATE_LIMIT` (`>= 1`) | `12` |
+| `NAM_RESOLUTION__USE_ALIAS_GAZETTEER`, `__USE_EMBEDDING_BLOCKING` | `true`, `true` |
+| `NAM_RESOLUTION__CONTEXT_WINDOW_CHARS` (`>= 0`) | `90` |
+| `NAM_RESOLUTION__SCOPE` (`global` or `user`) | `global` |
+| `NAM_RESOLUTION__EXACT_THRESHOLD`, `__FUZZY_THRESHOLD`, `__SEMANTIC_THRESHOLD` (`0`–`1`) | `1.0`, `0.85`, `0.8` |
+| `NAM_RESOLUTION__FUZZY_SCORER` | `token_sort_ratio` |
+
+- **`strategy = none`** wires no resolver: one node per surface form. `resolve_on_ingest = false` keeps the resolver for
+  `add_entity` and stores message mentions unresolved, as upstream.
+- **Not implemented.** The single-strategy resolvers (`exact`, `fuzzy`, `semantic`) fail with `NotImplemented`
+  (unscheduled), both when read and at `connect`: Muninn wires only the composite ontology resolver.
+- **Kept without effect.** As on upstream's Bolt backend, `exact_threshold`, `fuzzy_threshold`, `semantic_threshold`
+  and `fuzzy_scorer` are read and validated but do not change the composite resolver's scoring.
+- **Ontology.** As upstream, one session ontology feeds the resolver's alias gazetteer and per-type thresholds and is
+  enforced on ingest in permissive mode (relations it does not permit are dropped). Until `schema_config` lands (E9),
+  it is the `extraction.gliner_schema` template, else POLE+O.
+- **Validation.** A review band above the auto-merge line fails with `SdkError::Configuration`, after every field is
+  read, so variable order does not matter.
+- **Tests.** `MemoryClientBuilder::resolver` injects a resolver (upstream `resolver=`), and `without_resolver` disables
+  resolution whatever the settings say.
+
 No upstream setting is silently ignored:
 
 - **Unknown keys** fail with `SdkError::Configuration`, like upstream `extra="forbid"`.
@@ -207,7 +241,6 @@ No upstream setting is silently ignored:
 
   | Settings | Epic |
   |---|---|
-  | `resolution` | E3 |
   | `llm` and the `embedding`/`llm` provider shorthands | E4 |
   | `judge` | E6 |
   | `search` | E8 |
@@ -215,7 +248,7 @@ No upstream setting is silently ignored:
   | `nams` and `NAM_BACKEND=nams` | E12 |
   | remaining `memory.*` fields | E2 |
   | remaining `embedding.*` fields, `extraction.llm_model` | E4 |
-  | Neo4j driver timeouts and keep-alive, sidecar model fields of `extraction` | unscheduled |
+  | Neo4j driver timeouts and keep-alive, sidecar model fields of `extraction`, `resolution.strategy` `exact`/`fuzzy`/`semantic` | unscheduled |
 
 - **Secrets** (`password`, `api_key`) print as `Secret(***)`. Error messages name the variable but never its value.
 - **No `.env` file is read**; only the process environment.
@@ -243,3 +276,4 @@ The unit tests and doctests need nothing external. `tests/bolt_client.rs` starts
 container through the shared fixture of `muninn-neo4j`. It skips when no Linux-capable Docker daemon is available,
 unless `MUNINN_REQUIRE_NEO4J=1` is set. `tests/background_enrichment.rs` uses the same fixture (or
 `MUNINN_ENRICHMENT_0_9_URI`, shared with the `muninn-neo4j` enrichment round trip) with a fake provider.
+`tests/resolution.rs` shares that fixture: names carry a fresh UUID, so it needs no empty database.

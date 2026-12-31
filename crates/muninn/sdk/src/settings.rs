@@ -15,7 +15,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use muninn_core::config::ExtractionConfig;
+use muninn_core::config::{ExtractionConfig, ResolutionConfig, ResolverStrategy};
 use muninn_core::enrichment::{
     ApiKey, EnrichmentConfig, EnrichmentProviderKind, GeocodingConfig, GeocodingProviderKind,
 };
@@ -210,6 +210,54 @@ impl GeocodingSettings {
     }
 }
 
+/// Entity resolution (`resolution` section, upstream `ResolutionConfig`).
+///
+/// On by default, as upstream: `connect` wires the ontology-aware resolver
+/// unless `strategy` is `none`. Only `composite` and `none` are honored; the
+/// single-strategy resolvers (`exact`, `fuzzy`, `semantic`) fail with
+/// [`SdkError::NotImplemented`]. As on upstream's Bolt backend,
+/// `exact_threshold`, `fuzzy_threshold`, `semantic_threshold` and
+/// `fuzzy_scorer` are read and kept but do not change the composite
+/// resolver's scoring.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ResolutionSettings {
+    pub config: ResolutionConfig,
+}
+
+impl ResolutionSettings {
+    /// The resolver configuration `connect` wires, or `None` with strategy
+    /// `none`.
+    ///
+    /// # Errors
+    ///
+    /// [`SdkError::NotImplemented`] for a single-strategy resolver and
+    /// [`SdkError::Configuration`] when the review band is above the
+    /// auto-merge line.
+    pub fn resolver_config(&self) -> SdkResult<Option<ResolutionConfig>> {
+        supported_strategy(self.config.strategy, "resolution.strategy")?;
+        if self.config.review_threshold > self.config.auto_merge_threshold {
+            return Err(SdkError::Configuration(
+                "resolution.review_threshold must be <= resolution.auto_merge_threshold".to_owned(),
+            ));
+        }
+        Ok((self.config.strategy != ResolverStrategy::None).then(|| self.config.clone()))
+    }
+}
+
+/// `composite` and `none` are wired; the others fail by name.
+fn supported_strategy(strategy: ResolverStrategy, name: &str) -> SdkResult<()> {
+    match strategy {
+        ResolverStrategy::Composite | ResolverStrategy::None => Ok(()),
+        other => Err(SdkError::not_implemented(
+            format!(
+                "{other} resolution strategy ({name}): only the ontology-aware composite \
+                 resolver is wired"
+            ),
+            "unscheduled",
+        )),
+    }
+}
+
 /// All SDK settings.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MemorySettings {
@@ -220,6 +268,7 @@ pub struct MemorySettings {
     pub extraction: ExtractionSettings,
     pub enrichment: EnrichmentSettings,
     pub geocoding: GeocodingSettings,
+    pub resolution: ResolutionSettings,
 }
 
 /// Sections with at least one honored field.
@@ -230,6 +279,7 @@ const HONORED_SECTIONS: &[&str] = &[
     "extraction",
     "enrichment",
     "geocoding",
+    "resolution",
 ];
 
 /// Fields whose value is a list; `from_dict` accepts a JSON array for them.
@@ -241,7 +291,6 @@ const LIST_FIELDS: &[(&str, &str)] = &[
 
 /// Upstream sections Muninn does not read yet, with the epic that adds them.
 const DEFERRED_SECTIONS: &[(&str, &str)] = &[
-    ("resolution", "E3"),
     ("llm", "E4"),
     ("judge", "E6"),
     ("search", "E8"),
@@ -336,7 +385,7 @@ impl MemorySettings {
             };
             reader.apply(section, field, &value, &name)?;
         }
-        Ok(reader.settings)
+        reader.finish()
     }
 
     /// Read settings from a JSON object of section objects, for example
@@ -371,7 +420,7 @@ impl MemorySettings {
                 }
             }
         }
-        Ok(reader.settings)
+        reader.finish()
     }
 }
 
@@ -394,6 +443,13 @@ struct Reader {
 }
 
 impl Reader {
+    /// Cross-field checks, once every field is read (upstream model
+    /// validators).
+    fn finish(self) -> SdkResult<MemorySettings> {
+        self.settings.resolution.resolver_config()?;
+        Ok(self.settings)
+    }
+
     fn apply(
         &mut self,
         section: Option<&str>,
@@ -436,6 +492,7 @@ impl Reader {
             ("extraction", _) => return self.extraction(field, value, name),
             ("enrichment", _) => return self.enrichment(field, value, name),
             ("geocoding", _) => return self.geocoding(field, value, name),
+            ("resolution", _) => return self.resolution(field, value, name),
             _ => return Err(unknown(name)),
         }
         Ok(())
@@ -515,6 +572,32 @@ impl Reader {
             "cache_results" => config.cache_results = boolean(value, name)?,
             "rate_limit_per_second" => config.rate_limit_per_second = above_zero(value, name)?,
             "user_agent" => config.user_agent = not_blank(value, name)?,
+            _ => return Err(unknown(name)),
+        }
+        Ok(())
+    }
+
+    /// Bounds are upstream's pydantic constraints.
+    fn resolution(&mut self, field: &str, value: &str, name: &str) -> SdkResult<()> {
+        let config = &mut self.settings.resolution.config;
+        match field {
+            "strategy" => {
+                let strategy = parsed(value, name)?;
+                supported_strategy(strategy, name)?;
+                config.strategy = strategy;
+            }
+            "exact_threshold" => config.exact_threshold = unit(value, name)?,
+            "fuzzy_threshold" => config.fuzzy_threshold = unit(value, name)?,
+            "semantic_threshold" => config.semantic_threshold = unit(value, name)?,
+            "fuzzy_scorer" => config.fuzzy_scorer = not_blank(value, name)?,
+            "resolve_on_ingest" => config.resolve_on_ingest = boolean(value, name)?,
+            "auto_merge_threshold" => config.auto_merge_threshold = unit(value, name)?,
+            "review_threshold" => config.review_threshold = unit(value, name)?,
+            "candidate_limit" => config.candidate_limit = positive(value, name)?,
+            "use_alias_gazetteer" => config.use_alias_gazetteer = boolean(value, name)?,
+            "use_embedding_blocking" => config.use_embedding_blocking = boolean(value, name)?,
+            "context_window_chars" => config.context_window_chars = count(value, name)?,
+            "scope" => config.scope = parsed(&value.to_ascii_lowercase(), name)?,
             _ => return Err(unknown(name)),
         }
         Ok(())
