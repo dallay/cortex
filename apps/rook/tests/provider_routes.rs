@@ -685,13 +685,16 @@ async fn oauth_connection_response_exposes_canonical_auth_type_and_redacts_secre
     assert_eq!(body["oauthClientId"], "safe-client-id");
     assert_eq!(body["credentials"], json!({}));
     let serialized = body.to_string();
-    for secret in [
-        "access-secret",
-        "refresh-secret",
-        "id-token-secret",
-        "client-secret-value",
+    for (field, marker) in [
+        ("access_token", "access-secret"),
+        ("refresh_token", "refresh-secret"),
+        ("id_token", "id-token-secret"),
+        ("oauth_client_secret", "client-secret-value"),
     ] {
-        assert!(!serialized.contains(secret), "secret leaked: {secret}");
+        assert!(
+            !serialized.contains(marker),
+            "credential field '{field}' leaked in provider response"
+        );
     }
 }
 
