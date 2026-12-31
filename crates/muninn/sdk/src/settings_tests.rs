@@ -2,7 +2,10 @@ use serde_json::json;
 
 use std::time::Duration;
 
-use muninn_core::config::{ExtractionConfig, ExtractorType, MergeStrategy};
+use muninn_core::config::{
+    ExtractionConfig, ExtractorType, MergeStrategy, ResolutionConfig, ResolutionScope,
+    ResolverStrategy,
+};
 
 use super::{Backend, EmbeddingProvider, MemorySettings};
 use crate::SdkError;
@@ -135,7 +138,6 @@ fn invalid_values_are_rejected_by_name() {
 #[test]
 fn deferred_sections_name_their_epic() {
     let cases = [
-        ("NAM_RESOLUTION__STRATEGY", "E3"),
         ("NAM_LLM__MODEL", "E4"),
         ("NAM_LLM", "E4"),
         ("NAM_EMBEDDING", "E4"),
@@ -223,9 +225,8 @@ fn from_dict_applies_the_same_rules() {
     let message =
         configuration_message(MemorySettings::from_dict(&json!({"schema": {}})).unwrap_err());
     assert!(message.contains("schema"), "{message}");
-    let error =
-        MemorySettings::from_dict(&json!({"resolution": {"strategy": "exact"}})).unwrap_err();
-    assert_eq!(epic(&error), "E3");
+    let error = MemorySettings::from_dict(&json!({"llm": {"model": "gpt"}})).unwrap_err();
+    assert_eq!(epic(&error), "E4");
     let message = configuration_message(
         MemorySettings::from_dict(&json!({"neo4j": {"uri": {"nested": 1}}})).unwrap_err(),
     );
@@ -364,4 +365,135 @@ fn debug_output_hides_sidecar_endpoints() {
     .unwrap();
     let printed = format!("{settings:?}");
     assert!(!printed.contains("sidecar-secret"), "{printed}");
+}
+
+#[test]
+fn resolution_defaults_match_upstream_and_resolve() {
+    let resolution = MemorySettings::default().resolution;
+    assert_eq!(resolution.config, ResolutionConfig::default());
+    assert_eq!(resolution.config.strategy, ResolverStrategy::Composite);
+    assert!(resolution.config.resolve_on_ingest);
+    assert!((resolution.config.auto_merge_threshold - 0.90).abs() < f64::EPSILON);
+    assert!((resolution.config.review_threshold - 0.85).abs() < f64::EPSILON);
+    assert_eq!(resolution.config.candidate_limit, 12);
+    assert_eq!(resolution.config.fuzzy_scorer, "token_sort_ratio");
+    assert_eq!(resolution.config.scope, ResolutionScope::Global);
+}
+
+#[test]
+fn every_resolution_variable_is_honored() {
+    let settings = read(&[
+        ("NAM_RESOLUTION__STRATEGY", "COMPOSITE"),
+        ("NAM_RESOLUTION__EXACT_THRESHOLD", "0.99"),
+        ("NAM_RESOLUTION__FUZZY_THRESHOLD", "0.7"),
+        ("NAM_RESOLUTION__SEMANTIC_THRESHOLD", "0.6"),
+        ("NAM_RESOLUTION__FUZZY_SCORER", "ratio"),
+        ("NAM_RESOLUTION__RESOLVE_ON_INGEST", "false"),
+        ("NAM_RESOLUTION__AUTO_MERGE_THRESHOLD", "0.95"),
+        ("NAM_RESOLUTION__REVIEW_THRESHOLD", "0.8"),
+        ("NAM_RESOLUTION__CANDIDATE_LIMIT", "3"),
+        ("NAM_RESOLUTION__USE_ALIAS_GAZETTEER", "no"),
+        ("NAM_RESOLUTION__USE_EMBEDDING_BLOCKING", "0"),
+        ("NAM_RESOLUTION__CONTEXT_WINDOW_CHARS", "0"),
+        ("NAM_RESOLUTION__SCOPE", "user"),
+    ])
+    .unwrap();
+    let config = settings.resolution.config;
+    assert_eq!(
+        config,
+        ResolutionConfig {
+            strategy: ResolverStrategy::Composite,
+            exact_threshold: 0.99,
+            fuzzy_threshold: 0.7,
+            semantic_threshold: 0.6,
+            fuzzy_scorer: "ratio".to_owned(),
+            resolve_on_ingest: false,
+            auto_merge_threshold: 0.95,
+            review_threshold: 0.8,
+            candidate_limit: 3,
+            use_alias_gazetteer: false,
+            use_embedding_blocking: false,
+            context_window_chars: 0,
+            scope: ResolutionScope::User,
+        }
+    );
+    assert_eq!(
+        read(&[("NAM_RESOLUTION__STRATEGY", "none")])
+            .unwrap()
+            .resolution
+            .config
+            .strategy,
+        ResolverStrategy::None
+    );
+}
+
+#[test]
+fn invalid_resolution_values_are_rejected_by_name() {
+    for (name, value) in [
+        ("NAM_RESOLUTION__STRATEGY", "magic"),
+        ("NAM_RESOLUTION__FUZZY_THRESHOLD", "1.5"),
+        ("NAM_RESOLUTION__AUTO_MERGE_THRESHOLD", "-0.1"),
+        ("NAM_RESOLUTION__CANDIDATE_LIMIT", "0"),
+        ("NAM_RESOLUTION__CONTEXT_WINDOW_CHARS", "-1"),
+        ("NAM_RESOLUTION__SCOPE", "tenant"),
+        ("NAM_RESOLUTION__RESOLVE_ON_INGEST", "maybe"),
+        ("NAM_RESOLUTION__FUZZY_SCORER", " "),
+        ("NAM_RESOLUTION__UNKNOWN", "x"),
+    ] {
+        let message = configuration_message(read(&[(name, value)]).unwrap_err());
+        assert!(message.contains(name), "{message}");
+    }
+}
+
+#[test]
+fn single_strategy_resolvers_are_not_implemented() {
+    for strategy in ["exact", "fuzzy", "semantic"] {
+        let error = read(&[("NAM_RESOLUTION__STRATEGY", strategy)]).unwrap_err();
+        assert!(error.is_not_implemented(), "{strategy}: {error}");
+        assert_eq!(epic(&error), "unscheduled", "{strategy}");
+        assert!(error.to_string().contains(strategy), "{error}");
+    }
+}
+
+#[test]
+fn from_dict_reads_resolution() {
+    let settings = MemorySettings::from_dict(&json!({
+        "resolution": {
+            "strategy": "none",
+            "resolve_on_ingest": false,
+            "auto_merge_threshold": 0.93,
+            "candidate_limit": 20,
+            "scope": "global",
+        }
+    }))
+    .unwrap();
+    let config = settings.resolution.config;
+    assert_eq!(config.strategy, ResolverStrategy::None);
+    assert!(!config.resolve_on_ingest);
+    assert!((config.auto_merge_threshold - 0.93).abs() < f64::EPSILON);
+    assert_eq!(config.candidate_limit, 20);
+}
+
+#[test]
+fn review_band_above_auto_merge_is_rejected_after_reading() {
+    let message = configuration_message(
+        read(&[
+            ("NAM_RESOLUTION__REVIEW_THRESHOLD", "0.95"),
+            ("NAM_RESOLUTION__AUTO_MERGE_THRESHOLD", "0.9"),
+        ])
+        .unwrap_err(),
+    );
+    assert!(message.contains("review_threshold"), "{message}");
+    // Order does not matter: both bands are read before the check.
+    let settings = read(&[
+        ("NAM_RESOLUTION__REVIEW_THRESHOLD", "0.95"),
+        ("NAM_RESOLUTION__AUTO_MERGE_THRESHOLD", "0.97"),
+    ])
+    .unwrap();
+    assert!((settings.resolution.config.review_threshold - 0.95).abs() < f64::EPSILON);
+    let error = MemorySettings::from_dict(&json!({
+        "resolution": {"review_threshold": 0.99}
+    }))
+    .unwrap_err();
+    assert!(matches!(error, SdkError::Configuration(_)), "{error}");
 }

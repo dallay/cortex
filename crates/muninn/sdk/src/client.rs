@@ -6,22 +6,26 @@ use muninn_application::background::{
     BackgroundEnrichmentConfig, BackgroundEnrichmentService, DEFAULT_STOP_TIMEOUT,
 };
 use muninn_application::enrichment::GeocodingService;
+use muninn_application::ontology_resolver::OntologyResolver;
 use muninn_application::{
     LongTermMemory, MemoryOptions, MemoryPorts, ReasoningMemory, ShortTermMemory, UserMemory,
 };
+use muninn_core::config::ValidationMode;
 use muninn_core::enrichment::EnrichmentProvider;
 use muninn_core::extraction::EntityExtractor;
 use muninn_core::model::MemoryStats;
+use muninn_core::ontology::OntologyView;
 use muninn_core::ports::Embedder;
 use muninn_core::MemoryError;
 use muninn_neo4j::{
     Neo4jClient, Neo4jConfig, Neo4jConsolidationStore, Neo4jCypherQuery, Neo4jLongTermStore,
-    Neo4jReasoningStore, Neo4jShortTermStore, Neo4jSpatialStore, Neo4jUserStore, SchemaManager,
+    Neo4jReasoningStore, Neo4jResolutionCandidates, Neo4jShortTermStore, Neo4jSpatialStore,
+    Neo4jUserStore, SchemaManager,
 };
 
 use crate::embedding::build_embedder;
 use crate::enrichment::{enrichment_provider_from_settings, geocoder_from_settings};
-use crate::extraction::{extractor_from_settings, BuiltExtractor};
+use crate::extraction::{extractor_from_settings, resolve_ontology, BuiltExtractor};
 use crate::settings::{Backend, MemorySettings};
 use crate::{SdkError, SdkResult};
 
@@ -35,12 +39,23 @@ pub enum SchemaPolicy {
     ValidateOnly,
 }
 
+/// Which entity resolver `connect` wires.
+enum ResolverChoice {
+    /// The one the `resolution` settings describe.
+    Settings,
+    /// A caller-built resolver.
+    Custom(Arc<OntologyResolver>),
+    /// None, whatever the settings say.
+    Disabled,
+}
+
 /// Configures a [`MemoryClient`] before connecting.
 pub struct MemoryClientBuilder {
     settings: MemorySettings,
     embedder: Option<Arc<dyn Embedder>>,
     extractor: Option<Arc<dyn EntityExtractor>>,
     enrichment_provider: Option<Arc<dyn EnrichmentProvider>>,
+    resolver: ResolverChoice,
     schema: SchemaPolicy,
 }
 
@@ -74,6 +89,23 @@ impl MemoryClientBuilder {
         self
     }
 
+    /// Use this resolver instead of the one the `resolution` settings
+    /// describe (upstream `MemoryClient(resolver=...)`). A resolver with
+    /// strategy `none` leaves resolution off.
+    #[must_use]
+    pub fn resolver(mut self, resolver: Arc<OntologyResolver>) -> Self {
+        self.resolver = ResolverChoice::Custom(resolver);
+        self
+    }
+
+    /// Wire no entity resolver, whatever the `resolution` settings say: one
+    /// node per surface form, as with strategy `none`.
+    #[must_use]
+    pub fn without_resolver(mut self) -> Self {
+        self.resolver = ResolverChoice::Disabled;
+        self
+    }
+
     /// Choose what `connect` does to the schema. Defaults to
     /// [`SchemaPolicy::SetupAll`].
     #[must_use]
@@ -84,6 +116,12 @@ impl MemoryClientBuilder {
 
     /// Connect, apply the schema policy and wire the memory tiers.
     ///
+    /// Unless `resolution.strategy` is `none`, it wires the ontology-aware
+    /// entity resolver on message ingest and `add_entity`. As upstream, the
+    /// session ontology (the `extraction.gliner_schema` template, else
+    /// POLE+O) feeds the resolver's alias gazetteer and per-type thresholds
+    /// and is enforced on ingest in permissive mode.
+    ///
     /// With an enrichment provider and `enrichment.background_enabled`, it
     /// also starts the background enrichment service, which `close` stops.
     pub async fn connect(self) -> SdkResult<MemoryClient> {
@@ -92,8 +130,13 @@ impl MemoryClientBuilder {
             embedder,
             extractor,
             enrichment_provider,
+            resolver,
             schema,
         } = self;
+        let resolution = match &resolver {
+            ResolverChoice::Settings => settings.resolution.resolver_config()?,
+            ResolverChoice::Custom(_) | ResolverChoice::Disabled => None,
+        };
         // Built before connecting, so a bad sidecar setting fails fast.
         let extractor = match extractor {
             Some(extractor) => Some(extractor),
@@ -129,7 +172,7 @@ impl MemoryClientBuilder {
                 short_term: Arc::new(Neo4jShortTermStore::new(graph.clone())),
                 long_term: Arc::new(Neo4jLongTermStore::new(graph.clone())),
                 reasoning: Arc::new(Neo4jReasoningStore::new(graph.clone())),
-                embedder,
+                embedder: embedder.clone(),
                 cypher_query: Some(Arc::new(Neo4jCypherQuery::new(graph.clone()))),
             },
             &MemoryOptions {
@@ -141,6 +184,26 @@ impl MemoryClientBuilder {
         .with_spatial_store(Arc::new(Neo4jSpatialStore::new(graph.clone())));
         if let Some(extractor) = extractor {
             memory = memory.with_extractor(extractor);
+        }
+        // Upstream resolves one ontology at connect; `schema_config` (E9) is
+        // not read yet, so it is the extraction template or POLE+O.
+        let ontology: Arc<dyn OntologyView> =
+            Arc::new(resolve_ontology(&settings.extraction.config, None));
+        memory = memory.with_ingest_ontology(ontology.clone(), ValidationMode::Permissive);
+        let resolver = match resolver {
+            ResolverChoice::Settings => resolution.map(|config| {
+                Arc::new(OntologyResolver::new(
+                    Arc::new(Neo4jResolutionCandidates::new(graph.clone())),
+                    Some(ontology),
+                    embedder.clone(),
+                    config,
+                ))
+            }),
+            ResolverChoice::Custom(resolver) => Some(resolver),
+            ResolverChoice::Disabled => None,
+        };
+        if let Some(resolver) = resolver {
+            memory = memory.with_resolution(resolver);
         }
         let enrichment_store = Arc::new(Neo4jLongTermStore::new(graph.clone()));
         if let Some((config, geocoder)) = geocoding {
@@ -200,6 +263,7 @@ impl MemoryClient {
             embedder: None,
             extractor: None,
             enrichment_provider: None,
+            resolver: ResolverChoice::Settings,
             schema: SchemaPolicy::default(),
         }
     }

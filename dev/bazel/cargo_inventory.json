@@ -2591,6 +2591,13 @@
       "target": "muninn_sdk"
     },
     {
+      "kinds": "test",
+      "label": "//crates/muninn/sdk:resolution",
+      "manifest": "crates/muninn/sdk/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
+      "target": "resolution"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/test-support:cortex_test_support",
       "manifest": "crates/test-support/Cargo.toml",

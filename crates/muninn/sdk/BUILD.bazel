@@ -64,3 +64,12 @@ rust_test(
     deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", ":muninn_sdk"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
+
+rust_test(
+    name = "resolution",
+    crate_name = "resolution",
+    srcs = ["//crates/muninn/neo4j:tests/common/fixture.rs", "tests/resolution.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/application:muninn_application", "//crates/muninn/core:muninn_core", "//crates/muninn/neo4j:muninn_neo4j", "//crates/muninn/ontology:muninn_ontology", "//crates/muninn/providers:muninn_providers", ":muninn_sdk"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
