@@ -143,7 +143,7 @@ fn metadata_param(metadata: &Metadata) -> BoltType {
     opt_string(serialize_metadata(metadata).as_deref())
 }
 
-/// Entity metadata as written: the keys [`fold_enrichment`] adds on read are
+/// Entity metadata as written: the keys `fold_enrichment` adds on read are
 /// node properties (or the `enrichment_data` blob), never metadata, so an
 /// entity read back and written again must not copy them into the JSON.
 pub fn entity_metadata_param(metadata: &Metadata) -> BoltType {
