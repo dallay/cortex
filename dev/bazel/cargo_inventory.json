@@ -2417,6 +2417,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/neo4j:resolution_graph",
+      "manifest": "crates/muninn/neo4j/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/neo4j#muninn-neo4j@0.0.1",
+      "target": "resolution_graph"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/neo4j:schema_migrations",
       "manifest": "crates/muninn/neo4j/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/neo4j#muninn-neo4j@0.0.1",
