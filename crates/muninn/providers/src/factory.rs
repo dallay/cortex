@@ -290,15 +290,19 @@ fn no_adapter(route: &Route, kind: ProviderKind) -> MemoryError {
     if let RouteTarget::Native(native) = route.target {
         if let Some(feature) = native.feature() {
             lines.push(format!(
-                "  enable the `{feature}` cargo feature of muninn-providers  # native adapter"
+                "  enable the `{feature}` cargo feature of muninn-providers, muninn-sdk or the \
+                 muninn binary  # native adapter"
             ));
         }
     }
-    lines.push(
-        "  set api_base to an OpenAI-compatible gateway (LiteLLM proxy, Rook, Ollama)  \
-         # universal adapter"
-            .to_owned(),
-    );
+    let base_url = match kind {
+        ProviderKind::Llm => "NAM_LLM__BASE_URL",
+        ProviderKind::Embedding => "NAM_EMBEDDING__BASE_URL or --embedding-base-url",
+    };
+    lines.push(format!(
+        "  set api_base ({base_url}) to an OpenAI-compatible gateway (LiteLLM proxy, Rook, \
+         Ollama)  # universal adapter"
+    ));
     MemoryError::invalid(lines.join("\n"))
 }
 

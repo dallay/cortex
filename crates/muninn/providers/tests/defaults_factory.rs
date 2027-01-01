@@ -436,8 +436,11 @@ fn no_gateway_names_api_base() {
         "{message}"
     );
     assert!(message.contains("api_base"), "{message}");
+    assert!(message.contains("NAM_LLM__BASE_URL"), "{message}");
     assert!(!message.contains("pip install"), "{message}");
     let message = factory_error("cohere/embed-english-v3.0", ProviderKind::Embedding);
+    assert!(message.contains("NAM_EMBEDDING__BASE_URL"), "{message}");
+    assert!(message.contains("--embedding-base-url"), "{message}");
     assert!(
         message.contains("No embedding adapter available for provider 'cohere'."),
         "{message}"
@@ -452,6 +455,10 @@ fn assert_names_feature(model: &str, kind: ProviderKind, prefix: &str, feature: 
         "{message}"
     );
     assert!(message.contains(&format!("`{feature}`")), "{message}");
+    assert!(
+        message.contains("muninn-providers, muninn-sdk or the muninn binary"),
+        "{message}"
+    );
     assert!(message.contains("api_base"), "{message}");
     assert!(!message.contains("pip install"), "{message}");
 }

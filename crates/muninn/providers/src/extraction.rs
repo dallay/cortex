@@ -1038,11 +1038,9 @@ impl EntityExtractor for LlmEntityExtractor {
             )
             .await
             .map_err(|err| MemoryError::provider(format!("failed to extract entities: {err}")))?;
-        let payload: Payload = serde_json::from_str(strip_fence(&completion)).map_err(|err| {
-            MemoryError::provider(format!(
-                "LLM response did not match extraction shape: {err}"
-            ))
-        })?;
+        // serde's message quotes the reply, so only the failure is reported.
+        let payload: Payload = serde_json::from_str(strip_fence(&completion))
+            .map_err(|_| MemoryError::provider("LLM response did not match extraction shape"))?;
         Ok(self.to_result(payload, text, &types, relations, preferences))
     }
 }

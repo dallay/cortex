@@ -159,6 +159,23 @@ async fn extraction_runs_on_the_chat_contract() {
     assert!(options[0].stop.is_empty());
 }
 
+#[tokio::test]
+async fn a_reply_of_the_wrong_shape_is_not_echoed_in_the_error() {
+    let provider = canned("{\"entities\": \"private-user-data\"}");
+    let extractor = LlmEntityExtractor::for_poleo(provider);
+    let error = extractor
+        .extract("Ada Lovelace wrote notes.", &ExtractOptions::default())
+        .await
+        .unwrap_err();
+    let message = error.to_string();
+    assert!(
+        message.contains("did not match extraction shape"),
+        "{message}"
+    );
+    assert!(!message.contains("private-user-data"), "{message}");
+    assert!(!format!("{error:?}").contains("private-user-data"));
+}
+
 #[test]
 fn the_extractor_is_named_llm() {
     let extractor = LlmEntityExtractor::for_poleo(canned("{}"));
