@@ -72,7 +72,7 @@ closes.
       `local_bert.rs` and `openai_legacy.rs`, declared in `providers/src/lib.rs`.
 - [x] 1.14 Fix `OpenAiEmbedder`'s public builder API for units B and D: `with_batch_size`,
       `with_request_dimensions`, `with_usage`, `from_options` (setters only; B implements the behavior).
-- [ ] 1.15 Manifests. Workspace `Cargo.toml`: candle, `safetensors` and `tokenizers` pins move to
+- [x] 1.15 Manifests. Workspace `Cargo.toml`: candle, `safetensors` and `tokenizers` pins move to
       `[workspace.dependencies]`; `c1-exporter/Cargo.toml` inherits them. `providers/Cargo.toml`: features
       `bedrock`, `vertex`, `local-bert` with their optional dependencies, `futures`, the
       dev-dependencies, and `[[test]]` entries with `required-features` for `bedrock`, `vertex` and
@@ -93,6 +93,11 @@ closes.
       '^(aws-(config|sdk-|smithy-|runtime|types|sigv4|credential-types)|google-cloud-)'`, which must
       print nothing; a plain `aws-` match is wrong because `aws-lc-rs` (the rustls backend of
       `reqwest`) is already in the default tree.
+      Closed in unit E: unit C added `aws-config`, `aws-sdk-bedrockruntime`, `aws-smithy-types` and
+      `google-cloud-auth` (optional, behind `bedrock`/`vertex`) with `futures`, and unit D added
+      `tempfile`; `aws-credential-types` was not needed. On 2027-01-01 the default tree check above
+      printed nothing (only `aws-lc-rs`), `cargo check`/`clippy` with the three features passed and
+      `cargo audit` ran in the unit E verification.
 
 ## 2. OpenAI family (unit B, parallel)
 
@@ -210,50 +215,69 @@ closes.
 
 ## 5. SDK, binary, docs and close (unit E)
 
-- [ ] 5.0 LLM extractor on the new contracts (Q-2, user decision). Tests
+- [x] 5.0 LLM extractor on the new contracts (Q-2, user decision). Tests
       `extractor_uses_native_structured_when_available`, `extractor_falls_back_to_json_mode`,
       `extractor_builds_a_default_provider_from_model_and_key`, `default_provider_needs_a_key_for_remote_models`
       in `providers/tests/llm_extractor.rs`. `providers/src/extraction.rs`: use
       `as_structured()`/`complete_structured` with the extraction schema when the provider offers it,
       otherwise today's JSON-mode path; build the default provider through `from_provider` from
       `model` + `api_key` like upstream `LLMEntityExtractor.__init__`. Closes the five extractor rows.
-
-- [ ] 5.1 Settings. Tests in `sdk/src/settings_tests.rs`: `cloud_embedding_fields_are_honored`,
+      Unit E: done, plus `structured_payload_is_validated_like_pydantic`,
+      `a_custom_ontology_extracts_its_own_labels`, `the_poleo_ontology_keeps_the_default_payload`,
+      `default_provider_options_cover_the_class_constructors`. `OntologyView` gained `domain_id` and
+      `relation_types` for the labelled payload (D-26).
+- [x] 5.1 Settings. Tests in `sdk/src/settings_tests.rs`: `cloud_embedding_fields_are_honored`,
       `embedding_provider_names_parse`, `llm_provider_names_parse`, `llm_section_is_honored`,
       `out_of_range_temperature_is_rejected`, `aws_keys_are_unknown_variables`,
       `judge_section_is_still_not_implemented`, `shorthands_are_read_from_env_and_dict`,
       `llm_key_is_redacted`. Update `sdk/src/settings.rs` and the deferred tables.
-- [ ] 5.2 Embedder factory. Tests `remote_providers_require_identity` (openai, bedrock, vertex_ai),
+- [x] 5.2 Embedder factory. Tests `remote_providers_require_identity` (openai, bedrock, vertex_ai),
       `openai_builds_the_legacy_embedder`, `local_bundle_needs_the_feature`,
       `embedding_shorthand_uses_from_provider` in `sdk/src/embedding.rs`'s existing module or
       `sdk/tests/provider_settings.rs`. Update `sdk/src/embedding.rs`.
-- [ ] 5.3 LLM factory. Tests `llm_section_builds_the_provider`, `shorthand_without_route_is_configuration`,
+      Unit E: tests in `sdk/tests/provider_settings.rs`, plus feature-off tests for bedrock and vertex
+      and `local_bundles_need_a_path_and_an_id`. `build_embedder` is now async and takes the ledger.
+- [x] 5.3 LLM factory. Tests `llm_section_builds_the_provider`, `shorthand_without_route_is_configuration`,
       `extractor_uses_the_built_llm`, `llm_model_overrides_the_extraction_stage` in
       `sdk/tests/provider_settings.rs`. Add `sdk/src/llm.rs`; wire `sdk/src/extraction.rs`.
-- [ ] 5.4 Client usage. Tests `usage_after_an_openai_embedding` (Neo4j-free path or the existing live
+- [x] 5.4 Client usage. Tests `usage_after_an_openai_embedding` (Neo4j-free path or the existing live
       harness in `sdk/tests/bolt_client.rs`), `two_clients_do_not_share_counters`,
       `caller_supplied_ledger_is_shared`. Update `sdk/src/client.rs`.
-- [ ] 5.5 Dimension mismatch at connect. Test in the existing live harness: a connect against 8-dimension
+      Unit E: live tests in `bolt_client.rs`, run with `MUNINN_REQUIRE_NEO4J=1` (8 passed).
+- [x] 5.5 Dimension mismatch at connect. Test in the existing live harness: a connect against 8-dimension
       indexes with a 16-dimension embedder yields `EmbeddingDimensionMismatch` with expected 8, actual 16
       and the index name, still `SdkError::DimensionMismatch`. Update `neo4j/src/schema.rs`.
-- [ ] 5.6 Features: `sdk/Cargo.toml` and `apps/muninn/Cargo.toml` forward `bedrock`, `vertex`,
+      Unit E: `connect_reports_the_embedding_dimension_mismatch` (live) and the updated inline schema test.
+- [x] 5.6 Features: `sdk/Cargo.toml` and `apps/muninn/Cargo.toml` forward `bedrock`, `vertex`,
       `local-bert`.
-- [ ] 5.7 Binary flags. Tests in `apps/muninn/tests/cli.rs`: `embedding_shorthand_flag`,
+- [x] 5.7 Binary flags. Tests in `apps/muninn/tests/cli.rs`: `embedding_shorthand_flag`,
       `vertex_flags_reach_the_factory`, `bedrock_flags_reach_the_factory`,
       `sentence_transformers_flags_reach_the_factory`. Update `apps/muninn/src/main.rs`.
-- [ ] 5.8 Top-level re-exports in `providers/src/lib.rs`.
-- [ ] 5.9 CI: feature test and clippy steps for `bedrock,vertex` (Linux) and `local-bert` (macOS job) in
+- [x] 5.8 Top-level re-exports in `providers/src/lib.rs`.
+- [x] 5.9 CI: feature test and clippy steps for `bedrock,vertex` (Linux) and `local-bert` (macOS job) in
       `dev/ci/pipeline.py` and `.github/workflows/ci.yml`; `check-repo-invariants.py` (`task-parity`,
       `ci-delegation-parity`) passes.
-- [ ] 5.10 Docs: new `docs/muninn/providers.md` (providers, factory strings, features, credentials, usage,
+      Unit E: added to the existing `ci-clippy`, `ci-test-rust` and `ci-muninn-c1` steps (no new public
+      task, so justfile and Makefile need no change); `check-repo-invariants.py` passes.
+- [x] 5.10 Docs: new `docs/muninn/providers.md` (providers, factory strings, features, credentials, usage,
       local bundle format and how to build one, divergences D-1 to D-19, hazards); update
       `docs/muninn/sdk.md` (settings, shorthands, `usage()`), `docs/muninn/minilm-product.md` (relation to
       `local-bert`), `docs/muninn/extraction.md` (LLM from settings) and `docs/muninn/README.md` (index).
-- [ ] 5.11 Parity overlay: apply the row-disposition table of `design.md` to
+      Unit E: divergences D-1 to D-29 (D-22 to D-29 are new, see design.md). No license notice added:
+      `docs/muninn/licenses/` keeps notices only for vendored or patched code and upstream references,
+      and the AWS/Google crates are unmodified crates.io dependencies (stated in providers.md).
+- [x] 5.11 Parity overlay: apply the row-disposition table of `design.md` to
       `docs/muninn/specs/parity-status.json`, regenerate `docs/muninn/specs/parity-matrix.csv`, run the
       parity gate and `dev/muninn/tests/test_parity_status.py`; the gate does not regress.
-- [ ] 5.12 Bazel: `python3 dev/bazel/generate_build_files.py`, then `--check` and
+      Unit E: 113 rows applied (Q-1 and Q-2 rows implemented); the settings rows cite
+      `settings_tests.rs`; five extraction factory reasons no longer point at E4. Gate: 17.7% -> 22.3%
+      (459 of 2057); `test_parity_status.py` 45 tests OK.
+- [x] 5.12 Bazel: `python3 dev/bazel/generate_build_files.py`, then `--check` and
       `python3 dev/bazel/check_inventory.py`; add reviewed exclusions for feature-gated targets only if
       `crate_universe` does not vendor their crates, and update `dev/bazel/README.md`.
+      Unit E: `provider_settings` target generated and mapped in `cargo_inventory.json`;
+      `MODULE.bazel.lock` refreshed with `dev/bazel/sync_lockfiles.sh --write`. No exclusion needed.
 - [ ] 5.13 Close: markdownlint on changed docs, `just ci-local` (or report which parts were blocked),
       verify report, QA report, archive.
+      Unit E: markdownlint passed on every changed doc. `just ci-local` was not run; the focused checks
+      listed in the unit E report ran instead. Verify, QA and archive belong to the next phases.
