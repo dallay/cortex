@@ -261,6 +261,13 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/rook:combo_routing_query_benchmark",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "combo_routing_query_benchmark"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/rook:config_diagnostics",
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.4.0",
