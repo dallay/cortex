@@ -2,18 +2,30 @@
 
 use std::sync::Arc;
 
+use muninn_application::background::{
+    BackgroundEnrichmentConfig, BackgroundEnrichmentService, DEFAULT_STOP_TIMEOUT,
+};
+use muninn_application::enrichment::GeocodingService;
+use muninn_application::ontology_resolver::OntologyResolver;
 use muninn_application::{
     LongTermMemory, MemoryOptions, MemoryPorts, ReasoningMemory, ShortTermMemory, UserMemory,
 };
+use muninn_core::config::ValidationMode;
+use muninn_core::enrichment::EnrichmentProvider;
+use muninn_core::extraction::EntityExtractor;
 use muninn_core::model::MemoryStats;
+use muninn_core::ontology::OntologyView;
 use muninn_core::ports::Embedder;
 use muninn_core::MemoryError;
 use muninn_neo4j::{
     Neo4jClient, Neo4jConfig, Neo4jConsolidationStore, Neo4jCypherQuery, Neo4jLongTermStore,
-    Neo4jReasoningStore, Neo4jShortTermStore, Neo4jSpatialStore, Neo4jUserStore, SchemaManager,
+    Neo4jReasoningStore, Neo4jResolutionCandidates, Neo4jShortTermStore, Neo4jSpatialStore,
+    Neo4jUserStore, SchemaManager,
 };
 
 use crate::embedding::build_embedder;
+use crate::enrichment::{enrichment_provider_from_settings, geocoder_from_settings};
+use crate::extraction::{extractor_from_settings, resolve_ontology, BuiltExtractor};
 use crate::settings::{Backend, MemorySettings};
 use crate::{SdkError, SdkResult};
 
@@ -27,10 +39,23 @@ pub enum SchemaPolicy {
     ValidateOnly,
 }
 
+/// Which entity resolver `connect` wires.
+enum ResolverChoice {
+    /// The one the `resolution` settings describe.
+    Settings,
+    /// A caller-built resolver.
+    Custom(Arc<OntologyResolver>),
+    /// None, whatever the settings say.
+    Disabled,
+}
+
 /// Configures a [`MemoryClient`] before connecting.
 pub struct MemoryClientBuilder {
     settings: MemorySettings,
     embedder: Option<Arc<dyn Embedder>>,
+    extractor: Option<Arc<dyn EntityExtractor>>,
+    enrichment_provider: Option<Arc<dyn EnrichmentProvider>>,
+    resolver: ResolverChoice,
     schema: SchemaPolicy,
 }
 
@@ -39,6 +64,45 @@ impl MemoryClientBuilder {
     #[must_use]
     pub fn embedder(mut self, embedder: Arc<dyn Embedder>) -> Self {
         self.embedder = Some(embedder);
+        self
+    }
+
+    /// Use this entity extractor instead of the one the `extraction`
+    /// settings describe, for example an [`ExtractorBuilder`] build with an
+    /// LLM stage.
+    ///
+    /// [`ExtractorBuilder`]: crate::extraction::ExtractorBuilder
+    #[must_use]
+    pub fn extractor(mut self, extractor: Arc<dyn EntityExtractor>) -> Self {
+        self.extractor = Some(extractor);
+        self
+    }
+
+    /// Use this enrichment provider instead of the one the `enrichment`
+    /// settings describe (upstream `MemoryClient(enrichment_provider=...)`).
+    /// As upstream, the override does not need `enrichment.enabled`: the
+    /// background service starts whenever `background_enabled` is on, with
+    /// the queue options of the settings.
+    #[must_use]
+    pub fn enrichment_provider(mut self, provider: Arc<dyn EnrichmentProvider>) -> Self {
+        self.enrichment_provider = Some(provider);
+        self
+    }
+
+    /// Use this resolver instead of the one the `resolution` settings
+    /// describe (upstream `MemoryClient(resolver=...)`). A resolver with
+    /// strategy `none` leaves resolution off.
+    #[must_use]
+    pub fn resolver(mut self, resolver: Arc<OntologyResolver>) -> Self {
+        self.resolver = ResolverChoice::Custom(resolver);
+        self
+    }
+
+    /// Wire no entity resolver, whatever the `resolution` settings say: one
+    /// node per surface form, as with strategy `none`.
+    #[must_use]
+    pub fn without_resolver(mut self) -> Self {
+        self.resolver = ResolverChoice::Disabled;
         self
     }
 
@@ -51,12 +115,38 @@ impl MemoryClientBuilder {
     }
 
     /// Connect, apply the schema policy and wire the memory tiers.
+    ///
+    /// Unless `resolution.strategy` is `none`, it wires the ontology-aware
+    /// entity resolver on message ingest and `add_entity`. As upstream, the
+    /// session ontology (the `extraction.gliner_schema` template, else
+    /// POLE+O) feeds the resolver's alias gazetteer and per-type thresholds
+    /// and is enforced on ingest in permissive mode.
+    ///
+    /// With an enrichment provider and `enrichment.background_enabled`, it
+    /// also starts the background enrichment service, which `close` stops.
     pub async fn connect(self) -> SdkResult<MemoryClient> {
         let Self {
             settings,
             embedder,
+            extractor,
+            enrichment_provider,
+            resolver,
             schema,
         } = self;
+        let resolution = match &resolver {
+            ResolverChoice::Settings => settings.resolution.resolver_config()?,
+            ResolverChoice::Custom(_) | ResolverChoice::Disabled => None,
+        };
+        // Built before connecting, so a bad sidecar setting fails fast.
+        let extractor = match extractor {
+            Some(extractor) => Some(extractor),
+            None => extractor_from_settings(&settings.extraction)?.map(BuiltExtractor::into_arc),
+        };
+        let enrichment_provider = match enrichment_provider {
+            Some(provider) => Some(provider),
+            None => enrichment_provider_from_settings(&settings.enrichment)?,
+        };
+        let geocoding = geocoder_from_settings(&settings.geocoding)?;
         let embedder = match embedder {
             Some(embedder) => Some(embedder),
             None => build_embedder(&settings.embedding)?,
@@ -77,12 +167,12 @@ impl MemoryClientBuilder {
         .await
         .map_err(connection_error)?;
         apply_schema(&graph, dimensions, schema).await?;
-        let memory = muninn_application::MemoryClient::new(
+        let mut memory = muninn_application::MemoryClient::new(
             MemoryPorts {
                 short_term: Arc::new(Neo4jShortTermStore::new(graph.clone())),
                 long_term: Arc::new(Neo4jLongTermStore::new(graph.clone())),
                 reasoning: Arc::new(Neo4jReasoningStore::new(graph.clone())),
-                embedder,
+                embedder: embedder.clone(),
                 cypher_query: Some(Arc::new(Neo4jCypherQuery::new(graph.clone()))),
             },
             &MemoryOptions {
@@ -92,15 +182,63 @@ impl MemoryClientBuilder {
         .with_consolidation(Arc::new(Neo4jConsolidationStore::new(graph.clone())))
         .with_schema_adoption(Arc::new(graph.clone()))?
         .with_spatial_store(Arc::new(Neo4jSpatialStore::new(graph.clone())));
+        if let Some(extractor) = extractor {
+            memory = memory.with_extractor(extractor);
+        }
+        // Upstream resolves one ontology at connect; `schema_config` (E9) is
+        // not read yet, so it is the extraction template or POLE+O.
+        let ontology: Arc<dyn OntologyView> =
+            Arc::new(resolve_ontology(&settings.extraction.config, None));
+        memory = memory.with_ingest_ontology(ontology.clone(), ValidationMode::Permissive);
+        let resolver = match resolver {
+            ResolverChoice::Settings => resolution.map(|config| {
+                Arc::new(OntologyResolver::new(
+                    Arc::new(Neo4jResolutionCandidates::new(graph.clone())),
+                    Some(ontology),
+                    embedder.clone(),
+                    config,
+                ))
+            }),
+            ResolverChoice::Custom(resolver) => Some(resolver),
+            ResolverChoice::Disabled => None,
+        };
+        if let Some(resolver) = resolver {
+            memory = memory.with_resolution(resolver);
+        }
+        let enrichment_store = Arc::new(Neo4jLongTermStore::new(graph.clone()));
+        if let Some((config, geocoder)) = geocoding {
+            let service = GeocodingService::new(config, geocoder, Some(enrichment_store.clone()))?;
+            memory = memory.with_geocoding(Arc::new(service));
+        }
+        // Upstream builds the provider either way but starts a service only
+        // with `background_enabled`; there is no synchronous path.
+        let background = enrichment_provider
+            .filter(|_| settings.enrichment.config.background_enabled)
+            .map(|provider| {
+                Arc::new(BackgroundEnrichmentService::new(
+                    enrichment_store,
+                    provider,
+                    BackgroundEnrichmentConfig::from_enrichment(&settings.enrichment.config),
+                    None,
+                ))
+            });
+        if let Some(service) = &background {
+            memory = memory.with_background_enrichment(service.clone());
+        }
         let users = UserMemory::new(
             Arc::new(Neo4jUserStore::new(graph.clone())),
             settings.memory.multi_tenant,
         );
+        // Started last, so a failed connect leaves no worker behind.
+        if let Some(service) = &background {
+            service.start().await;
+        }
         Ok(MemoryClient {
             memory,
             users,
             graph,
             backend: settings.backend,
+            background,
         })
     }
 }
@@ -114,6 +252,7 @@ pub struct MemoryClient {
     users: UserMemory,
     graph: Neo4jClient,
     backend: Backend,
+    background: Option<Arc<BackgroundEnrichmentService>>,
 }
 
 impl MemoryClient {
@@ -122,6 +261,9 @@ impl MemoryClient {
         MemoryClientBuilder {
             settings,
             embedder: None,
+            extractor: None,
+            enrichment_provider: None,
+            resolver: ResolverChoice::Settings,
             schema: SchemaPolicy::default(),
         }
     }
@@ -176,16 +318,32 @@ impl MemoryClient {
         &self.memory
     }
 
+    /// The running background enrichment service, when `connect` started
+    /// one (enrichment provider and `enrichment.background_enabled`).
+    pub fn background_enrichment(&self) -> Option<&BackgroundEnrichmentService> {
+        self.background.as_deref()
+    }
+
     /// Node counts per memory type.
     pub async fn get_stats(&self) -> SdkResult<MemoryStats> {
         Ok(muninn_neo4j::stats::memory_stats(&self.graph).await?)
     }
 
-    /// Release the connection pool.
-    #[allow(clippy::unused_async)]
+    /// Stop the background enrichment service, then release the connection
+    /// pool.
+    ///
+    /// As upstream, the enrichment queue is not drained: the current task
+    /// may finish within 30 s, then the worker is aborted and the entities
+    /// left pending are only counted in the log. Dropping the client without
+    /// `close` leaves the worker running until the runtime shuts down.
     pub async fn close(self) -> SdkResult<()> {
-        // neo4rs releases its pool on drop. The method is async so a later
-        // backend can flush without changing the signature.
+        if let Some(service) = &self.background {
+            let abandoned = service.stop(DEFAULT_STOP_TIMEOUT).await;
+            if abandoned > 0 {
+                tracing::warn!(abandoned, "closed with entities left pending enrichment");
+            }
+        }
+        // neo4rs releases its pool on drop.
         drop(self);
         Ok(())
     }

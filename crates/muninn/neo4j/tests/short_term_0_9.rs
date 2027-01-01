@@ -96,6 +96,7 @@ impl EntityExtractor for SlowExtractor {
                 end_pos: None,
                 confidence: 0.95,
                 extractor: Some("test".into()),
+                ..Default::default()
             }],
             ..ExtractionResult::default()
         })

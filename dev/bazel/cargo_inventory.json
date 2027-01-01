@@ -261,6 +261,13 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/rook:combo_routing_query_benchmark",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "combo_routing_query_benchmark"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/rook:config_diagnostics",
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.4.0",
@@ -1983,6 +1990,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/application:background_enrichment",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "background_enrichment"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/application:conversation_summary",
       "manifest": "crates/muninn/application/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
@@ -1990,10 +2004,24 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/application:enrichment_cache",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "enrichment_cache"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/application:entity_resolution",
       "manifest": "crates/muninn/application/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
       "target": "entity_resolution"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/application:fuzzy",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "fuzzy"
     },
     {
       "kinds": "lib",
@@ -2004,6 +2032,20 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/application:ontology_resolver",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "ontology_resolver"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/application:pipeline",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "pipeline"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/application:reasoning_recorder",
       "manifest": "crates/muninn/application/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
@@ -2011,10 +2053,24 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/application:resolvers",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "resolvers"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/application:short_term_flows",
       "manifest": "crates/muninn/application/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
       "target": "short_term_flows"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/application:streaming",
+      "manifest": "crates/muninn/application/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
+      "target": "streaming"
     },
     {
       "kinds": "test",
@@ -2067,10 +2123,31 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/core:enrichment_result",
+      "manifest": "crates/muninn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/core#muninn-core@0.0.1",
+      "target": "enrichment_result"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/core:extraction",
       "manifest": "crates/muninn/core/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/core#muninn-core@0.0.1",
       "target": "extraction"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/core:extraction_config",
+      "manifest": "crates/muninn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/core#muninn-core@0.0.1",
+      "target": "extraction_config"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/core:extraction_rules",
+      "manifest": "crates/muninn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/core#muninn-core@0.0.1",
+      "target": "extraction_rules"
     },
     {
       "kinds": "lib",
@@ -2214,6 +2291,20 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/neo4j:enrichment_fold",
+      "manifest": "crates/muninn/neo4j/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/neo4j#muninn-neo4j@0.0.1",
+      "target": "enrichment_fold"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/neo4j:enrichment_round_trip",
+      "manifest": "crates/muninn/neo4j/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/neo4j#muninn-neo4j@0.0.1",
+      "target": "enrichment_round_trip"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/neo4j:entity_enrichment",
       "manifest": "crates/muninn/neo4j/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/neo4j#muninn-neo4j@0.0.1",
@@ -2333,6 +2424,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/neo4j:resolution_graph",
+      "manifest": "crates/muninn/neo4j/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/neo4j#muninn-neo4j@0.0.1",
+      "target": "resolution_graph"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/neo4j:schema_migrations",
       "manifest": "crates/muninn/neo4j/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/neo4j#muninn-neo4j@0.0.1",
@@ -2402,11 +2500,53 @@
       "target": "muninn_observability"
     },
     {
+      "kinds": "test",
+      "label": "//crates/muninn/ontology:label_mapping",
+      "manifest": "crates/muninn/ontology/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/ontology#muninn-ontology@0.0.1",
+      "target": "label_mapping"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/muninn/ontology:muninn_ontology",
       "manifest": "crates/muninn/ontology/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/ontology#muninn-ontology@0.0.1",
       "target": "muninn_ontology"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/ontology:ontology_view",
+      "manifest": "crates/muninn/ontology/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/ontology#muninn-ontology@0.0.1",
+      "target": "ontology_view"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/ontology:relation_validation",
+      "manifest": "crates/muninn/ontology/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/ontology#muninn-ontology@0.0.1",
+      "target": "relation_validation"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:enrichment_fidelity",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "enrichment_fidelity"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:gliner",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "gliner"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:llm_extractor",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "llm_extractor"
     },
     {
       "kinds": "lib",
@@ -2417,10 +2557,38 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/providers:spacy_fidelity",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "spacy_fidelity"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/sdk:background_enrichment",
+      "manifest": "crates/muninn/sdk/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
+      "target": "background_enrichment"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/sdk:bolt_client",
       "manifest": "crates/muninn/sdk/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
       "target": "bolt_client"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/sdk:enrichment_settings",
+      "manifest": "crates/muninn/sdk/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
+      "target": "enrichment_settings"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/sdk:extractor_builder",
+      "manifest": "crates/muninn/sdk/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
+      "target": "extractor_builder"
     },
     {
       "kinds": "lib",
@@ -2428,6 +2596,13 @@
       "manifest": "crates/muninn/sdk/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
       "target": "muninn_sdk"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/sdk:resolution",
+      "manifest": "crates/muninn/sdk/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
+      "target": "resolution"
     },
     {
       "kinds": "lib",

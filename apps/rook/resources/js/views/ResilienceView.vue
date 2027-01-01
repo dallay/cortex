@@ -29,13 +29,13 @@ onMounted(() => void fetch());
         <table class="w-full text-sm">
           <thead>
           <tr class="border-b text-left">
-            <th class="p-3">{{ t("resilience.provider") }}</th>
-            <th class="p-3">{{ t("resilience.state") }}</th>
-            <th class="p-3">{{ t("resilience.failures") }}</th>
-            <th class="p-3">{{ t("resilience.lastFailure") }}</th>
-            <th class="p-3">{{ t("resilience.cooldown") }}</th>
-            <th class="p-3">{{ t("resilience.rateLimitReset") }}</th>
-            <th class="p-3"></th>
+            <th scope="col" class="p-3">{{ t("resilience.provider") }}</th>
+            <th scope="col" class="p-3">{{ t("resilience.state") }}</th>
+            <th scope="col" class="p-3">{{ t("resilience.failures") }}</th>
+            <th scope="col" class="p-3">{{ t("resilience.lastFailure") }}</th>
+            <th scope="col" class="p-3">{{ t("resilience.cooldown") }}</th>
+            <th scope="col" class="p-3">{{ t("resilience.rateLimitReset") }}</th>
+            <th scope="col" class="p-3"><span class="sr-only">{{ t("common.actions") }}</span></th>
           </tr>
           </thead>
           <tbody>

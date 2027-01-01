@@ -101,6 +101,138 @@ same keys as a JSON object of sections.
 | `NAM_EMBEDDING__BUNDLE_PATH`, `NAM_EMBEDDING__BUNDLE_ID` | local MiniLM bundle (`minilm-cpu` feature) | none |
 | `NAM_MEMORY__MULTI_TENANT` | require `user_identifier` on writes | `false` |
 
+### Extraction
+
+The `extraction` section holds the upstream `ExtractionConfig` fields in `extraction.config`. List fields take a JSON
+array (`NAM_EXTRACTION__ENTITY_TYPES='["PERSON","OBJECT"]'`), as in pydantic-settings.
+
+| Variable | Field | Default |
+|---|---|---|
+| `NAM_EXTRACTION__EXTRACTOR_TYPE` | `llm`, `gliner`, `spacy`, `pipeline` or `none` | `pipeline` |
+| `NAM_EXTRACTION__ENABLE_SPACY`, `__ENABLE_GLINER`, `__ENABLE_LLM_FALLBACK` | pipeline stages | `true` |
+| `NAM_EXTRACTION__MERGE_STRATEGY` | `union`, `intersection`, `confidence` or `cascade` | `confidence` |
+| `NAM_EXTRACTION__FALLBACK_ON_EMPTY` | keep running stages after one finds entities | `true` |
+| `NAM_EXTRACTION__SPACY_CONFIDENCE` | constant spaCy confidence | `0.85` |
+| `NAM_EXTRACTION__GLINER_THRESHOLD` | GLiNER2 entity threshold | `0.5` |
+| `NAM_EXTRACTION__GLINER_RELATION_THRESHOLD` | GLiNER2 relation floor | none |
+| `NAM_EXTRACTION__GLINER_SCHEMA` | built-in domain template for every stage | none |
+| `NAM_EXTRACTION__GLINER_MAX_WORDS`, `__GLINER_CHUNK_OVERLAP` | GLiNER2 windowing | `384`, `64` |
+| `NAM_EXTRACTION__GLINER_EXTRACT_ATTRIBUTES` | GLiNER2 attribute pass | `false` |
+| `NAM_EXTRACTION__ENTITY_TYPES` | types to extract | POLE+O |
+| `NAM_EXTRACTION__EXTRACT_RELATIONS`, `__EXTRACT_PREFERENCES` | what to extract | `true` |
+| `NAM_EXTRACTION__CONFIDENCE_THRESHOLD` | floor of the pipeline's merged result | `0.5` |
+| `NAM_EXTRACTION__SPACY_ENDPOINT` | Muninn: spaCy sidecar `POST /extract` URL | none |
+| `NAM_EXTRACTION__SPACY_TIMEOUT_SECS` | Muninn: spaCy request deadline | `10` |
+| `NAM_EXTRACTION__GLINER_ENDPOINT` | Muninn: GLiNER2 sidecar base URL | none |
+| `NAM_EXTRACTION__GLINER_TIMEOUT_SECS` | Muninn: GLiNER2 request deadline | `60` |
+
+spaCy and GLiNER2 run in loopback sidecars (see [extraction](extraction.md)), so a stage without an endpoint is not
+built: both are off by default. The model fields (`spacy_model`, `gliner_model`, `gliner_device`, `gliner_quantize`,
+`gliner_compile`, `gliner_overlap_policy`) belong to the sidecar process and fail as not implemented; `llm_model` waits
+for E4. Debug output hides the endpoints, which can carry credentials.
+
+`MemoryClient::connect` wires an extractor from these settings only when a spaCy or GLiNER2 stage is enabled and has an
+endpoint, so default settings keep the previous no-extraction behavior. An `llm` extractor type needs a provider
+settings cannot supply yet and fails with `NotImplemented` (E4). Pass an extractor explicitly with
+`MemoryClientBuilder::extractor`, for example one built with `ExtractorBuilder` and an LLM provider:
+
+```rust,ignore
+use muninn_sdk::extraction::ExtractorBuilder;
+
+let extractor = ExtractorBuilder::new()
+    .with_spacy("http://127.0.0.1:8765/extract")
+    .with_gliner_schema("poleo", "http://127.0.0.1:8766", 0.5, None)
+    .with_llm_fallback(llm_provider)
+    .merge_by_confidence()
+    .build()?;
+let client = MemoryClient::builder(settings)
+    .extractor(extractor.into_arc())
+    .connect()
+    .await?;
+```
+
+`ExtractorBuilder` follows upstream: no stage builds the no-op extractor, one stage is returned bare without a
+confidence floor, and several build an `ExtractionPipeline`. `create_extractor(&settings.extraction, llm, ontology)`
+follows upstream's factory, including `resolve_ontology` (GLiNER2 schema template, then the explicit ontology, then
+POLE+O).
+
+### Enrichment and geocoding
+
+The `enrichment` and `geocoding` sections read every upstream `EnrichmentConfig` and `GeocodingConfig` field, with
+upstream defaults and bounds. Both features are off by default. The upstream fields sit in `enrichment.config` and
+`geocoding.config`. The API keys sit in `Secret` fields instead: `enrichment.diffbot_api_key` and `geocoding.api_key`.
+`core_config()` merges them back into one config for the factories.
+
+| Variable | Default |
+|---|---|
+| `NAM_ENRICHMENT__ENABLED` | `false` |
+| `NAM_ENRICHMENT__PROVIDERS` (JSON list of `wikimedia`, `diffbot`, `none`) | `["wikimedia"]` |
+| `NAM_ENRICHMENT__DIFFBOT_API_KEY` (secret) | none |
+| `NAM_ENRICHMENT__WIKIMEDIA_RATE_LIMIT`, `__DIFFBOT_RATE_LIMIT` (seconds between requests, `> 0`) | `0.5`, `0.2` |
+| `NAM_ENRICHMENT__CACHE_RESULTS`, `__CACHE_TTL_HOURS` (`>= 1`) | `true`, `168` |
+| `NAM_ENRICHMENT__BACKGROUND_ENABLED` | `true` |
+| `NAM_ENRICHMENT__QUEUE_MAX_SIZE` (`>= 1`), `__MAX_RETRIES` (`>= 0`), `__RETRY_DELAY_SECONDS` (`>= 1`) | `1000`, `3`, `60` |
+| `NAM_ENRICHMENT__ENTITY_TYPES` (JSON list; `[]` means every type) | `PERSON`, `ORGANIZATION`, `LOCATION`, `EVENT` |
+| `NAM_ENRICHMENT__MIN_CONFIDENCE` | `0.7` |
+| `NAM_ENRICHMENT__LANGUAGE`, `__USER_AGENT` | `en`, `neo4j-agent-memory/1.0` |
+| `NAM_GEOCODING__ENABLED` | `false` |
+| `NAM_GEOCODING__PROVIDER` (`nominatim` or `google`) | `nominatim` |
+| `NAM_GEOCODING__API_KEY` (secret) | none |
+| `NAM_GEOCODING__CACHE_RESULTS`, `__RATE_LIMIT_PER_SECOND` (`> 0`), `__USER_AGENT` | `true`, `1.0`, `neo4j-agent-memory` |
+
+`MemoryClient::connect` builds the configured objects before it opens a connection. A disabled section builds nothing
+and is not validated, as upstream.
+
+- **Enrichment.** `connect` builds the provider with `enrichment_adapters` and `create_enrichment_provider`: one
+  adapter is cached when `cache_results` is on, and several form a composite in priority order. With
+  `background_enabled`, `connect` starts a `BackgroundEnrichmentService` and attaches it, so
+  `long_term().add_entity` with `enrich = true` (the default) queues the stored entity.
+  `MemoryClient::background_enrichment()` exposes the service. `close` stops it without draining the queue: the
+  current task may finish within 30 s, then the worker is aborted. The log records only how many entities were left
+  pending. Call `close`: a dropped client leaves the worker running. With `background_enabled = false` no service
+  starts and nothing is enriched, as upstream (there is no synchronous path).
+- **Deviation.** Selecting `diffbot` without a key fails with `SdkError::Validation`, where upstream skips the
+  provider with a warning. An invalid `language` fails with `SdkError::Configuration`.
+- **Geocoding.** `nominatim` wires a `GeocodingService` that writes through the Neo4j store, reachable as
+  `long_term().geocode_entity(id)`. `add_entity` does not geocode automatically. `google` is validated (it needs
+  `api_key`), then fails with `NotImplemented` (unscheduled).
+- **Tests.** `MemoryClientBuilder::enrichment_provider` injects a provider in place of the settings-built one, like
+  upstream's `enrichment_provider=` override. It starts the service whenever `background_enabled` is on.
+
+### Resolution
+
+The `resolution` section reads every upstream `ResolutionConfig` field into `resolution.config` (a
+`muninn_core::config::ResolutionConfig`), with upstream defaults and bounds. Resolution is on by default, as upstream:
+`connect` wires the ontology-aware `OntologyResolver` over the graph (`Neo4jResolutionCandidates`), with the client's
+embedder when there is one. Message ingest resolves each message's mentions, and `add_entity` takes its canonical name
+from the resolver.
+
+| Variable | Default |
+|---|---|
+| `NAM_RESOLUTION__STRATEGY` (`composite` or `none`) | `composite` |
+| `NAM_RESOLUTION__RESOLVE_ON_INGEST` | `true` |
+| `NAM_RESOLUTION__AUTO_MERGE_THRESHOLD`, `__REVIEW_THRESHOLD` (`0`–`1`, review `<=` auto-merge) | `0.90`, `0.85` |
+| `NAM_RESOLUTION__CANDIDATE_LIMIT` (`>= 1`) | `12` |
+| `NAM_RESOLUTION__USE_ALIAS_GAZETTEER`, `__USE_EMBEDDING_BLOCKING` | `true`, `true` |
+| `NAM_RESOLUTION__CONTEXT_WINDOW_CHARS` (`>= 0`) | `90` |
+| `NAM_RESOLUTION__SCOPE` (`global` or `user`) | `global` |
+| `NAM_RESOLUTION__EXACT_THRESHOLD`, `__FUZZY_THRESHOLD`, `__SEMANTIC_THRESHOLD` (`0`–`1`) | `1.0`, `0.85`, `0.8` |
+| `NAM_RESOLUTION__FUZZY_SCORER` | `token_sort_ratio` |
+
+- **`strategy = none`** wires no resolver: one node per surface form. `resolve_on_ingest = false` keeps the resolver for
+  `add_entity` and stores message mentions unresolved, as upstream.
+- **Not implemented.** The single-strategy resolvers (`exact`, `fuzzy`, `semantic`) fail with `NotImplemented`
+  (unscheduled), both when read and at `connect`: Muninn wires only the composite ontology resolver.
+- **Kept without effect.** As on upstream's Bolt backend, `exact_threshold`, `fuzzy_threshold`, `semantic_threshold`
+  and `fuzzy_scorer` are read and validated but do not change the composite resolver's scoring.
+- **Ontology.** As upstream, one session ontology feeds the resolver's alias gazetteer and per-type thresholds and is
+  enforced on ingest in permissive mode (relations it does not permit are dropped). Until `schema_config` lands (E9),
+  it is the `extraction.gliner_schema` template, else POLE+O.
+- **Validation.** A review band above the auto-merge line fails with `SdkError::Configuration`, after every field is
+  read, so variable order does not matter.
+- **Tests.** `MemoryClientBuilder::resolver` injects a resolver (upstream `resolver=`), and `without_resolver` disables
+  resolution whatever the settings say.
+
 No upstream setting is silently ignored:
 
 - **Unknown keys** fail with `SdkError::Configuration`, like upstream `extra="forbid"`.
@@ -109,15 +241,14 @@ No upstream setting is silently ignored:
 
   | Settings | Epic |
   |---|---|
-  | `extraction`, `resolution`, `enrichment`, `geocoding` | E3 |
   | `llm` and the `embedding`/`llm` provider shorthands | E4 |
   | `judge` | E6 |
   | `search` | E8 |
   | `schema_config` | E9 |
   | `nams` and `NAM_BACKEND=nams` | E12 |
   | remaining `memory.*` fields | E2 |
-  | remaining `embedding.*` fields | E4 |
-  | Neo4j driver timeouts and keep-alive | unscheduled |
+  | remaining `embedding.*` fields, `extraction.llm_model` | E4 |
+  | Neo4j driver timeouts and keep-alive, sidecar model fields of `extraction`, `resolution.strategy` `exact`/`fuzzy`/`semantic` | unscheduled |
 
 - **Secrets** (`password`, `api_key`) print as `Secret(***)`. Error messages name the variable but never its value.
 - **No `.env` file is read**; only the process environment.
@@ -143,4 +274,6 @@ cargo test -p muninn-sdk
 
 The unit tests and doctests need nothing external. `tests/bolt_client.rs` starts a disposable `neo4j:5.26-community`
 container through the shared fixture of `muninn-neo4j`. It skips when no Linux-capable Docker daemon is available,
-unless `MUNINN_REQUIRE_NEO4J=1` is set.
+unless `MUNINN_REQUIRE_NEO4J=1` is set. `tests/background_enrichment.rs` uses the same fixture (or
+`MUNINN_ENRICHMENT_0_9_URI`, shared with the `muninn-neo4j` enrichment round trip) with a fake provider.
+`tests/resolution.rs` shares that fixture: names carry a fresh UUID, so it needs no empty database.

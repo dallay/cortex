@@ -211,10 +211,22 @@ impl<'a> SchemaManager<'a> {
             }
         }
         for (name, label, property) in POINT_INDEXES {
-            self.run(&format!(
+            let ddl = format!(
                 "CREATE POINT INDEX {name} IF NOT EXISTS FOR (n:{label}) ON (n.{property})"
-            ))
-            .await?;
+            );
+            if let Err(error) = self.run(&ddl).await {
+                // Same Neo4j 5.26 IF NOT EXISTS race as the range and text
+                // indexes: accept it only after rereading an equivalent index.
+                if !error
+                    .to_string()
+                    .contains("Neo.ClientError.Schema.EquivalentSchemaRuleAlreadyExists")
+                    || !self
+                        .equivalent_index(name, label, property, "POINT", "point-1.0")
+                        .await?
+                {
+                    return Err(MemoryError::storage(format!("index {name}: {error}")));
+                }
+            }
         }
         for (name, _, _) in INDEXES.iter().chain(TEXT_INDEXES).chain(POINT_INDEXES) {
             self.client
@@ -329,11 +341,19 @@ impl<'a> SchemaManager<'a> {
             && value("labelsOrTypes")? == serde_json::json!([label])
             && value("properties")? == serde_json::json!([property])
             && value("indexProvider")? == provider
-            && value("options")?
-                == serde_json::json!({
-                    "indexProvider": provider, "indexConfig": {}
-                })
+            && Self::equivalent_index_options(&value("options")?, kind, provider)
             && matches!(value("state")?.as_str(), Some("ONLINE" | "POPULATING")))
+    }
+
+    /// Range and text indexes have an empty config. A point index carries
+    /// Neo4j's spatial bounds, which `CREATE POINT INDEX` without OPTIONS
+    /// never sets, so only its provider is compared.
+    fn equivalent_index_options(options: &serde_json::Value, kind: &str, provider: &str) -> bool {
+        if kind == "POINT" {
+            options["indexProvider"] == provider && options["indexConfig"].is_object()
+        } else {
+            *options == serde_json::json!({ "indexProvider": provider, "indexConfig": {} })
+        }
     }
 
     async fn validate_non_vector_schema(&self) -> MemoryResult<()> {
@@ -544,7 +564,7 @@ impl<'a> SchemaManager<'a> {
                          n.canonical_name = coalesce(n.canonical_name, toString(n.`{name_prop}`)), \
                          n.type = coalesce(n.type, $type), \
                          n.name_key = coalesce(n.name_key, toLower(trim(toString(n.`{name_prop}`)))), \
-                         n.surface_keys = coalesce(n.surface_keys, [toLower(trim(toString(n.`{name_prop}`))) ]), \
+                         n.surface_keys = coalesce(n.surface_keys, '|' + replace(toLower(trim(toString(n.`{name_prop}`))), '|', ' ') + '|'), \
                          n.adopted_at = coalesce(n.adopted_at, datetime()), \
                          n.adopted_from_label = coalesce(n.adopted_from_label, $label_lc) \
                      RETURN count(n) AS count",

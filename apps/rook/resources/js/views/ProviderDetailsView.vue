@@ -398,22 +398,21 @@ const statusFilterOptions: readonly { value: ConnectionStatusFilter; labelKey: s
           />
         </div>
         <div class="min-w-0">
-          <a
-            v-if="entry.brandUrl"
-            :aria-label="$t('providers.details.opensInNewTab', { providerName })"
-            :href="entry.brandUrl"
-            class="inline-flex items-center gap-1.5 text-2xl font-semibold tracking-tight hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-sm"
-            rel="noopener noreferrer"
-            target="_blank"
-          >
-            <span>{{ providerName }}</span>
-            <ExternalLink :size="16" aria-hidden="true" class="opacity-60 shrink-0"/>
-          </a>
-          <h1
-            v-else
-            class="text-2xl font-semibold tracking-tight"
-          >
-            {{ providerName }}
+          <h1 class="text-2xl font-semibold tracking-tight">
+            <a
+              v-if="entry.brandUrl"
+              :aria-label="$t('providers.details.opensInNewTab', { providerName })"
+              :href="entry.brandUrl"
+              class="inline-flex items-center gap-1.5 hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-sm"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <span>{{ providerName }}</span>
+              <ExternalLink :size="16" aria-hidden="true" class="opacity-60 shrink-0"/>
+            </a>
+            <template v-else>
+              {{ providerName }}
+            </template>
           </h1>
           <div class="flex items-center gap-2 flex-wrap mt-1">
             <p class="text-sm text-muted-foreground tabular-nums">

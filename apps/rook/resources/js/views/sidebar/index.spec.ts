@@ -241,4 +241,15 @@ describe("views/sidebar/index.vue breadcrumbs", () => {
 			wrapper.findAll('[data-testid="crumb-item"]').map((item) => item.text()),
 		).toEqual(["Inicio", "Proveedores", "OpenAI"]);
 	});
+
+	it("renders localized skip link, top-level header outside main, and a single main landmark", async () => {
+		const wrapper = await mountAt("/endpoints", "en");
+		expect(wrapper.findAll("main")).toHaveLength(1);
+		const main = wrapper.get("main#main-content");
+		expect(main.attributes("tabindex")).toBe("-1");
+		expect(wrapper.get("header").element.closest("main")).toBeNull();
+		expect(wrapper.get('a[href="#main-content"]').text()).toBe(
+			"Skip to main content",
+		);
+	});
 });

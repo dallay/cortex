@@ -104,6 +104,81 @@ explicit extraction controls. The direct legacy `ShortTermMemory::new`
 constructor has no long-term port; extraction-enabled calls on that object fail
 with `not supported: message extraction wiring`. Unconfigured calls still work.
 
+## spaCy options (0.9.0)
+
+`SpacyEntityExtractor::with_options` takes `SpacyOptions`, the upstream
+`SpacyEntityExtractor` arguments the sidecar applies:
+
+- `context_window` (default `Some(50)`): characters of context each side of an
+  entity, as upstream `_get_context`. It also asks for the `spacy_label` and
+  `spacy_label_description` attributes. Upstream stores the raw label in both
+  (it does not call `spacy.explain`), and so does the sidecar.
+- `type_mapping` / `subtype_mapping` (default the pinned tables): replace the
+  spaCy label tables. Type mapping values must be POLE+O types; each table holds
+  at most 256 entries of 1 to 64 characters.
+- `drop_unmapped` (default `false`): skip a label `type_mapping` does not name
+  instead of typing it `OBJECT`. The SDK factory sets it when an ontology with
+  subtypes remaps spaCy's labels.
+- `default_confidence` (default `0.85`): the constant confidence. Muninn's 0.85
+  floor still applies, so a lower value yields no entities.
+
+The options travel as optional request fields (`context_window`,
+`type_mapping`, `subtype_mapping`, `drop_unmapped`, `default_confidence`). A
+request without them behaves exactly as before, and `SpacyEntityExtractor::new`
+still sends only `text` and `entity_types`. The adapter rejects a reply whose
+context is not the exact window around the span, or whose details were not
+requested.
+
+## GLiNER2 sidecar (off by default)
+
+GLiNER2's joint schema compilation needs the live model, so Muninn runs the
+pinned reference `GLiNER2Extractor` in `dev/muninn/gliner_service.py` and talks
+to it with `muninn_providers::Gliner2EntityExtractor`. Nothing builds the
+adapter unless a GLiNER2 endpoint is configured.
+
+Run the sidecar from an isolated runtime with agent-memory 0.9.0 and `gliner2`
+installed, against a GLiNER2.5 checkpoint you downloaded and reviewed ahead of
+time. It never downloads: keep `HF_HUB_OFFLINE=1` set.
+
+```sh
+HF_HUB_OFFLINE=1 /path/to/runtime/bin/python dev/muninn/gliner_service.py \
+  --model /models/gliner2.5-base-v1 --port 8766
+```
+
+It binds only `127.0.0.1`, has no authentication, bounds request bodies (1 MiB,
+4 MiB and 64 texts for a batch), runs one inference at a time and does not log
+requests. Endpoints:
+
+- `POST /extract`: `{text, entity_types, extract_relations, schema}`, returning
+  an `ExtractionResult`;
+- `POST /extract_batch`: `{texts, ...}`, returning `{"results": [...]}`;
+- `GET /health`: `{status, model, gliner2_version}`.
+
+`schema` holds `ontology` (an `OntologyDocument`) or `entity_labels`, plus
+`threshold`, `relation_threshold`, `max_words`, `chunk_overlap`,
+`context_window` and `extract_attributes`. The sidecar caches one compiled
+extractor per distinct schema.
+
+`Gliner2Options` defaults match upstream: POLE+O, threshold `0.5`, no relation
+floor, `max_words` 384, `chunk_overlap` 64 (it must stay below `max_words`),
+a 50-character context window, no attribute pass, relations on, and 8 texts per
+batch request (at most 64). The endpoint is the sidecar's base URL; the routes
+are appended to its path. The adapter has the spaCy adapter's HTTP hardening (no
+redirects, no URL credentials, capped responses, errors without URLs, bodies or
+text). It checks every returned entity (POLE+O type, confidence, offsets,
+`extractor: "gliner2"`, the exact context window) and every relation endpoint
+id, and drops preferences. Model, device, quantization and compilation are
+chosen when starting the sidecar.
+
+## SDK composition
+
+`muninn_sdk::extraction::ExtractorBuilder` and `create_extractor` compose the
+spaCy, GLiNER2 and LLM stages as upstream's `extraction/factory.py` does. The
+`extraction` settings section configures them, with `spacy_endpoint`,
+`gliner_endpoint` and their timeouts as Muninn additions; see
+[the SDK settings](sdk.md#extraction). These settings are separate from the
+binary's `NAM_EXTRACTION__PROVIDER`/`__ENDPOINT` flags above.
+
 ## Ingestion controls
 
 ```json
@@ -170,6 +245,13 @@ These Unicode/pipe equivalences are **not claimed as parity**; no fuzzy fallback
 is used to hide a missing match.
 
 ## Evidence, errors and replay
+
+Pipeline stage results, batch item errors (`get_errors`) and streaming chunk
+results record only the error category, such as `provider error`, never the
+provider's message: an LLM provider's message can carry the HTTP response body.
+Their warning logs carry the same category. Upstream records `str(e)`; this is a
+deliberate divergence. A `fail_fast` batch or a pipeline without fallback still
+returns the original error to the caller, as a direct extractor call does.
 
 The one Neo4j MENTIONS writer uses `MERGE` and `ON CREATE SET`. New ingestion
 links carry confidence, optional character offsets, `derived`, extractor name,

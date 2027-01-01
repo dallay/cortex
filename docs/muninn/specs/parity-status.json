@@ -1594,13 +1594,1422 @@
         "cargo:crates/muninn/sdk/src/error.rs::every_memory_error_maps_to_one_variant"
       ]
     },
+    "api:src/neo4j_agent_memory/enrichment/background.py:BackgroundEnrichmentService.__init__": {
+      "muninn_location": [
+        "crates/muninn/application/src/background.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::defaults_match_upstream_and_map_from_the_configuration"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/background.py:BackgroundEnrichmentService.enqueue": {
+      "muninn_location": [
+        "crates/muninn/application/src/background.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::enqueue_rejects_low_confidence_filtered_unsupported_pending_and_overflow",
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::a_full_queue_rejects_immediately"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/background.py:BackgroundEnrichmentService.is_pending": {
+      "muninn_location": [
+        "crates/muninn/application/src/background.rs"
+      ],
+      "reason": "An entity waiting for a retry stays pending until its final outcome; upstream drops the pending id while the task waits to be re-queued.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::enqueue_rejects_low_confidence_filtered_unsupported_pending_and_overflow",
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::a_rate_limit_retries_later_without_blocking_other_tasks"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/background.py:BackgroundEnrichmentService.is_running": {
+      "muninn_location": [
+        "crates/muninn/application/src/background.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::results_with_data_are_written_and_every_outcome_reaches_the_callback",
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::stop_ends_the_worker_within_its_timeout_without_draining"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/background.py:BackgroundEnrichmentService.pending_count": {
+      "muninn_location": [
+        "crates/muninn/application/src/background.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::enqueue_rejects_low_confidence_filtered_unsupported_pending_and_overflow"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/background.py:BackgroundEnrichmentService.queue_size": {
+      "muninn_location": [
+        "crates/muninn/application/src/background.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::enqueue_rejects_low_confidence_filtered_unsupported_pending_and_overflow"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/background.py:BackgroundEnrichmentService.start": {
+      "muninn_location": [
+        "crates/muninn/application/src/background.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::results_with_data_are_written_and_every_outcome_reaches_the_callback",
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::stop_ends_the_worker_within_its_timeout_without_draining"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/background.py:BackgroundEnrichmentService.stop": {
+      "muninn_location": [
+        "crates/muninn/application/src/background.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::stop_ends_the_worker_within_its_timeout_without_draining",
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::a_graceful_stop_lets_the_current_task_finish"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/base.py:EnrichmentProvider.enrich": {
+      "muninn_location": [
+        "crates/muninn/core/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_cache_delegates_identity_and_type_support",
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::providers_expose_their_supported_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/base.py:EnrichmentProvider.name": {
+      "muninn_location": [
+        "crates/muninn/core/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_cache_delegates_identity_and_type_support",
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::providers_expose_their_supported_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/base.py:EnrichmentProvider.supported_entity_types": {
+      "muninn_location": [
+        "crates/muninn/core/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_cache_delegates_identity_and_type_support",
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::providers_expose_their_supported_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/base.py:EnrichmentProvider.supports_entity_type": {
+      "muninn_location": [
+        "crates/muninn/core/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_cache_delegates_identity_and_type_support",
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::providers_expose_their_supported_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/base.py:EnrichmentResult.has_data": {
+      "muninn_location": [
+        "crates/muninn/core/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/enrichment_result.rs::has_data_needs_a_success_with_description_summary_or_metadata"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/base.py:EnrichmentResult.to_entity_attributes": {
+      "muninn_location": [
+        "crates/muninn/core/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/enrichment_result.rs::attributes_carry_metadata_and_the_retrieval_time"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/base.py:NoOpEnrichmentProvider.enrich": {
+      "reason": "Disabled enrichment is an absent provider (Option::None), so no no-op provider type exists.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/enrichment/base.py:NoOpEnrichmentProvider.name": {
+      "reason": "Disabled enrichment is an absent provider (Option::None), so no no-op provider type exists.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/enrichment/base.py:NoOpEnrichmentProvider.supported_entity_types": {
+      "reason": "Disabled enrichment is an absent provider (Option::None), so no no-op provider type exists.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/enrichment/base.py:NoOpEnrichmentProvider.supports_entity_type": {
+      "reason": "Disabled enrichment is an absent provider (Option::None), so no no-op provider type exists.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/enrichment/diffbot.py:DiffbotProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "reason": "The constructor fails closed on an empty API key; upstream accepts it and only fails when a request is made.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::the_adapter_factory_refuses_diffbot_without_a_key"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/diffbot.py:DiffbotProvider.enrich": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::diffbot_returns_images_relations_source_and_person_metadata",
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::diffbot_reads_organization_and_location_metadata"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/diffbot.py:DiffbotProvider.name": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::providers_expose_their_supported_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/diffbot.py:DiffbotProvider.supported_entity_types": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::providers_expose_their_supported_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/diffbot.py:DiffbotProvider.supports_entity_type": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::providers_expose_their_supported_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:CachedEnrichmentProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::a_cache_hit_skips_the_provider_and_keys_are_normalized",
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::an_expired_entry_is_removed_when_read"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:CachedEnrichmentProvider.cache_size": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::a_cache_hit_skips_the_provider_and_keys_are_normalized"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:CachedEnrichmentProvider.clear_cache": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::a_cache_hit_skips_the_provider_and_keys_are_normalized"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:CachedEnrichmentProvider.enrich": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "reason": "Eviction removes the oldest tenth but at least one entry, so a cache smaller than ten entries keeps its bound; upstream evicts nothing there and grows past max_cache_size.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::a_cache_hit_skips_the_provider_and_keys_are_normalized",
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::only_success_and_not_found_answers_are_cached",
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::an_expired_entry_is_removed_when_read",
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::a_full_cache_evicts_the_oldest_tenth",
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::a_tiny_cache_still_holds_its_bound"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:CachedEnrichmentProvider.name": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_cache_delegates_identity_and_type_support"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:CachedEnrichmentProvider.supported_entity_types": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_cache_delegates_identity_and_type_support"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:CachedEnrichmentProvider.supports_entity_type": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_cache_delegates_identity_and_type_support"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:CompositeEnrichmentProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::a_composite_requires_providers"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:CompositeEnrichmentProvider.enrich": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_composite_tries_providers_in_order_and_stops_on_data",
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_composite_stops_on_rate_limit_and_otherwise_returns_the_last_answer",
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_composite_reports_not_found_when_no_provider_supports_the_type"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:CompositeEnrichmentProvider.name": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_composite_skips_unsupported_providers_and_unions_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:CompositeEnrichmentProvider.providers": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_composite_skips_unsupported_providers_and_unions_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:CompositeEnrichmentProvider.supported_entity_types": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_composite_skips_unsupported_providers_and_unions_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:CompositeEnrichmentProvider.supports_entity_type": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_composite_skips_unsupported_providers_and_unions_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:create_diffbot_provider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::the_adapter_factory_refuses_diffbot_without_a_key"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:create_enrichment_provider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs",
+        "crates/muninn/core/src/enrichment.rs"
+      ],
+      "reason": "There is no constructor by provider name: adapters are built from an EnrichmentConfig selection by enrichment_adapters, with EnrichmentProviderKind::from_name parsing the name.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::the_adapter_factory_builds_selected_providers_in_order",
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::the_adapter_factory_refuses_diffbot_without_a_key"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:create_enrichment_service": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs",
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "reason": "A Diffbot selection without an API key fails closed instead of being skipped with a warning; the rest (None when disabled, per-provider cache, composite) matches upstream.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_factory_returns_none_when_disabled_or_none_is_selected",
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_factory_wraps_a_single_provider_in_its_cache",
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_factory_combines_several_providers_in_a_composite",
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_factory_refuses_diffbot_without_a_key"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/factory.py:create_wikimedia_provider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::the_adapter_factory_builds_selected_providers_in_order"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/wikimedia.py:WikimediaProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::wikimedia_honors_a_per_call_language",
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::the_adapter_factory_builds_selected_providers_in_order"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/wikimedia.py:WikimediaProvider.enrich": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::wikimedia_returns_the_extract_as_summary_and_the_page_metadata",
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::wikimedia_falls_back_to_search_on_404",
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::wikimedia_search_adds_the_context_and_reports_no_hits_as_not_found",
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::wikimedia_reports_rate_limits_on_summary_and_search"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/wikimedia.py:WikimediaProvider.name": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::providers_expose_their_supported_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/wikimedia.py:WikimediaProvider.supported_entity_types": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::providers_expose_their_supported_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/enrichment/wikimedia.py:WikimediaProvider.supports_entity_type": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::providers_expose_their_supported_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:EntityExtractor.extract": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::noop_returns_an_empty_result_with_the_source_text"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:ExtractedEntity.full_type": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::entity_helpers_normalize_and_join_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:ExtractedEntity.normalized_name": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::entity_helpers_normalize_and_join_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:ExtractedRelation.as_triple": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::entity_and_relation_defaults_match_upstream"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:ExtractionResult.entities_by_type": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::result_counts_and_type_grouping"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:ExtractionResult.entity_count": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::result_counts_and_type_grouping"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:ExtractionResult.filter_invalid_entities": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs",
+        "crates/muninn/core/src/extraction_rules.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::filter_invalid_entities_drops_noise_and_dangling_relations",
+        "cargo:crates/muninn/ontology/tests/relation_validation.rs::filter_drops_type_name_mentions_and_their_relations"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:ExtractionResult.get_entities_of_type": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::result_counts_and_type_grouping"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:ExtractionResult.preference_count": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::result_counts_and_type_grouping"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:ExtractionResult.relation_count": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::result_counts_and_type_grouping"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:ExtractionResult.validate_relations": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "reason": "Warn mode returns the violations instead of logging them (the core crate does not log), and the raise error omits the ontology name.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/ontology/tests/relation_validation.rs::warn_keeps_the_violation_and_reports_it",
+        "cargo:crates/muninn/ontology/tests/relation_validation.rs::drop_removes_only_the_violation",
+        "cargo:crates/muninn/ontology/tests/relation_validation.rs::raise_names_the_offending_triple"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:NoOpExtractor.extract": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::noop_returns_an_empty_result_with_the_source_text"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:is_type_name_mention": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction_rules.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::the_subtype_name_is_a_type_name",
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::a_named_instance_is_kept",
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::plurals_of_y_words_and_the_pole_type"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:is_valid_entity_name": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction_rules.rs"
+      ],
+      "reason": "Python's Unicode regex classes are approximated with character predicates, so a few exotic code points (for example `½` as a digit) classify differently.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::name_validity_follows_upstream_rules",
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::stopword_numeric_and_punctuation_names_are_invalid"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/base.py:normalize_relation_type": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction_rules.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::relation_types_normalize_to_upper_snake"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/domain_schemas.py:DomainSchema.to_ontology": {
+      "muninn_location": [
+        "crates/muninn/ontology/src/convert.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/ontology/tests/label_mapping.rs::a_domain_schema_converts_to_an_ontology_in_catalog_order"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/domain_schemas.py:get_schema": {
+      "muninn_location": [
+        "crates/muninn/ontology/src/domain_schemas.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/ontology/tests/label_mapping.rs::the_eight_domain_schemas",
+        "cargo:crates/muninn/ontology/tests/label_mapping.rs::unknown_templates_are_errors"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/domain_schemas.py:list_schemas": {
+      "muninn_location": [
+        "crates/muninn/ontology/src/domain_schemas.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/ontology/tests/label_mapping.rs::the_eight_domain_schemas"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.__init__": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_empty_builder_builds_the_noop_extractor",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::one_stage_is_returned_bare_without_a_confidence_floor"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.build": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_empty_builder_builds_the_noop_extractor",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::one_stage_is_returned_bare_without_a_confidence_floor",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::several_stages_build_a_pipeline_with_the_merge_ontology_and_floor",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_unconfigured_pipeline_keeps_every_relation"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.extract_preferences": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::extract_preferences_toggles_preferences_in_the_result"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.extract_relations": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::entity_types_reach_the_llm_and_lowercased_gliner_labels"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.merge_by_cascade": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::merge_methods_select_their_strategy"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.merge_by_confidence": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::merge_methods_select_their_strategy"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.merge_by_intersection": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::merge_methods_select_their_strategy"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.merge_by_union": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::merge_methods_select_their_strategy"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_confidence_threshold": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::a_confidence_threshold_outside_the_unit_interval_is_rejected",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::several_stages_build_a_pipeline_with_the_merge_ontology_and_floor"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_entity_types": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::entity_types_reach_the_llm_and_lowercased_gliner_labels"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_gliner": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Takes a sidecar endpoint instead of a model name (and no device): the sidecar chooses the model.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::entity_types_reach_the_llm_and_lowercased_gliner_labels"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_gliner_schema": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Takes a sidecar endpoint instead of a model name (and no device): the sidecar chooses the model.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::a_gliner_schema_template_wins_over_the_ontology",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_unknown_gliner_schema_fails_the_build"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_llm": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Takes an explicit LlmProvider instead of a model name; LLM settings are deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::entity_types_reach_the_llm_and_lowercased_gliner_labels"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_llm_fallback": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Takes an explicit LlmProvider instead of a model name; LLM settings are deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_ontology_sets_sorted_types_and_the_llm_prompt_guidance"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_ontology": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_ontology_sets_sorted_types_and_the_llm_prompt_guidance",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::naming_an_ontology_enables_no_stage"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_schema": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::with_schema_sets_the_ontology_and_entity_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder.with_spacy": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Takes a sidecar endpoint instead of a model name, and the spaCy stage keeps Muninn's 0.85 confidence floor.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_ontology_with_subtypes_remaps_spacy_and_drops_unmapped_labels"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:create_extraction_pipeline": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Reached through create_extractor with extractor_type pipeline, not as a public function; stages without a sidecar endpoint or LLM provider are skipped.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::the_pipeline_follows_the_enable_flags_and_endpoints",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::a_pipeline_without_buildable_stages_holds_the_noop_stage"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:create_extractor": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Takes no schema_config, and an LLM stage needs an explicit provider: building one from settings returns NotImplemented until E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::extractor_type_none_builds_the_noop_extractor",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::single_extractor_types_need_their_backend",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::the_pipeline_follows_the_enable_flags_and_endpoints"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:create_gliner_extractor": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Reached through create_extractor with extractor_type gliner, not as a public function, and it needs a sidecar endpoint; model/device/quantize/compile belong to the sidecar.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::the_factory_gliner_stage_extracts_against_the_resolved_ontology",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::single_extractor_types_need_their_backend"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:create_llm_extractor": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Reached through create_extractor with extractor_type llm and an explicit provider; LLMConfig and schema_config inputs are deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::single_extractor_types_need_their_backend"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:create_spacy_extractor": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "Reached through create_extractor with extractor_type spacy, not as a public function, and it needs a sidecar endpoint.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::single_extractor_types_need_their_backend"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/factory.py:resolve_ontology": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::resolve_ontology_prefers_the_template_then_the_argument_then_poleo"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "GLiNER2 runs in a loopback Python sidecar that chooses the model; model, device, quantize and compile settings are not accepted here.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::defaults_match_upstream",
+        "cargo:crates/muninn/providers/tests/gliner.rs::invalid_options_are_rejected"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.extract": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "Decoding runs in the GLiNER2 sidecar, which chooses the model; the adapter forwards the schema and per-call options and validates the reply.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::extract_posts_the_schema_and_keeps_ids_context_and_relations",
+        "cargo:crates/muninn/providers/tests/gliner.rs::schemas_and_per_call_options_shape_the_request",
+        "cargo:crates/muninn/providers/tests/gliner.rs::blank_text_never_reaches_the_sidecar"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.extract_batch": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "Batches go to the sidecar's /extract_batch route, at most 64 texts per request, and the sidecar chooses the model.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::batches_are_split_and_returned_in_order",
+        "cargo:crates/muninn/providers/tests/gliner.rs::a_batch_reply_with_the_wrong_length_is_rejected"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.for_ontology": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs",
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "No named constructor: Gliner2Options.schema (Gliner2Schema::Poleo or ::Ontology) selects the schema the sidecar compiles.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::schemas_and_per_call_options_shape_the_request",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::the_factory_gliner_stage_extracts_against_the_resolved_ontology"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.for_poleo": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "No named constructor: Gliner2Options.schema (Gliner2Schema::Poleo or ::Ontology) selects the schema the sidecar compiles.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::defaults_match_upstream"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.for_schema": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "No named constructor: ExtractorBuilder::with_gliner_schema resolves the template and passes it to the sidecar as an ontology schema.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::a_gliner_schema_template_wins_over_the_ontology",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_unknown_gliner_schema_fails_the_build"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.joint": {
+      "reason": "The JointIE object lives in the sidecar process; Muninn holds only an HTTP client.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.model": {
+      "reason": "The loaded GLiNER2 model object lives in the sidecar process; Muninn holds only an HTTP client.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.model_id": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "Reported by the sidecar's async health() reply (`model`), not a property.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::health_reports_the_sidecar_identity"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor.version": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "Reported by the sidecar's async health() reply (`gliner2_version`), not a property.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::health_reports_the_sidecar_identity"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/gliner2_extractor.py:is_gliner2_available": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "Availability is the per-endpoint sidecar health() probe, not an import check.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::health_reports_the_sidecar_identity",
+        "cargo:crates/muninn/providers/tests/gliner.rs::transport_failures_are_explicit_and_redacted"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/label_mapping.py:map_label_to_poleo": {
+      "muninn_location": [
+        "crates/muninn/ontology/src/label_mapping.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/ontology/tests/label_mapping.rs::the_table_is_the_verbatim_upstream_table",
+        "cargo:crates/muninn/ontology/tests/label_mapping.rs::table_first_then_pole_names_then_object_fallback",
+        "cargo:crates/muninn/ontology/tests/label_mapping.rs::label_mapping_keeps_subtypes"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/extraction.rs"
+      ],
+      "reason": "Takes an explicit LlmProvider; building a default provider from model/api_key belongs to the LLM settings deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::an_ontology_without_types_keeps_the_poleo_defaults",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::explicit_types_and_subtypes_win_over_the_ontology",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::a_custom_prompt_uses_python_format_slots_and_escapes",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::a_malformed_custom_prompt_is_rejected_without_echoing_it",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::empty_explicit_types_fall_back_like_upstream"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.extract": {
+      "muninn_location": [
+        "crates/muninn/providers/src/extraction.rs"
+      ],
+      "reason": "Only upstream's prompt-and-JSON path exists: the provider-native structured-output path, including labelled extraction against a custom ontology, is deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::an_empty_entity_type_list_falls_back_to_the_configured_types",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::ontology_subtypes_filter_the_reply"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.for_custom_types": {
+      "muninn_location": [
+        "crates/muninn/providers/src/extraction.rs"
+      ],
+      "reason": "Takes an explicit LlmProvider; building a default provider from model/api_key belongs to the LLM settings deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::custom_types_carry_no_subtype_hints"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.for_poleo": {
+      "muninn_location": [
+        "crates/muninn/providers/src/extraction.rs"
+      ],
+      "reason": "Takes an explicit LlmProvider; building a default provider from model/api_key belongs to the LLM settings deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::an_ontology_without_types_keeps_the_poleo_defaults"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.name": {
+      "muninn_location": [
+        "crates/muninn/providers/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::the_extractor_is_named_llm"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult.failed_items": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_result_statistics"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult.get_all_entities": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_progress_and_errors",
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_result_statistics"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult.get_errors": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "reason": "The error field holds the error category (for example 'provider error'), not upstream's str(e), because provider messages can carry HTTP response bodies.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_progress_and_errors",
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_result_statistics"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult.get_extraction_results": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_progress_and_errors",
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_result_statistics"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult.success_rate": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_result_statistics"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult.successful_items": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_result_statistics"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult.total_entities": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_result_statistics"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult.total_items": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_result_statistics"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult.total_relations": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_result_statistics"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:ConditionalPipeline.__init__": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::conditional_pipeline_skips_stages_by_condition"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:ConditionalPipeline.extract_with_details": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::conditional_pipeline_skips_stages_by_condition",
+        "cargo:crates/muninn/application/tests/pipeline.rs::conditional_pipeline_merges_even_with_first_success"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:ExtractionPipeline.__init__": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_defaults_match_upstream"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:ExtractionPipeline.add_stage": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::stages_can_be_added_removed_and_named"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:ExtractionPipeline.extract": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_runs_all_stages_and_merges",
+        "cargo:crates/muninn/application/tests/pipeline.rs::min_confidence_and_ontology_apply_after_merging"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:ExtractionPipeline.extract_batch": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_batch_uses_the_stage_fallback",
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_concurrency_is_bounded",
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_fail_fast_returns_the_error"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:ExtractionPipeline.extract_with_details": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_runs_all_stages_and_merges",
+        "cargo:crates/muninn/application/tests/pipeline.rs::stop_on_success_skips_later_stages",
+        "cargo:crates/muninn/application/tests/pipeline.rs::failing_stage_falls_back"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:ExtractionPipeline.remove_stage": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::stages_can_be_added_removed_and_named"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:ExtractionPipeline.stage_names": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::stages_can_be_added_removed_and_named"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:ExtractionStage.extract": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs",
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_runs_all_stages_and_merges"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:ExtractorStage.__init__": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::stages_can_be_added_removed_and_named"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:ExtractorStage.extract": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_runs_all_stages_and_merges",
+        "cargo:crates/muninn/application/tests/pipeline.rs::failing_stage_falls_back"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:PipelineResult.get_entities_by_extractor": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_runs_all_stages_and_merges"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:PipelineResult.stages_run": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_runs_all_stages_and_merges"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:PipelineResult.successful_stages": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_runs_all_stages_and_merges"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/pipeline.py:merge_extraction_results": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::union_keeps_all_unique_with_the_highest_confidence",
+        "cargo:crates/muninn/application/tests/pipeline.rs::intersection_boosts_agreed_entities",
+        "cargo:crates/muninn/application/tests/pipeline.rs::cascade_takes_the_first_list_then_only_new_keys",
+        "cargo:crates/muninn/application/tests/pipeline.rs::first_success_takes_the_first_non_empty_list",
+        "cargo:crates/muninn/application/tests/pipeline.rs::merging_zero_inputs_is_empty_and_one_input_is_unchanged"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/spacy_extractor.py:SpacyEntityExtractor.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/spacy.rs"
+      ],
+      "reason": "spaCy runs in a loopback sidecar that chooses the model (an endpoint replaces `model`), and Muninn keeps its inclusive 0.85 ingest confidence floor.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::default_options_match_upstream",
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::invalid_options_are_rejected_without_echo"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/spacy_extractor.py:SpacyEntityExtractor.extract": {
+      "muninn_location": [
+        "crates/muninn/providers/src/spacy.rs"
+      ],
+      "reason": "spaCy runs in a loopback sidecar that chooses the model (an endpoint replaces `model`), and Muninn keeps its inclusive 0.85 ingest confidence floor.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::default_options_request_upstream_context_and_keep_it",
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::custom_options_travel_in_the_request",
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::the_085_floor_still_applies_to_a_lower_default_confidence"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/spacy_extractor.py:SpacyEntityExtractor.from_config": {
+      "muninn_location": [
+        "crates/muninn/providers/src/spacy.rs"
+      ],
+      "reason": "SpacyEntityExtractor::with_options(endpoint, timeout, SpacyOptions) plays this role; the sidecar chooses the model.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::custom_options_travel_in_the_request"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/spacy_extractor.py:SpacyEntityExtractor.nlp": {
+      "reason": "The spaCy Language object lives in the sidecar process; Muninn holds only an HTTP client.",
+      "status": "no_aplica"
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:ChunkInfo.approx_token_count": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::chunk_info_counts"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:ChunkInfo.char_count": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::chunk_info_counts"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:StreamingChunkResult.entity_count": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::chunk_result_and_result_conversion"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:StreamingChunkResult.relation_count": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::chunk_result_and_result_conversion"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:StreamingExtractionResult.to_extraction_result": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::chunk_result_and_result_conversion"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:StreamingExtractor.__init__": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::streaming_extractor_defaults"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:StreamingExtractor.chunk_document": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::chunk_document_follows_the_settings"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:StreamingExtractor.extract": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::extract_collects_stats_deduplicates_and_survives_failed_chunks",
+        "cargo:crates/muninn/application/tests/streaming.rs::offsets_shift_by_the_chunk_start"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:StreamingExtractor.extract_streaming": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::streaming_reports_each_chunk_to_the_callback"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:StreamingExtractor.extract_to_result": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::extract_to_result_keeps_the_text_and_drops_preferences"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:chunk_text_by_chars": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "reason": "Matches upstream vectors, but the chunker always makes forward progress: upstream loops forever when the overlap reaches the chunk length or the chunk size is zero.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::character_chunks_match_upstream_vectors",
+        "cargo:crates/muninn/application/tests/streaming.rs::chunking_always_makes_forward_progress"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:chunk_text_by_tokens": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "reason": "Matches upstream vectors, but the chunker always makes forward progress: upstream loops forever when the overlap reaches the chunk length or the chunk size is zero.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::token_chunks_match_upstream_vectors",
+        "cargo:crates/muninn/application/tests/streaming.rs::chunking_always_makes_forward_progress"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:create_streaming_extractor": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::streaming_extractor_defaults"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:deduplicate_entities": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::entities_deduplicate_by_name_and_type_keeping_the_highest"
+      ]
+    },
+    "api:src/neo4j_agent_memory/extraction/streaming.py:deduplicate_relations": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::relations_deduplicate_case_insensitively_on_endpoints"
+      ]
+    },
     "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.add_entity": {
       "muninn_location": [
         "crates/muninn/application/src/long_term.rs"
       ],
-      "reason": "Ejercida solo de forma indirecta: los casos TCK citados pasaron contra Muninn a través del puente y del ReferenceAdapter, pero no cubren todas las opciones de la firma 0.9.0.",
+      "reason": "resolve (on by default, when a resolver is attached) and the alias-on-merge path follow upstream, but deduplication runs only when the caller passes a per-call ResolutionConfig, and the call takes no attributes, geocode or coordinates.",
       "status": "parcial",
       "test_id": [
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph",
+        "cargo:crates/muninn/application/src/long_term.rs::add_entity_normalises_type_and_embeds_the_name",
+        "cargo:crates/muninn/application/src/long_term.rs::add_entity_queues_background_enrichment_only_when_asked_and_running",
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddEntity::test_add_entity_basic",
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddEntity::test_add_entity_id_is_uuid"
       ]
@@ -1627,6 +3036,25 @@
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestAddPreference::test_add_preference_with_context"
       ]
     },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.find_potential_duplicates": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.generate_entity_embeddings_batch": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "reason": "Ids that fail are excluded from later pages, so each failure is counted once, and merged-away entities are never selected.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
+    },
     "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.get_entity_by_name": {
       "muninn_location": [
         "crates/muninn/application/src/long_term.rs"
@@ -1651,6 +3079,16 @@
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_long_term.py::TestGetRelatedEntities::test_get_related_entities_empty"
       ]
     },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.get_same_as_cluster": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "reason": "The walk skips rejected SAME_AS links, where upstream follows every SAME_AS edge whatever its status.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
+    },
     "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.merge_duplicate_entities": {
       "muninn_location": [
         "crates/muninn/application/src/long_term.rs"
@@ -1659,6 +3097,15 @@
       "status": "parcial",
       "test_id": [
         "tck:.agents/sdd/changes/muninn-integrity-ci-and-evidence-foundation/evidence/tck-2026-12-19.json#v1/test_cross_memory.py::TestMergeDuplicateEntities::test_merge_duplicate_entities"
+      ]
+    },
+    "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.review_duplicate": {
+      "muninn_location": [
+        "crates/muninn/application/src/long_term.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
       ]
     },
     "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.search_entities": {
@@ -1838,16 +3285,22 @@
         "crates/muninn/application/src/short_term.rs",
         "crates/muninn/application/src/extraction.rs"
       ],
-      "reason": "generate_embeddings=False (deferred entity embeddings) is E3 scope: entity names are always embedded when an embedder is configured. Messages are read only in the caller's owner namespace.",
+      "reason": "Messages are read only in the caller's owner namespace.",
       "status": "parcial",
       "test_id": [
-        "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_live_scenarios",
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph",
         "cargo:crates/muninn/application/tests/short_term_flows.rs::backfill_and_session_extraction_are_no_ops_without_their_ports"
       ]
     },
     "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.extraction_drops": {
-      "reason": "It counts what ontology enforcement drops, and Muninn does not enforce the ontology during extraction yet (E3).",
-      "status": "no_implementado"
+      "muninn_location": [
+        "crates/muninn/application/src/short_term.rs",
+        "crates/muninn/application/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
     },
     "api:src/neo4j_agent_memory/memory/short_term.py:ShortTermMemory.generate_embeddings_batch": {
       "muninn_location": [
@@ -1998,6 +3451,737 @@
         "cargo:crates/muninn/neo4j/tests/short_term_0_9.rs::short_term_0_9_live_scenarios"
       ]
     },
+    "api:src/neo4j_agent_memory/resolution/base.py:BaseResolver.find_matches": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::exact_find_matches_returns_every_equal_candidate"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/base.py:BaseResolver.resolve": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::exact_match_returns_the_existing_name"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/base.py:BaseResolver.resolve_batch": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::default_resolve_batch_resolves_each_item_without_existing"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/base.py:EntityResolver.find_matches": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::exact_find_matches_returns_every_equal_candidate"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/base.py:EntityResolver.resolve": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::exact_match_returns_the_existing_name"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/base.py:EntityResolver.resolve_batch": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::default_resolve_batch_resolves_each_item_without_existing"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/base.py:ResolvedEntity.normalized_name": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::resolved_entity_normalized_name_is_canonical_lower_strip"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/composite.py:CompositeResolver.__init__": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::composite_uses_fuzzy_then_semantic"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/composite.py:CompositeResolver.find_matches": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::composite_find_matches_unions_stages_earliest_wins"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/composite.py:CompositeResolver.resolve": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::composite_stops_at_the_first_stage_that_changes_the_name",
+        "cargo:crates/muninn/application/tests/resolvers.rs::composite_identical_string_falls_through_to_none",
+        "cargo:crates/muninn/application/tests/resolvers.rs::composite_no_match_and_empty",
+        "cargo:crates/muninn/application/tests/resolvers.rs::composite_type_filter_never_crosses_types"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/composite.py:CompositeResolver.resolve_batch": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::composite_resolve_batch_folds_duplicates"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/composite.py:CompositeResolver.resolve_with_types": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::composite_resolve_with_types_grows_each_bucket"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/exact.py:ExactMatchResolver.__init__": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::exact_match_case_sensitive_compares_raw_strings"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/exact.py:ExactMatchResolver.find_matches": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::exact_find_matches_returns_every_equal_candidate"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/exact.py:ExactMatchResolver.resolve": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::exact_match_is_case_insensitive_and_records_the_variant",
+        "cargo:crates/muninn/application/tests/resolvers.rs::exact_miss_and_empty_lists_report_none",
+        "cargo:crates/muninn/application/tests/resolvers.rs::exact_first_match_in_list_order_wins"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/fuzzy.py:FuzzyMatchResolver.__init__": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs",
+        "crates/muninn/application/src/fuzzy.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::fuzzy_scorer_names_fall_back_to_token_sort",
+        "cargo:crates/muninn/application/tests/fuzzy.rs::scorer_names_resolve_like_upstream_and_unknown_falls_back"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/fuzzy.py:FuzzyMatchResolver.find_matches": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs",
+        "crates/muninn/application/src/fuzzy.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::fuzzy_find_matches_sorted_descending_above_threshold"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/fuzzy.py:FuzzyMatchResolver.is_available": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::fuzzy_scorer_names_fall_back_to_token_sort"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/fuzzy.py:FuzzyMatchResolver.resolve": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs",
+        "crates/muninn/application/src/fuzzy.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::fuzzy_matches_word_order_variants",
+        "cargo:crates/muninn/application/tests/resolvers.rs::fuzzy_no_match_still_reports_fuzzy_with_full_confidence",
+        "cargo:crates/muninn/application/tests/resolvers.rs::fuzzy_picks_the_best_candidate_by_strict_improvement"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/fuzzy.py:is_rapidfuzz_available": {
+      "muninn_location": [],
+      "reason": "Optional-dependency probe for the rapidfuzz package; Muninn compiles its RapidFuzz-compatible scorers in, so they are always available.",
+      "status": "no_aplica",
+      "test_id": []
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.__init__": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs",
+        "crates/muninn/neo4j/src/resolution.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::thresholds_come_from_the_config",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::per_type_overrides_win",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::embedding_blocking_is_optional",
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.config": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::thresholds_come_from_the_config"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.find_matches": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::find_matches_scores_candidates"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.ontology": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::ontology_accessor_returns_the_configured_view"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.resolve": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::existing_entities_are_scored_in_memory",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::existing_entities_without_a_match",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::resolve_without_existing_entities_queries_the_graph",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::protocol_exact_match_and_batch"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.resolve_episode": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs",
+        "crates/muninn/neo4j/src/resolution.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::two_new_mentions_in_one_episode_cluster",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::one_keys_query_per_type_per_episode",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::user_scope_passes_the_user_to_every_bucket",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::caller_embeddings_skip_the_embedder",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::mentions_are_embedded_in_one_batch",
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver.resolve_one": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs",
+        "crates/muninn/neo4j/src/resolution.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::resolve_one_can_skip_embedding",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::exact_normalized_match_merges",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::bare_prefix_lands_in_the_review_band",
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:context_similarity": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::context_similarity_is_token_set_based"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:cosine_similarity": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::cosine_similarity_handles_degenerate_vectors"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:fuzzy_similarity": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs",
+        "crates/muninn/application/src/fuzzy.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::fuzzy_similarity_is_word_order_insensitive_and_rates_containment_high"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/ontology.py:normalize_name": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs"
+      ],
+      "reason": "Python str.casefold is approximated by lowercasing plus a table of the full folds names realistically contain, so rare code points outside the table may fold differently.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::normalize_keys_match_upstream_vectors",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::nfc_and_casefold_apply_before_matching",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::a_fully_stripped_name_keeps_a_key"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/semantic.py:SemanticMatchResolver.__init__": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::semantic_matches_by_cosine_and_caches_by_normalized_text"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/semantic.py:SemanticMatchResolver.clear_cache": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::semantic_matches_by_cosine_and_caches_by_normalized_text"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/semantic.py:SemanticMatchResolver.find_matches": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::semantic_find_matches_sorted"
+      ]
+    },
+    "api:src/neo4j_agent_memory/resolution/semantic.py:SemanticMatchResolver.resolve": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::semantic_matches_by_cosine_and_caches_by_normalized_text",
+        "cargo:crates/muninn/application/tests/resolvers.rs::semantic_no_match_reports_semantic_and_zero_vectors_score_zero",
+        "cargo:crates/muninn/application/tests/resolvers.rs::semantic_embedder_failure_propagates"
+      ]
+    },
+    "type:src/neo4j_agent_memory/enrichment/background.py:BackgroundEnrichmentService": {
+      "muninn_location": [
+        "crates/muninn/application/src/background.rs"
+      ],
+      "reason": "Retries are delayed re-inserts scheduled outside the worker instead of sleeping inside it, and equal priorities are served in insertion order; both keep one slow entity from stalling the queue.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::a_rate_limit_retries_later_without_blocking_other_tasks",
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::higher_priority_runs_first_and_equal_priorities_keep_their_order",
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::retries_stop_after_max_retries_and_report_the_final_outcome"
+      ]
+    },
+    "type:src/neo4j_agent_memory/enrichment/base.py:EnrichmentProvider": {
+      "muninn_location": [
+        "crates/muninn/core/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::providers_expose_their_supported_types"
+      ]
+    },
+    "type:src/neo4j_agent_memory/enrichment/base.py:EnrichmentResult": {
+      "muninn_location": [
+        "crates/muninn/core/src/enrichment.rs"
+      ],
+      "reason": "Failures carry the closed EnrichmentFailure vocabulary instead of the free-text error_message, so no provider URL, credential or payload travels with a result.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/enrichment_result.rs::defaults_match_upstream",
+        "cargo:crates/muninn/core/tests/enrichment_result.rs::enrichment_data_holds_the_data_fields_without_nulls"
+      ]
+    },
+    "type:src/neo4j_agent_memory/enrichment/base.py:EnrichmentStatus": {
+      "muninn_location": [
+        "crates/muninn/core/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/enrichment_result.rs::defaults_match_upstream",
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::only_success_and_not_found_answers_are_cached"
+      ]
+    },
+    "type:src/neo4j_agent_memory/enrichment/base.py:EnrichmentTask": {
+      "muninn_location": [
+        "crates/muninn/application/src/background.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::higher_priority_runs_first_and_equal_priorities_keep_their_order",
+        "cargo:crates/muninn/application/tests/background_enrichment.rs::enqueue_rejects_low_confidence_filtered_unsupported_pending_and_overflow"
+      ]
+    },
+    "type:src/neo4j_agent_memory/enrichment/base.py:NoOpEnrichmentProvider": {
+      "reason": "Disabled enrichment is an absent provider (Option::None), so no no-op provider type exists.",
+      "status": "no_aplica"
+    },
+    "type:src/neo4j_agent_memory/enrichment/diffbot.py:DiffbotProvider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "reason": "Construction fails closed without an API key, and failures use the closed EnrichmentFailure vocabulary instead of error_message.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::diffbot_returns_images_relations_source_and_person_metadata",
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::the_adapter_factory_refuses_diffbot_without_a_key"
+      ]
+    },
+    "type:src/neo4j_agent_memory/enrichment/factory.py:CachedEnrichmentProvider": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "reason": "Eviction removes the oldest tenth but at least one entry, so a cache smaller than ten entries keeps its bound; upstream evicts nothing there and grows past max_cache_size.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::a_full_cache_evicts_the_oldest_tenth",
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::a_tiny_cache_still_holds_its_bound"
+      ]
+    },
+    "type:src/neo4j_agent_memory/enrichment/factory.py:CompositeEnrichmentProvider": {
+      "muninn_location": [
+        "crates/muninn/application/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/enrichment_cache.rs::the_composite_tries_providers_in_order_and_stops_on_data"
+      ]
+    },
+    "type:src/neo4j_agent_memory/enrichment/wikimedia.py:WikimediaProvider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/enrichment.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::wikimedia_returns_the_extract_as_summary_and_the_page_metadata",
+        "cargo:crates/muninn/providers/tests/enrichment_fidelity.rs::wikimedia_metadata_keeps_absent_page_fields_as_null"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/__init__.py:RemovedExtractorError": {
+      "muninn_location": [],
+      "reason": "Python import shim for extractor names removed in 0.9.0; Rust resolves imports at compile time and exposes no removed names to guard.",
+      "status": "no_aplica",
+      "test_id": []
+    },
+    "type:src/neo4j_agent_memory/extraction/_payloads.py:EntityPayload": {
+      "muninn_location": [],
+      "reason": "Pydantic schema model for LLM structured output; Muninn has no runtime schema-model layer and deserializes model output directly into the serde extraction types.",
+      "status": "no_aplica",
+      "test_id": []
+    },
+    "type:src/neo4j_agent_memory/extraction/_payloads.py:ExtractionPayload": {
+      "muninn_location": [],
+      "reason": "Pydantic schema model for LLM structured output; Muninn has no runtime schema-model layer and deserializes model output directly into the serde extraction types.",
+      "status": "no_aplica",
+      "test_id": []
+    },
+    "type:src/neo4j_agent_memory/extraction/_payloads.py:PreferencePayload": {
+      "muninn_location": [],
+      "reason": "Pydantic schema model for LLM structured output; Muninn has no runtime schema-model layer and deserializes model output directly into the serde extraction types.",
+      "status": "no_aplica",
+      "test_id": []
+    },
+    "type:src/neo4j_agent_memory/extraction/_payloads.py:RelationPayload": {
+      "muninn_location": [],
+      "reason": "Pydantic schema model for LLM structured output; Muninn has no runtime schema-model layer and deserializes model output directly into the serde extraction types.",
+      "status": "no_aplica",
+      "test_id": []
+    },
+    "type:src/neo4j_agent_memory/extraction/base.py:EntityExtractor": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::noop_returns_an_empty_result_with_the_source_text"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/base.py:ExtractedEntity": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::entity_and_relation_defaults_match_upstream",
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::legacy_json_still_parses_and_new_fields_are_omitted_when_empty"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/base.py:ExtractedPreference": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::entity_and_relation_defaults_match_upstream",
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::legacy_json_still_parses_and_new_fields_are_omitted_when_empty"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/base.py:ExtractedRelation": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::entity_and_relation_defaults_match_upstream",
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::legacy_json_still_parses_and_new_fields_are_omitted_when_empty"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/base.py:ExtractionResult": {
+      "muninn_location": [
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/extraction_rules.rs::result_counts_and_type_grouping",
+        "cargo:crates/muninn/core/tests/extraction.rs::extraction_result_is_empty_only_without_any_payload"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/base.py:NoOpExtractor": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::noop_returns_an_empty_result_with_the_source_text"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/domain_schemas.py:DomainSchema": {
+      "muninn_location": [
+        "crates/muninn/ontology/src/convert.rs",
+        "crates/muninn/ontology/src/domain_schemas.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/ontology/tests/label_mapping.rs::the_eight_domain_schemas"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/factory.py:ExtractorBuilder": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/extraction.rs"
+      ],
+      "reason": "spaCy and GLiNER2 stages take sidecar endpoints instead of model names, and the LLM stage takes an explicit provider because LLM settings are deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_empty_builder_builds_the_noop_extractor",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::several_stages_build_a_pipeline_with_the_merge_ontology_and_floor"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/gliner2_extractor.py:GLiNER2Extractor": {
+      "muninn_location": [
+        "crates/muninn/providers/src/gliner.rs"
+      ],
+      "reason": "GLiNER2 runs in a loopback Python sidecar that chooses the model; model, device, quantize and compile settings are not accepted here.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gliner.rs::defaults_match_upstream",
+        "cargo:crates/muninn/providers/tests/gliner.rs::extract_posts_the_schema_and_keeps_ids_context_and_relations"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor": {
+      "muninn_location": [
+        "crates/muninn/providers/src/extraction.rs"
+      ],
+      "reason": "Only upstream's prompt-and-JSON path exists: the provider-native structured-output path, including labelled extraction against a custom ontology, is deferred to E4.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::an_ontology_replaces_the_subtype_block_with_its_fragment",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::ontology_subtypes_filter_the_reply"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_result_statistics",
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_preserves_order_and_handles_empty_input"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/pipeline.py:BatchItemResult": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "reason": "The error field holds the error category (for example 'provider error'), not upstream's str(e), because provider messages can carry HTTP response bodies.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::batch_result_statistics"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/pipeline.py:ConditionalPipeline": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::conditional_pipeline_skips_stages_by_condition"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/pipeline.py:ExtractionPipeline": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_defaults_match_upstream",
+        "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_runs_all_stages_and_merges"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/pipeline.py:ExtractionStage": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs",
+        "crates/muninn/core/src/extraction.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::stages_can_be_added_removed_and_named"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/pipeline.py:ExtractorStage": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::stages_can_be_added_removed_and_named"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/pipeline.py:MergeStrategy": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::merge_strategy_round_trips_and_maps_from_config"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/pipeline.py:PipelineResult": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_runs_all_stages_and_merges"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/pipeline.py:StageResult": {
+      "muninn_location": [
+        "crates/muninn/application/src/pipeline.rs"
+      ],
+      "reason": "The error field holds the error category (for example 'provider error'), not upstream's str(e), because provider messages can carry HTTP response bodies.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/pipeline.rs::pipeline_runs_all_stages_and_merges",
+        "cargo:crates/muninn/application/tests/pipeline.rs::failing_stage_falls_back"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/spacy_extractor.py:SpacyConfig": {
+      "muninn_location": [
+        "crates/muninn/providers/src/spacy.rs"
+      ],
+      "reason": "SpacyOptions carries the mappings, default confidence and context window but no `model`, which the sidecar chooses.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::default_options_match_upstream",
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::custom_options_travel_in_the_request"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/spacy_extractor.py:SpacyEntityExtractor": {
+      "muninn_location": [
+        "crates/muninn/providers/src/spacy.rs"
+      ],
+      "reason": "spaCy runs in a loopback sidecar that chooses the model (an endpoint replaces `model`), and Muninn keeps its inclusive 0.85 ingest confidence floor.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::default_options_match_upstream",
+        "cargo:crates/muninn/providers/tests/spacy_fidelity.rs::the_085_floor_still_applies_to_a_lower_default_confidence"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/streaming.py:ChunkInfo": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::chunk_info_counts",
+        "cargo:crates/muninn/application/tests/streaming.rs::offsets_count_characters_not_bytes"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/streaming.py:StreamingChunkResult": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "reason": "The error field holds the error category (for example 'provider error'), not upstream's str(e), because provider messages can carry HTTP response bodies.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::chunk_result_and_result_conversion"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/streaming.py:StreamingExtractionResult": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::chunk_result_and_result_conversion"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/streaming.py:StreamingExtractionStats": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::extract_collects_stats_deduplicates_and_survives_failed_chunks"
+      ]
+    },
+    "type:src/neo4j_agent_memory/extraction/streaming.py:StreamingExtractor": {
+      "muninn_location": [
+        "crates/muninn/application/src/streaming.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/streaming.rs::streaming_extractor_defaults",
+        "cargo:crates/muninn/application/tests/streaming.rs::defaults_match_upstream"
+      ]
+    },
     "type:src/neo4j_agent_memory/memory/users.py:UserMemory": {
       "muninn_location": [
         "crates/muninn/application/src/users.rs"
@@ -2005,6 +4189,118 @@
       "status": "implementado",
       "test_id": [
         "cargo:crates/muninn/application/tests/users.rs::single_tenant_upsert_is_idempotent_and_lists_everyone"
+      ]
+    },
+    "type:src/neo4j_agent_memory/resolution/base.py:BaseResolver": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::default_resolve_batch_resolves_each_item_without_existing"
+      ]
+    },
+    "type:src/neo4j_agent_memory/resolution/base.py:EntityResolver": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::default_resolve_batch_resolves_each_item_without_existing"
+      ]
+    },
+    "type:src/neo4j_agent_memory/resolution/base.py:ResolutionMatch": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::exact_find_matches_returns_every_equal_candidate",
+        "cargo:crates/muninn/application/tests/resolvers.rs::fuzzy_find_matches_sorted_descending_above_threshold"
+      ]
+    },
+    "type:src/neo4j_agent_memory/resolution/base.py:ResolvedEntity": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::resolved_entity_normalized_name_is_canonical_lower_strip",
+        "cargo:crates/muninn/application/tests/resolvers.rs::exact_match_is_case_insensitive_and_records_the_variant"
+      ]
+    },
+    "type:src/neo4j_agent_memory/resolution/composite.py:CompositeResolver": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::composite_uses_fuzzy_then_semantic"
+      ]
+    },
+    "type:src/neo4j_agent_memory/resolution/exact.py:ExactMatchResolver": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::exact_match_returns_the_existing_name"
+      ]
+    },
+    "type:src/neo4j_agent_memory/resolution/fuzzy.py:FuzzyMatchResolver": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs",
+        "crates/muninn/application/src/fuzzy.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::fuzzy_matches_word_order_variants",
+        "cargo:crates/muninn/application/tests/fuzzy.rs::every_scorer_matches_rapidfuzz_vectors"
+      ]
+    },
+    "type:src/neo4j_agent_memory/resolution/ontology.py:EntityResolution": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::exact_normalized_match_merges",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::bare_prefix_lands_in_the_review_band",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::nothing_similar_creates"
+      ]
+    },
+    "type:src/neo4j_agent_memory/resolution/ontology.py:NormalizedName": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::tokens_head_tail_and_initials",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::acronym_flag",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::entropy_is_low_for_short_repetitive_names"
+      ]
+    },
+    "type:src/neo4j_agent_memory/resolution/ontology.py:OntologyResolver": {
+      "muninn_location": [
+        "crates/muninn/application/src/ontology_resolver.rs",
+        "crates/muninn/neo4j/src/resolution.rs"
+      ],
+      "reason": "Exposes no `ontology` accessor; everything else follows upstream, with blocking behind the ResolutionCandidates port.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::thresholds_come_from_the_config",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::two_new_mentions_in_one_episode_cluster",
+        "cargo:crates/muninn/application/tests/ontology_resolver.rs::find_matches_scores_candidates",
+        "cargo:crates/muninn/neo4j/tests/resolution_graph.rs::resolution_on_the_graph"
+      ]
+    },
+    "type:src/neo4j_agent_memory/resolution/semantic.py:SemanticMatchResolver": {
+      "muninn_location": [
+        "crates/muninn/application/src/resolvers.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/application/tests/resolvers.rs::semantic_matches_by_cosine_and_caches_by_normalized_text"
       ]
     },
     "type:src/neo4j_agent_memory/schema/models.py:User": {

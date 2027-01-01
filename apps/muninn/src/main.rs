@@ -11,8 +11,10 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use muninn_application::enrichment::{EnrichmentService, GeocodingService};
+use muninn_application::ontology_resolver::OntologyResolver;
 use muninn_application::{MemoryClient, MemoryOptions, MemoryPorts};
 use muninn_bridge::{BridgeAdminToken, BridgeHttpConfig, BridgeState, BridgeStaticToken};
+use muninn_core::config::{ResolutionConfig, ResolverStrategy};
 use muninn_core::enrichment::{
     ApiKey, EnrichmentConfig, EnrichmentProvider, EnrichmentProviderKind, EntityEnrichmentStore,
     Geocoder, GeocodingConfig, GeocodingProviderKind,
@@ -21,7 +23,8 @@ use muninn_core::extraction::EntityExtractor;
 use muninn_core::ports::{Embedder, GraphMaintenance};
 use muninn_neo4j::{
     Neo4jClient, Neo4jConfig, Neo4jConsolidationStore, Neo4jCypherQuery, Neo4jLongTermStore,
-    Neo4jMaintenance, Neo4jReasoningStore, Neo4jShortTermStore, Neo4jSpatialStore, SchemaManager,
+    Neo4jMaintenance, Neo4jReasoningStore, Neo4jResolutionCandidates, Neo4jShortTermStore,
+    Neo4jSpatialStore, SchemaManager,
 };
 use muninn_providers::{
     DiffbotEnrichment, NominatimGeocoder, SpacyEntityExtractor, WikimediaEnrichment,
@@ -43,6 +46,8 @@ struct Cli {
     embedding: EmbeddingArgs,
     #[command(flatten)]
     extraction: ExtractionArgs,
+    #[command(flatten)]
+    resolution: ResolutionArgs,
     #[command(flatten)]
     enrichment: EnrichmentArgs,
     #[command(flatten)]
@@ -137,6 +142,54 @@ struct ExtractionArgs {
     extraction_timeout_secs: u64,
 }
 
+/// Upstream `ResolutionConfig` surface. Entity resolution is on by default, as
+/// in agent-memory 0.9.0: message ingest resolves each message's mentions
+/// against the graph and `add_entity` resolves names. Strategy `none` (or
+/// `--resolution-resolve-on-ingest false`) restores one node per surface form;
+/// the frozen 0.8.0 evidence runners pin `none`.
+#[derive(Args)]
+struct ResolutionArgs {
+    /// `composite` (the ontology resolver) or `none`.
+    #[arg(long, env = "NAM_RESOLUTION__STRATEGY", default_value = "composite")]
+    resolution_strategy: String,
+    /// Resolve extracted mentions while storing a message.
+    #[arg(
+        long,
+        env = "NAM_RESOLUTION__RESOLVE_ON_INGEST",
+        default_value_t = true,
+        action = clap::ArgAction::Set
+    )]
+    resolution_resolve_on_ingest: bool,
+}
+
+impl ResolutionArgs {
+    /// The resolver configuration, or `None` when resolution is off.
+    fn config(&self) -> Result<Option<ResolutionConfig>> {
+        let strategy: ResolverStrategy = self
+            .resolution_strategy
+            .parse()
+            .map_err(|_| anyhow::anyhow!("unknown resolution strategy"))?;
+        match strategy {
+            ResolverStrategy::None => return Ok(None),
+            ResolverStrategy::Composite => {}
+            // Only the ontology resolver is wired; running it under another
+            // strategy's name would misreport what resolves.
+            ResolverStrategy::Exact | ResolverStrategy::Fuzzy | ResolverStrategy::Semantic => {
+                anyhow::bail!("resolution strategy not supported; use composite or none")
+            }
+        }
+        let config = ResolutionConfig {
+            strategy,
+            resolve_on_ingest: self.resolution_resolve_on_ingest,
+            ..ResolutionConfig::default()
+        };
+        config
+            .validate()
+            .context("resolution configuration rejected")?;
+        Ok(Some(config))
+    }
+}
+
 /// Upstream `EnrichmentConfig` surface. Disabled by default: nothing is reachable
 /// and no stage is built until `--enrichment-enabled` is set.
 #[derive(Args)]
@@ -212,7 +265,9 @@ enum Command {
     Schema,
     /// Serve the agent-memory TCK HTTP bridge with a loopback static bearer token.
     /// Set `MUNINN_BRIDGE_HTTP_BEARER_TOKEN` and provide an owner identifier.
-    /// Cypher queries require a distinct `MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN`.
+    /// `cypher_query` requires a distinct `MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN`,
+    /// and `clear_all_data` requires both `--allow-destructive-clear` and
+    /// `MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN`.
     Bridge {
         #[arg(long, env = "TCK_BRIDGE_PORT", default_value_t = 3001)]
         port: u16,
@@ -221,8 +276,9 @@ enum Command {
         /// Owner scope bound to `MUNINN_BRIDGE_HTTP_BEARER_TOKEN`.
         #[arg(long, env = "MUNINN_BRIDGE_OWNER_IDENTIFIER", hide_env_values = true)]
         owner_identifier: Option<String>,
-        /// Allow `clear_all_data` to wipe the whole database. Only for
-        /// disposable test databases.
+        /// Allow `clear_all_data` to wipe the whole database when called with
+        /// `MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN`. Only for disposable test
+        /// databases.
         #[arg(long, env = "MUNINN_BRIDGE_ALLOW_CLEAR", default_value_t = false)]
         allow_destructive_clear: bool,
     },
@@ -578,6 +634,7 @@ async fn main() -> Result<()> {
     };
     let embedder = embedder(&cli.embedding)?;
     let (extraction, enrichment, geocoding) = optional_stages(&cli)?;
+    let resolution = cli.resolution.config()?;
     let dimensions = embedder
         .as_ref()
         .map_or(cli.embedding.embedding_dimensions, |provider| {
@@ -599,6 +656,16 @@ async fn main() -> Result<()> {
             allow_destructive_clear,
             ..
         } => {
+            let resolver = resolution.map(|config| {
+                Arc::new(OntologyResolver::new(
+                    Arc::new(Neo4jResolutionCandidates::new(client.clone())),
+                    // Upstream's client always resolves an ontology; POLE+O
+                    // supplies the alias gazetteer and per-type thresholds.
+                    Some(Arc::new(muninn_ontology::builtin::poleo_ontology())),
+                    embedder.clone(),
+                    config,
+                ))
+            });
             let mut memory = MemoryClient::new(
                 MemoryPorts {
                     short_term: Arc::new(Neo4jShortTermStore::new(client.clone())),
@@ -615,6 +682,10 @@ async fn main() -> Result<()> {
             if let Some(extraction) = extraction {
                 tracing::info!("entity extraction stage is configured");
                 memory = memory.with_extractor(extraction);
+            }
+            if let Some(resolver) = resolver {
+                tracing::info!("entity resolution is configured");
+                memory = memory.with_resolution(resolver);
             }
             if let Some((config, providers)) = enrichment {
                 tracing::info!("entity enrichment stage is configured");
@@ -1253,16 +1324,20 @@ mod tests {
             metadata: muninn_core::model::Metadata::new(),
         };
         let outcome = service.enrich(&entity).await.expect("the provider answers");
-        // Declared divergence (GM-06): the product's data carrier is the
-        // enriched description, not the pinned raw-payload blob, so a body
-        // with only an extract and a wikidata id stays absent on the product.
+        // agent-memory 0.9.0: the extract is the summary, so a body with only
+        // an extract and a wikidata id carries data and is written.
         assert_eq!(
             outcome.status,
             muninn_core::enrichment::EnrichmentStatus::Success
         );
         assert_eq!(outcome.provider.as_deref(), Some("wikimedia"));
-        assert_eq!(outcome.attributes, None);
-        assert!(!outcome.persisted);
+        let attributes = outcome.attributes.expect("the extract is enrichment data");
+        assert_eq!(
+            attributes.enriched_summary.as_deref(),
+            Some("mathematician")
+        );
+        assert_eq!(attributes.wikidata_id.as_deref(), Some("Q7259"));
+        assert!(outcome.persisted);
         let requests = received.lock().unwrap().clone();
         assert_eq!(requests.len(), 1, "{requests:?}");
         assert!(
@@ -1288,6 +1363,33 @@ mod tests {
             for secret in ["synthetic-secret", endpoint] {
                 assert!(!message.contains(secret), "{message}");
             }
+        }
+    }
+
+    #[test]
+    fn single_resolver_strategies_are_rejected_not_run_as_composite() {
+        for strategy in ["exact", "fuzzy", "semantic"] {
+            let cli = parse_cli(&[
+                "muninn",
+                "--neo4j-password",
+                "synthetic-test-password",
+                "--resolution-strategy",
+                strategy,
+                "bridge",
+            ]);
+            let message = format!("{:#}", cli.resolution.config().unwrap_err());
+            assert!(message.contains("not supported"), "{message}");
+        }
+        for (strategy, on) in [("composite", true), ("none", false)] {
+            let cli = parse_cli(&[
+                "muninn",
+                "--neo4j-password",
+                "synthetic-test-password",
+                "--resolution-strategy",
+                strategy,
+                "bridge",
+            ]);
+            assert_eq!(cli.resolution.config().unwrap().is_some(), on);
         }
     }
 

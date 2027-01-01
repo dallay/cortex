@@ -57,6 +57,7 @@ ALLOWED_BOLT_TARGETS = {
     "preference_superseded": "preference_superseded",
     "reasoning_execution": "reasoning_execution",
     "reasoning_owner_scope": "reasoning_owner_scope",
+    "resolution_graph": "resolution_graph",
     "schema_migrations": "schema_migrations",
     "schema_non_vector": "schema_non_vector",
     "schema_vectors": "schema_vectors",
@@ -71,6 +72,8 @@ BOLT_PARITY_UNSET = (
     "MUNINN_SUMMARY_URI",
     "MUNINN_CONSOLIDATION_URI",
     "MUNINN_SHORT_TERM_0_9_URI",
+    "MUNINN_ENRICHMENT_0_9_URI",
+    "MUNINN_RESOLUTION_0_9_URI",
 )
 
 

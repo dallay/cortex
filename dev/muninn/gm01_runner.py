@@ -680,7 +680,9 @@ class OwnedFixture:
         env.update(HOME=str(self.private), NAM_NEO4J__URI=self.database.uri,
                    NAM_NEO4J__USERNAME=self.database.username,
                    NAM_NEO4J__PASSWORD=self.database.password,
-                   NAM_NEO4J__DATABASE='neo4j', NAM_EMBEDDING__PROVIDER='none')
+                   NAM_NEO4J__DATABASE='neo4j', NAM_EMBEDDING__PROVIDER='none',
+                   # Frozen 0.8.0 evidence: one node per surface form.
+                   NAM_RESOLUTION__STRATEGY='none')
         self.output = tempfile.TemporaryFile(dir=self.private)
         self.process = subprocess.Popen([str(self.artifact.path), 'bridge', '--host',
                                          '127.0.0.1', '--port', str(port)],

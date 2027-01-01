@@ -41,7 +41,36 @@ pub struct AddEntityOptions {
     /// None preserves resolve=False/deduplicate=False behavior. Ingest wiring
     /// is separate; `resolve_on_ingest` does not activate this API implicitly.
     pub resolution: Option<ResolutionConfig>,
+    /// Queue the stored entity for background enrichment (upstream
+    /// `enrich=True`). Only takes effect when a running
+    /// [`crate::background::BackgroundEnrichmentService`] is attached, and
+    /// never on the auto-merge path.
+    pub enrich: bool,
+    /// Resolve the name against the existing names of its type and store the
+    /// resolver's canonical name and confidence (upstream `resolve=True`).
+    /// Only takes effect when a resolver is attached with
+    /// [`LongTermMemory::with_resolver`].
+    pub resolve: bool,
 }
+
+/// Values a caller decided before the write (ingest resolution, `resolve`).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct EntityOverrides {
+    pub canonical_name: Option<String>,
+    pub confidence: Option<f64>,
+}
+
+/// What [`LongTermMemory::generate_entity_embeddings_batch`] did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct EntityEmbeddingBackfill {
+    pub embedded: usize,
+    pub failed: usize,
+    /// Entities still without an embedding afterwards.
+    pub remaining: usize,
+}
+
+/// Upstream `_get_existing_entity_names` cap.
+const EXISTING_NAMES_LIMIT: i64 = 1000;
 
 impl Default for AddEntityOptions {
     fn default() -> Self {
@@ -52,6 +81,8 @@ impl Default for AddEntityOptions {
             generate_embedding: true,
             metadata: Metadata::new(),
             resolution: None,
+            enrich: true,
+            resolve: true,
         }
     }
 }
@@ -175,6 +206,8 @@ pub struct LongTermMemory {
     preference_writes: bool,
     enrichment: Option<Arc<crate::enrichment::EnrichmentService>>,
     geocoding: Option<Arc<crate::enrichment::GeocodingService>>,
+    background_enrichment: Option<Arc<crate::background::BackgroundEnrichmentService>>,
+    resolver: Option<Arc<crate::ontology_resolver::OntologyResolver>>,
 }
 
 fn require_text(value: &str, what: &str) -> MemoryResult<()> {
@@ -220,6 +253,8 @@ impl LongTermMemory {
             preference_writes: false,
             enrichment: None,
             geocoding: None,
+            background_enrichment: None,
+            resolver: None,
         }
     }
 
@@ -231,6 +266,27 @@ impl LongTermMemory {
     /// reachable and every existing behavior is unchanged.
     pub fn with_enrichment(mut self, service: Arc<crate::enrichment::EnrichmentService>) -> Self {
         self.enrichment = Some(service);
+        self
+    }
+
+    /// Attach a background enrichment service: `add_entity(enrich = true)`
+    /// queues each stored entity while the service is running.
+    pub fn with_background_enrichment(
+        mut self,
+        service: Arc<crate::background::BackgroundEnrichmentService>,
+    ) -> Self {
+        self.background_enrichment = Some(service);
+        self
+    }
+
+    /// Attach the resolver `add_entity(resolve = true)` uses. A resolver
+    /// configured with strategy `none` is ignored.
+    pub fn with_resolver(
+        mut self,
+        resolver: Arc<crate::ontology_resolver::OntologyResolver>,
+    ) -> Self {
+        self.resolver = (resolver.config().strategy != muninn_core::config::ResolverStrategy::None)
+            .then_some(resolver);
         self
     }
 
@@ -298,8 +354,33 @@ impl LongTermMemory {
         if let Some(config) = &options.resolution {
             config.validate()?;
         }
+        let mut overrides = EntityOverrides::default();
+        if let Some(resolver) = self.resolver.as_ref().filter(|_| options.resolve) {
+            // Upstream resolves against the names (and canonical names) of the
+            // existing entities of this type, in memory.
+            let mut existing: Vec<String> = Vec::new();
+            for entity in self
+                .store
+                .list_entities(Some(&kind), EXISTING_NAMES_LIMIT)
+                .await?
+            {
+                existing.push(entity.name);
+                existing.extend(entity.canonical_name);
+            }
+            existing.sort();
+            existing.dedup();
+            let scope = crate::ontology_resolver::CandidateScope::new(
+                muninn_core::ports::OwnerScope::unowned(),
+                None,
+            );
+            let resolved = resolver
+                .resolve_in_scope(name, &kind, Some(&existing), &scope)
+                .await?;
+            overrides.canonical_name = Some(resolved.canonical_name);
+            overrides.confidence = Some(resolved.confidence);
+        }
         let embedding = self.embed(options.generate_embedding, name).await?;
-        self.add_entity_prepared(name, entity_type, options, embedding)
+        self.add_entity_prepared(name, entity_type, options, embedding, overrides)
             .await
     }
 
@@ -310,6 +391,7 @@ impl LongTermMemory {
         entity_type: &str,
         options: AddEntityOptions,
         embedding: Option<Vec<f64>>,
+        overrides: EntityOverrides,
     ) -> MemoryResult<(Entity, DeduplicationResult)> {
         require_text(name, "entity name")?;
         let (kind, parsed_subtype) = parse_entity_type(entity_type);
@@ -317,6 +399,7 @@ impl LongTermMemory {
         if let Some(config) = &options.resolution {
             config.validate()?;
         }
+        let enrich = options.enrich;
         let deduplication = if let Some(config) = &options.resolution {
             let candidates = self
                 .store
@@ -365,11 +448,11 @@ impl LongTermMemory {
         let entity = Entity {
             id: Uuid::new_v4(),
             name: name.to_owned(),
-            canonical_name: Some(name.to_owned()),
+            canonical_name: Some(overrides.canonical_name.unwrap_or_else(|| name.to_owned())),
             entity_type: kind,
             subtype: options.subtype.or(parsed_subtype),
             description: options.description,
-            confidence: 1.0,
+            confidence: overrides.confidence.unwrap_or(1.0),
             aliases: options.aliases,
             embedding,
             created_at: Utc::now(),
@@ -392,6 +475,21 @@ impl LongTermMemory {
                     )
                     .await?;
             }
+        }
+        // Upstream queues after the write and the SAME_AS link; never blocks.
+        if let Some(service) = self
+            .background_enrichment
+            .as_ref()
+            .filter(|service| enrich && service.is_running())
+        {
+            let mut task = crate::background::EnrichmentTask::new(
+                stored.id,
+                &stored.name,
+                &stored.entity_type,
+            )
+            .with_confidence(stored.confidence);
+            task.context.clone_from(&stored.description);
+            service.enqueue(task);
         }
         Ok((stored, deduplication))
     }
@@ -600,6 +698,139 @@ impl LongTermMemory {
             .link_same_as(source_id, target_id, 1.0, "manual", "confirmed")
             .await?;
         Ok(Some(target))
+    }
+
+    /// Pending `SAME_AS` pairs, highest confidence first (upstream
+    /// `find_potential_duplicates`): the flagged entity, then its match.
+    pub async fn find_potential_duplicates(
+        &self,
+        limit: i64,
+    ) -> MemoryResult<Vec<muninn_core::ports::DuplicatePair>> {
+        self.require_single_tenant("find_potential_duplicates")?;
+        if limit <= 0 {
+            return Ok(Vec::new());
+        }
+        self.store.potential_duplicates(limit).await
+    }
+
+    /// Settle a flagged pair (upstream `review_duplicate`). `confirm` merges
+    /// `source` into `target` and confirms the link; otherwise the link is
+    /// marked `rejected` and both entities stay. Returns whether the review
+    /// was processed: a confirmation needs both entities, a rejection always
+    /// succeeds, as upstream.
+    pub async fn review_duplicate(
+        &self,
+        source_id: Uuid,
+        target_id: Uuid,
+        confirm: bool,
+    ) -> MemoryResult<bool> {
+        self.require_single_tenant("review_duplicate")?;
+        if confirm {
+            return Ok(self.merge_entities(source_id, target_id).await?.is_some());
+        }
+        self.store
+            .set_same_as_status(source_id, target_id, "rejected")
+            .await?;
+        Ok(true)
+    }
+
+    /// The entity and every entity linked to it through up to three
+    /// non-rejected `SAME_AS` hops, nearest first (upstream
+    /// `get_same_as_cluster`).
+    pub async fn get_same_as_cluster(&self, entity_id: Uuid) -> MemoryResult<Vec<Entity>> {
+        self.require_single_tenant("get_same_as_cluster")?;
+        let mut cluster: Vec<Entity> = self
+            .store
+            .get_entity(entity_id)
+            .await?
+            .into_iter()
+            .collect();
+        cluster.extend(self.store.same_as_cluster(entity_id).await?);
+        Ok(cluster)
+    }
+
+    /// Append `alias` to an entity's aliases (upstream `_add_alias_to_entity`).
+    /// Returns whether the entity exists.
+    pub async fn add_entity_alias(&self, id: Uuid, alias: &str) -> MemoryResult<bool> {
+        require_text(alias, "alias")?;
+        self.store.add_entity_alias(id, alias.trim()).await
+    }
+
+    /// Record a pending `SAME_AS` for review.
+    pub(crate) async fn flag_same_as(
+        &self,
+        source_id: Uuid,
+        target_id: Uuid,
+        confidence: f64,
+        match_type: &str,
+    ) -> MemoryResult<()> {
+        self.store
+            .link_same_as(source_id, target_id, confidence, match_type, "pending")
+            .await
+    }
+
+    /// Embed the entities that have none (upstream
+    /// `generate_entity_embeddings_batch`): pages of `batch_size` names go
+    /// through `embed_batch`, with a per-name `embed` fallback. A name that
+    /// still fails is counted once and skipped; the run stops when a page
+    /// embeds nothing. `on_progress` receives `(embedded, total)`.
+    pub async fn generate_entity_embeddings_batch(
+        &self,
+        batch_size: usize,
+        on_progress: Option<crate::short_term::ProgressFn>,
+    ) -> MemoryResult<EntityEmbeddingBackfill> {
+        self.require_single_tenant("generate_entity_embeddings_batch")?;
+        let Some(embedder) = &self.embedder else {
+            return Ok(EntityEmbeddingBackfill::default());
+        };
+        let page = i64::try_from(batch_size.max(1)).unwrap_or(i64::MAX);
+        let total =
+            usize::try_from(self.store.count_entities_without_embedding().await?).unwrap_or(0);
+        let mut report = EntityEmbeddingBackfill::default();
+        let mut failed: Vec<Uuid> = Vec::new();
+        loop {
+            let rows = self.store.entities_without_embedding(page, &failed).await?;
+            if rows.is_empty() {
+                break;
+            }
+            let names: Vec<String> = rows.iter().map(|(_, name)| name.clone()).collect();
+            let batch = match embedder.embed_batch(&names).await {
+                Ok(vectors) if vectors.len() == names.len() => {
+                    vectors.into_iter().map(Some).collect()
+                }
+                _ => vec![None; names.len()],
+            };
+            let mut progressed = false;
+            for ((id, name), vector) in rows.into_iter().zip(batch) {
+                let vector = match vector {
+                    Some(vector) => Some(vector),
+                    None if !name.trim().is_empty() => embedder.embed(&name).await.ok(),
+                    None => None,
+                };
+                let Some(vector) = vector else {
+                    warn!(entity_id = %id, "entity embedding failed");
+                    failed.push(id);
+                    report.failed += 1;
+                    continue;
+                };
+                if self.store.set_entity_embedding(id, &vector).await? {
+                    report.embedded += 1;
+                    progressed = true;
+                    if let Some(progress) = &on_progress {
+                        progress(report.embedded, total);
+                    }
+                } else {
+                    // Deleted since the page was read: nothing left to embed.
+                    failed.push(id);
+                }
+            }
+            if !progressed {
+                break;
+            }
+        }
+        report.remaining =
+            usize::try_from(self.store.count_entities_without_embedding().await?).unwrap_or(0);
+        Ok(report)
     }
 
     /// Store a `[0, 1]` score and a human-confirmation flag on an entity.
@@ -844,6 +1075,17 @@ impl LongTermMemory {
             })
             .map(|hit| with_similarity(hit, |preference| &mut preference.metadata))
             .collect())
+    }
+
+    /// The entity graph has no owner, so entity-wide operations would reach
+    /// every tenant's entities: they stay single-tenant only.
+    fn require_single_tenant(&self, operation: &str) -> MemoryResult<()> {
+        if self.multi_tenant {
+            return Err(MemoryError::invalid(format!(
+                "{operation} spans every owner's entities and is refused in multi_tenant mode"
+            )));
+        }
+        Ok(())
     }
 
     fn validate_preference_scope(&self, user_identifier: Option<&str>) -> MemoryResult<()> {
@@ -1493,6 +1735,95 @@ mod tests {
         assert!(matches!(err, MemoryError::InvalidInput(_)));
     }
 
+    /// Inline because `LongTermStore` has no reusable double outside this
+    /// module; the background service itself is covered by
+    /// `tests/background_enrichment.rs`.
+    #[tokio::test]
+    async fn add_entity_queues_background_enrichment_only_when_asked_and_running() {
+        use crate::background::{BackgroundEnrichmentConfig, BackgroundEnrichmentService};
+        use muninn_core::enrichment::{
+            EnrichmentProvider, EnrichmentResult, EntityEnrichmentStore,
+        };
+
+        struct Blocking(Mutex<Vec<Option<String>>>, tokio::sync::Notify);
+        #[async_trait]
+        impl EnrichmentProvider for Blocking {
+            fn name(&self) -> &'static str {
+                "wikimedia"
+            }
+            fn supports_entity_type(&self, _: &str) -> bool {
+                true
+            }
+            async fn enrich(
+                &self,
+                name: &str,
+                kind: &str,
+                context: Option<&str>,
+                _: &str,
+            ) -> EnrichmentResult {
+                self.0.lock().unwrap().push(context.map(str::to_owned));
+                self.1.notified().await;
+                EnrichmentResult::absent(name, kind, "wikimedia")
+            }
+        }
+        struct NoWrites;
+        impl EntityEnrichmentStore for NoWrites {}
+
+        let provider = Arc::new(Blocking(Mutex::new(Vec::new()), tokio::sync::Notify::new()));
+        let service = Arc::new(BackgroundEnrichmentService::new(
+            Arc::new(NoWrites),
+            provider.clone(),
+            BackgroundEnrichmentConfig::default(),
+            None,
+        ));
+        let (_, memory) = memory(FakeStore::default());
+        let memory = memory.with_background_enrichment(service.clone());
+
+        let (stopped, _) = memory
+            .add_entity("Ada", "PERSON", AddEntityOptions::default())
+            .await
+            .unwrap();
+        assert!(
+            !service.is_pending(stopped.id),
+            "the service is not running"
+        );
+
+        service.start().await;
+        let (skipped, _) = memory
+            .add_entity(
+                "Grace",
+                "PERSON",
+                AddEntityOptions {
+                    enrich: false,
+                    ..AddEntityOptions::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert!(!service.is_pending(skipped.id), "enrich = false");
+        let (queued, _) = memory
+            .add_entity(
+                "Alan",
+                "PERSON",
+                AddEntityOptions {
+                    description: Some("mathematician".into()),
+                    ..AddEntityOptions::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert!(service.is_pending(queued.id));
+        while provider.0.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(
+            *provider.0.lock().unwrap(),
+            [Some("mathematician".to_owned())],
+            "the description is the context"
+        );
+        assert_eq!(service.stop(std::time::Duration::from_millis(10)).await, 1);
+    }
+
     #[tokio::test]
     async fn relationship_to_a_missing_entity_is_not_found() {
         let (_, memory) = memory(FakeStore::default());
@@ -1577,6 +1908,29 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, MemoryError::InvalidInput(_)));
     }
+    #[tokio::test]
+    async fn multi_tenant_refuses_the_global_entity_review_flows() {
+        let memory = LongTermMemory::new(Arc::new(FakeStore::default()), None, true).unwrap();
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let refused = |err: MemoryError| matches!(err, MemoryError::InvalidInput(_));
+        assert!(refused(
+            memory.find_potential_duplicates(10).await.unwrap_err()
+        ));
+        assert!(refused(
+            memory.review_duplicate(a, b, false).await.unwrap_err()
+        ));
+        assert!(refused(
+            memory.review_duplicate(a, b, true).await.unwrap_err()
+        ));
+        assert!(refused(memory.get_same_as_cluster(a).await.unwrap_err()));
+        assert!(refused(
+            memory
+                .generate_entity_embeddings_batch(10, None)
+                .await
+                .unwrap_err()
+        ));
+    }
+
     #[tokio::test]
     async fn blank_preference_owner_is_rejected_before_store() {
         let memory = LongTermMemory::new(Arc::new(FakeStore::default()), None, true).unwrap();

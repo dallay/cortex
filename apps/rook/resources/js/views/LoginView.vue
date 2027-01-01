@@ -203,7 +203,7 @@ function clearLoginError() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-background flex items-center justify-center p-4">
+  <main id="main-content" tabindex="-1" class="min-h-screen bg-background flex items-center justify-center p-4 focus:outline-none">
     <div class="w-full max-w-sm space-y-6">
 
       <!-- ── Setup mode ─────────────────────────────────────────────────── -->
@@ -270,12 +270,12 @@ function clearLoginError() {
               type="new-password"
               @update:model-value="clearSetupError('confirm')"
             />
-            <p v-if="!setupPasswordsMatch && setupConfirm !== ''" id="setup-confirm-error" class="text-xs text-destructive">
+            <p v-if="!setupPasswordsMatch && setupConfirm !== ''" id="setup-confirm-error" class="text-xs text-destructive" role="alert">
               {{ t('setup.error.passwordMismatch') }}
             </p>
           </div>
 
-          <p v-if="setupErrorMessage" id="setup-error" class="text-sm text-destructive text-center">
+          <p v-if="setupErrorMessage" id="setup-error" class="text-sm text-destructive text-center" role="alert">
             {{ setupErrorMessage }}
           </p>
 
@@ -320,7 +320,7 @@ function clearLoginError() {
             />
           </div>
 
-          <p v-if="loginErrorMessage" id="login-error" class="text-sm text-destructive text-center">
+          <p v-if="loginErrorMessage" id="login-error" class="text-sm text-destructive text-center" role="alert">
             {{ loginErrorMessage }}
           </p>
 
@@ -331,5 +331,5 @@ function clearLoginError() {
       </template>
 
     </div>
-  </div>
+  </main>
 </template>

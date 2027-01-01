@@ -126,6 +126,10 @@ reqwest = { version = "0.13", features = ["form", "json", "rustls"], default-fea
 # URL handling
 url = "2.5.9"
 
+# Unicode
+# NFC for entity-name normalization. Already in the graph through url -> idna.
+icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
+
 # Config
 toml = "1.1"
 toml_edit = "0.25"

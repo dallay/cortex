@@ -161,6 +161,7 @@ async fn add_entity(state: &BridgeState, args: &Args) -> BridgeResult {
         description: args.opt_string("description")?,
         generate_embedding: args.opt_bool("generate_embedding")?.unwrap_or(true),
         resolution: (resolve || deduplicate).then_some(config),
+        resolve,
         ..AddEntityOptions::default()
     };
     let (entity, deduplication) = state

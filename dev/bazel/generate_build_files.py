@@ -97,6 +97,16 @@ NO_SANDBOX_TARGETS: dict[tuple[str, str], str] = {
     ),
 }
 
+# Test targets that assert wall-clock timing budgets. Running them beside the
+# rest of the suite measures runner contention instead of the behavior under
+# test, so they carry the `exclusive` tag and Bazel runs them alone.
+EXCLUSIVE_TEST_TARGETS: dict[tuple[str, str], str] = {
+    ("apps/rook", "sqlite_concurrency"): (
+        "Asserts that concurrent SQLite work never stalls a Tokio timer for "
+        "100 ms or more; parallel tests on a shared runner break that budget."
+    ),
+}
+
 # Huginn Seatbelt tests apply /usr/bin/sandbox-exec. They cannot nest inside
 # Bazel's darwin-sandbox (`local = True`) and they share a tight host-control
 # budget, so they carry the `exclusive` tag instead of serializing every test
@@ -387,6 +397,13 @@ def sandbox_tags_for(directory: str, target_name: str) -> list[str]:
     """Return the Bazel tags a target needs to run outside the sandbox."""
     if (directory, target_name) in NO_SANDBOX_TARGETS:
         return ["no-sandbox"]
+    return []
+
+
+def scheduling_tags_for(directory: str, target_name: str) -> list[str]:
+    """Return the Bazel tags a target needs to run without other tests."""
+    if (directory, target_name) in EXCLUSIVE_TEST_TARGETS:
+        return ["exclusive"]
     return []
 
 
@@ -1092,6 +1109,9 @@ def build_plan(
             attributes["edition"] = Raw("crate_edition()")
             attributes["deps"] = Raw(test_deps)
             attributes["proc_macro_deps"] = Raw("all_crate_deps(proc_macro = True, proc_macro_dev = True)")
+            scheduling_tags = scheduling_tags_for(directory, target_name)
+            if scheduling_tags:
+                attributes["tags"] = scheduling_tags
             if binaries:
                 attributes["env"] = {
                     f"CARGO_BIN_EXE_{cargo_name}": f"$(execpath :{bazel_name})"
