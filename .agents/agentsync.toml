@@ -208,11 +208,6 @@ filename_override = "AGENTS.md"
 
 [[agents.root.targets.product_contexts.mappings]]
 source = "contexts/rook.md"
-destination = "crates/infrastructure/transport-axum"
-filename_override = "AGENTS.md"
-
-[[agents.root.targets.product_contexts.mappings]]
-source = "contexts/rook.md"
 destination = "crates/infrastructure/auth-sqlite"
 filename_override = "AGENTS.md"
 
@@ -328,11 +323,6 @@ filename_override = "CLAUDE.md"
 
 [[agents.claude.targets.product_contexts.mappings]]
 source = "contexts/rook.md"
-destination = "crates/infrastructure/transport-axum"
-filename_override = "CLAUDE.md"
-
-[[agents.claude.targets.product_contexts.mappings]]
-source = "contexts/rook.md"
 destination = "crates/infrastructure/auth-sqlite"
 filename_override = "CLAUDE.md"
 
@@ -444,11 +434,6 @@ filename_override = "GEMINI.md"
 [[agents.gemini.targets.product_contexts.mappings]]
 source = "contexts/rook.md"
 destination = "crates/application/rook-usecases"
-filename_override = "GEMINI.md"
-
-[[agents.gemini.targets.product_contexts.mappings]]
-source = "contexts/rook.md"
-destination = "crates/infrastructure/transport-axum"
 filename_override = "GEMINI.md"
 
 [[agents.gemini.targets.product_contexts.mappings]]

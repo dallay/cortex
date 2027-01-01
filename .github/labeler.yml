@@ -76,7 +76,8 @@ area/runtime:
 area/transport:
   - changed-files:
       - any-glob-to-any-file:
-          - 'crates/infrastructure/transport-axum/**'
+          - 'crates/infrastructure/openai-compat-transport/**'
+          - 'crates/infrastructure/anthropic-compat-transport/**'
           - 'crates/infrastructure/sse-stream/**'
 
 area/auth:

@@ -378,4 +378,11 @@ Actualizado: 2026-12-17
 
 ### Límites y siguiente checkpoint
 
-- El plan no define S10: después de S09 continúa “Final integration”. Responses y Messages ya comparan baseline/candidato; S09 sigue abierto hasta obtener los resultados GitHub Actions para Linux AMD64, Windows/MSVC y el smoke Docker AMD64. También faltan Bazel completo, CI de release, rendimiento (concurrencias 1/16/64, tres pares), la matriz completa de providers/protocolos y la revisión de retiro seguro de suites Axum legacy. La causa de la variación de hash entre reconstrucciones del baseline sigue sin determinar; la migración global no está cerrada.
+- El plan no define S10: después de S09 continúa “Final integration”. Responses y Messages ya comparan baseline/candidato; S09 sigue abierto hasta obtener los resultados GitHub Actions para Linux AMD64, Windows/MSVC y el smoke Docker AMD64. También faltan Bazel completo, CI de release, rendimiento (concurrencias 1/16/64, tres pares) y la matriz completa de providers/protocolos. La causa de la variación de hash entre reconstrucciones del baseline sigue sin determinar; la migración global no está cerrada.
+
+## Retirement of `crates/infrastructure/transport-axum`
+
+- Se retiró por completo el crate `crates/infrastructure/transport-axum` y todas sus referencias activas en `Cargo.toml`, `apps/rook/Cargo.toml`, `apps/rook/BUILD.bazel`, `dev/bazel/cargo_inventory.json`, scripts de CI y documentación.
+- Se auditaron los 32 archivos de integración bajo `crates/infrastructure/transport-axum/tests/` y se migraron todas las aserciones únicas a `apps/rook/tests/` ejecutando contra `apps/rook::server::build_application` (`laravel::Application`), además de limpiar el wiring `#[cfg(test)]` de `transport_axum` en `apps/rook/src/di.rs`, `apps/rook/src/server.rs`, `apps/rook/src/server_tests.rs` y `apps/rook/src/csrf.rs`.
+- Se consolidaron los helpers de conexiones compartidos por `apps/rook/src/providers.rs` y `apps/rook/src/oauth.rs` en `apps/rook/src/connection_helpers.rs`.
+- Los comandos de prueba ahora apuntan a `cargo test --locked -p rook` (por ejemplo `cargo test --locked -p rook --test gateway_e2e`, `cargo test --locked -p rook --test gateway_perf`, `cargo test --locked -p rook --test capability_contract`).

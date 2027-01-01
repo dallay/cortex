@@ -26,7 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CONVENTION = ".agents/contexts/rook.md"
-TRANSPORT = {"axum", "transport-axum"}
+TRANSPORT = {"axum", "laravel-rust"}
 HTTP_CLIENT = {"reqwest"}
 SQLITE = {"rusqlite", "refinery"}
 SQLITE_SUFFIX = "-sqlite"

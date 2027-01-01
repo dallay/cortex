@@ -10,18 +10,16 @@
 
 ```mermaid
 graph TD
-    subgraph Apps["apps/rook (Binary)"]
+    subgraph Apps["apps/rook (Binary & HTTP Layer)"]
         main[main.rs]
         config[config.rs]
         di[di.rs]
         server[server.rs]
+        routes[app.rs / gateway.rs / providers.rs]
     end
 
-    subgraph Transport["transport-axum (HTTP Layer)"]
-        routes[routes.rs]
-        openai[openai_adapter.rs]
-        provider_routes[provider_routes.rs]
-        provider_dto[provider_dto.rs]
+    subgraph OpenAICompat["openai-compat-transport (OpenAI Codec)"]
+        openai_codec[OpenAI /v1/chat/completions & /v1/responses codec]
     end
 
     subgraph AnthropicCompat["anthropic-compat-transport (Anthropic Codec)"]
@@ -66,12 +64,14 @@ graph TD
     end
 
     %% Data flows
-    Transport --> AnthropicCompat
+    Apps --> OpenAICompat
+    Apps --> AnthropicCompat
+    OpenAICompat --> Core
     AnthropicCompat --> Core
-    Transport --> Usecases
+    Apps --> Usecases
     Usecases --> Core
     core_model[model] -.->|ports| Providers
-    Transport --> |CompletionRequest| Usecases
+    Apps --> |CompletionRequest| Usecases
     Core --> |Domain types| Usecases
     cache --> |CachePort| Usecases
     audit --> |AuditPort| Usecases
@@ -92,9 +92,9 @@ graph TD
 
 | Crate                 | Responsibility                                   | Public API                                  |
 |-----------------------|--------------------------------------------------|---------------------------------------------|
-| `apps/rook`           | Binary — main entry, config loading, DI assembly | None (binary)                               |
-| `transport-axum`             | HTTP routes, OpenAI wire ↔ domain translation            | `router()`, adapter funcs                   |
-| `anthropic-compat-transport` | Anthropic `/v1/messages` wire ↔ domain translation + SSE | Request/response & SSE codecs               |
+| `apps/rook` | Binary — HTTP routes (`laravel-rust`), config loading, DI assembly | Binary + HTTP API |
+| `openai-compat-transport` | OpenAI `/v1/chat/completions` & `/v1/responses` wire ↔ domain translation + SSE | Request/response & SSE codecs |
+| `anthropic-compat-transport` | Anthropic `/v1/messages` wire ↔ domain translation + SSE | Request/response & SSE codecs |
 | `rook-usecases`       | Request orchestration, routing, health checks    | `RouteRequest`, `FallbackRouter`, traits    |
 | `rook-core`           | Domain model + port traits (interfaces)          | `CompletionRequest`, `ProviderPort`, traits |
 | `shared-kernel`       | Zero-deps ID types, error types                  | `ProviderId`, `ModelId`, `CortexError`      |
@@ -116,7 +116,7 @@ graph LR
     end
 
     subgraph Inbound
-        transport[transport-axum]
+        transport[apps/rook]
     end
 
     subgraph Application
@@ -174,7 +174,7 @@ graph LR
 ```mermaid
 sequenceDiagram
     participant Client
-    participant Transport as transport-axum
+    participant Transport as apps/rook
     participant Usecases as rook-usecases
     participant Core as rook-core
     participant Provider as providers-*
