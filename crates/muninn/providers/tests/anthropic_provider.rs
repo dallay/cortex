@@ -584,3 +584,27 @@ async fn validation_text_is_not_logged() {
     assert!(!logs.contains("private-user-data"), "{logs}");
     assert!(!logs.contains("missing field"), "{logs}");
 }
+
+#[tokio::test]
+async fn redirects_are_not_followed_so_the_key_stays_put() {
+    let elsewhere = server_replying(text_reply(&["redirected"])).await;
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(307).insert_header(
+            "location",
+            format!("{}/v1/messages", elsewhere.uri()).as_str(),
+        ))
+        .mount(&server)
+        .await;
+    let error = chat(&server)
+        .chat(&[ChatMessage::user("hi")], &CompletionOptions::default())
+        .await
+        .unwrap_err();
+    assert!(!error.to_string().contains("redirected"), "{error}");
+    let forwarded = elsewhere.received_requests().await.unwrap();
+    assert!(
+        forwarded.is_empty(),
+        "the x-api-key left for another origin"
+    );
+}

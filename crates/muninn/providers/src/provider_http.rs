@@ -143,7 +143,10 @@ impl JsonEndpoint {
         provider: &'static str,
         timeout: Duration,
     ) -> MemoryResult<Self> {
+        // A redirect would carry custom key headers such as `x-api-key` to
+        // another origin (reqwest strips only `Authorization`).
         let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| MemoryError::provider(format!("{provider} client setup failed")))?;
         Ok(Self {
