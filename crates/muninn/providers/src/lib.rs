@@ -2,16 +2,27 @@
 //! entity extractor.
 
 pub mod anthropic;
+#[cfg(feature = "bedrock")]
+mod bedrock;
 pub mod defaults;
 pub mod embeddings;
 pub mod enrichment;
 pub mod extraction;
+pub mod factory;
 pub mod gliner;
+mod instructor;
+mod litellm;
 pub mod llm;
+#[cfg(feature = "local-bert")]
+mod local_bert;
 pub mod ollama;
+pub mod openai_legacy;
+pub mod provider_http;
 mod sidecar;
 pub mod spacy;
 pub mod structured;
+#[cfg(feature = "vertex")]
+mod vertex;
 pub use anthropic::AnthropicChat;
 pub use enrichment::{DiffbotEnrichment, NominatimGeocoder, WikimediaEnrichment};
 pub use gliner::{Gliner2EntityExtractor, Gliner2Health, Gliner2Options, Gliner2Schema};

@@ -150,6 +150,14 @@ ring = "0.17"
 
 tempfile = "=3.27.0"
 
+# Local BERT inference (Candle). One pin for muninn-c1-exporter and the
+# optional `local-bert` provider; candle-core is patched under third_party/.
+candle-core = { version = "=0.11.0", default-features = false }
+candle-nn = { version = "=0.11.0", default-features = false }
+candle-transformers = { version = "=0.11.0", default-features = false }
+safetensors = "=0.8.0"
+tokenizers = { version = "=0.22.2", default-features = false, features = ["onig"] }
+
 # Local OAuth test servers
 rcgen = "=0.14.10"
 

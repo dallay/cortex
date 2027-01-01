@@ -2150,6 +2150,13 @@
       "target": "extraction_rules"
     },
     {
+      "kinds": "test",
+      "label": "//crates/muninn/core:llm_contracts",
+      "manifest": "crates/muninn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/core#muninn-core@0.0.1",
+      "target": "llm_contracts"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/muninn/core:muninn_core",
       "manifest": "crates/muninn/core/Cargo.toml",
@@ -2529,6 +2536,27 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/providers:bedrock",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "bedrock"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:defaults_factory",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "defaults_factory"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:embedder_contract",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "embedder_contract"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/providers:enrichment_fidelity",
       "manifest": "crates/muninn/providers/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
@@ -2549,6 +2577,13 @@
       "target": "llm_extractor"
     },
     {
+      "exclusion": "The test requires the non-default `local-bert` feature whose optional candle-core/candle-nn/candle-transformers/safetensors/tokenizers dependencies are not vendored by crate_universe, so the target cannot be built under Bazel.",
+      "kinds": "test",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "local_bert"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/muninn/providers:muninn_providers",
       "manifest": "crates/muninn/providers/Cargo.toml",
@@ -2561,6 +2596,20 @@
       "manifest": "crates/muninn/providers/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
       "target": "spacy_fidelity"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:structured",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "structured"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:vertex",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "vertex"
     },
     {
       "kinds": "test",

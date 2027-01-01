@@ -115,6 +115,16 @@ impl LlmProvider for OpenAiChat {
     }
 }
 
+/// Factory constructor for the `openai/` LLM route (unit B fills it).
+pub(crate) fn from_options(
+    _model: &str,
+    _options: &crate::factory::ProviderOptions,
+) -> MemoryResult<std::sync::Arc<dyn LlmProvider>> {
+    Err(MemoryError::NotSupported(
+        "the OpenAI chat adapter is not available through the factory yet".to_owned(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use wiremock::matchers::{body_partial_json, method, path};

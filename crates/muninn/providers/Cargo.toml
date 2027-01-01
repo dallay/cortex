@@ -9,6 +9,20 @@ description = "Embedding and LLM provider adapters for Muninn"
 [features]
 default = []
 minilm-cpu = ["dep:muninn-c1-exporter"]
+# Amazon Bedrock adapters. The AWS SDK dependencies arrive with the adapter;
+# until then the factory reports the adapter as not implemented.
+bedrock = []
+# Google Vertex AI adapters. The Google auth dependency arrives with the
+# adapter; until then the factory reports it as not implemented.
+vertex = []
+# Generic local BERT sentence-transformers bundles (Candle, CPU).
+local-bert = [
+  "dep:candle-core",
+  "dep:candle-nn",
+  "dep:candle-transformers",
+  "dep:safetensors",
+  "dep:tokenizers",
+]
 
 [dependencies]
 muninn-c1-exporter = { path = "../c1-exporter", optional = true, features = ["cpu-f32"] }
@@ -16,10 +30,15 @@ muninn-c1-exporter = { path = "../c1-exporter", optional = true, features = ["cp
 tokio.workspace = true
 muninn-core = { path = "../core" }
 async-trait.workspace = true
+candle-core = { workspace = true, optional = true }
+candle-nn = { workspace = true, optional = true }
+candle-transformers = { workspace = true, optional = true }
 reqwest.workspace = true
+safetensors = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+tokenizers = { workspace = true, optional = true }
 tracing.workspace = true
 
 [dev-dependencies]
@@ -29,3 +48,18 @@ wiremock = "0.6"
 
 [lints]
 workspace = true
+
+[[test]]
+name = "bedrock"
+path = "tests/bedrock.rs"
+required-features = ["bedrock"]
+
+[[test]]
+name = "vertex"
+path = "tests/vertex.rs"
+required-features = ["vertex"]
+
+[[test]]
+name = "local_bert"
+path = "tests/local_bert.rs"
+required-features = ["local-bert"]

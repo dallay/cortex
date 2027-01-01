@@ -4394,6 +4394,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "tokio",
  "uuid",
 ]
 
@@ -4430,7 +4431,6 @@ version = "0.0.1"
 dependencies = [
  "async-trait",
  "chrono",
- "once_cell",
  "serde",
  "serde_json",
  "tokio",
@@ -4463,14 +4463,20 @@ name = "muninn-providers"
 version = "0.0.1"
 dependencies = [
  "async-trait",
+ "candle-core",
+ "candle-nn",
+ "candle-transformers",
  "muninn-c1-exporter",
  "muninn-core",
  "reqwest",
+ "safetensors",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tokenizers",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "wiremock",
 ]
 
@@ -5781,7 +5787,6 @@ dependencies = [
  "async-trait",
  "audit-sqlite",
  "auth-sqlite",
- "axum",
  "base64 0.23.1",
  "bytes",
  "cache-memory",
@@ -5823,7 +5828,6 @@ dependencies = [
  "toml",
  "tower",
  "tracing",
- "transport-axum",
  "url",
  "uuid",
  "wiremock",

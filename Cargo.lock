@@ -4456,12 +4456,17 @@ name = "muninn-providers"
 version = "0.0.1"
 dependencies = [
  "async-trait",
+ "candle-core",
+ "candle-nn",
+ "candle-transformers",
  "muninn-c1-exporter",
  "muninn-core",
  "reqwest",
+ "safetensors",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tokenizers",
  "tokio",
  "tracing",
  "tracing-subscriber",

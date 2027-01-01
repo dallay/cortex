@@ -1,7 +1,11 @@
 //! Embedding providers.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use async_trait::async_trait;
 use muninn_core::ports::{Embedder, EmbeddingIdentity};
+use muninn_core::usage::{ReportedUsage, UsageLedger};
 use muninn_core::{MemoryError, MemoryResult};
 use serde::Deserialize;
 use serde_json::json;
@@ -70,6 +74,9 @@ pub struct OpenAiEmbedder {
     model: String,
     dimensions: usize,
     identity: Option<EmbeddingIdentity>,
+    batch_size: usize,
+    send_dimensions: bool,
+    usage: Option<Arc<UsageLedger>>,
 }
 
 impl std::fmt::Debug for OpenAiEmbedder {
@@ -78,6 +85,9 @@ impl std::fmt::Debug for OpenAiEmbedder {
             .field("base_url", &self.base_url)
             .field("model", &self.model)
             .field("dimensions", &self.dimensions)
+            .field("batch_size", &self.batch_size)
+            .field("send_dimensions", &self.send_dimensions)
+            .field("records_usage", &self.usage.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -97,6 +107,10 @@ impl OpenAiEmbedder {
 #[derive(Deserialize)]
 struct EmbeddingResponse {
     data: Vec<EmbeddingItem>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    usage: Option<ReportedUsage>,
 }
 
 #[derive(Deserialize)]
@@ -107,6 +121,10 @@ struct EmbeddingItem {
 
 /// Maximum inputs per request, matching OpenAI's batch limit.
 const MAX_BATCH: usize = 2048;
+const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
+/// Upstream `OpenAIEmbeddingProvider` batch size.
+const FACTORY_BATCH: usize = 100;
 
 impl OpenAiEmbedder {
     pub fn new(
@@ -115,18 +133,96 @@ impl OpenAiEmbedder {
         model: impl Into<String>,
         dimensions: usize,
     ) -> MemoryResult<Self> {
+        Self::build(
+            base_url.into(),
+            api_key,
+            model.into(),
+            dimensions,
+            DEFAULT_TIMEOUT,
+        )
+    }
+
+    fn build(
+        base_url: String,
+        api_key: Option<String>,
+        model: String,
+        dimensions: usize,
+        timeout: Duration,
+    ) -> MemoryResult<Self> {
         let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(60))
+            .timeout(timeout)
             .build()
             .map_err(|err| MemoryError::provider(err.to_string()))?;
         Ok(Self {
             http,
-            base_url: base_url.into().trim_end_matches('/').to_owned(),
+            base_url: base_url.trim_end_matches('/').to_owned(),
             api_key,
             identity: None,
-            model: model.into(),
+            model,
             dimensions,
+            batch_size: MAX_BATCH,
+            send_dimensions: false,
+            usage: None,
         })
+    }
+
+    /// Factory constructor for `openai/<model>` embeddings: the bare model,
+    /// `api_base` (default OpenAI), the key, explicit dimensions (then sent
+    /// on every request) or the defaults table, batches of 100 and the
+    /// client's usage ledger.
+    ///
+    /// # Errors
+    ///
+    /// Upstream's dimension message when neither an explicit value nor the
+    /// table knows the model.
+    pub fn from_options(
+        model: &str,
+        options: &crate::factory::ProviderOptions,
+    ) -> MemoryResult<Self> {
+        let bare = model.strip_prefix("openai/").unwrap_or(model);
+        let dimensions = match options.dimensions {
+            Some(dimensions) => dimensions,
+            None => crate::defaults::lookup_embedding_dimensions(model)
+                .ok_or_else(|| crate::defaults::unknown_dimensions_error(model))?,
+        };
+        let mut embedder = Self::build(
+            options
+                .api_base
+                .clone()
+                .unwrap_or_else(|| OPENAI_BASE_URL.to_owned()),
+            options.api_key.as_ref().map(|key| key.expose().to_owned()),
+            bare.to_owned(),
+            dimensions,
+            options.timeout.unwrap_or(DEFAULT_TIMEOUT),
+        )?
+        .with_batch_size(options.batch_size.unwrap_or(FACTORY_BATCH))
+        .with_request_dimensions(options.dimensions.is_some());
+        if let Some(ledger) = &options.usage {
+            embedder = embedder.with_usage(Arc::clone(ledger));
+        }
+        Ok(embedder)
+    }
+
+    /// Inputs per request (at least 1).
+    #[must_use]
+    pub fn with_batch_size(mut self, batch_size: usize) -> Self {
+        self.batch_size = batch_size.max(1);
+        self
+    }
+
+    /// Send the declared dimensions as `dimensions` on every request.
+    #[must_use]
+    pub fn with_request_dimensions(mut self, send: bool) -> Self {
+        self.send_dimensions = send;
+        self
+    }
+
+    /// Record each response's usage in `ledger`, keyed by the reported
+    /// model (else the configured one).
+    #[must_use]
+    pub fn with_usage(mut self, ledger: Arc<UsageLedger>) -> Self {
+        self.usage = Some(ledger);
+        self
     }
 
     /// Configure a pinned deployment/revision and preprocessing contract. Mutable
@@ -141,11 +237,19 @@ impl OpenAiEmbedder {
         Ok(self)
     }
 
+    fn request_body(&self, inputs: &[String]) -> serde_json::Value {
+        let mut body = json!({"model": self.model, "input": inputs});
+        if self.send_dimensions {
+            body["dimensions"] = json!(self.dimensions);
+        }
+        body
+    }
+
     async fn request(&self, inputs: &[String]) -> MemoryResult<Vec<Vec<f64>>> {
         let mut request = self
             .http
             .post(format!("{}/embeddings", self.base_url))
-            .json(&json!({"model": self.model, "input": inputs}));
+            .json(&self.request_body(inputs));
         if let Some(key) = &self.api_key {
             request = request.bearer_auth(key);
         }
@@ -163,6 +267,12 @@ impl OpenAiEmbedder {
             .json()
             .await
             .map_err(|err| MemoryError::provider(format!("invalid embedding response: {err}")))?;
+        if let Some(ledger) = &self.usage {
+            ledger.record_response(
+                body.model.as_deref().unwrap_or(&self.model),
+                body.usage.as_ref(),
+            );
+        }
         if body.data.len() != inputs.len() {
             return Err(MemoryError::provider(format!(
                 "embedding provider returned {} vectors for {} inputs",
@@ -210,7 +320,7 @@ impl Embedder for OpenAiEmbedder {
 
     async fn embed_batch(&self, texts: &[String]) -> MemoryResult<Vec<Vec<f64>>> {
         let mut vectors = Vec::with_capacity(texts.len());
-        for chunk in texts.chunks(MAX_BATCH) {
+        for chunk in texts.chunks(self.batch_size) {
             vectors.extend(self.request(chunk).await?);
         }
         Ok(vectors)

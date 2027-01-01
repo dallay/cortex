@@ -29,6 +29,27 @@ rust_test(
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
+rust_library(
+    name = "muninn_providers_bedrock",
+    srcs = glob(["src/**/*.rs"]),
+    crate_name = "muninn_providers",
+    crate_root = "src/lib.rs",
+    crate_features = ["bedrock"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core"] + all_crate_deps(normal = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True),
+)
+
+rust_test(
+    name = "bedrock",
+    crate_name = "bedrock",
+    srcs = ["tests/bedrock.rs"],
+    crate_features = ["bedrock"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_providers_bedrock"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
 rust_test(
     name = "defaults_factory",
     crate_name = "defaults_factory",
@@ -89,5 +110,26 @@ rust_test(
     srcs = ["tests/structured.rs"],
     edition = crate_edition(),
     deps = ["//crates/muninn/core:muninn_core", ":muninn_providers"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_library(
+    name = "muninn_providers_vertex",
+    srcs = glob(["src/**/*.rs"]),
+    crate_name = "muninn_providers",
+    crate_root = "src/lib.rs",
+    crate_features = ["vertex"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core"] + all_crate_deps(normal = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True),
+)
+
+rust_test(
+    name = "vertex",
+    crate_name = "vertex",
+    srcs = ["tests/vertex.rs"],
+    crate_features = ["vertex"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_providers_vertex"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )

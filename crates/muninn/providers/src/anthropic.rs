@@ -209,6 +209,16 @@ impl LlmProvider for AnthropicChat {
     }
 }
 
+/// Factory constructor for the `anthropic/` LLM route (unit B fills it).
+pub(crate) fn from_options(
+    _model: &str,
+    _options: &crate::factory::ProviderOptions,
+) -> MemoryResult<std::sync::Arc<dyn LlmProvider>> {
+    Err(MemoryError::NotSupported(
+        "the Anthropic chat adapter is not available through the factory yet".to_owned(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

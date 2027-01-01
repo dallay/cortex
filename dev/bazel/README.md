@@ -149,6 +149,7 @@ The excluded targets are:
 | `crates/huginn/runtime` `wasm_providers`         | The hand-tuned runtime BUILD does not define this test; Rust CI runs it with `experimental-wasm`.                                                                     |
 | `crates/huginn/runtime` `wasm_tools`             | The hand-tuned runtime BUILD does not define this test; Rust CI runs it with `experimental-wasm`.                                                                     |
 | `crates/muninn/c1-exporter` `export_minilm_c1`  | The binary requires the non-default `cpu-f32` feature, whose optional `candle-*`, `safetensors`, and `tokenizers` dependencies are not vendored by `crate_universe`. |
+| `crates/muninn/providers` `local_bert`         | The test requires the non-default `local-bert` feature, whose optional `candle-*`, `safetensors`, and `tokenizers` dependencies are not vendored by `crate_universe`. |
 
 The root `BUILD.bazel` now exports `dev/muninn/fixtures/**`. The generator detects those exported
 root-package files and adds their labels as compile data. The `c1-exporter` unit-test target has the

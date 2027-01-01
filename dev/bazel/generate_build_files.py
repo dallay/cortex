@@ -77,6 +77,12 @@ TARGET_EXCLUSIONS: dict[tuple[str, str], str] = {
         "dependencies are not vendored by crate_universe, so the target cannot "
         "be built under Bazel."
     ),
+    ("crates/muninn/providers", "local_bert"): (
+        "The test requires the non-default `local-bert` feature whose optional "
+        "candle-core/candle-nn/candle-transformers/safetensors/tokenizers "
+        "dependencies are not vendored by crate_universe, so the target cannot "
+        "be built under Bazel."
+    ),
 }
 
 # Package specific compile data that cannot be discovered from the sources.
