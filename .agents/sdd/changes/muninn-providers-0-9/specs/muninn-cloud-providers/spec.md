@@ -21,7 +21,9 @@ that names the feature.
 
 - GIVEN `cargo tree -p muninn-providers -e normal` on a default build
 - WHEN its output is inspected
-- THEN it contains no `aws-` crate and no `google-cloud-` crate
+- THEN it contains no AWS SDK crate (`aws-config`, `aws-sdk-*`, `aws-smithy-*`, `aws-runtime`, `aws-types`,
+  `aws-sigv4`, `aws-credential-types`) and no `google-cloud-` crate; `aws-lc-rs`, the TLS backend of
+  `reqwest`, is not an AWS SDK crate
 
 #### Scenario: Vertex settings without the feature
 

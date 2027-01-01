@@ -69,8 +69,13 @@ and reasoning tokens for each model. Upstream keeps one process-wide ledger. Mun
   credentials, or the metadata server. It needs an explicit project id, and the location defaults to
   `us-central1`.
 
-Keys are `Secret` values: their `Debug` output is redacted. No error or log carries a key, a response body or
-model output.
+Keys are `Secret` values: their `Debug` output is redacted. No Muninn error or log line carries a key, a
+response body or model output.
+
+The AWS SDK writes its own log lines under the `aws_smithy_runtime` and `aws_sdk_bedrockruntime` targets. At
+`TRACE` they include Bedrock error messages and the AWS access key id (the secret key stays redacted). The
+binary logs at `info` by default; do not enable `TRACE` for those targets in production, or filter them out,
+for example `RUST_LOG=trace,aws_smithy_runtime=info,aws_sdk_bedrockruntime=info`.
 
 ## Feature flags
 
