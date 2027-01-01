@@ -41,6 +41,25 @@ pub trait OntologyView: Send + Sync {
         !self.patterns().is_empty()
     }
 
+    /// The ontology's domain id (`OntologyDocument.domain.id`), when known.
+    /// LLM extraction keeps the POLE+O payload for the `poleo` domain.
+    fn domain_id(&self) -> Option<String> {
+        None
+    }
+
+    /// Declared relationship types, uppercased and deduplicated in
+    /// declaration order.
+    fn relation_types(&self) -> Vec<String> {
+        let mut types: Vec<String> = Vec::new();
+        for (_, relation, _) in self.patterns() {
+            let relation = relation.to_uppercase();
+            if !types.contains(&relation) {
+                types.push(relation);
+            }
+        }
+        types
+    }
+
     /// The declared type for a label (case-insensitive).
     fn entity_type(&self, label: &str) -> Option<OntologyEntityType> {
         let wanted = label.to_lowercase();

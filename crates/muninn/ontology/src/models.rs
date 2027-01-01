@@ -436,6 +436,21 @@ impl muninn_core::ontology::OntologyView for OntologyDocument {
             .map(|(source, rel, target)| (source.to_owned(), rel.to_owned(), target.to_owned()))
             .collect()
     }
+
+    fn domain_id(&self) -> Option<String> {
+        Some(self.domain.id.clone())
+    }
+
+    fn relation_types(&self) -> Vec<String> {
+        let mut types: Vec<String> = Vec::new();
+        for relationship in &self.relationships {
+            let relation = relationship.r#type.to_uppercase();
+            if !types.contains(&relation) {
+                types.push(relation);
+            }
+        }
+        types
+    }
 }
 
 fn is_upper_snake(s: &str) -> bool {
