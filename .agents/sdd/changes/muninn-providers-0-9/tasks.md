@@ -149,19 +149,19 @@ closes.
 
 ## 3. Bedrock and Vertex (unit C, parallel, behind `bedrock` and `vertex`)
 
-- [ ] 3.1 Bedrock seam and chat. Tests `converse_request_shape`, `completion_model_is_the_configured_id`,
+- [x] 3.1 Bedrock seam and chat. Tests `converse_request_shape`, `completion_model_is_the_configured_id`,
       `per_call_timeout_is_ignored`, `bedrock_does_not_record_usage` in `providers/tests/bedrock.rs`
       (runtime fake). Fill `providers/src/bedrock.rs` (`BedrockRuntime` seam, `BedrockChat`).
-- [ ] 3.2 Bedrock structured output. Tests `anthropic_ids_force_submit_extraction`,
+- [x] 3.2 Bedrock structured output. Tests `anthropic_ids_force_submit_extraction`,
       `eu_profile_uses_schema_aligned_extraction`, `invalid_tool_input_falls_back`.
-- [ ] 3.3 Bedrock errors. Tests `error_codes_map_like_upstream` (every code of the spec table, timeout,
+- [x] 3.3 Bedrock errors. Tests `error_codes_map_like_upstream` (every code of the spec table, timeout,
       connection), `messages_carry_code_not_service_text`.
-- [ ] 3.4 Bedrock embeddings. Tests `titan_body_normalizes`, `cohere_body_uses_search_document`,
+- [x] 3.4 Bedrock embeddings. Tests `titan_body_normalizes`, `cohere_body_uses_search_document`,
       `other_models_send_input_text`, `unknown_response_format_names_keys_only`,
       `batches_cap_at_25_and_keep_order`, `factory_unknown_model_fails_with_upstream_message`,
       `legacy_unknown_model_is_1024`, `wrong_length_vector_is_a_dimension_mismatch`,
       `embedding_failures_are_unclassified`.
-- [ ] 3.5 Bedrock SDK wire test. Test `sdk_client_round_trips_against_a_mock_endpoint` (real SDK client,
+- [x] 3.5 Bedrock SDK wire test. Test `sdk_client_round_trips_against_a_mock_endpoint` (real SDK client,
       `endpoint_url` to wiremock, static test credentials; one Converse, one InvokeModel, one
       `AccessDeniedException`). Credentials and region come only from options and the default chain;
       test `keys_are_not_options` is a compile-time property documented in the module.

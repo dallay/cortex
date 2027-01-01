@@ -3,7 +3,7 @@
 
 pub mod anthropic;
 #[cfg(feature = "bedrock")]
-mod bedrock;
+pub mod bedrock;
 pub mod defaults;
 pub mod embeddings;
 pub mod enrichment;
@@ -22,7 +22,7 @@ mod sidecar;
 pub mod spacy;
 pub mod structured;
 #[cfg(feature = "vertex")]
-mod vertex;
+pub mod vertex;
 pub use anthropic::AnthropicChat;
 pub use enrichment::{DiffbotEnrichment, NominatimGeocoder, WikimediaEnrichment};
 pub use gliner::{Gliner2EntityExtractor, Gliner2Health, Gliner2Options, Gliner2Schema};
