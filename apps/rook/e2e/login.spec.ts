@@ -46,24 +46,21 @@ test.describe("Login page — rendering", () => {
 	test.use({ storageState: { cookies: [], origins: [] } });
 	test("shows a login form on /login", async ({ page }) => {
 		await page.goto("login");
-		await page.waitForLoadState("networkidle");
 
 		// Either the login form or the setup form must be visible
-		const hasLoginForm = await page
-			.locator('input[type="password"]')
-			.isVisible()
-			.catch(() => false);
-		const hasUsernameInput = await page
-			.locator('input[type="text"], input[id*="user"], input[id*="email"]')
-			.isVisible()
-			.catch(() => false);
-
-		expect(hasLoginForm || hasUsernameInput).toBe(true);
+		const formInput = page
+			.locator(
+				'input[type="password"], input[type="text"], input[id*="user"], input[id*="email"]',
+			)
+			.first();
+		await expect(formInput).toBeVisible({ timeout: 10_000 });
 	});
 
 	test("does not redirect /login to another route", async ({ page }) => {
 		await page.goto("login");
-		await page.waitForLoadState("networkidle");
+		await expect(page.locator("#main-content")).toBeVisible({
+			timeout: 10_000,
+		});
 
 		// Must stay on /login (not bounce to / or /dashboard)
 		await expect(page).toHaveURL(/\/login/);

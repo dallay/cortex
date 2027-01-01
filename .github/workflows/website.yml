@@ -9,6 +9,7 @@ on:
       - 'package.json'
       - 'pnpm-workspace.yaml'
       - 'pnpm-lock.yaml'
+      - 'eslint.playwright.config.mjs'
       - '.github/actions/website-checks/**'
       - '.github/workflows/website.yml'
   workflow_dispatch:
