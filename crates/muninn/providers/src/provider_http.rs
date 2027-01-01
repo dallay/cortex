@@ -185,7 +185,9 @@ impl JsonEndpoint {
     }
 
     /// POST `body` to `{base_url}{path}` and return the parsed JSON reply.
-    /// `per_call` replaces the default timeout, unclamped.
+    /// `per_call` replaces the default timeout, unclamped. Retryable
+    /// failures are retried under the endpoint's [`RetryPolicy`]; the last
+    /// error is returned once the retries run out.
     pub(crate) async fn post(
         &self,
         path: &str,
@@ -194,27 +196,99 @@ impl JsonEndpoint {
     ) -> MemoryResult<serde_json::Value> {
         let url = format!("{}{path}", self.base_url);
         let timeout = per_call.unwrap_or(self.timeout);
+        let mut retries = 0;
+        loop {
+            let failure = match self.attempt(&url, body, timeout).await {
+                Ok(reply) => return Ok(reply),
+                Err(failure) => failure,
+            };
+            if !failure.retryable || retries >= self.retry.max_retries {
+                return Err(failure.error);
+            }
+            let delay = self.retry.delay(retries, failure.retry_after);
+            tracing::debug!(
+                provider = self.provider,
+                retry = retries + 1,
+                max_retries = self.retry.max_retries,
+                delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
+                "retrying provider request"
+            );
+            tokio::time::sleep(delay).await;
+            retries += 1;
+        }
+    }
+
+    async fn attempt(
+        &self,
+        url: &str,
+        body: &serde_json::Value,
+        timeout: Duration,
+    ) -> Result<serde_json::Value, Failure> {
         let response = self
             .http
-            .post(&url)
+            .post(url)
             .headers(self.headers.clone())
             .timeout(timeout)
             .json(body)
             .send()
             .await
-            .map_err(|error| map_transport(self.provider, &error))?;
+            .map_err(|error| Failure {
+                // Timeouts and connection failures, as the SDKs retry them.
+                retryable: error.is_timeout() || error.is_connect() || error.is_request(),
+                retry_after: None,
+                error: map_transport(self.provider, &error),
+            })?;
         let status = response.status();
         if !status.is_success() {
-            return Err(map_status(
-                self.table,
-                self.provider,
-                status,
-                response.headers(),
-            ));
+            let retry_after = retry_after_from_headers(response.headers());
+            return Err(Failure {
+                retryable: status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error(),
+                retry_after,
+                error: map_status(self.table, self.provider, status, response.headers()),
+            });
         }
-        response
-            .json()
-            .await
-            .map_err(|_| invalid_response(self.provider))
+        response.json().await.map_err(|_| Failure {
+            retryable: false,
+            retry_after: None,
+            error: invalid_response(self.provider),
+        })
     }
+}
+
+/// One failed attempt and whether the retry policy applies to it.
+struct Failure {
+    error: MemoryError,
+    retryable: bool,
+    retry_after: Option<Duration>,
+}
+
+/// The longest `Retry-After` honored; a longer one falls back to the
+/// computed backoff, as the OpenAI SDK does.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
+
+impl RetryPolicy {
+    /// Delay before retry number `retry` (0-based): a numeric `Retry-After`
+    /// in `(0, 60]` seconds, else `min(base * 2^retry, max)` reduced by up to
+    /// 25 % of jitter.
+    fn delay(&self, retry: u32, retry_after: Option<Duration>) -> Duration {
+        if let Some(delay) =
+            retry_after.filter(|delay| !delay.is_zero() && *delay <= MAX_RETRY_AFTER)
+        {
+            return delay;
+        }
+        let backoff = self
+            .base_delay
+            .saturating_mul(2_u32.saturating_pow(retry))
+            .min(self.max_delay);
+        backoff.mul_f64(1.0 - jitter_fraction())
+    }
+}
+
+/// A value in `[0, 0.25)` from the standard library's per-process random
+/// hash keys (no extra dependency; not for cryptographic use).
+fn jitter_fraction() -> f64 {
+    use std::hash::BuildHasher;
+    let sample = std::collections::hash_map::RandomState::new().hash_one(std::time::Instant::now());
+    // 1000 buckets are enough resolution for a backoff spread.
+    f64::from(u32::try_from(sample % 1000).unwrap_or(0)) / 4000.0
 }

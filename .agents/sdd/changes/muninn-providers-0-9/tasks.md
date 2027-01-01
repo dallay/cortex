@@ -133,12 +133,15 @@ closes.
       `response_without_usage_counts_one_request`, `empty_batch_sends_nothing`,
       `wrong_length_vector_is_a_dimension_mismatch`, `embedding_errors_map_like_openai` in
       `providers/tests/openai_embeddings.rs`. Update `providers/src/embeddings.rs`.
-- [ ] 2.10 Keep the Ollama wrappers working over the rewritten adapters (`providers/src/ollama.rs`);
+- [x] 2.10 Keep the Ollama wrappers working over the rewritten adapters (`providers/src/ollama.rs`);
       existing Ollama tests stay green.
-- [ ] 2.11 Factory arms: replace the `from_options` stubs in B's files. Factory tests from 1.13 that build
+- [x] 2.11 Factory arms: replace the `from_options` stubs in B's files. Factory tests from 1.13 that build
       OpenAI, Anthropic, gateway and Instructor adapters now assert the concrete `model()`.
+      Unit B note: the `model()` assertions live in B's targets (`factory_builds_the_openai_adapters`,
+      `anthropic_does_not_record_usage`, `gateway_keeps_the_model_verbatim`,
+      `instructor_exposes_no_chat`) so `defaults_factory.rs` (unit A) stays untouched.
 
-- [ ] 2.9 HTTP retries (Q-1, user decision). Tests `retries_rate_limit_then_succeeds`,
+- [x] 2.9 HTTP retries (Q-1, user decision). Tests `retries_rate_limit_then_succeeds`,
       `retry_after_header_sets_the_delay`, `retries_5xx_and_timeouts`, `auth_and_invalid_request_are_not_retried`,
       `max_retries_zero_makes_one_attempt`, `gives_up_after_max_retries_with_the_last_error` in
       `providers/tests/provider_retry.rs`. One shared retry helper in `providers/src/provider_http.rs`

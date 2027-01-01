@@ -703,3 +703,57 @@ async fn reasoning_structured_omits_temperature() {
         assert!(body.get("max_completion_tokens").is_none(), "{body}");
     }
 }
+
+// 2.11 Factory arm.
+
+#[tokio::test]
+async fn factory_builds_the_openai_adapters() {
+    use muninn_core::secret::Secret;
+    use muninn_providers::factory::{from_provider, ProviderKind, ProviderOptions, Resolved};
+
+    let server = server_replying(reply("ok")).await;
+    let ledger = Arc::new(UsageLedger::new());
+    let options = ProviderOptions {
+        api_key: Some(Secret::new("sk-test-SECRET")),
+        api_base: Some(server.uri()),
+        organization: Some("org-test".to_owned()),
+        max_retries: Some(0),
+        usage: Some(Arc::clone(&ledger)),
+        ..ProviderOptions::default()
+    };
+    let Resolved::Llm(provider) =
+        from_provider("gpt-4o-mini", ProviderKind::Llm, false, options.clone())
+            .await
+            .expect("bare names route to OpenAI")
+    else {
+        panic!("an LLM provider");
+    };
+    assert_eq!(provider.model(), "openai/gpt-4o-mini");
+    assert!(provider.as_structured().is_some());
+    provider
+        .chat(&[ChatMessage::user("hi")], &CompletionOptions::default())
+        .await
+        .expect("chat succeeds");
+    let requests = server.received_requests().await.expect("recording");
+    assert_eq!(
+        requests[0]
+            .headers
+            .get("openai-organization")
+            .and_then(|value| value.to_str().ok()),
+        Some("org-test")
+    );
+    assert_eq!(ledger.snapshot().len(), 1, "the factory passes the ledger");
+
+    let Resolved::Embedding(embedder) = from_provider(
+        "text-embedding-3-large",
+        ProviderKind::Embedding,
+        false,
+        options,
+    )
+    .await
+    .expect("text-embedding- names route to OpenAI") else {
+        panic!("an embedder");
+    };
+    assert_eq!(embedder.model(), "openai/text-embedding-3-large");
+    assert_eq!(embedder.dimensions(), 3072);
+}
