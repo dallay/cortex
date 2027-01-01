@@ -2690,6 +2690,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/sdk:provider_settings",
+      "manifest": "crates/muninn/sdk/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
+      "target": "provider_settings"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/sdk:resolution",
       "manifest": "crates/muninn/sdk/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",

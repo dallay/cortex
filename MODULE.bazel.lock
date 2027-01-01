@@ -583,9 +583,9 @@
           "FILE:@@//crates/muninn/c1-exporter/Cargo.toml 84f69b946590a93afa1989e0f80d23b6643072f0532d073263311db20d44a1be",
           "FILE:@@//crates/muninn/bridge/Cargo.toml eb81dad5fb18817e9d7f377ce90dbfa5a21cdd712bd54766ef02ec3d48ca7d0b",
           "FILE:@@//crates/muninn/ontology/Cargo.toml 7f06ce0aefd2036aa209eab6d083d408c2f84ce7e5ef7670e8f914a0b71ed6b7",
-          "FILE:@@//apps/muninn/Cargo.toml 3ab7ef51a0fd51e2b269fd1706b025b7ba37dfffc35d09de8763e341de808895",
+          "FILE:@@//apps/muninn/Cargo.toml 6680b070175d39ac4a8abbb7213f0476515cbdec1ba5aac7183be86e36fcdd80",
           "FILE:@@//crates/muninn/observability/Cargo.toml 256d22c0fc8fbc3bb3d98e906d0a161e7bd29c60ff13ea407cc68d44e59721eb",
-          "FILE:@@//crates/muninn/sdk/Cargo.toml afa56396b87b04a5bdbd5049d564b46b0f97da0d717e3239c74795591f6f2e18",
+          "FILE:@@//crates/muninn/sdk/Cargo.toml c7995c495475b0432831516de9cc5b8d2f6841b70e4775ab02ebb8253a68d73d",
           "FILE:@@//third_party/dbus-secret-service/Cargo.toml fbcfe5a41d5581c1b6ea105dda7baf269c13b8c87e7f6b831ed1245277519875"
         ],
         "generatedRepoSpecs": {
