@@ -43,8 +43,6 @@ ttl_secs = 300         # 5 minutes
 [database]
 db_path = "~/.cortex/rook/rook.db"
 
-[audit]
-
 [auth.api_keys]
 enabled = false
 allow_env_fallback = false
@@ -309,9 +307,9 @@ provider applies on its own.
 
 Rook stores all local configuration/state in one SQLite database. Hexagonal boundaries stay at the port level, so replacing SQLite with a different adapter later requires a new adapter rather than changes to use cases or domain types.
 
-### `[audit]`
+### Audit Logging
 
-Audit logging uses the shared `[database].db_path` SQLite database.
+Audit logging uses the shared `[database].db_path` SQLite database and has no separate `[audit]` TOML table.
 
 ### `[auth.api_keys]`
 
@@ -604,8 +602,6 @@ strategy = "priority"
 [cache]
 enabled = true
 ttl_secs = 600
-
-[audit]
 
 [database]
 db_path = "~/.cortex/rook/rook.db"
