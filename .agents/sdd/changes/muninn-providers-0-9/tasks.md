@@ -96,17 +96,17 @@ closes.
 
 ## 2. OpenAI family (unit B, parallel)
 
-- [ ] 2.1 OpenAI chat request shapes. Tests `reasoning_prefixes_match_upstream`,
+- [x] 2.1 OpenAI chat request shapes. Tests `reasoning_prefixes_match_upstream`,
       `reasoning_model_request_shape`, `standard_model_request_shape`, `stop_timeout_and_organization_are_sent`,
       `json_object_hint_sets_response_format`, `optional_fields_are_omitted` in
       `providers/tests/openai_provider.rs`. Rewrite `providers/src/llm.rs` (`model()` as `openai/<bare>`,
       timeouts 60 s and ≥ 600 s, `return_raw`).
-- [ ] 2.2 OpenAI responses and errors. Tests `completion_carries_model_usage_and_finish_reason`,
+- [x] 2.2 OpenAI responses and errors. Tests `completion_carries_model_usage_and_finish_reason`,
       `null_content_is_empty`, `errors_map_like_the_openai_sdk` (401, 429 with and without numeric
       `Retry-After`, 400, 403, 404, 422, 500, 503, timeout, connection refused),
       `errors_never_echo_the_body`, `debug_redacts_the_key`.
-- [ ] 2.3 OpenAI usage. Tests `chat_records_usage_by_reported_model`, `two_chat_calls_aggregate`.
-- [ ] 2.4 OpenAI strict structured output. Tests `strict_mode_request_shape`,
+- [x] 2.3 OpenAI usage. Tests `chat_records_usage_by_reported_model`, `two_chat_calls_aggregate`.
+- [x] 2.4 OpenAI strict structured output. Tests `strict_mode_request_shape`,
       `strict_mode_falls_back_after_400`, `strict_mode_falls_back_on_unparseable_reply`,
       `strict_mode_falls_back_on_validation_failure`, `auth_errors_do_not_fall_back`,
       `strict_mode_records_usage`, `reasoning_structured_omits_temperature`.
