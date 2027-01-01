@@ -103,7 +103,9 @@ classifies MUST remain an unclassified provider error, as upstream re-raises it 
 and the dimension mismatch maps to `"embedding dimension mismatch"`.
 
 `retry_after` MUST be parsed only from a numeric `Retry-After` header value in seconds. An HTTP-date, a
-negative or non-finite value, or `retry-after-ms` MUST leave it unset. No adapter sleeps on it.
+negative or non-finite value, or `retry-after-ms` MUST leave it unset. The OpenAI, Anthropic and gateway
+adapters MUST wait a numeric `Retry-After` of at most 60 seconds before their next retry (Q-1, task 2.9);
+a longer or missing value falls back to the computed backoff. Other adapters do not sleep on it.
 
 #### Scenario: Rate limit with a numeric Retry-After
 

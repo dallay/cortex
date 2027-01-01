@@ -493,6 +493,21 @@ Documented in `docs/muninn/providers.md` and in the overlay reasons.
 - **D-19** (superseded by Q-1) The OpenAI, Anthropic and gateway adapters retry like the upstream SDKs (task 2.9).
 - **D-20** `usage.since()` saturates at 0; upstream can return negative deltas after `reset()`.
 - **D-21** The schema in the schema-aligned system prompt is serialized with sorted keys (serde_json default), not the caller's key order.
+- **D-22** (unit E) The settings-built `llm` provider gets model, key, base URL and retries; `temperature` and
+  `max_tokens` are validated but not forwarded, as upstream.
+- **D-23** (unit E) `extraction.llm_model` overrides only the settings-built LLM; `MemoryClientBuilder::llm` wins.
+  Without an `llm` section it builds a default OpenAI provider only when an LLM stage is enabled.
+- **D-24** (unit E) The embedding shorthand forwards `dimensions` and `base_url` only when they differ from the
+  OpenAI defaults, so the model's table decides.
+- **D-25** (unit E) `sentence_transformers` from settings takes its identity from the bundle and rejects
+  `NAM_EMBEDDING__IDENTITY`.
+- **D-26** (unit E) The labelled extraction prompt renders the ontology at construction; the per-call
+  `extract_relations` flag changes only the relation note.
+- **D-27** (unit E) An `instructor/` model in the `llm` settings is a configuration error (the extraction stage
+  needs a chat provider).
+- **D-28** (unit E) The connect-time index check returns `EmbeddingDimensionMismatch` (index, expected, actual)
+  without the former repair guidance.
+- **D-29** (unit B, documented in E) The retrying adapters do not retry 408 and 409, which the SDKs retry.
 
 Upstream hazards kept on purpose (§24): the retired default Vertex model on the factory path, the stale
 Vertex table entries, declared-versus-actual dimensions (now caught by D-4), the uneven 403 mapping,
