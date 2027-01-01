@@ -279,3 +279,119 @@ fn dimension_mismatch_carries_its_fields() {
     assert!(shown.contains("1536") && shown.contains("384"), "{shown}");
     assert!(shown.contains("message_embedding_idx"), "{shown}");
 }
+
+mod ledger {
+    use std::sync::Arc;
+
+    use muninn_core::usage::{ReportedUsage, UsageLedger, UsageTotals};
+    use serde_json::json;
+
+    fn totals(requests: u64, input: u64, cached: u64, output: u64, reasoning: u64) -> UsageTotals {
+        UsageTotals {
+            requests,
+            input_tokens: input,
+            cached_tokens: cached,
+            output_tokens: output,
+            reasoning_tokens: reasoning,
+        }
+    }
+
+    #[test]
+    fn ledger_record_adds_per_model() {
+        let ledger = UsageLedger::new();
+        ledger.record("gpt-5-mini", UsageTotals::request(5, 0, 3, 0));
+        ledger.record("gpt-5-mini", UsageTotals::request(5, 1, 3, 2));
+        ledger.record("text-embedding-3-small", UsageTotals::request(7, 0, 0, 0));
+        let snapshot = ledger.snapshot();
+        assert_eq!(snapshot.len(), 2);
+        assert_eq!(snapshot["gpt-5-mini"], totals(2, 10, 1, 6, 2));
+        assert_eq!(snapshot["text-embedding-3-small"], totals(1, 7, 0, 0, 0));
+        assert_eq!(UsageTotals::default(), totals(0, 0, 0, 0, 0));
+    }
+
+    #[test]
+    fn ledger_reads_openai_usage_details() {
+        let ledger = UsageLedger::new();
+        let usage: ReportedUsage = serde_json::from_value(json!({
+            "prompt_tokens": 100,
+            "completion_tokens": 40,
+            "total_tokens": 140,
+            "prompt_tokens_details": {"cached_tokens": 60},
+            "completion_tokens_details": {"reasoning_tokens": 25}
+        }))
+        .expect("usage parses");
+        ledger.record_response("gpt-5-2025-08-07", Some(&usage));
+        // Missing values count 0; an absent usage still counts one request.
+        let sparse: ReportedUsage =
+            serde_json::from_value(json!({"prompt_tokens": 3, "completion_tokens_details": null}))
+                .expect("sparse usage parses");
+        ledger.record_response("gpt-5-2025-08-07", Some(&sparse));
+        ledger.record_response("text-embedding-3-small", None);
+        let snapshot = ledger.snapshot();
+        assert_eq!(snapshot["gpt-5-2025-08-07"], totals(2, 103, 60, 40, 25));
+        assert_eq!(snapshot["text-embedding-3-small"], totals(1, 0, 0, 0, 0));
+    }
+
+    #[test]
+    fn ledger_snapshot_is_a_copy() {
+        let ledger = UsageLedger::new();
+        ledger.record("m", UsageTotals::request(1, 0, 1, 0));
+        let before = ledger.snapshot();
+        ledger.record("m", UsageTotals::request(1, 0, 1, 0));
+        assert_eq!(before["m"].requests, 1);
+        assert_eq!(ledger.snapshot()["m"].requests, 2);
+    }
+
+    #[test]
+    fn ledger_since_reports_only_changes() {
+        let ledger = UsageLedger::new();
+        ledger.record("a", UsageTotals::request(5, 0, 3, 0));
+        ledger.record("b", UsageTotals::request(1, 0, 1, 0));
+        let before = ledger.snapshot();
+        assert!(ledger.since(&before).is_empty());
+        ledger.record("a", UsageTotals::request(2, 1, 1, 0));
+        ledger.record("c", UsageTotals::request(4, 0, 0, 0));
+        let delta = ledger.since(&before);
+        assert_eq!(delta.len(), 2, "{delta:?}");
+        assert_eq!(delta["a"], totals(1, 2, 1, 1, 0));
+        assert_eq!(delta["c"], totals(1, 4, 0, 0, 0));
+        assert!(!delta.contains_key("b"));
+        // Models only in `before` are ignored.
+        let mut stale = before.clone();
+        stale.insert("gone".to_owned(), totals(1, 1, 1, 1, 1));
+        assert!(!ledger.since(&stale).contains_key("gone"));
+    }
+
+    #[test]
+    fn ledger_reset_clears() {
+        let ledger = UsageLedger::new();
+        ledger.record("m", UsageTotals::request(1, 0, 1, 0));
+        ledger.reset();
+        assert!(ledger.snapshot().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ledger_is_shared_across_tasks() {
+        let ledger = Arc::new(UsageLedger::new());
+        let mut tasks = Vec::new();
+        for _ in 0..8 {
+            let ledger = Arc::clone(&ledger);
+            tasks.push(tokio::spawn(async move {
+                for _ in 0..10 {
+                    ledger.record("m", UsageTotals::request(2, 0, 1, 0));
+                }
+            }));
+        }
+        for task in tasks {
+            task.await.expect("task finishes");
+        }
+        assert_eq!(ledger.snapshot()["m"], totals(80, 160, 0, 80, 0));
+    }
+}
+
+#[test]
+fn core_secret_never_prints_itself() {
+    let secret = muninn_core::secret::Secret::new("sk-test-SECRET");
+    assert!(!format!("{secret:?}").contains("sk-test-SECRET"));
+    assert_eq!(secret.expose(), "sk-test-SECRET");
+}

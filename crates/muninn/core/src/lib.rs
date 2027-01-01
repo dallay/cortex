@@ -22,6 +22,8 @@ pub mod ontology;
 pub mod ports;
 pub mod query;
 pub mod resolution;
+pub mod secret;
+pub mod usage;
 
 pub use config::{
     Backend, EmbeddingConfig, EmbeddingProvider, EnrichmentConfig, EnrichmentProvider,
