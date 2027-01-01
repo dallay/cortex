@@ -182,6 +182,7 @@ describe("LoginView", () => {
 		expect(
 			wrapper.get("input#login-password").attributes("aria-describedby"),
 		).toBe("login-error");
+		expect(wrapper.get("#login-error").attributes("role")).toBe("alert");
 		expect(wrapper.get("#login-error").text()).toContain(
 			"Invalid username or password.",
 		);
@@ -313,7 +314,13 @@ describe("LoginView", () => {
 		const form = wrapper.get("form");
 		await form.trigger("submit.prevent");
 
+		expect(wrapper.get("#setup-error").attributes("role")).toBe("alert");
 		expect(wrapper.text()).toContain("Password must be at least 12 characters");
+
+		await wrapper.find("input#setup-confirm").setValue("different");
+		expect(wrapper.get("#setup-confirm-error").attributes("role")).toBe(
+			"alert",
+		);
 	});
 
 	it("submits setup form with valid data and calls auth.setupAdminPassword", async () => {

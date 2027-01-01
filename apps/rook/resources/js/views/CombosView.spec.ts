@@ -184,6 +184,22 @@ describe("CombosView", () => {
 		await flushPromises();
 		expect(wrapper.text()).toContain(en.combos.errors.step_provider_required);
 		expect(wrapper.text()).toContain(en.combos.errors.step_priority_duplicate);
+		expect(wrapper.get("#combo-step-error-0").attributes("role")).toBe("alert");
+		expect(
+			wrapper.get("#combo-step-provider-0").attributes("aria-invalid"),
+		).toBe("true");
+		expect(
+			wrapper.get("#combo-step-provider-0").attributes("aria-describedby"),
+		).toBe("combo-step-error-0");
+		expect(wrapper.get("#combo-step-error-1").attributes("role")).toBe("alert");
+		expect(
+			wrapper.get("#combo-step-priority-1").attributes("aria-invalid"),
+		).toBe("true");
+		expect(
+			wrapper.get("#combo-step-priority-1").attributes("aria-describedby"),
+		).toBe("combo-step-error-1");
+
+		await wrapper.find('[data-testid="combo-name"]').setValue("");
 		await wrapper
 			.find('[data-testid="combo-step-provider-0"]')
 			.setValue("provider-openai");
@@ -191,7 +207,18 @@ describe("CombosView", () => {
 		await wrapper.find('[data-testid="combo-step-priority-1"]').setValue("2");
 		await wrapper.find('[data-testid="combo-form"]').trigger("submit");
 		await flushPromises();
+		expect(wrapper.get("#combo-name-error").attributes("role")).toBe("alert");
+		expect(wrapper.get("#combo-name").attributes("aria-invalid")).toBe("true");
+		expect(wrapper.get("#combo-name").attributes("aria-describedby")).toBe(
+			"combo-name-error",
+		);
 		expect(wrapper.text()).toContain(en.combos.errors.step_model_required);
+		expect(wrapper.get("#combo-step-model-0").attributes("aria-invalid")).toBe(
+			"true",
+		);
+		expect(
+			wrapper.get("#combo-step-model-0").attributes("aria-describedby"),
+		).toBe("combo-step-error-0");
 	});
 
 	it("shows the empty state with a create action when there are no combos", async () => {
@@ -227,8 +254,15 @@ describe("CombosView", () => {
 		await flushPromises();
 
 		expect(mockCreateComboAlias).not.toHaveBeenCalled();
-		expect(wrapper.text()).toContain(
+		const aliasError = wrapper.get("#combo-alias-error-combo-1");
+		expect(aliasError.attributes("role")).toBe("alert");
+		expect(aliasError.text()).toContain(
 			en.combos.aliasErrors.alias_prefix_required,
+		);
+		const aliasInput = wrapper.get('[data-testid="combo-alias-input-combo-1"]');
+		expect(aliasInput.attributes("aria-invalid")).toBe("true");
+		expect(aliasInput.attributes("aria-describedby")).toBe(
+			"combo-alias-error-combo-1",
 		);
 
 		await wrapper

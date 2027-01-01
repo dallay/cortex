@@ -7,6 +7,7 @@ import AsyncViewState from "@/components/AsyncViewState.vue";
 import ErrorBanner from "@/components/ErrorBanner.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import {Button} from "@/components/ui/button";
+import {FieldError} from "@/components/ui/field";
 import {Input} from "@/components/ui/input";
 import {NativeSelect, NativeSelectOption} from "@/components/ui/native-select";
 import {useAvailableModels} from "@/composables/useAvailableModels";
@@ -95,6 +96,28 @@ function sortedSteps(combo: ComboResponse) {
 
 function firstStepIssue(index: number): ComboValidationIssue | undefined {
   return issues.value.find((issue) => issue.stepIndex === index);
+}
+
+function stepHasProviderIssue(index: number): boolean {
+  return issues.value.some(
+    (issue) =>
+      issue.stepIndex === index && issue.code === "step_provider_required",
+  );
+}
+
+function stepHasModelIssue(index: number): boolean {
+  return issues.value.some(
+    (issue) => issue.stepIndex === index && issue.code === "step_model_required",
+  );
+}
+
+function stepHasPriorityIssue(index: number): boolean {
+  return issues.value.some(
+    (issue) =>
+      issue.stepIndex === index &&
+      (issue.code === "step_priority_invalid" ||
+        issue.code === "step_priority_duplicate"),
+  );
 }
 
 function issueMessage(issue?: ComboValidationIssue): string {
@@ -401,18 +424,21 @@ onMounted(loadAll);
               </label>
               <Input
                 :id="`combo-alias-input-${combo.id}`"
+                :aria-describedby="aliasIssues[combo.id] ? `combo-alias-error-${combo.id}` : undefined"
+                :aria-invalid="Boolean(aliasIssues[combo.id]) || undefined"
                 :data-testid="`combo-alias-input-${combo.id}`"
                 :model-value="aliasDrafts[combo.id] ?? ''"
                 :placeholder="t('combos.aliasPlaceholder')"
                 autocomplete="off"
                 @update:model-value="(value) => (aliasDrafts[combo.id] = String(value))"
               />
-              <p
+              <FieldError
                 v-if="aliasIssues[combo.id]"
-                class="mt-1 text-xs text-destructive"
+                :id="`combo-alias-error-${combo.id}`"
+                class="mt-1 text-xs"
               >
                 {{ t(`combos.aliasErrors.${aliasIssues[combo.id]}`) }}
-              </p>
+              </FieldError>
             </div>
             <Button
               :data-testid="`combo-alias-add-${combo.id}`"
@@ -457,19 +483,21 @@ onMounted(loadAll);
         </label>
         <Input
           id="combo-name"
+          :aria-describedby="nameIssue ? 'combo-name-error' : undefined"
+          :aria-invalid="Boolean(nameIssue) || undefined"
           :maxlength="COMBO_NAME_MAX_LENGTH"
           :model-value="draft.name"
           :placeholder="t('combos.namePlaceholder')"
           data-testid="combo-name"
           @update:model-value="(value) => (draft.name = String(value))"
         />
-        <p
+        <FieldError
           v-if="nameIssue"
-          class="text-sm text-destructive"
+          id="combo-name-error"
           data-testid="combo-name-error"
         >
           {{ issueMessage(nameIssue) }}
-        </p>
+        </FieldError>
       </div>
 
       <p class="text-sm text-muted-foreground">
@@ -495,6 +523,8 @@ onMounted(loadAll);
             </label>
             <NativeSelect
               :id="`combo-step-provider-${index}`"
+              :aria-describedby="stepHasProviderIssue(index) ? `combo-step-error-${index}` : undefined"
+              :aria-invalid="stepHasProviderIssue(index) || undefined"
               :data-testid="`combo-step-provider-${index}`"
               :model-value="step.providerId"
               @update:model-value="(value) => onProviderChange(index, value)"
@@ -521,6 +551,8 @@ onMounted(loadAll);
             </label>
             <NativeSelect
               :id="`combo-step-model-${index}`"
+              :aria-describedby="stepHasModelIssue(index) ? `combo-step-error-${index}` : undefined"
+              :aria-invalid="stepHasModelIssue(index) || undefined"
               :data-testid="`combo-step-model-${index}`"
               :disabled="modelsFor(step.providerId).length === 0"
               :model-value="step.model"
@@ -548,6 +580,8 @@ onMounted(loadAll);
             </label>
             <Input
               :id="`combo-step-priority-${index}`"
+              :aria-describedby="stepHasPriorityIssue(index) ? `combo-step-error-${index}` : undefined"
+              :aria-invalid="stepHasPriorityIssue(index) || undefined"
               :data-testid="`combo-step-priority-${index}`"
               :model-value="step.priority"
               max="255"
@@ -572,13 +606,14 @@ onMounted(loadAll);
             </Button>
           </div>
 
-          <p
+          <FieldError
             v-if="firstStepIssue(index)"
-            class="text-xs text-destructive sm:col-span-4"
+            :id="`combo-step-error-${index}`"
+            class="text-xs sm:col-span-4"
           >
             {{ t("combos.stepNumber", {index: index + 1}) }}:
             {{ issueMessage(firstStepIssue(index)) }}
-          </p>
+          </FieldError>
         </div>
 
         <Button

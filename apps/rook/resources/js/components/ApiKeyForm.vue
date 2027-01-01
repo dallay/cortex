@@ -22,6 +22,7 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import {Alert, AlertDescription} from "@/components/ui/alert";
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {Checkbox} from "@/components/ui/checkbox";
@@ -501,16 +502,14 @@ function scopeSlug(value: string): string {
     </div>
 
     <!-- Error display -->
-    <div
+    <Alert
       v-if="error"
-      class="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
       data-testid="api-key-form-error"
+      variant="destructive"
     >
-      <div class="flex items-start gap-2">
-        <AlertTriangle class="h-4 w-4 mt-0.5"/>
-        <span>{{ error }}</span>
-      </div>
-    </div>
+      <AlertTriangle aria-hidden="true" class="h-4 w-4"/>
+      <AlertDescription>{{ error }}</AlertDescription>
+    </Alert>
 
     <!-- Footer -->
     <div class="flex items-center justify-end gap-2 pt-2">
