@@ -254,6 +254,8 @@ jobs:
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run Clippy on the opt-in cloud adapters
+        run: cargo clippy --locked -p muninn-providers --features bedrock,vertex --all-targets -- -D warnings
 
   check:
     name: Check
@@ -322,6 +324,8 @@ jobs:
           cargo nextest run --workspace --all-features --profile ci --exclude muninn-c1-exporter --exclude muninn-providers --exclude muninn "${args[@]}"
       - name: Run default-feature Muninn tests
         run: cargo test --locked -p muninn-providers -p muninn
+      - name: Run opt-in cloud adapter tests
+        run: cargo test --locked -p muninn-providers --features bedrock,vertex
       - name: Run doctests
         if: ${{ !cancelled() }}
         run: cargo test --workspace --all-features --doc
@@ -371,10 +375,13 @@ jobs:
         run: cargo test --locked -p muninn-c1-exporter --features cpu-f32 --target aarch64-apple-darwin
       - name: Test product opt-in feature
         run: cargo test --locked -p muninn-providers -p muninn --features minilm-cpu --target aarch64-apple-darwin
+      - name: Test local BERT bundle feature
+        run: cargo test --locked -p muninn-providers --features local-bert --target aarch64-apple-darwin
       - name: Clippy dedicated feature gates
         run: |
           cargo clippy --locked -p muninn-c1-exporter --features cpu-f32 --all-targets --target aarch64-apple-darwin -- -D warnings
           cargo clippy --locked -p muninn-providers -p muninn --features minilm-cpu --all-targets --target aarch64-apple-darwin -- -D warnings
+          cargo clippy --locked -p muninn-providers --features local-bert --all-targets --target aarch64-apple-darwin -- -D warnings
       - name: Test C1 and product harness contracts (no inference or database)
         run: PYTHONPATH=dev/muninn python3 -m unittest discover -s dev/muninn/tests -p 'test_c1*.py'
       - name: Test active MiniLM security delta against historical lock bytes
