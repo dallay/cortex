@@ -2,6 +2,7 @@
 //! entity extractor.
 
 pub mod anthropic;
+pub mod defaults;
 pub mod embeddings;
 pub mod enrichment;
 pub mod extraction;
@@ -10,6 +11,7 @@ pub mod llm;
 pub mod ollama;
 mod sidecar;
 pub mod spacy;
+pub mod structured;
 pub use anthropic::AnthropicChat;
 pub use enrichment::{DiffbotEnrichment, NominatimGeocoder, WikimediaEnrichment};
 pub use gliner::{Gliner2EntityExtractor, Gliner2Health, Gliner2Options, Gliner2Schema};
