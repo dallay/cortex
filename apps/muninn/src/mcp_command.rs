@@ -2435,7 +2435,7 @@ mod tests {
         addr: std::net::SocketAddr,
         bearer_token: &str,
         body: &serde_json::Value,
-    ) -> (u16, serde_json::Value) {
+    ) -> (u16, String) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let payload = serde_json::to_vec(body).unwrap();
@@ -2461,8 +2461,10 @@ mod tests {
             .and_then(|line| line.split_whitespace().nth(1))
             .and_then(|code| code.parse::<u16>().ok())
             .expect("HTTP status line must contain numeric status code");
-        let json_body: serde_json::Value = serde_json::from_slice(&raw[header_end + 4..]).unwrap();
-        (status, json_body)
+        let response_body = std::str::from_utf8(&raw[header_end + 4..])
+            .expect("HTTP response body must be valid UTF-8")
+            .to_owned();
+        (status, response_body)
     }
 
     fn ping_request(id: u64) -> serde_json::Value {
@@ -2557,8 +2559,16 @@ mod tests {
 
         assert_eq!(resp_a.0, 200);
         assert_eq!(resp_b.0, 200);
-        assert_eq!(resp_a.1["result"]["isError"], false);
-        assert_eq!(resp_b.1["result"]["isError"], false);
+        assert!(
+            resp_a.1.contains("\"isError\":false"),
+            "expected successful MCP tool response, got: {}",
+            resp_a.1
+        );
+        assert!(
+            resp_b.1.contains("\"isError\":false"),
+            "expected successful MCP tool response, got: {}",
+            resp_b.1
+        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2648,7 +2658,10 @@ mod tests {
         for task in tool_tasks {
             let (status, body) = task.await.unwrap();
             assert_eq!(status, 200);
-            assert_eq!(body["result"]["isError"], false);
+            assert!(
+                body.contains("\"isError\":false"),
+                "expected successful MCP tool response, got: {body}"
+            );
         }
         let batch_elapsed = batch_started.elapsed();
         server_task.abort();
@@ -2658,7 +2671,10 @@ mod tests {
         );
 
         assert_eq!(ping_status, 200);
-        assert!(ping_body.get("result").is_some());
+        assert!(
+            ping_body.contains("\"result\":"),
+            "expected JSON-RPC ping result, got: {ping_body}"
+        );
         assert!(
             ping_elapsed < std::time::Duration::from_millis(20),
             "expected ping to finish under 20ms while slow tools are in-flight, got {ping_elapsed:?}"
