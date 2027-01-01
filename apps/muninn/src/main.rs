@@ -165,8 +165,8 @@ struct EmbeddingArgs {
     /// Sentence-transformers device; only cpu is supported.
     #[arg(long, env = "NAM_EMBEDDING__DEVICE")]
     embedding_device: Option<String>,
-    /// HTTP retries of the OpenAI embedders (default 3; 0 disables).
-    #[arg(long, env = "NAM_EMBEDDING__MAX_RETRIES")]
+    /// HTTP retries of the OpenAI embedders (default 3; 0 disables; at most 10).
+    #[arg(long, env = "NAM_EMBEDDING__MAX_RETRIES", value_parser = clap::value_parser!(u32).range(0..=10))]
     embedding_max_retries: Option<u32>,
 }
 

@@ -228,3 +228,10 @@ fn sentence_transformers_flags_reach_the_factory() {
     let stderr = embedding_failure(&[], &[("NAM_EMBEDDING__PROVIDER", "sentence_transformers")]);
     assert!(stderr.contains("NAM_EMBEDDING__BUNDLE_PATH"), "{stderr}");
 }
+
+#[test]
+fn embedding_max_retries_is_capped() {
+    let stderr = embedding_failure(&["--embedding-max-retries", "11"], &[]);
+    assert!(stderr.contains("--embedding-max-retries"), "{stderr}");
+    assert!(stderr.contains("0..=10"), "{stderr}");
+}

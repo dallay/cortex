@@ -1071,12 +1071,18 @@ fn temperature(value: &str, name: &str) -> SdkResult<f64> {
     }
 }
 
-/// A retry count; 0 disables retries.
+/// Upper bound of a configured retry count: with the 8 s backoff cap a
+/// failing call still gives up in bounded time.
+const MAX_RETRIES_LIMIT: u32 = 10;
+
+/// A retry count from 0 (no retries) to [`MAX_RETRIES_LIMIT`].
 fn retries(value: &str, name: &str) -> SdkResult<u32> {
-    value
-        .trim()
-        .parse::<u32>()
-        .map_err(|_| SdkError::Configuration(format!("{name} must be a non-negative integer")))
+    match value.trim().parse::<u32>() {
+        Ok(count) if count <= MAX_RETRIES_LIMIT => Ok(count),
+        _ => Err(SdkError::Configuration(format!(
+            "{name} must be an integer between 0 and {MAX_RETRIES_LIMIT}"
+        ))),
+    }
 }
 
 /// A non-blank `provider/model` string.

@@ -640,6 +640,8 @@ fn out_of_range_temperature_is_rejected() {
         ("NAM_LLM__TEMPERATURE", "NaN"),
         ("NAM_LLM__MAX_TOKENS", "0"),
         ("NAM_LLM__MAX_RETRIES", "many"),
+        ("NAM_LLM__MAX_RETRIES", "11"),
+        ("NAM_EMBEDDING__MAX_RETRIES", "4294967295"),
     ] {
         let message = configuration_message(read(&[(name, value)]).unwrap_err());
         assert!(message.contains(name), "{message}");
