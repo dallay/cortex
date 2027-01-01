@@ -165,17 +165,17 @@ closes.
       `endpoint_url` to wiremock, static test credentials; one Converse, one InvokeModel, one
       `AccessDeniedException`). Credentials and region come only from options and the default chain;
       test `keys_are_not_options` is a compile-time property documented in the module.
-- [ ] 3.6 Vertex token seam and embeddings. Tests `predict_request_shape`,
+- [x] 3.6 Vertex token seam and embeddings. Tests `predict_request_shape`,
       `gemini_embedding_sends_one_text_per_request`, `batch_caps_follow_the_model_table`,
       `legacy_defaults`, `legacy_dimensions_follow_output_dimensionality`,
       `legacy_rejects_non_positive_output_dimensionality`, `legacy_rejects_retired_model_at_construction`,
       `factory_defaults_to_text_embedding_004`, `factory_retired_model_fails_at_first_embed`,
       `factory_unknown_model_assumes_768` (checks the warning), `wrong_length_vector_is_a_dimension_mismatch`
       in `providers/tests/vertex.rs`. Fill `providers/src/vertex.rs`.
-- [ ] 3.7 Vertex chat. Tests `vertex_chat_request`, `vertex_structured_uses_schema_aligned_extraction`,
+- [x] 3.7 Vertex chat. Tests `vertex_chat_request`, `vertex_structured_uses_schema_aligned_extraction`,
       `vertex_chat_errors_map_like_openai`.
-- [ ] 3.8 Vertex credentials. Tests `missing_adc_is_auth_without_paths`, `token_is_not_in_debug_or_errors`.
-- [ ] 3.9 Factory arms: replace the Bedrock and Vertex stubs; factory routing tests for `bedrock/` and
+- [x] 3.8 Vertex credentials. Tests `missing_adc_is_auth_without_paths`, `token_is_not_in_debug_or_errors`.
+- [x] 3.9 Factory arms: replace the Bedrock and Vertex stubs; factory routing tests for `bedrock/` and
       `vertex_ai/` run with the features on.
 
 ## 4. Local bundles and legacy embedders (unit D, parallel)
