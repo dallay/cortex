@@ -2592,6 +2592,13 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/providers:openai_legacy",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "openai_legacy"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/providers:spacy_fidelity",
       "manifest": "crates/muninn/providers/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
