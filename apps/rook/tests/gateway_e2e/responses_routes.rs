@@ -42,14 +42,18 @@ impl RouterPort for FailingRouter {
     }
 }
 
-async fn post_response(app: axum::Router, model: &str, stream: bool) -> axum::response::Response {
+async fn post_response(
+    app: laravel::axum::Router,
+    model: &str,
+    stream: bool,
+) -> laravel::axum::response::Response {
     app.oneshot(
         Request::builder()
             .method(Method::POST)
             .uri("/v1/responses")
             .header("content-type", "application/json")
             .header("authorization", "Bearer e2e-key-1")
-            .body(axum::body::Body::from(
+            .body(laravel::axum::body::Body::from(
                 json!({"model":model,"input":"hello","stream":stream}).to_string(),
             ))
             .unwrap(),
@@ -58,14 +62,17 @@ async fn post_response(app: axum::Router, model: &str, stream: bool) -> axum::re
     .unwrap()
 }
 
-async fn post_budgeted_response(app: axum::Router, stream: bool) -> axum::response::Response {
+async fn post_budgeted_response(
+    app: laravel::axum::Router,
+    stream: bool,
+) -> laravel::axum::response::Response {
     app.oneshot(
         Request::builder()
             .method(Method::POST)
             .uri("/v1/responses")
             .header("content-type", "application/json")
             .header("authorization", "Bearer e2e-key-1")
-            .body(axum::body::Body::from(
+            .body(laravel::axum::body::Body::from(
                 json!({"model":"gpt-4o","input":"hello","stream":stream}).to_string(),
             ))
             .unwrap(),
@@ -75,7 +82,7 @@ async fn post_budgeted_response(app: axum::Router, stream: bool) -> axum::respon
 }
 
 async fn assert_route_failure(
-    response: axum::response::Response,
+    response: laravel::axum::response::Response,
     status: StatusCode,
     code: &str,
     retry_after: Option<&str>,
@@ -123,7 +130,7 @@ async fn routing_snapshot_churn_maps_to_service_unavailable_for_both_protocols()
                     .uri(uri)
                     .header("content-type", "application/json")
                     .header("authorization", "Bearer e2e-key-1")
-                    .body(axum::body::Body::from(body.to_string()))
+                    .body(laravel::axum::body::Body::from(body.to_string()))
                     .unwrap(),
             )
             .await
@@ -182,7 +189,7 @@ async fn stream_preflight_failures_return_service_unavailable_before_sse() {
                         .uri(uri)
                         .header("content-type", "application/json")
                         .header("authorization", "Bearer e2e-key-1")
-                        .body(axum::body::Body::from(body.to_string()))
+                        .body(laravel::axum::body::Body::from(body.to_string()))
                         .unwrap(),
                 )
                 .await
@@ -194,7 +201,7 @@ async fn stream_preflight_failures_return_service_unavailable_before_sse() {
             );
             assert!(!response
                 .headers()
-                .get(axum::http::header::CONTENT_TYPE)
+                .get(laravel::axum::http::header::CONTENT_TYPE)
                 .and_then(|value| value.to_str().ok())
                 .unwrap_or_default()
                 .starts_with("text/event-stream"));

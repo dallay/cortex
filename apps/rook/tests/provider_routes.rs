@@ -12,9 +12,9 @@ mod laravel_app;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use axum::body::{to_bytes, Body};
-use axum::http::{header::CONTENT_TYPE, Method, Request, StatusCode};
 use chrono::{DateTime, Utc};
+use laravel::axum::body::{to_bytes, Body};
+use laravel::axum::http::{header::CONTENT_TYPE, Method, Request, StatusCode};
 use rook_core::{
     ApiFormat, AuthType, ConnectionConfig, ConnectionId, CredentialEncryptionError, Credentials,
     EncryptedBlob, EndpointPolicy, HealthStatus, KeyManager, ModelId, ProviderConnection,
@@ -253,7 +253,7 @@ async fn setup_app(
 }
 
 async fn send_json(
-    router: &axum::Router,
+    router: &laravel::axum::Router,
     session: Option<&laravel_app::AdminSession>,
     method: Method,
     uri: &str,

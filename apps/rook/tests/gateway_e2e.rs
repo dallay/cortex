@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use axum::body::to_bytes;
-use axum::http::{Method, Request, StatusCode};
+use laravel::axum::body::to_bytes;
+use laravel::axum::http::{Method, Request, StatusCode};
 use providers_anthropic::{AnthropicProvider, AnthropicProviderConfig};
 use providers_openai::{OpenAIProvider, OpenAIProviderConfig};
 use rook_core::{
@@ -509,7 +509,7 @@ fn openai_ok_body() -> serde_json::Value {
 }
 
 struct Gateway {
-    app: axum::Router,
+    app: laravel::axum::Router,
     key_repo: Arc<RevocableKeyRepo>,
     upstreams: WiremockUpstreams,
     combo_id: ComboId,
@@ -828,7 +828,7 @@ fn declared_fixture(provider: Arc<dyn ProviderPort>) -> Arc<dyn ProviderPort> {
 // ---------------------------------------------------------------------------
 
 async fn post_json(
-    app: axum::Router,
+    app: laravel::axum::Router,
     uri: &str,
     body: serde_json::Value,
     extra_headers: &[(&str, &str)],
@@ -844,7 +844,7 @@ async fn post_json(
     let response = app
         .oneshot(
             builder
-                .body(axum::body::Body::from(body.to_string()))
+                .body(laravel::axum::body::Body::from(body.to_string()))
                 .unwrap(),
         )
         .await
@@ -857,7 +857,7 @@ async fn post_json(
 }
 
 async fn post_sse(
-    app: axum::Router,
+    app: laravel::axum::Router,
     uri: &str,
     body: serde_json::Value,
 ) -> (StatusCode, String, String) {
@@ -868,7 +868,7 @@ async fn post_sse(
                 .uri(uri)
                 .header("content-type", "application/json")
                 .header("authorization", "Bearer e2e-key-1")
-                .body(axum::body::Body::from(body.to_string()))
+                .body(laravel::axum::body::Body::from(body.to_string()))
                 .unwrap(),
         )
         .await
@@ -876,7 +876,7 @@ async fn post_sse(
     let status = response.status();
     let content_type = response
         .headers()
-        .get(axum::http::header::CONTENT_TYPE)
+        .get(laravel::axum::http::header::CONTENT_TYPE)
         .map(|v| v.to_str().unwrap_or("").to_string())
         .unwrap_or_default();
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
@@ -887,14 +887,14 @@ async fn post_sse(
     )
 }
 
-async fn get_json(app: axum::Router, uri: &str) -> (StatusCode, serde_json::Value) {
+async fn get_json(app: laravel::axum::Router, uri: &str) -> (StatusCode, serde_json::Value) {
     let response = app
         .oneshot(
             Request::builder()
                 .method(Method::GET)
                 .uri(uri)
                 .header("authorization", "Bearer e2e-key-1")
-                .body(axum::body::Body::empty())
+                .body(laravel::axum::body::Body::empty())
                 .unwrap(),
         )
         .await
@@ -1657,7 +1657,7 @@ async fn vision_http_rejection_happens_before_upstream_io() {
     let gw = build_gateway(vec![], false).await;
     let response = gw.app.oneshot(Request::builder().method(Method::POST).uri("/v1/chat/completions")
         .header("authorization", "Bearer e2e-key-1").header("content-type", "application/json")
-        .body(axum::body::Body::from(serde_json::json!({"model":"gpt-4o","messages":[
+        .body(laravel::axum::body::Body::from(serde_json::json!({"model":"gpt-4o","messages":[
             {"role":"user","content":[{"type":"image_url","image_url":{"url":"https://image.example/test.png"}}]}
         ]}).to_string())).unwrap()).await.unwrap();
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
@@ -1688,7 +1688,7 @@ async fn anthropic_images_and_nested_images_fail_before_upstream_io() {
                     .uri("/v1/messages")
                     .header("authorization", "Bearer e2e-key-1")
                     .header("content-type", "application/json")
-                    .body(axum::body::Body::from(
+                    .body(laravel::axum::body::Body::from(
                         serde_json::json!({"model":"claude-e2e","messages":[
                             {"role":"user","content":content}
                         ]})

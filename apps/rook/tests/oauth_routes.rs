@@ -11,9 +11,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use axum::body::{to_bytes, Body};
-use axum::http::{header, Method, Request, StatusCode};
 use chrono::{DateTime, Utc};
+use laravel::axum::body::{to_bytes, Body};
+use laravel::axum::http::{header, Method, Request, StatusCode};
 use rook_core::{
     AuthType, ConnectionConfig, ConnectionId, CredentialEncryptionError, Credentials,
     EncryptedBlob, KeyManager, ProviderConnection, ProviderDescriptor, ProviderPort,
@@ -275,12 +275,12 @@ fn authed_get(session: &laravel_app::AdminSession, uri: &str) -> Request<Body> {
         .unwrap()
 }
 
-async fn body_text(response: axum::response::Response) -> String {
+async fn body_text(response: laravel::axum::response::Response) -> String {
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     String::from_utf8(bytes.to_vec()).unwrap()
 }
 
-async fn response_json(response: axum::response::Response) -> Value {
+async fn response_json(response: laravel::axum::response::Response) -> Value {
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }

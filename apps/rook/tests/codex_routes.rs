@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use axum::{
+use laravel::axum::{
     body::{to_bytes, Body},
     http::{header::CACHE_CONTROL, Request, StatusCode},
 };

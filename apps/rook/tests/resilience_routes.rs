@@ -1,6 +1,6 @@
 // Integration tests for resilience endpoints through apps/rook's build_application.
 
-use axum::{
+use laravel::axum::{
     body::Body,
     http::{Method, Request, StatusCode},
 };

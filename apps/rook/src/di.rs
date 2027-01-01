@@ -20,8 +20,6 @@ use models_catalog::StaticModelCatalog;
 #[path = "di_catalog_tests.rs"]
 mod catalog_tests;
 use provider_sqlite::SqliteProviderRepository;
-#[allow(unused_imports)]
-use providers_ollama::OllamaProvider;
 use rook_core::{
     ApiKeyRepositoryPort, ApiKeyTier, AuditPort, CachePort, Combo, ComboAliasRepositoryPort,
     ComboRepositoryPort, ComboStep, ComboStrategy, ConnectionId, DecryptedCredentials,
@@ -828,7 +826,7 @@ impl RookContainer {
                 .with_spending_budget_ledger(spending_budget_ledger),
                 ManageProviders::new(router.clone()),
                 health_check,
-                authenticate_client_api.clone(),
+                authenticate_client_api,
                 manage_connections,
                 manage_api_keys,
                 usage_recorder.clone(),

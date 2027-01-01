@@ -70,7 +70,6 @@ parking_lot = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
-axum = { workspace = true, features = ["macros"] }
 bytes = "1"
 tower = "0.5"
 tempfile = "=3.27.0"

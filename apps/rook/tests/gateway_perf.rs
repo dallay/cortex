@@ -15,9 +15,9 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use axum::body::to_bytes;
-use axum::http::{Method, Request, StatusCode};
 use futures::stream;
+use laravel::axum::body::to_bytes;
+use laravel::axum::http::{Method, Request, StatusCode};
 use rook_core::{
     ApiFormat, ApiKeyId, ApiKeyRepositoryError, ApiKeyRepositoryPort, ApiKeyScope, ApiKeySubject,
     ApiKeyTier, AuditEntry, AuditPort, BoxStream, CachePort, CacheStats, CompletionRequest,
@@ -387,7 +387,7 @@ fn chat_body() -> serde_json::Value {
     })
 }
 
-async fn build_app(in_flight: Arc<AtomicUsize>) -> axum::Router {
+async fn build_app(in_flight: Arc<AtomicUsize>) -> laravel::axum::Router {
     let provider: Arc<dyn ProviderPort> = Arc::new(InstantProvider::new(in_flight));
     let router = Arc::new(FallbackRouter::new(
         vec![provider],
@@ -449,7 +449,7 @@ requests_per_minute = 10000
     .router
 }
 
-async fn post_once(app: axum::Router) -> (StatusCode, u128) {
+async fn post_once(app: laravel::axum::Router) -> (StatusCode, u128) {
     let start = Instant::now();
     let resp = app
         .oneshot(
@@ -458,7 +458,7 @@ async fn post_once(app: axum::Router) -> (StatusCode, u128) {
                 .uri("/v1/chat/completions")
                 .header("content-type", "application/json")
                 .header("authorization", "Bearer perf")
-                .body(axum::body::Body::from(chat_body().to_string()))
+                .body(laravel::axum::body::Body::from(chat_body().to_string()))
                 .unwrap(),
         )
         .await
@@ -550,7 +550,7 @@ async fn streaming_cancel_drops_in_flight() {
                 .uri("/v1/chat/completions")
                 .header("content-type", "application/json")
                 .header("authorization", "Bearer perf")
-                .body(axum::body::Body::from(body.to_string()))
+                .body(laravel::axum::body::Body::from(body.to_string()))
                 .unwrap(),
         )
         .await
@@ -558,7 +558,7 @@ async fn streaming_cancel_drops_in_flight() {
     assert_eq!(resp.status(), StatusCode::OK);
     let ctype = resp
         .headers()
-        .get(axum::http::header::CONTENT_TYPE)
+        .get(laravel::axum::http::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();

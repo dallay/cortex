@@ -3,11 +3,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::{
+use cache_memory::InMemoryCache;
+use laravel::axum::{
     body::Body,
     http::{Method, Request, StatusCode},
 };
-use cache_memory::InMemoryCache;
 use rook_core::{
     CachePort, CacheStats, CompletionResponse, MessageContent, ModelId, ProviderId, SignatureEntry,
     TokenUsage,
@@ -67,7 +67,7 @@ async fn authed_request(
     harness: &CacheHarness,
     method: Method,
     uri: &str,
-) -> axum::response::Response {
+) -> laravel::axum::response::Response {
     let req =
         laravel_app::with_admin_auth(Request::builder().method(method).uri(uri), &harness.session)
             .body(Body::empty())
@@ -78,7 +78,7 @@ async fn authed_request(
 async fn get_signature_entries(harness: &CacheHarness) -> Vec<SignatureEntry> {
     let response = authed_request(harness, Method::GET, "/api/cache/signatures").await;
     assert_eq!(response.status(), StatusCode::OK);
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+    let body = laravel::axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .unwrap();
     serde_json::from_slice(&body).unwrap()
@@ -111,7 +111,7 @@ async fn get_cache_stats_returns_200_with_json() {
     let response = authed_request(&harness, Method::GET, "/api/cache/stats").await;
     assert_eq!(response.status(), StatusCode::OK);
 
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+    let body = laravel::axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .unwrap();
     let stats: CacheStats = serde_json::from_slice(&body).unwrap();
@@ -318,7 +318,7 @@ async fn get_signature_returns_200_with_cached_response() {
     .await;
     assert_eq!(response.status(), StatusCode::OK);
 
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+    let body = laravel::axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .unwrap();
     let cached_response: CompletionResponse = serde_json::from_slice(&body).unwrap();

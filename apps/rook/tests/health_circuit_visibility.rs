@@ -1,7 +1,7 @@
 // Integration tests for circuit breaker visibility and /health HTTP contract
 // through apps/rook's build_application.
 
-use axum::{
+use laravel::axum::{
     body::{to_bytes, Body},
     http::{Method, Request, StatusCode},
 };

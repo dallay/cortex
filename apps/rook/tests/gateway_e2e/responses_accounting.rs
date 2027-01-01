@@ -861,7 +861,7 @@ async fn responses_anthropic_initial_usage_survives_body_cancellation() {
         let g = build_gateway_planned(vec![], UpstreamMock::Fail500, UpstreamMock::Sse(sse)).await;
         let response = g.app.oneshot(Request::builder().method(Method::POST).uri("/v1/responses")
             .header("content-type", "application/json").header("authorization", "Bearer e2e-key-1")
-            .body(axum::body::Body::from(json!({"model":if combo {"rook/anthropic-first"} else {"claude-e2e"},"input":"hi","stream":true}).to_string())).unwrap()).await.unwrap();
+            .body(laravel::axum::body::Body::from(json!({"model":if combo {"rook/anthropic-first"} else {"claude-e2e"},"input":"hi","stream":true}).to_string())).unwrap()).await.unwrap();
         let mut body = response.into_body().into_data_stream();
         loop {
             let frame = body.next().await.unwrap().unwrap();
@@ -1792,7 +1792,7 @@ async fn responses_disconnect_keeps_observed_usage_without_provider_failure() {
         let g = build_gateway_planned(vec![], UpstreamMock::Sse(sse), UpstreamMock::Fail500).await;
         let response = g.app.oneshot(Request::builder().method(Method::POST).uri("/v1/responses")
             .header("content-type", "application/json").header("authorization", "Bearer e2e-key-1")
-            .body(axum::body::Body::from(json!({"model":if combo {"rook/e2e"} else {"gpt-4o"},"input":"hello","stream":true}).to_string())).unwrap()).await.unwrap();
+            .body(laravel::axum::body::Body::from(json!({"model":if combo {"rook/e2e"} else {"gpt-4o"},"input":"hello","stream":true}).to_string())).unwrap()).await.unwrap();
         let mut body = response.into_body().into_data_stream();
         loop {
             let frame = body.next().await.unwrap().unwrap();

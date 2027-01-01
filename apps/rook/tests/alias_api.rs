@@ -1,6 +1,6 @@
 // Integration tests for model alias HTTP API through apps/rook's build_application
 
-use axum::{
+use laravel::axum::{
     body::Body,
     http::{Request, StatusCode},
 };
@@ -58,7 +58,7 @@ async fn make_request(
     uri: &str,
     method: &str,
     body: Body,
-) -> axum::response::Response {
+) -> laravel::axum::response::Response {
     let builder = laravel_app::with_admin_auth(
         Request::builder()
             .uri(uri)
@@ -75,8 +75,10 @@ async fn make_request(
         .unwrap()
 }
 
-async fn json_body<T: serde::de::DeserializeOwned>(response: axum::response::Response) -> T {
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+async fn json_body<T: serde::de::DeserializeOwned>(
+    response: laravel::axum::response::Response,
+) -> T {
+    let body = laravel::axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .unwrap();
     serde_json::from_slice(&body).unwrap()

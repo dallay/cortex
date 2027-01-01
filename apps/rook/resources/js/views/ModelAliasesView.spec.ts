@@ -67,9 +67,47 @@ describe("ModelAliasesView", () => {
 		await wrapper.find('[data-testid="model-alias-form"]').trigger("submit");
 		await flushPromises();
 		expect(createModelAlias).not.toHaveBeenCalled();
-		expect(wrapper.text()).toContain(
+		const aliasError = wrapper.get("#model-alias-error");
+		expect(aliasError.attributes("role")).toBe("alert");
+		expect(aliasError.text()).toContain(
 			en.modelAliases.errors.reserved_combo_prefix,
 		);
+		const aliasInput = wrapper.get('[data-testid="model-alias-input"]');
+		expect(aliasInput.attributes("aria-invalid")).toBe("true");
+		expect(aliasInput.attributes("aria-describedby")).toBe("model-alias-error");
+	});
+	it("links empty alias and canonical inputs to role=alert FieldError messages", async () => {
+		const wrapper = mount(ModelAliasesView, { global: { plugins: [i18n] } });
+		await flushPromises();
+
+		await wrapper.find('[data-testid="model-alias-form"]').trigger("submit");
+		await flushPromises();
+
+		expect(wrapper.get("#model-alias-error").attributes("role")).toBe("alert");
+		expect(
+			wrapper
+				.get('[data-testid="model-alias-input"]')
+				.attributes("aria-invalid"),
+		).toBe("true");
+		expect(
+			wrapper
+				.get('[data-testid="model-alias-input"]')
+				.attributes("aria-describedby"),
+		).toBe("model-alias-error");
+
+		expect(wrapper.get("#model-canonical-error").attributes("role")).toBe(
+			"alert",
+		);
+		expect(
+			wrapper
+				.get('[data-testid="model-alias-canonical"]')
+				.attributes("aria-invalid"),
+		).toBe("true");
+		expect(
+			wrapper
+				.get('[data-testid="model-alias-canonical"]')
+				.attributes("aria-describedby"),
+		).toBe("model-canonical-error");
 	});
 	it("creates regular model aliases and reloads the list", async () => {
 		const wrapper = mount(ModelAliasesView, { global: { plugins: [i18n] } });

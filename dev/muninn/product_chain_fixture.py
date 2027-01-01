@@ -64,7 +64,7 @@ class ProductFixture:
             self.process = None
 
     def _post(self, method, arguments, *, timeout):
-        token = self.admin_token if method == 'cypher_query' else self.owner_token
+        token = self.admin_token if method in ('cypher_query', 'clear_all_data') else self.owner_token
         return httpx.post(
             self.url + '/' + method, json=arguments, timeout=timeout,
             headers={'Authorization': f'Bearer {token}'}, trust_env=False,

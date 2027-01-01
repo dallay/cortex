@@ -311,8 +311,8 @@ impl Tracer for NoOpTracer {
 }
 
 /// Global tracer singleton.
-static GLOBAL_TRACER: once_cell::sync::Lazy<std::sync::Mutex<Option<Arc<dyn Tracer>>>> =
-    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(None));
+static GLOBAL_TRACER: std::sync::LazyLock<std::sync::Mutex<Option<Arc<dyn Tracer>>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
 
 /// Set the global tracer instance.
 pub fn set_global_tracer(tracer: Arc<dyn Tracer>) {

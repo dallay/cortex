@@ -1,7 +1,7 @@
 // Integration tests for API Key CRUD, rotation, validation, and spending budget HTTP contracts
 // through apps/rook's build_application.
 
-use axum::{
+use laravel::axum::{
     body::{to_bytes, Body},
     http::{Method, Request, StatusCode},
 };

@@ -221,7 +221,9 @@ const runtimeRows = computed(() => {
 
 			<p
 				v-if="runtimeLoading"
+				aria-live="polite"
 				class="py-3 text-sm text-muted-foreground"
+				role="status"
 			>
 				{{ t('settings.runtime.loading') }}
 			</p>

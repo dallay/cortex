@@ -3,7 +3,7 @@
 
 use std::{net::IpAddr, sync::Arc};
 
-use axum::http::StatusCode;
+use laravel::axum::http::StatusCode;
 use rook::login_rate_limiter::LoginRateLimiter;
 use rook_usecases::SetAdminPasswordInput;
 
@@ -48,7 +48,7 @@ async fn start_login_server(bind: &str, limiter: Arc<LoginRateLimiter>) -> Runni
     let address = listener.local_addr().expect("listener address");
     let router = app.router.clone();
     let handle = tokio::spawn(async move {
-        axum::serve(
+        laravel::axum::serve(
             listener,
             router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
         )

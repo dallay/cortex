@@ -1,4 +1,11 @@
+use std::net::SocketAddr;
 use std::time::Duration;
+
+use laravel::axum::{extract::ConnectInfo, routing::get, Router};
+
+async fn peer_address(ConnectInfo(address): ConnectInfo<SocketAddr>) -> String {
+    address.ip().to_string()
+}
 
 fn server_config(host: &str, port: u16) -> crate::config::ServerConfig {
     crate::config::ServerConfig {
@@ -37,7 +44,43 @@ db_path = {:?}
 }
 
 #[tokio::test]
-async fn serve_laravel_serves_http_over_a_tcp_listener() {
+async fn make_service_injects_actual_tcp_peer_address() {
+    let router = Router::new().route("/peer", get(peer_address));
+    let listener = tokio::net::TcpListener::bind("[::1]:0")
+        .await
+        .expect("bind test listener");
+    let address = listener.local_addr().expect("listener address");
+    let server = tokio::spawn(async move {
+        laravel::axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .expect("serve test router");
+    });
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .local_address(
+            "::1"
+                .parse::<std::net::IpAddr>()
+                .expect("local peer address"),
+        )
+        .build()
+        .expect("HTTP client");
+
+    let response = client
+        .get(format!("http://{address}/peer"))
+        .send()
+        .await
+        .expect("peer response");
+
+    assert!(response.status().is_success());
+    assert_eq!(response.text().await.expect("peer body"), "::1");
+    server.abort();
+}
+
+#[tokio::test]
+async fn production_router_serves_http_over_a_tcp_listener() {
     let root = tempfile::tempdir().expect("temporary data directory");
     let container = test_container(&root.path().join("rook.db")).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -51,7 +94,7 @@ async fn serve_laravel_serves_http_over_a_tcp_listener() {
             let _ = shutdown_rx.await;
         })
         .await
-        .expect("serve production Laravel application");
+        .expect("serve production application");
     });
     let client = reqwest::Client::builder()
         .no_proxy()
@@ -131,7 +174,7 @@ async fn run_rejects_a_server_port_that_is_already_in_use() {
 
 #[tokio::test]
 async fn codex_accounts_is_available_only_through_management() {
-    use axum::{
+    use laravel::axum::{
         body::Body,
         http::{Request, StatusCode},
     };
@@ -212,7 +255,7 @@ db_path = {:?}
         .await
         .unwrap();
     assert_eq!(allowed.status(), StatusCode::OK);
-    let body = axum::body::to_bytes(allowed.into_body(), 4096)
+    let body = laravel::axum::body::to_bytes(allowed.into_body(), 4096)
         .await
         .unwrap();
     assert_eq!(

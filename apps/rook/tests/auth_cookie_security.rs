@@ -1,7 +1,7 @@
 // Dedicated integration test binary verifying Secure cookie flags when ROOK_ENV=production
 // through apps/rook's build_application.
 
-use axum::{
+use laravel::axum::{
     body::Body,
     http::{
         header::{HOST, SET_COOKIE},
@@ -135,7 +135,7 @@ async fn public_login_logout_and_csrf_handlers_set_secure_cookies_in_production(
         .unwrap()
         .to_string();
 
-    let body = axum::body::to_bytes(login_response.into_body(), usize::MAX)
+    let body = laravel::axum::body::to_bytes(login_response.into_body(), usize::MAX)
         .await
         .unwrap();
     let body: serde_json::Value = serde_json::from_slice(&body).unwrap();

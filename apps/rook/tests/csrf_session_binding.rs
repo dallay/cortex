@@ -1,6 +1,6 @@
 //! Session binding for stateless CSRF tokens through apps/rook's build_application.
 
-use axum::{
+use laravel::axum::{
     body::Body,
     http::{
         header::{HOST, SET_COOKIE},
@@ -43,7 +43,7 @@ fn cookie_value(set_cookie: &str) -> &str {
     set_cookie.split(';').next().unwrap()
 }
 
-fn find_set_cookie<'a>(response: &'a axum::response::Response, name: &str) -> &'a str {
+fn find_set_cookie<'a>(response: &'a laravel::axum::response::Response, name: &str) -> &'a str {
     response
         .headers()
         .get_all(SET_COOKIE)
@@ -53,8 +53,8 @@ fn find_set_cookie<'a>(response: &'a axum::response::Response, name: &str) -> &'
         .unwrap_or_else(|| panic!("missing {name} cookie in response"))
 }
 
-async fn response_json(response: axum::response::Response) -> serde_json::Value {
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+async fn response_json(response: laravel::axum::response::Response) -> serde_json::Value {
+    let body = laravel::axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .unwrap();
     serde_json::from_slice(&body).unwrap()

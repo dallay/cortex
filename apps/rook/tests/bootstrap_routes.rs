@@ -2,10 +2,10 @@
 // through apps/rook's build_application.
 
 use async_trait::async_trait;
-use axum::body::to_bytes;
-use axum::http::{Method, Request, StatusCode};
 use cache_memory::InMemoryCache;
 use chrono::Utc;
+use laravel::axum::body::to_bytes;
+use laravel::axum::http::{Method, Request, StatusCode};
 use providers_openai::{OpenAIProvider, OpenAIProviderConfig};
 use ring::rand::SecureRandom;
 use rook::csrf::{CsrfGuard, CsrfValidation};
@@ -272,7 +272,7 @@ impl ApiKeyRepositoryPort for AllowClientKeyRepo {
 // Helpers
 // ---------------------------------------------------------------------------
 
-async fn body_json(response: axum::response::Response) -> Value {
+async fn body_json(response: laravel::axum::response::Response) -> Value {
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
@@ -377,13 +377,16 @@ async fn make_openai_stream_app(provider: OpenAIProvider) -> laravel_app::TestAp
     laravel_app::build_test_app_with_usecases(usecases, None, None, None).await
 }
 
-async fn post_openai_stream(app: axum::Router, model: &str) -> (StatusCode, String, String) {
+async fn post_openai_stream(
+    app: laravel::axum::Router,
+    model: &str,
+) -> (StatusCode, String, String) {
     let request = Request::builder()
         .method(Method::POST)
         .uri("/v1/chat/completions")
         .header("content-type", "application/json")
         .header("authorization", "Bearer test-client-key")
-        .body(axum::body::Body::from(
+        .body(laravel::axum::body::Body::from(
             serde_json::json!({
                 "model": model,
                 "messages": [{"role": "user", "content": "Look up the key"}],
@@ -397,7 +400,7 @@ async fn post_openai_stream(app: axum::Router, model: &str) -> (StatusCode, Stri
     let status = response.status();
     let content_type = response
         .headers()
-        .get(axum::http::header::CONTENT_TYPE)
+        .get(laravel::axum::http::header::CONTENT_TYPE)
         .unwrap()
         .to_str()
         .unwrap()
@@ -495,7 +498,7 @@ async fn status_returns_not_initialized_on_fresh_system() {
     let req = Request::builder()
         .method(Method::GET)
         .uri("/api/bootstrap/status")
-        .body(axum::body::Body::empty())
+        .body(laravel::axum::body::Body::empty())
         .unwrap();
 
     let response = app.router.oneshot(req).await.unwrap();
@@ -516,7 +519,7 @@ async fn status_returns_initialized_on_ready_system() {
     let req = Request::builder()
         .method(Method::GET)
         .uri("/api/bootstrap/status")
-        .body(axum::body::Body::empty())
+        .body(laravel::axum::body::Body::empty())
         .unwrap();
 
     let response = app.router.oneshot(req).await.unwrap();
@@ -553,7 +556,7 @@ async fn status_never_exposes_setup_token_in_response_body() {
         let req = Request::builder()
             .method(Method::GET)
             .uri("/api/bootstrap/status")
-            .body(axum::body::Body::empty())
+            .body(laravel::axum::body::Body::empty())
             .unwrap();
 
         let response = app.router.oneshot(req).await.unwrap();
@@ -566,7 +569,10 @@ async fn status_never_exposes_setup_token_in_response_body() {
     }
 }
 
-fn post_setup_request(app: &laravel_app::TestApp, body: &Value) -> Request<axum::body::Body> {
+fn post_setup_request(
+    app: &laravel_app::TestApp,
+    body: &Value,
+) -> Request<laravel::axum::body::Body> {
     let csrf = app
         .container
         .laravel_csrf_guard
@@ -579,7 +585,7 @@ fn post_setup_request(app: &laravel_app::TestApp, body: &Value) -> Request<axum:
         .header("content-type", "application/json")
         .header("cookie", format!("csrf_token={csrf}"))
         .header("x-csrf-token", &csrf)
-        .body(axum::body::Body::from(body.to_string()))
+        .body(laravel::axum::body::Body::from(body.to_string()))
         .unwrap()
 }
 
@@ -678,13 +684,13 @@ async fn get_login_replaces_an_invalid_csrf_cookie_with_a_fresh_token() {
         .method(Method::GET)
         .uri("/login")
         .header("cookie", format!("csrf_token={incoming_token}"))
-        .body(axum::body::Body::empty())
+        .body(laravel::axum::body::Body::empty())
         .unwrap();
     let response = app.router.clone().oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let set_cookie = response
         .headers()
-        .get(axum::http::header::SET_COOKIE)
+        .get(laravel::axum::http::header::SET_COOKIE)
         .unwrap()
         .to_str()
         .unwrap()
@@ -702,7 +708,7 @@ async fn get_login_replaces_an_invalid_csrf_cookie_with_a_fresh_token() {
     let request = Request::builder()
         .method(Method::GET)
         .uri("/login")
-        .body(axum::body::Body::empty())
+        .body(laravel::axum::body::Body::empty())
         .unwrap();
     let response = app.router.oneshot(request).await.unwrap();
     let json = body_json(response).await;
@@ -720,7 +726,7 @@ async fn health_check_http_get_returns_app_name_and_version() {
     let request = Request::builder()
         .method(Method::GET)
         .uri("/health")
-        .body(axum::body::Body::empty())
+        .body(laravel::axum::body::Body::empty())
         .unwrap();
 
     let response = app.router.oneshot(request).await.unwrap();

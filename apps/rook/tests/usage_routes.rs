@@ -19,9 +19,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use axum::body::{to_bytes, Body};
-use axum::http::{header::COOKIE, Request, StatusCode};
 use chrono::{DateTime, Utc};
+use laravel::axum::body::{to_bytes, Body};
+use laravel::axum::http::{header::COOKIE, Request, StatusCode};
 use rook_core::{
     ApiKeyId, ConnectionId, CostBreakdown, Pagination, RequestStatus, UsageEntry, UsageFilters,
     UsageRecorderPort, UsageSummary,
@@ -130,7 +130,7 @@ async fn setup_app(
 }
 
 async fn get_json(
-    router: &axum::Router,
+    router: &laravel::axum::Router,
     uri: &str,
     session: Option<&laravel_app::AdminSession>,
 ) -> (StatusCode, Value) {

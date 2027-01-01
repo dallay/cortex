@@ -642,4 +642,13 @@ describe("ProviderDetailsView", () => {
 		await flushPromises();
 		expect(mockSetKindActive).toHaveBeenCalledWith("openai", false);
 	});
+
+	it("renders an h1 wrapping the external brand link when entry.brandUrl is set", async () => {
+		const { wrapper } = await mountView("/providers/openai");
+		const headings = wrapper.findAll("h1");
+		expect(headings).toHaveLength(1);
+		const brandLink = headings[0].find("a[target='_blank']");
+		expect(brandLink.exists()).toBe(true);
+		expect(brandLink.text()).toContain("OpenAI");
+	});
 });

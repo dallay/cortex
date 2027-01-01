@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use axum::http::header::{COOKIE, HOST};
-use axum::Router;
+use laravel::axum::http::header::{COOKIE, HOST};
+use laravel::axum::Router;
 use rook::config::RookConfig;
 use rook::csrf::CsrfGuard;
 use rook::di::RookContainer;
@@ -154,9 +154,9 @@ pub async fn bootstrap_admin_session(container: &RookContainer) -> AdminSession 
 }
 
 pub fn with_admin_auth(
-    builder: axum::http::request::Builder,
+    builder: laravel::axum::http::request::Builder,
     session: &AdminSession,
-) -> axum::http::request::Builder {
+) -> laravel::axum::http::request::Builder {
     builder
         .header(HOST, "localhost")
         .header(COOKIE, session.cookie_header())

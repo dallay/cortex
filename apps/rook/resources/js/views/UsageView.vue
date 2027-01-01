@@ -294,7 +294,7 @@ if (props.initialState === undefined) onMounted(() => void fetch());
         </table>
       </div>
       <div class="flex items-center justify-between text-sm">
-        <span>{{ t("usage.totalEntries", {count: total}) }}</span>
+        <span aria-atomic="true" aria-live="polite" role="status">{{ t("usage.totalEntries", {count: total}) }}</span>
         <div class="flex gap-2">
           <Button :disabled="(query.offset ?? 0) === 0" type="button" variant="outline"
                   @click="changePage(Math.max(0, (query.offset ?? 0) - pageSize))">

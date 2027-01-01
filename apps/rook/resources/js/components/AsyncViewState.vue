@@ -39,10 +39,14 @@ const {t} = useI18n();
     <slot v-if="$slots.loading" name="loading"/>
     <div
       v-else-if="loadingMode === 'skeleton'"
+      aria-atomic="true"
       aria-busy="true"
+      aria-live="polite"
       class="space-y-3"
       data-testid="async-view-skeleton"
+      role="status"
     >
+      <span class="sr-only">{{ loadingMessage ?? t('common.loading') }}</span>
       <Skeleton class="h-10 w-full"/>
       <Skeleton class="h-10 w-full"/>
       <Skeleton class="h-10 w-3/4"/>

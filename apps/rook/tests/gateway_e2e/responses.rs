@@ -892,7 +892,7 @@ async fn responses_missing_key_and_invalid_json_never_reach_upstream() {
         }
         let response = g
             .app
-            .oneshot(builder.body(axum::body::Body::from(body)).unwrap())
+            .oneshot(builder.body(laravel::axum::body::Body::from(body)).unwrap())
             .await
             .unwrap();
         assert_eq!(response.status(), expected);
