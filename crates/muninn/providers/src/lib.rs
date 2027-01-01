@@ -14,7 +14,7 @@ mod instructor;
 mod litellm;
 pub mod llm;
 #[cfg(feature = "local-bert")]
-mod local_bert;
+pub mod local_bert;
 pub mod ollama;
 pub mod openai_legacy;
 pub mod provider_http;
