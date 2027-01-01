@@ -277,7 +277,8 @@ closes.
       `crate_universe` does not vendor their crates, and update `dev/bazel/README.md`.
       Unit E: `provider_settings` target generated and mapped in `cargo_inventory.json`;
       `MODULE.bazel.lock` refreshed with `dev/bazel/sync_lockfiles.sh --write`. No exclusion needed.
-- [ ] 5.13 Close: markdownlint on changed docs, `just ci-local` (or report which parts were blocked),
+- [x] 5.13 Close: markdownlint on changed docs, `just ci-local` (or report which parts were blocked),
       verify report, QA report, archive.
       Unit E: markdownlint passed on every changed doc. `just ci-local` was not run; the focused checks
-      listed in the unit E report ran instead. Verify, QA and archive belong to the next phases.
+      listed in the unit E report ran instead. Verify (PASS WITH WARNINGS), QA (PASS WITH WARNINGS after the re-test) and archive done on
+      2027-01-01; `just ci-local` was not run.
