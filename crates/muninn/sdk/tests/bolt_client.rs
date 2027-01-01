@@ -96,3 +96,137 @@ async fn unreachable_database_is_a_connection_error() {
         Ok(_) => panic!("nothing listens on port 1"),
     }
 }
+
+/// An OpenAI-compatible mock reporting 7 prompt tokens per request for
+/// `text-embedding-3-small`, with one 8-dimension vector per input.
+async fn embeddings_server() -> wiremock::MockServer {
+    use wiremock::matchers::{method, path};
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(method("POST"))
+        .and(path("/v1/embeddings"))
+        .respond_with(|request: &wiremock::Request| {
+            let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+            let count = body["input"].as_array().map_or(1, Vec::len);
+            let data: Vec<serde_json::Value> = (0..count)
+                .map(|index| serde_json::json!({"index": index, "embedding": vec![0.25; 8]}))
+                .collect();
+            wiremock::ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": data,
+                "model": "text-embedding-3-small",
+                "usage": {"prompt_tokens": 7, "total_tokens": 7}
+            }))
+        })
+        .mount(&server)
+        .await;
+    server
+}
+
+fn openai_settings(
+    config: &muninn_neo4j::Neo4jConfig,
+    server: &wiremock::MockServer,
+) -> MemorySettings {
+    let mut settings = settings(config);
+    settings.embedding.provider = EmbeddingProvider::OpenAi;
+    settings.embedding.base_url = format!("{}/v1", server.uri());
+    settings.embedding.api_key = Some(Secret::new("sk-test-SECRET"));
+    settings.embedding.identity = Some("openai:3-small:d8:v1".to_owned());
+    settings
+}
+
+async fn add_one_message(client: &MemoryClient, session: &str) {
+    client
+        .short_term()
+        .add_message(
+            session,
+            MessageRole::User,
+            "The sample is ready",
+            AddMessageOptions::default(),
+        )
+        .await
+        .expect("add message");
+}
+
+#[tokio::test]
+async fn usage_after_an_openai_embedding() {
+    let Some(fixture) = fixture::DockerFixture::start("MUNINN_SDK_URI") else {
+        return;
+    };
+    drop(fixture.connect_fresh().await);
+    let server = embeddings_server().await;
+    let client = MemoryClient::connect(openai_settings(&fixture.config, &server))
+        .await
+        .expect("connect over Bolt");
+    add_one_message(&client, "usage-session").await;
+    let snapshot = client.usage().snapshot();
+    let totals = snapshot
+        .get("text-embedding-3-small")
+        .expect("usage for the reported model");
+    assert_eq!(totals.requests, 1);
+    assert_eq!(totals.input_tokens, 7);
+    client.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn two_clients_do_not_share_counters() {
+    let Some(fixture) = fixture::DockerFixture::start("MUNINN_SDK_URI") else {
+        return;
+    };
+    drop(fixture.connect_fresh().await);
+    let server = embeddings_server().await;
+    let first = MemoryClient::connect(openai_settings(&fixture.config, &server))
+        .await
+        .expect("first client");
+    let second = MemoryClient::connect(openai_settings(&fixture.config, &server))
+        .await
+        .expect("second client");
+    add_one_message(&first, "first-session").await;
+    assert_eq!(
+        first.usage().snapshot()["text-embedding-3-small"].requests,
+        1
+    );
+    assert!(second.usage().snapshot().is_empty());
+    first.close().await.expect("close");
+    second.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn caller_supplied_ledger_is_shared() {
+    let Some(fixture) = fixture::DockerFixture::start("MUNINN_SDK_URI") else {
+        return;
+    };
+    drop(fixture.connect_fresh().await);
+    let server = embeddings_server().await;
+    let ledger = std::sync::Arc::new(muninn_sdk::UsageLedger::new());
+    let client = MemoryClient::builder(openai_settings(&fixture.config, &server))
+        .usage(ledger.clone())
+        .connect()
+        .await
+        .expect("connect over Bolt");
+    assert!(std::sync::Arc::ptr_eq(client.usage(), &ledger));
+    add_one_message(&client, "shared-session").await;
+    assert_eq!(ledger.snapshot()["text-embedding-3-small"].input_tokens, 7);
+    client.close().await.expect("close");
+}
+
+#[tokio::test]
+async fn connect_reports_the_embedding_dimension_mismatch() {
+    let Some(fixture) = fixture::DockerFixture::start("MUNINN_SDK_URI") else {
+        return;
+    };
+    drop(fixture.connect_fresh().await);
+    let client = MemoryClient::connect(settings(&fixture.config))
+        .await
+        .expect("8-dimension schema");
+    client.close().await.expect("close");
+    let mut wider = settings(&fixture.config);
+    wider.embedding.dimensions = 16;
+    match MemoryClient::connect(wider).await {
+        Err(SdkError::DimensionMismatch(message)) => {
+            assert!(message.contains("expects 8 dimensions"), "{message}");
+            assert!(message.contains("produces 16"), "{message}");
+            assert!(message.contains("index "), "{message}");
+        }
+        Err(other) => panic!("expected DimensionMismatch, got {other:?}"),
+        Ok(_) => panic!("16-dimension embedder against 8-dimension indexes"),
+    }
+}

@@ -16,6 +16,7 @@ use muninn_core::{MemoryError, MemoryResult};
 
 use crate::embeddings::OpenAiEmbedder;
 use crate::factory::ProviderOptions;
+use crate::provider_http::RetryPolicy;
 
 /// Upstream's default legacy model.
 pub const LEGACY_DEFAULT_MODEL: &str = "text-embedding-3-small";
@@ -91,6 +92,20 @@ impl LegacyOpenAiEmbedder {
         self
     }
 
+    /// Inputs per request (default 100, at least 1; upstream `batch_size`).
+    #[must_use]
+    pub fn with_batch_size(mut self, batch_size: usize) -> Self {
+        self.inner = self.inner.with_batch_size(batch_size);
+        self
+    }
+
+    /// Replace the HTTP retry policy (default: 3 retries).
+    #[must_use]
+    pub fn with_retry_policy(mut self, policy: RetryPolicy) -> Self {
+        self.inner = self.inner.with_retry_policy(policy);
+        self
+    }
+
     /// The first [`CHAR_BUDGET`] characters of `text`, with one warning that
     /// carries counts and the model only.
     fn truncate(&self, text: &str) -> String {
@@ -159,7 +174,8 @@ impl Embedder for LegacyOpenAiEmbedder {
 }
 
 /// Build the legacy OpenAI embedder for the settings path: `api_base`, the
-/// key, explicit `dimensions` and the client's usage ledger.
+/// key, explicit `dimensions`, `batch_size`, `max_retries` and the client's
+/// usage ledger.
 ///
 /// # Errors
 ///
@@ -173,6 +189,12 @@ pub fn from_options(model: &str, options: &ProviderOptions) -> MemoryResult<Arc<
         model,
         options.dimensions,
     )?;
+    if let Some(batch_size) = options.batch_size {
+        embedder = embedder.with_batch_size(batch_size);
+    }
+    if let Some(max_retries) = options.max_retries {
+        embedder = embedder.with_retry_policy(RetryPolicy::with_max_retries(max_retries));
+    }
     if let Some(ledger) = &options.usage {
         embedder = embedder.with_usage(Arc::clone(ledger));
     }

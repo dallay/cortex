@@ -12,12 +12,17 @@
 //! Error messages name the variable or path, never the value, so secrets do
 //! not leak through them.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use muninn_core::config::{ExtractionConfig, ResolutionConfig, ResolverStrategy};
 use muninn_core::enrichment::{
     ApiKey, EnrichmentConfig, EnrichmentProviderKind, GeocodingConfig, GeocodingProviderKind,
+};
+use muninn_providers::defaults::{
+    vertex_native_dimensions, vertex_retired_message, VERTEX_DEFAULT_EMBEDDING_MODEL,
+    VERTEX_DEFAULT_OUTPUT_DIMENSIONALITY,
 };
 use serde_json::Value;
 
@@ -58,6 +63,118 @@ pub enum EmbeddingProvider {
     MiniLm,
     /// No embeddings; semantic search returns nothing.
     None,
+    /// Amazon Bedrock; needs the `bedrock` feature. Credentials come from
+    /// the AWS default chain.
+    Bedrock,
+    /// Google Vertex AI; needs the `vertex` feature. Credentials come from
+    /// Application Default Credentials.
+    VertexAi,
+    /// A verified local BERT sentence-transformers bundle; needs the
+    /// `local-bert` feature. Nothing is downloaded.
+    SentenceTransformers,
+}
+
+/// Which LLM serves extraction (`LLMProvider`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LlmProvider {
+    #[default]
+    OpenAi,
+    Anthropic,
+    /// The model id is used verbatim (`provider/model`), or the caller
+    /// passes a provider to `MemoryClientBuilder::llm`.
+    Custom,
+    /// No LLM.
+    None,
+}
+
+impl LlmProvider {
+    /// The upstream name, which is also the `from_provider` prefix.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::OpenAi => "openai",
+            Self::Anthropic => "anthropic",
+            Self::Custom => "custom",
+            Self::None => "none",
+        }
+    }
+}
+
+/// Default LLM model (`LLMConfig.model`).
+pub const DEFAULT_LLM_MODEL: &str = "gpt-4o-mini";
+/// Default LLM token budget (`LLMConfig.max_tokens`).
+pub const DEFAULT_LLM_MAX_TOKENS: u32 = 4096;
+
+/// LLM provider (`llm` section, upstream `LLMConfig`), plus the `llm`
+/// shorthand and the Muninn `base_url` and `max_retries`.
+///
+/// As upstream, `temperature` and `max_tokens` are validated and kept but
+/// only the model and key reach the provider factory.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LlmSettings {
+    pub provider: LlmProvider,
+    pub model: String,
+    pub api_key: Option<Secret>,
+    /// `[0, 2]`, default 0.
+    pub temperature: f64,
+    /// At least 1, default 4096.
+    pub max_tokens: u32,
+    /// OpenAI-compatible base URL (gateway, Rook, Ollama); the gateway route
+    /// needs it.
+    pub base_url: Option<String>,
+    /// HTTP retries of the OpenAI, Anthropic and gateway adapters (default
+    /// 3; 0 disables).
+    pub max_retries: Option<u32>,
+    /// A `provider/model` string (`NAM_LLM`); wins over `provider` and
+    /// `model`.
+    pub shorthand: Option<String>,
+}
+
+impl Default for LlmSettings {
+    fn default() -> Self {
+        Self {
+            provider: LlmProvider::OpenAi,
+            model: DEFAULT_LLM_MODEL.to_owned(),
+            api_key: None,
+            temperature: 0.0,
+            max_tokens: DEFAULT_LLM_MAX_TOKENS,
+            base_url: None,
+            max_retries: None,
+            shorthand: None,
+        }
+    }
+}
+
+impl LlmSettings {
+    /// The `from_provider` model id: the shorthand, else `model` when the
+    /// provider is `custom` or the model already has a `/`, else
+    /// `{provider}/{model}` (upstream `_resolve_llm_provider`).
+    pub fn model_id(&self) -> String {
+        if let Some(shorthand) = &self.shorthand {
+            return shorthand.clone();
+        }
+        if self.provider == LlmProvider::Custom || self.model.contains('/') {
+            self.model.clone()
+        } else {
+            format!("{}/{}", self.provider.as_str(), self.model)
+        }
+    }
+
+    /// The same settings with `model` as the model (`extraction.llm_model`).
+    /// A bare model keeps the provider prefix of the shorthand.
+    #[must_use]
+    pub fn with_model(&self, model: &str) -> Self {
+        let mut settings = self.clone();
+        let prefix = settings.shorthand.take().and_then(|shorthand| {
+            shorthand
+                .split_once('/')
+                .map(|(prefix, _)| prefix.to_owned())
+        });
+        settings.model = match prefix {
+            Some(prefix) if !model.contains('/') => format!("{prefix}/{model}"),
+            _ => model.to_owned(),
+        };
+        settings
+    }
 }
 
 /// Neo4j connection.
@@ -93,22 +210,57 @@ pub struct EmbeddingSettings {
     pub base_url: String,
     /// Immutable model and preprocessing identity; required for remote providers.
     pub identity: Option<String>,
-    /// Existing local MiniLM bundle; never downloaded implicitly.
+    /// Existing local MiniLM or BERT bundle; never downloaded implicitly.
     pub bundle_path: Option<PathBuf>,
     pub bundle_id: Option<String>,
+    /// Texts per request; `None` keeps the adapter's default.
+    pub batch_size: Option<usize>,
+    /// Sentence-transformers device; only `cpu` is supported.
+    pub device: Option<String>,
+    /// Vertex AI project (required for `vertex_ai`).
+    pub project_id: Option<String>,
+    /// Vertex AI location (default `us-central1`).
+    pub location: Option<String>,
+    /// Vertex AI task type (default `RETRIEVAL_DOCUMENT`).
+    pub task_type: Option<String>,
+    /// Vertex AI truncation target.
+    pub output_dimensionality: Option<usize>,
+    /// Bedrock region; the AWS default chain otherwise.
+    pub aws_region: Option<String>,
+    /// AWS shared-config profile for Bedrock.
+    pub aws_profile: Option<String>,
+    /// HTTP retries of the OpenAI and gateway embedders (default 3).
+    pub max_retries: Option<u32>,
+    /// A `provider/model` string (`NAM_EMBEDDING`) resolved through
+    /// `from_provider`; wins over `provider` and `model`, while the other
+    /// fields still apply.
+    pub shorthand: Option<String>,
 }
+
+/// Default embedding model (`EmbeddingConfig.model`).
+pub const DEFAULT_EMBEDDING_MODEL: &str = "text-embedding-3-small";
 
 impl Default for EmbeddingSettings {
     fn default() -> Self {
         Self {
             provider: EmbeddingProvider::OpenAi,
-            model: "text-embedding-3-small".to_owned(),
+            model: DEFAULT_EMBEDDING_MODEL.to_owned(),
             dimensions: 1536,
             api_key: None,
             base_url: "https://api.openai.com/v1".to_owned(),
             identity: None,
             bundle_path: None,
             bundle_id: None,
+            batch_size: None,
+            device: None,
+            project_id: None,
+            location: None,
+            task_type: None,
+            output_dimensionality: None,
+            aws_region: None,
+            aws_profile: None,
+            max_retries: None,
+            shorthand: None,
         }
     }
 }
@@ -134,6 +286,9 @@ pub const DEFAULT_GLINER_TIMEOUT: Duration = Duration::from_secs(60);
 #[derive(Clone, PartialEq)]
 pub struct ExtractionSettings {
     pub config: ExtractionConfig,
+    /// Model of the LLM extraction stage (upstream `llm_model`); `None`
+    /// keeps the `llm` section's model.
+    pub llm_model: Option<String>,
     /// spaCy sidecar `POST /extract` URL (`dev/muninn/spacy_service.py`).
     pub spacy_endpoint: Option<String>,
     pub spacy_timeout: Duration,
@@ -146,10 +301,23 @@ impl Default for ExtractionSettings {
     fn default() -> Self {
         Self {
             config: ExtractionConfig::default(),
+            llm_model: None,
             spacy_endpoint: None,
             spacy_timeout: DEFAULT_SPACY_TIMEOUT,
             gliner_endpoint: None,
             gliner_timeout: DEFAULT_GLINER_TIMEOUT,
+        }
+    }
+}
+
+impl ExtractionSettings {
+    /// Whether the configured extractor has an LLM stage: the `llm` type, or
+    /// a pipeline with the LLM fallback on.
+    pub fn needs_llm(&self) -> bool {
+        match self.config.extractor_type {
+            muninn_core::config::ExtractorType::Llm => true,
+            muninn_core::config::ExtractorType::Pipeline => self.config.enable_llm_fallback,
+            _ => false,
         }
     }
 }
@@ -161,6 +329,7 @@ impl std::fmt::Debug for ExtractionSettings {
         let set = |endpoint: &Option<String>| endpoint.as_ref().map(|_| "***");
         f.debug_struct("ExtractionSettings")
             .field("config", &self.config)
+            .field("llm_model", &self.llm_model)
             .field("spacy_endpoint", &set(&self.spacy_endpoint))
             .field("spacy_timeout", &self.spacy_timeout)
             .field("gliner_endpoint", &set(&self.gliner_endpoint))
@@ -264,6 +433,8 @@ pub struct MemorySettings {
     pub backend: Backend,
     pub neo4j: Neo4jSettings,
     pub embedding: EmbeddingSettings,
+    /// `None` when no `llm` setting is given: no LLM, as upstream.
+    pub llm: Option<LlmSettings>,
     pub memory: MemoryConfig,
     pub extraction: ExtractionSettings,
     pub enrichment: EnrichmentSettings,
@@ -275,6 +446,7 @@ pub struct MemorySettings {
 const HONORED_SECTIONS: &[&str] = &[
     "neo4j",
     "embedding",
+    "llm",
     "memory",
     "extraction",
     "enrichment",
@@ -291,7 +463,6 @@ const LIST_FIELDS: &[(&str, &str)] = &[
 
 /// Upstream sections Muninn does not read yet, with the epic that adds them.
 const DEFERRED_SECTIONS: &[(&str, &str)] = &[
-    ("llm", "E4"),
     ("judge", "E6"),
     ("search", "E8"),
     ("schema_config", "E9"),
@@ -310,20 +481,6 @@ const DEFERRED_FIELDS: &[(&str, &[&str], &str)] = &[
             "keep_alive",
         ],
         "unscheduled",
-    ),
-    (
-        "embedding",
-        &[
-            "batch_size",
-            "device",
-            "project_id",
-            "location",
-            "task_type",
-            "output_dimensionality",
-            "aws_region",
-            "aws_profile",
-        ],
-        "E4",
     ),
     (
         "memory",
@@ -354,11 +511,10 @@ const DEFERRED_FIELDS: &[(&str, &[&str], &str)] = &[
         ],
         "unscheduled",
     ),
-    ("extraction", &["llm_model"], "E4"),
 ];
 
 /// Top-level scalars upstream accepts as provider shorthands.
-const DEFERRED_TOP_LEVEL: &[(&str, &str)] = &[("embedding", "E4"), ("llm", "E4"), ("judge", "E6")];
+const DEFERRED_TOP_LEVEL: &[(&str, &str)] = &[("judge", "E6")];
 
 impl MemorySettings {
     /// Read `NAM_*` variables from the process environment.
@@ -440,14 +596,52 @@ fn scalar(value: &Value, path: &str) -> SdkResult<Option<String>> {
 #[derive(Default)]
 struct Reader {
     settings: MemorySettings,
+    /// Embedding fields given explicitly (pydantic `model_fields_set`).
+    embedding_set: HashSet<String>,
+    /// Name of the variable or path that set `embedding.model`.
+    embedding_model_name: Option<String>,
 }
 
 impl Reader {
     /// Cross-field checks, once every field is read (upstream model
     /// validators).
-    fn finish(self) -> SdkResult<MemorySettings> {
+    fn finish(mut self) -> SdkResult<MemorySettings> {
         self.settings.resolution.resolver_config()?;
+        self.vertex_defaults()?;
         Ok(self.settings)
+    }
+
+    /// Upstream `EmbeddingConfig._apply_vertex_ai_defaults`: the OpenAI
+    /// defaults of `model` and `dimensions` become Vertex AI's, and a
+    /// retired model is rejected.
+    fn vertex_defaults(&mut self) -> SdkResult<()> {
+        let embedding = &mut self.settings.embedding;
+        if embedding.provider != EmbeddingProvider::VertexAi {
+            return Ok(());
+        }
+        if vertex_retired_message(&embedding.model).is_some() {
+            let name = self
+                .embedding_model_name
+                .as_deref()
+                .unwrap_or("embedding.model");
+            return Err(SdkError::Configuration(format!(
+                "{name} names a Vertex AI model that Google retired"
+            )));
+        }
+        let set = |field: &str| self.embedding_set.contains(field);
+        if !set("model") {
+            embedding.model = VERTEX_DEFAULT_EMBEDDING_MODEL.to_owned();
+        }
+        if !set("output_dimensionality") {
+            embedding.output_dimensionality = Some(VERTEX_DEFAULT_OUTPUT_DIMENSIONALITY);
+        }
+        if !set("dimensions") {
+            embedding.dimensions = embedding.output_dimensionality.unwrap_or_else(|| {
+                vertex_native_dimensions(&embedding.model)
+                    .unwrap_or(VERTEX_DEFAULT_OUTPUT_DIMENSIONALITY)
+            });
+        }
+        Ok(())
     }
 
     fn apply(
@@ -470,6 +664,12 @@ impl Reader {
                 epic,
             ));
         }
+        if section == "embedding" {
+            self.embedding_set.insert(field.to_owned());
+            if field == "model" {
+                self.embedding_model_name = Some(name.to_owned());
+            }
+        }
         let neo4j = &mut self.settings.neo4j;
         let embedding = &mut self.settings.embedding;
         match (section, field) {
@@ -488,6 +688,18 @@ impl Reader {
             ("embedding", "identity") => embedding.identity = Some(value.to_owned()),
             ("embedding", "bundle_path") => embedding.bundle_path = Some(PathBuf::from(value)),
             ("embedding", "bundle_id") => embedding.bundle_id = Some(value.to_owned()),
+            ("embedding", "batch_size") => embedding.batch_size = Some(positive(value, name)?),
+            ("embedding", "device") => embedding.device = Some(not_blank(value, name)?),
+            ("embedding", "project_id") => embedding.project_id = Some(not_blank(value, name)?),
+            ("embedding", "location") => embedding.location = Some(not_blank(value, name)?),
+            ("embedding", "task_type") => embedding.task_type = Some(not_blank(value, name)?),
+            ("embedding", "output_dimensionality") => {
+                embedding.output_dimensionality = Some(positive(value, name)?);
+            }
+            ("embedding", "aws_region") => embedding.aws_region = Some(not_blank(value, name)?),
+            ("embedding", "aws_profile") => embedding.aws_profile = Some(not_blank(value, name)?),
+            ("embedding", "max_retries") => embedding.max_retries = Some(retries(value, name)?),
+            ("llm", _) => return self.llm(field, value, name),
             ("memory", "multi_tenant") => self.settings.memory.multi_tenant = boolean(value, name)?,
             ("extraction", _) => return self.extraction(field, value, name),
             ("enrichment", _) => return self.enrichment(field, value, name),
@@ -498,10 +710,36 @@ impl Reader {
         Ok(())
     }
 
+    /// Bounds are upstream's pydantic constraints.
+    fn llm(&mut self, field: &str, value: &str, name: &str) -> SdkResult<()> {
+        let llm = self.settings.llm.get_or_insert_with(LlmSettings::default);
+        match field {
+            "provider" => llm.provider = llm_provider(value, name)?,
+            "model" => llm.model = not_blank(value, name)?,
+            "api_key" => llm.api_key = Some(Secret::new(value)),
+            "temperature" => llm.temperature = temperature(value, name)?,
+            "max_tokens" => {
+                llm.max_tokens = value
+                    .trim()
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|tokens| *tokens >= 1)
+                    .ok_or_else(|| {
+                        SdkError::Configuration(format!("{name} must be an integer of at least 1"))
+                    })?;
+            }
+            "base_url" => llm.base_url = Some(not_blank(value, name)?),
+            "max_retries" => llm.max_retries = Some(retries(value, name)?),
+            _ => return Err(unknown(name)),
+        }
+        Ok(())
+    }
+
     fn extraction(&mut self, field: &str, value: &str, name: &str) -> SdkResult<()> {
         let extraction = &mut self.settings.extraction;
         let config = &mut extraction.config;
         match field {
+            "llm_model" => extraction.llm_model = Some(not_blank(value, name)?),
             "extractor_type" => config.extractor_type = parsed(value, name)?,
             "enable_spacy" => config.enable_spacy = boolean(value, name)?,
             "enable_gliner" => config.enable_gliner = boolean(value, name)?,
@@ -636,6 +874,20 @@ impl Reader {
                     "{name} must be `bolt` or `nams`"
                 ))),
             };
+        }
+        match field {
+            "embedding" => {
+                self.settings.embedding.shorthand = Some(shorthand(value, name)?);
+                return Ok(());
+            }
+            "llm" => {
+                self.settings
+                    .llm
+                    .get_or_insert_with(LlmSettings::default)
+                    .shorthand = Some(shorthand(value, name)?);
+                return Ok(());
+            }
+            _ => {}
         }
         if let Some((_, epic)) = DEFERRED_TOP_LEVEL.iter().find(|(known, _)| *known == field) {
             return Err(SdkError::not_implemented(
@@ -785,10 +1037,57 @@ fn provider(value: &str, name: &str) -> SdkResult<EmbeddingProvider> {
         "hash" => Ok(EmbeddingProvider::Hash),
         "minilm" => Ok(EmbeddingProvider::MiniLm),
         "none" => Ok(EmbeddingProvider::None),
+        "bedrock" => Ok(EmbeddingProvider::Bedrock),
+        "vertex_ai" => Ok(EmbeddingProvider::VertexAi),
+        "sentence_transformers" | "sentence-transformers" => {
+            Ok(EmbeddingProvider::SentenceTransformers)
+        }
         _ => Err(SdkError::Configuration(format!(
-            "{name} must be one of openai, hash, minilm, none"
+            "{name} must be one of openai, hash, minilm, none, bedrock, vertex_ai, \
+             sentence_transformers"
         ))),
     }
+}
+
+fn llm_provider(value: &str, name: &str) -> SdkResult<LlmProvider> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "openai" => Ok(LlmProvider::OpenAi),
+        "anthropic" => Ok(LlmProvider::Anthropic),
+        "custom" => Ok(LlmProvider::Custom),
+        "none" => Ok(LlmProvider::None),
+        _ => Err(SdkError::Configuration(format!(
+            "{name} must be one of openai, anthropic, custom, none"
+        ))),
+    }
+}
+
+/// A number in `[0, 2]` (pydantic `ge=0.0, le=2.0`).
+fn temperature(value: &str, name: &str) -> SdkResult<f64> {
+    match value.trim().parse::<f64>() {
+        Ok(number) if (0.0..=2.0).contains(&number) => Ok(number),
+        _ => Err(SdkError::Configuration(format!(
+            "{name} must be a number between 0 and 2"
+        ))),
+    }
+}
+
+/// A retry count; 0 disables retries.
+fn retries(value: &str, name: &str) -> SdkResult<u32> {
+    value
+        .trim()
+        .parse::<u32>()
+        .map_err(|_| SdkError::Configuration(format!("{name} must be a non-negative integer")))
+}
+
+/// A non-blank `provider/model` string.
+fn shorthand(value: &str, name: &str) -> SdkResult<String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(SdkError::Configuration(format!(
+            "{name} must be a provider/model string"
+        )));
+    }
+    Ok(value.to_owned())
 }
 
 #[cfg(test)]

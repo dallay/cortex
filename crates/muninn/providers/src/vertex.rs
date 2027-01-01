@@ -42,28 +42,19 @@ pub const DEFAULT_LOCATION: &str = "us-central1";
 /// Task type used when none is configured, for documents and queries alike.
 pub const DEFAULT_TASK_TYPE: &str = "RETRIEVAL_DOCUMENT";
 /// Default model of the legacy settings path (`VERTEX_DEFAULT_EMBEDDING_MODEL`).
-pub const DEFAULT_EMBEDDING_MODEL: &str = "gemini-embedding-001";
+pub const DEFAULT_EMBEDDING_MODEL: &str = crate::defaults::VERTEX_DEFAULT_EMBEDDING_MODEL;
 /// Default model of the factory path (retired upstream hazard, kept).
 pub const FACTORY_DEFAULT_EMBEDDING_MODEL: &str = "text-embedding-004";
 /// Default truncation target of the legacy path.
-pub const DEFAULT_OUTPUT_DIMENSIONALITY: usize = 768;
+pub const DEFAULT_OUTPUT_DIMENSIONALITY: usize =
+    crate::defaults::VERTEX_DEFAULT_OUTPUT_DIMENSIONALITY;
 /// Texts per request unless the model caps it lower.
 pub const MAX_BATCH_SIZE: usize = 250;
 /// Supported models and their native dimensions (`VERTEX_EMBEDDING_MODELS`).
-pub const EMBEDDING_MODELS: [(&str, usize); 3] = [
-    ("gemini-embedding-001", 3072),
-    ("text-embedding-005", 768),
-    ("text-multilingual-embedding-002", 768),
-];
+pub const EMBEDDING_MODELS: [(&str, usize); 3] = crate::defaults::VERTEX_EMBEDDING_MODELS;
 /// Retired models and the date Google stopped serving them.
-pub const RETIRED_EMBEDDING_MODELS: [(&str, &str); 6] = [
-    ("text-embedding-004", "2026-01-14"),
-    ("textembedding-gecko", "2025-04-09"),
-    ("textembedding-gecko@001", "2025-04-09"),
-    ("textembedding-gecko@002", "2025-04-09"),
-    ("textembedding-gecko@003", "2025-04-09"),
-    ("textembedding-gecko-multilingual@001", "2025-04-09"),
-];
+pub const RETIRED_EMBEDDING_MODELS: [(&str, &str); 6] =
+    crate::defaults::VERTEX_RETIRED_EMBEDDING_MODELS;
 /// Per-model request caps (`VERTEX_MODEL_MAX_BATCH`).
 pub const MODEL_MAX_BATCH: [(&str, usize); 1] = [("gemini-embedding-001", 1)];
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -73,10 +64,7 @@ fn bare_model(model: &str) -> &str {
 }
 
 fn native_dimensions(model: &str) -> Option<usize> {
-    EMBEDDING_MODELS
-        .iter()
-        .find(|(name, _)| *name == model)
-        .map(|(_, dims)| *dims)
+    crate::defaults::vertex_native_dimensions(model)
 }
 
 fn model_batch_cap(model: &str) -> usize {
@@ -88,16 +76,7 @@ fn model_batch_cap(model: &str) -> usize {
 
 /// Upstream's retired-model message, if `model` is retired.
 fn retired_message(model: &str) -> Option<String> {
-    let (_, shutdown) = RETIRED_EMBEDDING_MODELS
-        .iter()
-        .find(|(name, _)| *name == model)?;
-    let mut supported: Vec<&str> = EMBEDDING_MODELS.iter().map(|(name, _)| *name).collect();
-    supported.sort_unstable();
-    Some(format!(
-        "Vertex AI embedding model '{model}' was retired by Google on {shutdown} and no longer \
-         serves requests. Use one of: {} (default: {DEFAULT_EMBEDDING_MODEL}).",
-        supported.join(", ")
-    ))
+    crate::defaults::vertex_retired_message(model)
 }
 
 /// The regional REST host (`aiplatform.googleapis.com` for `global`).

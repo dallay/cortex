@@ -504,3 +504,21 @@ fn compiled_out_provider_names_its_feature() {
         );
     }
 }
+
+#[test]
+fn top_level_reexports_name_the_adapters() {
+    // Compile-time check: the adapters and the factory are reachable from
+    // the crate root.
+    let _: Option<muninn_providers::GatewayChat> = None;
+    let _: Option<muninn_providers::InstructorProvider> = None;
+    let _: Option<muninn_providers::LegacyOpenAiEmbedder> = None;
+    let _: Option<muninn_providers::LlmExtractorOptions> = None;
+    let _ = muninn_providers::RetryPolicy::none();
+    let route = muninn_providers::resolve_route(
+        "bedrock/amazon.titan-embed-text-v2:0",
+        muninn_providers::ProviderKind::Embedding,
+        false,
+    );
+    assert_eq!(route.prefix, "bedrock");
+    let _: fn(&str) -> Result<serde_json::Value, _> = muninn_providers::tolerant_json_parse;
+}

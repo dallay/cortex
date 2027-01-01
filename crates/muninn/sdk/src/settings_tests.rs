@@ -7,7 +7,7 @@ use muninn_core::config::{
     ResolverStrategy,
 };
 
-use super::{Backend, EmbeddingProvider, MemorySettings};
+use super::{Backend, EmbeddingProvider, LlmProvider, MemorySettings};
 use crate::SdkError;
 
 fn vars(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -138,10 +138,6 @@ fn invalid_values_are_rejected_by_name() {
 #[test]
 fn deferred_sections_name_their_epic() {
     let cases = [
-        ("NAM_LLM__MODEL", "E4"),
-        ("NAM_LLM", "E4"),
-        ("NAM_EMBEDDING", "E4"),
-        ("NAM_EMBEDDING__AWS_REGION", "E4"),
         ("NAM_JUDGE", "E6"),
         ("NAM_SEARCH__DEFAULT_LIMIT", "E8"),
         ("NAM_SCHEMA_CONFIG__MODEL", "E9"),
@@ -225,8 +221,8 @@ fn from_dict_applies_the_same_rules() {
     let message =
         configuration_message(MemorySettings::from_dict(&json!({"schema": {}})).unwrap_err());
     assert!(message.contains("schema"), "{message}");
-    let error = MemorySettings::from_dict(&json!({"llm": {"model": "gpt"}})).unwrap_err();
-    assert_eq!(epic(&error), "E4");
+    let error = MemorySettings::from_dict(&json!({"judge": {"model": "gpt"}})).unwrap_err();
+    assert_eq!(epic(&error), "E6");
     let message = configuration_message(
         MemorySettings::from_dict(&json!({"neo4j": {"uri": {"nested": 1}}})).unwrap_err(),
     );
@@ -333,7 +329,6 @@ fn sidecar_owned_and_llm_extraction_fields_are_not_implemented() {
         ("NAM_EXTRACTION__GLINER_QUANTIZE", "unscheduled"),
         ("NAM_EXTRACTION__GLINER_COMPILE", "unscheduled"),
         ("NAM_EXTRACTION__GLINER_OVERLAP_POLICY", "unscheduled"),
-        ("NAM_EXTRACTION__LLM_MODEL", "E4"),
     ] {
         assert_eq!(epic(&read(&[(name, "x")]).unwrap_err()), expected, "{name}");
     }
@@ -496,4 +491,249 @@ fn review_band_above_auto_merge_is_rejected_after_reading() {
     }))
     .unwrap_err();
     assert!(matches!(error, SdkError::Configuration(_)), "{error}");
+}
+
+// E4: provider settings.
+
+#[test]
+fn cloud_embedding_fields_are_honored() {
+    let settings = read(&[
+        ("NAM_EMBEDDING__PROVIDER", "bedrock"),
+        ("NAM_EMBEDDING__AWS_REGION", "eu-west-1"),
+        ("NAM_EMBEDDING__AWS_PROFILE", "memory"),
+        ("NAM_EMBEDDING__BATCH_SIZE", "16"),
+        ("NAM_EMBEDDING__DEVICE", "cpu"),
+        ("NAM_EMBEDDING__PROJECT_ID", "acme-prod"),
+        ("NAM_EMBEDDING__LOCATION", "europe-west4"),
+        ("NAM_EMBEDDING__TASK_TYPE", "RETRIEVAL_QUERY"),
+        ("NAM_EMBEDDING__OUTPUT_DIMENSIONALITY", "256"),
+        ("NAM_EMBEDDING__MAX_RETRIES", "0"),
+    ])
+    .unwrap();
+    let embedding = &settings.embedding;
+    assert_eq!(embedding.provider, EmbeddingProvider::Bedrock);
+    assert_eq!(embedding.aws_region.as_deref(), Some("eu-west-1"));
+    assert_eq!(embedding.aws_profile.as_deref(), Some("memory"));
+    assert_eq!(embedding.batch_size, Some(16));
+    assert_eq!(embedding.device.as_deref(), Some("cpu"));
+    assert_eq!(embedding.project_id.as_deref(), Some("acme-prod"));
+    assert_eq!(embedding.location.as_deref(), Some("europe-west4"));
+    assert_eq!(embedding.task_type.as_deref(), Some("RETRIEVAL_QUERY"));
+    assert_eq!(embedding.output_dimensionality, Some(256));
+    assert_eq!(embedding.max_retries, Some(0));
+    for (name, value) in [
+        ("NAM_EMBEDDING__BATCH_SIZE", "0"),
+        ("NAM_EMBEDDING__OUTPUT_DIMENSIONALITY", "0"),
+        ("NAM_EMBEDDING__MAX_RETRIES", "-1"),
+    ] {
+        let message = configuration_message(read(&[(name, value)]).unwrap_err());
+        assert!(message.contains(name), "{message}");
+    }
+}
+
+#[test]
+fn vertex_defaults_follow_upstream() {
+    let settings = read(&[("NAM_EMBEDDING__PROVIDER", "vertex_ai")]).unwrap();
+    assert_eq!(settings.embedding.model, "gemini-embedding-001");
+    assert_eq!(settings.embedding.output_dimensionality, Some(768));
+    assert_eq!(settings.embedding.dimensions, 768);
+    let settings = read(&[
+        ("NAM_EMBEDDING__PROVIDER", "vertex_ai"),
+        ("NAM_EMBEDDING__MODEL", "text-embedding-005"),
+        ("NAM_EMBEDDING__OUTPUT_DIMENSIONALITY", "256"),
+    ])
+    .unwrap();
+    assert_eq!(settings.embedding.model, "text-embedding-005");
+    assert_eq!(settings.embedding.dimensions, 256);
+    let settings = read(&[
+        ("NAM_EMBEDDING__PROVIDER", "vertex_ai"),
+        ("NAM_EMBEDDING__DIMENSIONS", "1536"),
+    ])
+    .unwrap();
+    assert_eq!(settings.embedding.dimensions, 1536);
+    let message = configuration_message(
+        read(&[
+            ("NAM_EMBEDDING__PROVIDER", "vertex_ai"),
+            ("NAM_EMBEDDING__MODEL", "textembedding-gecko@003"),
+        ])
+        .unwrap_err(),
+    );
+    assert!(message.contains("retired"), "{message}");
+}
+
+#[test]
+fn embedding_provider_names_parse() {
+    for (value, expected) in [
+        ("bedrock", EmbeddingProvider::Bedrock),
+        ("VERTEX_AI", EmbeddingProvider::VertexAi),
+        (
+            "sentence_transformers",
+            EmbeddingProvider::SentenceTransformers,
+        ),
+        (
+            "sentence-transformers",
+            EmbeddingProvider::SentenceTransformers,
+        ),
+        ("openai", EmbeddingProvider::OpenAi),
+        ("hash", EmbeddingProvider::Hash),
+        ("minilm", EmbeddingProvider::MiniLm),
+        ("none", EmbeddingProvider::None),
+    ] {
+        let settings = read(&[("NAM_EMBEDDING__PROVIDER", value)]).unwrap();
+        assert_eq!(settings.embedding.provider, expected, "{value}");
+    }
+}
+
+#[test]
+fn llm_provider_names_parse() {
+    for (value, expected) in [
+        ("openai", LlmProvider::OpenAi),
+        ("Anthropic", LlmProvider::Anthropic),
+        ("custom", LlmProvider::Custom),
+        ("none", LlmProvider::None),
+    ] {
+        let settings = read(&[("NAM_LLM__PROVIDER", value)]).unwrap();
+        assert_eq!(settings.llm.unwrap().provider, expected, "{value}");
+    }
+    let message = configuration_message(read(&[("NAM_LLM__PROVIDER", "cohere")]).unwrap_err());
+    assert!(message.contains("NAM_LLM__PROVIDER"), "{message}");
+}
+
+#[test]
+fn llm_section_is_honored() {
+    assert!(MemorySettings::default().llm.is_none(), "no llm by default");
+    let settings = read(&[
+        ("NAM_LLM__PROVIDER", "anthropic"),
+        ("NAM_LLM__MODEL", "claude-sonnet-4-20250514"),
+        ("NAM_LLM__API_KEY", "sk-test-SECRET"),
+        ("NAM_LLM__TEMPERATURE", "0.7"),
+        ("NAM_LLM__MAX_TOKENS", "512"),
+        ("NAM_LLM__BASE_URL", "http://localhost:4000/v1"),
+        ("NAM_LLM__MAX_RETRIES", "1"),
+        ("NAM_EXTRACTION__LLM_MODEL", "claude-3-5-haiku-latest"),
+    ])
+    .unwrap();
+    let llm = settings.llm.unwrap();
+    assert_eq!(llm.provider, LlmProvider::Anthropic);
+    assert_eq!(llm.model, "claude-sonnet-4-20250514");
+    assert_eq!(llm.api_key.unwrap().expose(), "sk-test-SECRET");
+    assert!((llm.temperature - 0.7).abs() < f64::EPSILON);
+    assert_eq!(llm.max_tokens, 512);
+    assert_eq!(llm.base_url.as_deref(), Some("http://localhost:4000/v1"));
+    assert_eq!(llm.max_retries, Some(1));
+    assert_eq!(
+        settings.extraction.llm_model.as_deref(),
+        Some("claude-3-5-haiku-latest")
+    );
+    let defaults = read(&[("NAM_LLM__API_KEY", "k")]).unwrap().llm.unwrap();
+    assert_eq!(defaults.provider, LlmProvider::OpenAi);
+    assert_eq!(defaults.model, "gpt-4o-mini");
+    assert_eq!(defaults.max_tokens, 4096);
+    assert!(defaults.temperature.abs() < f64::EPSILON);
+}
+
+#[test]
+fn out_of_range_temperature_is_rejected() {
+    for (name, value) in [
+        ("NAM_LLM__TEMPERATURE", "3"),
+        ("NAM_LLM__TEMPERATURE", "-0.1"),
+        ("NAM_LLM__TEMPERATURE", "NaN"),
+        ("NAM_LLM__MAX_TOKENS", "0"),
+        ("NAM_LLM__MAX_RETRIES", "many"),
+    ] {
+        let message = configuration_message(read(&[(name, value)]).unwrap_err());
+        assert!(message.contains(name), "{message}");
+    }
+}
+
+#[test]
+fn aws_keys_are_unknown_variables() {
+    for name in [
+        "NAM_EMBEDDING__AWS_ACCESS_KEY_ID",
+        "NAM_EMBEDDING__AWS_SECRET_ACCESS_KEY",
+    ] {
+        let error = read(&[(name, "AKIA-test-value")]).unwrap_err();
+        let message = configuration_message(error);
+        assert!(message.contains(name), "{message}");
+        assert!(!message.contains("AKIA-test-value"), "{message}");
+    }
+}
+
+#[test]
+fn judge_section_is_still_not_implemented() {
+    for name in ["NAM_JUDGE__MODEL", "NAM_JUDGE"] {
+        assert_eq!(epic(&read(&[(name, "gpt-4o-mini")]).unwrap_err()), "E6");
+    }
+    assert_eq!(
+        epic(&MemorySettings::from_dict(&json!({"judge": "typesafe"})).unwrap_err()),
+        "E6"
+    );
+}
+
+#[test]
+fn shorthands_are_read_from_env_and_dict() {
+    let settings = read(&[
+        ("NAM_EMBEDDING", "openai/text-embedding-3-large"),
+        ("NAM_EMBEDDING__IDENTITY", "openai:3-large:v1"),
+        ("NAM_LLM", "anthropic/claude-sonnet-4-20250514"),
+        ("NAM_LLM__API_KEY", "k"),
+    ])
+    .unwrap();
+    assert_eq!(
+        settings.embedding.shorthand.as_deref(),
+        Some("openai/text-embedding-3-large")
+    );
+    assert_eq!(
+        settings.embedding.identity.as_deref(),
+        Some("openai:3-large:v1")
+    );
+    let llm = settings.llm.unwrap();
+    assert_eq!(
+        llm.shorthand.as_deref(),
+        Some("anthropic/claude-sonnet-4-20250514")
+    );
+    assert_eq!(llm.model_id(), "anthropic/claude-sonnet-4-20250514");
+    let settings = MemorySettings::from_dict(&json!({
+        "embedding": "vertex_ai/text-embedding-005",
+        "llm": "openai/gpt-4.1-mini"
+    }))
+    .unwrap();
+    assert_eq!(
+        settings.embedding.shorthand.as_deref(),
+        Some("vertex_ai/text-embedding-005")
+    );
+    assert_eq!(settings.llm.unwrap().model_id(), "openai/gpt-4.1-mini");
+    let message = configuration_message(read(&[("NAM_LLM", "  ")]).unwrap_err());
+    assert!(message.contains("NAM_LLM"), "{message}");
+}
+
+#[test]
+fn llm_model_id_follows_upstream_prefixing() {
+    let llm = |provider: &str, model: &str| {
+        read(&[("NAM_LLM__PROVIDER", provider), ("NAM_LLM__MODEL", model)])
+            .unwrap()
+            .llm
+            .unwrap()
+            .model_id()
+    };
+    assert_eq!(llm("openai", "gpt-4o-mini"), "openai/gpt-4o-mini");
+    assert_eq!(
+        llm("anthropic", "bedrock/anthropic.claude-3"),
+        "bedrock/anthropic.claude-3"
+    );
+    assert_eq!(llm("custom", "groq/llama-3.1-8b"), "groq/llama-3.1-8b");
+}
+
+#[test]
+fn llm_key_is_redacted() {
+    let settings = read(&[
+        ("NAM_NEO4J__PASSWORD", "hunter2-secret"),
+        ("NAM_LLM__API_KEY", "sk-test-SECRET"),
+    ])
+    .unwrap();
+    let printed = format!("{settings:?}");
+    assert!(!printed.contains("hunter2-secret"), "{printed}");
+    assert!(!printed.contains("sk-test-SECRET"), "{printed}");
+    let error = read(&[("NAM_LLM__TEMPERATURE", "sk-test-SECRET")]).unwrap_err();
+    assert!(!error.to_string().contains("sk-test-SECRET"), "{error}");
 }

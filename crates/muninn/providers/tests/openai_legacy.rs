@@ -330,3 +330,36 @@ fn legacy_from_options_uses_the_legacy_rules() {
         muninn_providers::openai_legacy::from_options("acme-embed", &options).expect("built");
     assert_eq!(embedder.dimensions(), 1536);
 }
+
+#[tokio::test]
+async fn legacy_settings_options_reach_the_embedder() {
+    let server = echo_server(1536).await;
+    let options = muninn_providers::factory::ProviderOptions {
+        api_base: Some(format!("{}/v1", server.uri())),
+        batch_size: Some(2),
+        max_retries: Some(0),
+        ..Default::default()
+    };
+    let embedder = muninn_providers::openai_legacy::from_options("openai/", &options).unwrap();
+    let texts: Vec<String> = (0..3).map(|index| format!("text {index}")).collect();
+    embedder.embed_batch(&texts).await.expect("embeddings");
+    assert_eq!(bodies(&server).await.len(), 2, "batches of 2");
+
+    let failing = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&failing)
+        .await;
+    let options = muninn_providers::factory::ProviderOptions {
+        api_base: Some(format!("{}/v1", failing.uri())),
+        max_retries: Some(0),
+        ..Default::default()
+    };
+    let embedder = muninn_providers::openai_legacy::from_options("", &options).unwrap();
+    embedder.embed("x").await.expect_err("503");
+    assert_eq!(
+        failing.received_requests().await.unwrap().len(),
+        1,
+        "no retry"
+    );
+}

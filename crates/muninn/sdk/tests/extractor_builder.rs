@@ -393,7 +393,7 @@ fn single_extractor_types_need_their_backend() {
     ));
     settings.config.extractor_type = ExtractorType::Llm;
     let error = create_extractor(&settings, None, None).err().unwrap();
-    assert!(error.is_not_implemented(), "{error}");
+    assert!(matches!(error, SdkError::Configuration(_)), "{error}");
     let built = create_extractor(&settings, Some(llm("{}")), None).unwrap();
     assert_eq!(built.stage_names(), ["llm"]);
     assert!(matches!(built, BuiltExtractor::Stage(_)));
@@ -429,23 +429,42 @@ async fn the_factory_gliner_stage_extracts_against_the_resolved_ontology() {
 
 #[test]
 fn settings_wire_an_extractor_only_when_a_sidecar_stage_is_configured() {
-    assert!(extractor_from_settings(&settings()).unwrap().is_none());
+    assert!(extractor_from_settings(&settings(), None)
+        .unwrap()
+        .is_none());
     let mut configured = settings();
     configured.gliner_endpoint = Some("http://127.0.0.1:8766".to_owned());
-    let built = extractor_from_settings(&configured).unwrap().unwrap();
+    let built = extractor_from_settings(&configured, None).unwrap().unwrap();
     assert_eq!(built.stage_names(), ["gliner2"]);
     configured.config.enable_gliner = false;
-    assert!(extractor_from_settings(&configured).unwrap().is_none());
+    assert!(extractor_from_settings(&configured, None)
+        .unwrap()
+        .is_none());
     let mut none = settings();
     none.config.extractor_type = ExtractorType::None;
     none.spacy_endpoint = Some("http://127.0.0.1:8765/extract".to_owned());
-    assert!(extractor_from_settings(&none).unwrap().is_none());
+    assert!(extractor_from_settings(&none, Some(llm("{}")))
+        .unwrap()
+        .is_none());
     let mut llm_only = settings();
     llm_only.config.extractor_type = ExtractorType::Llm;
-    assert!(extractor_from_settings(&llm_only)
-        .err()
+    assert!(matches!(
+        extractor_from_settings(&llm_only, None).err().unwrap(),
+        SdkError::Configuration(_)
+    ));
+}
+
+#[test]
+fn an_llm_alone_wires_the_default_pipeline() {
+    let built = extractor_from_settings(&settings(), Some(llm("{}")))
         .unwrap()
-        .is_not_implemented());
+        .unwrap();
+    assert_eq!(built.stage_names(), ["llm"]);
+    let mut without_fallback = settings();
+    without_fallback.config.enable_llm_fallback = false;
+    assert!(extractor_from_settings(&without_fallback, Some(llm("{}")))
+        .unwrap()
+        .is_none());
 }
 
 #[tokio::test]

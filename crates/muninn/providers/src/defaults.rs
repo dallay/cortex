@@ -141,3 +141,52 @@ pub fn legacy_bedrock_dimensions(model: &str) -> usize {
 pub fn legacy_sentence_transformers_dimensions(model: &str) -> usize {
     lookup_or(&LEGACY_SENTENCE_TRANSFORMERS_DIMENSIONS, model, 384)
 }
+
+/// Default model of Vertex AI embedding settings
+/// (`VERTEX_DEFAULT_EMBEDDING_MODEL`).
+pub const VERTEX_DEFAULT_EMBEDDING_MODEL: &str = "gemini-embedding-001";
+/// Default Vertex AI truncation target of the settings path.
+pub const VERTEX_DEFAULT_OUTPUT_DIMENSIONALITY: usize = 768;
+/// Supported Vertex AI models and their native dimensions
+/// (`VERTEX_EMBEDDING_MODELS`).
+pub const VERTEX_EMBEDDING_MODELS: [(&str, usize); 3] = [
+    ("gemini-embedding-001", 3072),
+    ("text-embedding-005", 768),
+    ("text-multilingual-embedding-002", 768),
+];
+/// Retired Vertex AI models and the date Google stopped serving them
+/// (`VERTEX_RETIRED_EMBEDDING_MODELS`).
+pub const VERTEX_RETIRED_EMBEDDING_MODELS: [(&str, &str); 6] = [
+    ("text-embedding-004", "2026-01-14"),
+    ("textembedding-gecko", "2025-04-09"),
+    ("textembedding-gecko@001", "2025-04-09"),
+    ("textembedding-gecko@002", "2025-04-09"),
+    ("textembedding-gecko@003", "2025-04-09"),
+    ("textembedding-gecko-multilingual@001", "2025-04-09"),
+];
+
+/// Native dimensions of a supported Vertex AI model.
+pub fn vertex_native_dimensions(model: &str) -> Option<usize> {
+    VERTEX_EMBEDDING_MODELS
+        .iter()
+        .find(|(name, _)| *name == model)
+        .map(|(_, dims)| *dims)
+}
+
+/// Upstream's retired-model message, if `model` is a retired Vertex AI
+/// model.
+pub fn vertex_retired_message(model: &str) -> Option<String> {
+    let (_, shutdown) = VERTEX_RETIRED_EMBEDDING_MODELS
+        .iter()
+        .find(|(name, _)| *name == model)?;
+    let mut supported: Vec<&str> = VERTEX_EMBEDDING_MODELS
+        .iter()
+        .map(|(name, _)| *name)
+        .collect();
+    supported.sort_unstable();
+    Some(format!(
+        "Vertex AI embedding model '{model}' was retired by Google on {shutdown} and no longer \
+         serves requests. Use one of: {} (default: {VERTEX_DEFAULT_EMBEDDING_MODEL}).",
+        supported.join(", ")
+    ))
+}
