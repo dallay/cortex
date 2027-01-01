@@ -146,7 +146,7 @@ closes.
       `anthropic_does_not_record_usage`, `gateway_keeps_the_model_verbatim`,
       `instructor_exposes_no_chat`) so `defaults_factory.rs` (unit A) stays untouched.
 
-- [x] 2.9 HTTP retries (Q-1, user decision). Tests `retries_rate_limit_then_succeeds`,
+- [x] 2.12 HTTP retries (Q-1, user decision). Tests `retries_rate_limit_then_succeeds`,
       `retry_after_header_sets_the_delay`, `retries_5xx_and_timeouts`, `auth_and_invalid_request_are_not_retried`,
       `max_retries_zero_makes_one_attempt`, `gives_up_after_max_retries_with_the_last_error` in
       `providers/tests/provider_retry.rs`. One shared retry helper in `providers/src/provider_http.rs`

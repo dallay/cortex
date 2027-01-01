@@ -34,7 +34,12 @@ the usage ledger.
 
 The OpenAI, Anthropic and gateway adapters retry like the upstream SDKs. They retry connection errors, timeouts,
 429 and 5xx responses up to `max_retries` times (3 by default; 0 disables retries), with exponential backoff and
-jitter. A numeric `Retry-After` of at most 60 seconds replaces the computed delay. Bedrock uses the AWS SDK's standard retry policy.
+jitter. A numeric `Retry-After` of at most 60 seconds replaces the computed delay. Vertex AI chat goes through the OpenAI
+adapter and honors the same `max_retries`. Bedrock uses the AWS SDK's standard retry policy. The SDK settings and the
+binary accept `max_retries` from 0 to 10, so a failing call gives up in bounded time.
+
+The HTTP adapters never follow redirects: a redirect would carry a custom key header such as Anthropic's
+`x-api-key` to another origin. A redirect response is an error.
 
 ### Structured output
 
@@ -161,6 +166,7 @@ Only BERT architectures load. The upstream table also lists `all-mpnet-base-v2`,
 | D-16 | The Muninn `json_object` hint is ignored by Anthropic. |
 | D-17 | A compiled-out provider names its cargo feature instead of a `pip install` extra. |
 | D-18 | The legacy OpenAI embedder keeps Muninn's configurable base URL (Rook, Ollama). |
+| D-19 | Superseded by Q-1: the adapters retry like the SDKs, except that 408 and 409 are not retried (D-29). |
 | D-20 | `usage.since()` saturates at 0; upstream can return negative deltas after `reset()`. |
 | D-21 | The schema in the schema-aligned system prompt has sorted keys, not the caller's key order. |
 | D-22 | The settings-built `llm` provider gets the model, key, base URL and retries. As upstream, `temperature` and `max_tokens` are validated but not forwarded. |

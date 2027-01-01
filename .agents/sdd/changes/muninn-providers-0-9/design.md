@@ -490,7 +490,7 @@ Documented in `docs/muninn/providers.md` and in the overlay reasons.
   `response_format`).
 - **D-17** A compiled-out provider names its cargo feature instead of a `pip install` extra.
 - **D-18** The legacy OpenAI embedder keeps Muninn's configurable base URL (Rook, Ollama).
-- **D-19** (superseded by Q-1) The OpenAI, Anthropic and gateway adapters retry like the upstream SDKs (task 2.9).
+- **D-19** (superseded by Q-1) The OpenAI, Anthropic and gateway adapters retry like the upstream SDKs (task 2.12).
 - **D-20** `usage.since()` saturates at 0; upstream can return negative deltas after `reset()`.
 - **D-21** The schema in the schema-aligned system prompt is serialized with sorted keys (serde_json default), not the caller's key order.
 - **D-22** (unit E) The settings-built `llm` provider gets model, key, base URL and retries; `temperature` and
@@ -516,7 +516,7 @@ reporting the configured model, strict-mode fallback on any 4xx, and the trailin
 
 ## Open questions
 
-- **Q-1 HTTP retries.** Upstream's OpenAI and Anthropic SDKs retry connection errors, 408, 409, 429 and
+- **Q-1 HTTP retries** (resolved below: the adapters retry, D-19 is superseded). Upstream's OpenAI and Anthropic SDKs retry connection errors, 408, 409, 429 and
   5xx three times with backoff (`max_retries`), and LiteLLM forwards `num_retries`. The proposal does not
   list retries. This design does not add them (D-19), so the three `__init__` rows stay `parcial`. Adding a
   bounded retry with backoff that honors `Retry-After` would be a small task in unit B.
@@ -530,6 +530,6 @@ reporting the configured model, strict-mode fallback on any 4xx, and the trailin
 
 ## Resolved questions (2027-01-01)
 
-- **Q-1 retries:** yes, like the SDKs (user). Task 2.9; the three `__init__` rows move to `implementado`.
+- **Q-1 retries:** yes, like the SDKs (user). Task 2.12; the three `__init__` rows move to `implementado`.
 - **Q-2 LLM extractor:** include in E4 (user). Task 5.0; the five extractor rows move to `implementado`.
 - **Q-3 settings breadth:** honor every E4-marked setting (orchestrator), as this design already does.

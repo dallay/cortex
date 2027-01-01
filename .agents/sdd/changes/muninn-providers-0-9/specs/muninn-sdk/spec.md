@@ -12,8 +12,8 @@ Reference: agent-memory 0.9.0 (`4ea5fb21`), `config/settings.py` (`EmbeddingConf
 section and field, case-insensitively. Names are those of the `muninn` binary: `NAM_NEO4J__URI`,
 `NAM_NEO4J__USERNAME`, `NAM_NEO4J__PASSWORD`, `NAM_NEO4J__DATABASE`, `NAM_NEO4J__MAX_CONNECTION_POOL_SIZE`,
 `NAM_EMBEDDING__{PROVIDER,MODEL,DIMENSIONS,API_KEY,BASE_URL,IDENTITY,BUNDLE_PATH,BUNDLE_ID,BATCH_SIZE,DEVICE,
-PROJECT_ID,LOCATION,TASK_TYPE,OUTPUT_DIMENSIONALITY,AWS_REGION,AWS_PROFILE}`,
-`NAM_LLM__{PROVIDER,MODEL,API_KEY,TEMPERATURE,MAX_TOKENS,BASE_URL}`, the top-level shorthands `NAM_EMBEDDING`
+PROJECT_ID,LOCATION,TASK_TYPE,OUTPUT_DIMENSIONALITY,AWS_REGION,AWS_PROFILE,MAX_RETRIES}`,
+`NAM_LLM__{PROVIDER,MODEL,API_KEY,TEMPERATURE,MAX_TOKENS,BASE_URL,MAX_RETRIES}` (`MAX_RETRIES` from 0 to 10), the top-level shorthands `NAM_EMBEDDING`
 and `NAM_LLM`, `NAM_MEMORY__MULTI_TENANT` and `NAM_BACKEND`. `from_env()` MUST behave as `from_vars` over the
 process environment.
 
@@ -207,8 +207,8 @@ can share it.
 The `muninn` binary MUST accept `--embedding <provider/model>` (env `NAM_EMBEDDING`) and the provider values
 `bedrock`, `vertex-ai` and `sentence-transformers` for `--embedding-provider`, with the flags
 `--embedding-aws-region`, `--embedding-aws-profile`, `--embedding-project-id`, `--embedding-location`,
-`--embedding-task-type`, `--embedding-output-dimensionality`, `--embedding-batch-size` and
-`--embedding-device`, each reading the matching `NAM_EMBEDDING__*` variable. It MUST map them onto
+`--embedding-task-type`, `--embedding-output-dimensionality`, `--embedding-batch-size`, `--embedding-device` and
+`--embedding-max-retries` (0 to 10), each reading the matching `NAM_EMBEDDING__*` variable. It MUST map them onto
 `EmbeddingSettings` and build through `build_embedder`. The binary MUST forward the `bedrock`, `vertex` and
 `local-bert` features.
 
