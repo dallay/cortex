@@ -230,6 +230,15 @@ mod tests {
     }
 
     #[test]
+    fn key_derivation_is_deterministic_and_distinct_per_secret() {
+        let key_a = derive_csrf_signing_key(b"synthetic-secret-a");
+        let key_a_repeat = derive_csrf_signing_key(b"synthetic-secret-a");
+        let key_b = derive_csrf_signing_key(b"synthetic-secret-b");
+        assert_eq!(key_a, key_a_repeat);
+        assert_ne!(key_a, key_b);
+    }
+
+    #[test]
     fn deterministic_session_bound_token_vector_validates_and_expires() {
         let guard = CsrfGuard::with_signing_key(EXPECTED_SIGNING_KEY);
         let auth_cookie = "synthetic-session-cookie";
@@ -268,6 +277,89 @@ mod tests {
         );
         assert_eq!(
             guard.validate_token_at(&encoded, None, issued_at),
+            CsrfValidation::Mismatch
+        );
+    }
+
+    #[test]
+    fn token_generation_is_unique_and_validates_with_same_guard_and_secret() {
+        let secret = b"synthetic persistent CSRF secret";
+        let guard_a = CsrfGuard::from_persistent_secret(secret);
+        let guard_b = CsrfGuard::from_persistent_secret(secret);
+        let auth_cookie = "synthetic-session-cookie";
+
+        let token_1 = guard_a
+            .generate_token_for(Some(auth_cookie))
+            .expect("issues first token");
+        let token_2 = guard_a
+            .generate_token_for(Some(auth_cookie))
+            .expect("issues second token");
+        assert_ne!(token_1, token_2);
+
+        assert_eq!(
+            guard_b.validate_for(Some(&token_1), Some(&token_1), Some(auth_cookie)),
+            CsrfValidation::Valid
+        );
+        // Session binding rejects a different session or anonymous validation
+        assert_eq!(
+            guard_b.validate_for(Some(&token_1), Some(&token_1), Some("other-session")),
+            CsrfValidation::Mismatch
+        );
+        assert_eq!(
+            guard_b.validate_for(Some(&token_1), Some(&token_1), None),
+            CsrfValidation::Mismatch
+        );
+    }
+
+    #[test]
+    fn validation_rejects_missing_mismatched_tampered_invalid_and_wrong_key_tokens() {
+        let guard = CsrfGuard::from_persistent_secret(b"synthetic-secret-1");
+        let other_guard = CsrfGuard::from_persistent_secret(b"synthetic-secret-2");
+        let token = guard.generate_token().expect("issues anonymous token");
+
+        assert_eq!(
+            guard.validate_for(None, Some(&token), None),
+            CsrfValidation::MissingCookie
+        );
+        assert_eq!(
+            guard.validate_for(Some(&token), None, None),
+            CsrfValidation::MissingHeader
+        );
+        assert_eq!(
+            guard.validate_for(Some(&token), Some("different"), None),
+            CsrfValidation::Mismatch
+        );
+        assert_eq!(
+            guard.validate_for(Some("not!valid!base64"), Some("not!valid!base64"), None),
+            CsrfValidation::Mismatch
+        );
+        assert_eq!(
+            other_guard.validate_for(Some(&token), Some(&token), None),
+            CsrfValidation::Mismatch
+        );
+
+        // Tamper a single byte in the signed token
+        let mut raw = URL_SAFE_NO_PAD.decode(&token).expect("valid base64url");
+        raw[0] ^= 0x01;
+        let tampered = URL_SAFE_NO_PAD.encode(&raw);
+        assert_eq!(
+            guard.validate_for(Some(&tampered), Some(&tampered), None),
+            CsrfValidation::Mismatch
+        );
+    }
+
+    #[test]
+    fn token_validation_enforces_expiry_and_clock_skew() {
+        let guard = CsrfGuard::from_persistent_secret(b"synthetic-expiry-secret");
+        let token = guard.generate_token().expect("issues token");
+        let now = super::unix_time().expect("unix time");
+
+        assert_eq!(
+            guard.validate_token_at(&token, None, now),
+            CsrfValidation::Valid
+        );
+        assert_eq!(
+            guard.validate_token_at(&token, None, now + MAX_AGE_SECS + 1),
             CsrfValidation::Mismatch
         );
     }

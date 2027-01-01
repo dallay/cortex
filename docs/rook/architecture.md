@@ -13,8 +13,8 @@ zooms into the components, ports, and data flows covered below.
 └────────────────────────┬────────────────────────────────────┘
                          │
 ┌──────────────────────────────┐  ┌─────────────────────────────┐
-│   transport-axum (HTTP)      │  │ anthropic-compat-transport  │  ← wire format ↔ domain model
-│   routes, openai_adapter     │  │ Anthropic /v1/messages +SSE │
+│   apps/rook (HTTP / Laravel) │  │ openai / anthropic compat   │  ← wire format ↔ domain model
+│   gateway, providers, oauth  │  │ Chat, Responses, Messages   │
 └──────────────┬───────────────┘  └──────────────┬──────────────┘
                └────────────────┬────────────────┘
                          │
@@ -83,7 +83,7 @@ Combos provide automatic failover across multiple provider/model pairs. They are
 
 - **Domain model** (`rook-core`) — `Combo`, `ComboStep`, `ComboStrategy`, validation rules
 - **Repository** (`combo-sqlite`) — SQLite-backed persistence with name/ID uniqueness
-- **API** (`transport-axum/combo_routes`) — CRUD endpoints at `/api/combos`
+- **API** (`apps/rook/src/combos.rs`) — CRUD endpoints at `/api/combos`
 - **Execution** (`RouteRequest::execute_combo`) — priority-ordered step execution with timeouts, circuit breaker integration, and comprehensive audit/usage tracking
 - **Configuration** (`apps/rook/config`) — TOML-based combo definitions seeded at startup
 
@@ -312,9 +312,7 @@ all-providers-exhausted when no candidate remains eligible.
 - **`apps/rook/src/app.rs`, `gateway.rs`, `messages.rs`** — Laravel application, auth/bootstrap middleware, OpenAI Chat Completions and Responses routes, and Anthropic Messages routes
 - **`openai-compat-transport`** — OpenAI Chat Completions conversion plus stateless Responses request/response and ordered SSE event codecs
 - **`anthropic-compat-transport`** — Anthropic Messages conversion and incremental SSE event encoder
-- **`transport-axum`** — legacy HTTP adapter retained as a development dependency for Axum contract suites; it reexports the shared protocol codecs
-- **`provider_routes.rs`** — legacy `/api/providers` CRUD endpoints, mounted only when enabled
-- **`oauth_routes.rs`, `combo_routes.rs`, `alias_routes.rs`, `models_routes.rs`** — legacy routers for OAuth connections, combos, combo/model aliases and the model catalog
+- **`apps/rook`** — production `laravel-rust` HTTP server, DI composition root, dashboard/Inertia pages, and management API routes (`providers.rs`, `oauth.rs`, `combos.rs`, `aliases.rs`, `api_keys.rs`, `usage.rs`, `cache.rs`)
 - **`provider_dto.rs`** — provider connection JSON DTOs; responses always include `credentials: {}`
 
 ### Provider crates (`providers-openai`, `providers-anthropic`, `providers-ollama`, `providers-gemini`)
@@ -407,7 +405,7 @@ pub trait AuditPort: Send + Sync {
 Client HTTP Request
         │
         ▼
-transport-axum/routes.rs ─── openai_adapter / anthropic-compat-transport (wire format → domain)
+apps/rook (gateway.rs / messages.rs) ─── openai-compat-transport / anthropic-compat-transport (wire format → domain)
         │
         ▼
 rook-usecases/RouteRequest::execute(req)
@@ -429,7 +427,7 @@ ProviderPort::complete(req)       ← actual API call (reqwest)
             └─ AuditPort::record(failure entry)
         │
         ▼
-transport-axum ─── domain response → wire format
+apps/rook ─── domain response → wire format
         │
         ▼
 Client HTTP Response
