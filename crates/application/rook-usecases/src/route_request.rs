@@ -2842,49 +2842,131 @@ impl RouteRequest {
         &self,
         restrictions: &rook_core::ApiKeyRestrictions,
     ) -> Vec<ModelId> {
-        let Some(repository) = self.combo_alias_repository.as_ref() else {
+        let Some(alias_repository) = self.combo_alias_repository.as_ref() else {
             return Vec::new();
         };
-        let Ok(aliases) = repository.list().await else {
+        let Some(combo_repository) = self.combo_repository.as_ref() else {
             return Vec::new();
         };
-        let mut visible = Vec::new();
+        let Ok(aliases) = alias_repository.list().await else {
+            return Vec::new();
+        };
+        if aliases.is_empty() {
+            return Vec::new();
+        }
+
+        let mut seen_combo_ids = std::collections::HashSet::with_capacity(aliases.len());
+        let combo_ids: Vec<ComboId> = aliases
+            .iter()
+            .map(|alias| alias.combo_id)
+            .filter(|id| seen_combo_ids.insert(*id))
+            .collect();
+        let Ok(combos) = combo_repository.find_many(&combo_ids).await else {
+            return Vec::new();
+        };
+        let combos_by_id: std::collections::HashMap<ComboId, rook_core::Combo> =
+            combos.into_iter().map(|combo| (combo.id, combo)).collect();
+
+        let mut candidates: Vec<(ModelId, &rook_core::Combo)> = Vec::with_capacity(aliases.len());
+        let mut seen_connection_ids = std::collections::HashSet::new();
+        let mut pinned_targets: Vec<ProviderId> = Vec::new();
+
         for alias in aliases {
-            let Ok(combo) = self.load_combo(&alias.combo_id).await else {
+            let Some(combo) = combos_by_id.get(&alias.combo_id) else {
                 continue;
             };
             if combo.steps.is_empty()
                 || self
-                    .check_combo_authorization(restrictions, &combo, Some(&alias.alias))
+                    .check_combo_authorization(restrictions, combo, Some(&alias.alias))
                     .is_err()
             {
                 continue;
             }
+            let mut permitted = true;
+            for step in &combo.steps {
+                if let Some(id) = step.connection_id.as_ref() {
+                    let adapter_id = ProviderId::new(id.to_string());
+                    if !restrictions.permits_provider(&adapter_id) {
+                        permitted = false;
+                        break;
+                    }
+                }
+            }
+            if !permitted {
+                continue;
+            }
+            for step in &combo.steps {
+                if let Some(id) = step.connection_id {
+                    if seen_connection_ids.insert(id) {
+                        pinned_targets.push(ProviderId::new(id.to_string()));
+                    }
+                }
+            }
+            candidates.push((alias.alias, combo));
+        }
+
+        let routing_state_by_id: Option<
+            std::collections::HashMap<ConnectionId, ProviderConnectionRoutingState>,
+        > = if pinned_targets.is_empty() {
+            None
+        } else if let Some(provider_repository) = self.provider_repository.as_ref() {
+            let mut states_map = std::collections::HashMap::with_capacity(pinned_targets.len());
+            let mut read_ok = true;
+            for target_chunk in
+                pinned_targets.chunks(rook_core::MAX_PROVIDER_ROUTING_STATE_TARGET_IDS)
+            {
+                match tokio::time::timeout(
+                    ELIGIBILITY_STATE_READ_TIMEOUT,
+                    provider_repository.list_routing_state_for_candidates(target_chunk),
+                )
+                .await
+                {
+                    Ok(Ok(states)) => {
+                        for state in states {
+                            states_map.insert(state.id, state);
+                        }
+                    }
+                    Ok(Err(error)) => {
+                        tracing::error!(
+                            %error,
+                            "provider routing state unavailable while listing visible combo aliases; hiding connection-pinned aliases"
+                        );
+                        read_ok = false;
+                        break;
+                    }
+                    Err(_) => {
+                        tracing::error!(
+                            timeout_ms = ELIGIBILITY_STATE_READ_TIMEOUT.as_millis(),
+                            "provider routing state read timed out while listing visible combo aliases; hiding connection-pinned aliases"
+                        );
+                        read_ok = false;
+                        break;
+                    }
+                }
+            }
+            read_ok.then_some(states_map)
+        } else {
+            None
+        };
+
+        let mut visible = Vec::with_capacity(candidates.len());
+        for (alias_id, combo) in candidates {
             let mut authorized = true;
             for step in &combo.steps {
                 if let Some(id) = step.connection_id.as_ref() {
-                    let Some(repository) = self.provider_repository.as_ref() else {
-                        authorized = false;
-                        break;
-                    };
-                    let Ok(Some(connection)) = self
-                        .read_connection_routing_state(repository.as_ref(), *id)
-                        .await
+                    let Some(connection) = routing_state_by_id.as_ref().and_then(|map| map.get(id))
                     else {
                         authorized = false;
                         break;
                     };
-                    let adapter_id = ProviderId::new(id.to_string());
-                    if connection.provider_runtime_id != step.provider_id
-                        || !restrictions.permits_provider(&adapter_id)
-                    {
+                    if connection.provider_runtime_id != step.provider_id {
                         authorized = false;
                         break;
                     }
                 }
             }
             if authorized {
-                visible.push(alias.alias);
+                visible.push(alias_id);
             }
         }
         visible

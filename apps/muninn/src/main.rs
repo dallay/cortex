@@ -265,7 +265,9 @@ enum Command {
     Schema,
     /// Serve the agent-memory TCK HTTP bridge with a loopback static bearer token.
     /// Set `MUNINN_BRIDGE_HTTP_BEARER_TOKEN` and provide an owner identifier.
-    /// Cypher queries require a distinct `MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN`.
+    /// `cypher_query` requires a distinct `MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN`,
+    /// and `clear_all_data` requires both `--allow-destructive-clear` and
+    /// `MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN`.
     Bridge {
         #[arg(long, env = "TCK_BRIDGE_PORT", default_value_t = 3001)]
         port: u16,
@@ -274,8 +276,9 @@ enum Command {
         /// Owner scope bound to `MUNINN_BRIDGE_HTTP_BEARER_TOKEN`.
         #[arg(long, env = "MUNINN_BRIDGE_OWNER_IDENTIFIER", hide_env_values = true)]
         owner_identifier: Option<String>,
-        /// Allow `clear_all_data` to wipe the whole database. Only for
-        /// disposable test databases.
+        /// Allow `clear_all_data` to wipe the whole database when called with
+        /// `MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN`. Only for disposable test
+        /// databases.
         #[arg(long, env = "MUNINN_BRIDGE_ALLOW_CLEAR", default_value_t = false)]
         allow_destructive_clear: bool,
     },

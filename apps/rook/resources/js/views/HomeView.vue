@@ -99,8 +99,19 @@ function retryHome() {
       data-testid="home-metrics-error"
     />
 
+    <!-- Loading announcement -->
+    <span
+      aria-atomic="true"
+      aria-live="polite"
+      class="sr-only"
+      data-testid="home-loading-status"
+      role="status"
+    >
+      {{ loading || metricsLoading ? t('common.loading') : '' }}
+    </span>
+
     <!-- Stats Grid -->
-    <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+    <div :aria-busy="loading || metricsLoading" class="grid gap-4 md:grid-cols-2 lg:grid-cols-4" data-testid="home-stats-grid">
       <div class="rounded-lg border bg-card p-4">
         <div class="flex items-center gap-3">
           <div class="p-2 rounded-lg bg-primary/10">
@@ -171,7 +182,7 @@ function retryHome() {
       </div>
     </div>
 
-    <section :aria-label="t('home.usageSummary')" class="grid gap-4 md:grid-cols-3">
+    <section :aria-busy="metricsLoading" :aria-label="t('home.usageSummary')" class="grid gap-4 md:grid-cols-3">
       <div class="rounded-lg border bg-card p-4"><p class="text-sm text-muted-foreground">
         {{ t('home.requests24h') }}</p>
         <Skeleton v-if="metricsLoading" class="mt-1 h-8 w-20" data-testid="home-metric-skeleton"/>
@@ -196,7 +207,7 @@ function retryHome() {
         v-bind="dashboardLink('/endpoints')"
       >
         <CircleDot class="h-6 w-6 text-primary mb-2"/>
-        <h3 class="font-medium mb-1">{{ t('home.viewEndpoints') }}</h3>
+        <h2 class="font-medium mb-1">{{ t('home.viewEndpoints') }}</h2>
         <p class="text-sm text-muted-foreground">{{ t('home.viewEndpointsDescription') }}</p>
       </component>
 
@@ -206,7 +217,7 @@ function retryHome() {
         v-bind="dashboardLink('/api-keys')"
       >
         <Key class="h-6 w-6 text-primary mb-2"/>
-        <h3 class="font-medium mb-1">{{ t('home.manageKeys') }}</h3>
+        <h2 class="font-medium mb-1">{{ t('home.manageKeys') }}</h2>
         <p class="text-sm text-muted-foreground">{{ t('home.manageKeysDescription') }}</p>
       </component>
 
@@ -216,7 +227,7 @@ function retryHome() {
         v-bind="dashboardLink('/providers')"
       >
         <Globe class="h-6 w-6 text-primary mb-2"/>
-        <h3 class="font-medium mb-1">{{ t('home.viewProviders') }}</h3>
+        <h2 class="font-medium mb-1">{{ t('home.viewProviders') }}</h2>
         <p class="text-sm text-muted-foreground">{{ t('home.viewProvidersDescription') }}</p>
       </component>
     </div>
@@ -252,7 +263,7 @@ function retryHome() {
     <div v-if="!loading && !error && health?.status === 'no_providers_configured'"
          class="rounded-lg border border-dashed p-8 text-center">
       <Globe class="h-12 w-12 mx-auto text-muted-foreground mb-4"/>
-      <h3 class="font-medium mb-2">{{ t('home.noProvidersTitle') }}</h3>
+      <h2 class="font-medium mb-2">{{ t('home.noProvidersTitle') }}</h2>
       <p class="text-sm text-muted-foreground mb-4">{{ t('home.noProvidersDescription') }}</p>
       <component
         :is="linkComponent"

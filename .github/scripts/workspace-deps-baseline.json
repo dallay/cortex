@@ -153,20 +153,6 @@
       "sha2",
       "tokio"
     ],
-    "crates/infrastructure/transport-axum::dependencies": [
-      "axum",
-      "base64",
-      "chrono",
-      "futures",
-      "reqwest",
-      "serde",
-      "serde_json",
-      "sha2",
-      "thiserror",
-      "tokio",
-      "tracing",
-      "uuid"
-    ],
     "crates/muninn/c1-exporter::dependencies": [
       "sha2"
     ],

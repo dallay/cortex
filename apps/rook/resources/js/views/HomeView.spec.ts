@@ -201,7 +201,46 @@ describe("HomeView", () => {
 		expect(
 			wrapper.findAll('[data-testid="home-health-skeleton"]'),
 		).toHaveLength(3);
-		expect(wrapper.text()).not.toContain("...");
+		const statsGrid = wrapper.get('[data-testid="home-stats-grid"]');
+		expect(statsGrid.attributes("aria-busy")).toBe("true");
+		expect(statsGrid.text()).not.toContain("...");
+		const loadingStatus = wrapper.get('[data-testid="home-loading-status"]');
+		expect(loadingStatus.attributes("role")).toBe("status");
+		expect(loadingStatus.attributes("aria-live")).toBe("polite");
+		expect(loadingStatus.text()).toBe(en.common.loading);
+	});
+	it("sets aria-busy on usage summary while metrics load and clears loading status when ready", () => {
+		homeMetrics.loading = true;
+		const loadingWrapper = mount(HomeView, { global: { plugins: [i18n] } });
+		expect(
+			loadingWrapper
+				.get('[data-testid="home-stats-grid"]')
+				.attributes("aria-busy"),
+		).toBe("true");
+		expect(
+			loadingWrapper
+				.get(`section[aria-label="${en.home.usageSummary}"]`)
+				.attributes("aria-busy"),
+		).toBe("true");
+		expect(
+			loadingWrapper.get('[data-testid="home-loading-status"]').text(),
+		).toBe(en.common.loading);
+
+		homeMetrics.loading = false;
+		const loadedWrapper = mount(HomeView, { global: { plugins: [i18n] } });
+		expect(
+			loadedWrapper
+				.get('[data-testid="home-stats-grid"]')
+				.attributes("aria-busy"),
+		).toBe("false");
+		expect(
+			loadedWrapper
+				.get(`section[aria-label="${en.home.usageSummary}"]`)
+				.attributes("aria-busy"),
+		).toBe("false");
+		expect(
+			loadedWrapper.get('[data-testid="home-loading-status"]').text(),
+		).toBe("");
 	});
 	it("renders a retryable ErrorBanner when useHomeMetrics fails while health succeeds", async () => {
 		homeMetrics.error = "Metrics service unavailable";
@@ -216,5 +255,21 @@ describe("HomeView", () => {
 
 		expect(fetchMetrics).toHaveBeenCalledOnce();
 		expect(fetchHealth).not.toHaveBeenCalled();
+	});
+	it("maintains contiguous heading levels without skipping from h1 to h3", async () => {
+		const wrapper = mount(HomeView, { global: { plugins: [i18n] } });
+		await flushPromises();
+		expect(wrapper.findAll("h1")).toHaveLength(1);
+		expect(wrapper.findAll("h2").length).toBeGreaterThanOrEqual(3);
+		expect(wrapper.findAll("h3")).toHaveLength(0);
+
+		healthState.status = "no_providers_configured";
+		const emptyWrapper = mount(HomeView, { global: { plugins: [i18n] } });
+		await flushPromises();
+		expect(emptyWrapper.findAll("h1")).toHaveLength(1);
+		expect(emptyWrapper.findAll("h3")).toHaveLength(0);
+		expect(emptyWrapper.findAll("h2").map((h) => h.text())).toContain(
+			en.home.noProvidersTitle,
+		);
 	});
 });

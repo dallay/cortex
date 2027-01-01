@@ -197,8 +197,8 @@ later failure uses the events above.
 Reference version: **`openai-python==2.11.0`**.
 
 ```sh
-cargo test -p transport-axum --lib responses_
-cargo test -p transport-axum --test gateway_e2e responses::
+cargo test -p openai-compat-transport --lib responses_
+cargo test -p rook --test gateway_e2e responses::
 uv run scripts/verify_responses_sdk.py
 ```
 

@@ -84,4 +84,17 @@ describe("ResilienceView", () => {
 			false,
 		);
 	});
+
+	it("renders non-empty column headers with scope=col including the actions column", async () => {
+		const wrapper = mount(ResilienceView, { global: { plugins: [i18n] } });
+		await flushPromises();
+
+		const headers = wrapper.findAll("thead th");
+		expect(headers.length).toBeGreaterThan(0);
+		for (const th of headers) {
+			expect(th.attributes("scope")).toBe("col");
+			expect(th.text().trim().length).toBeGreaterThan(0);
+		}
+		expect(headers[headers.length - 1].text().trim()).toBe(en.common.actions);
+	});
 });

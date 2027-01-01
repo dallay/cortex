@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use axum::extract::{DefaultBodyLimit, State};
-use axum::http::{header, HeaderMap, HeaderName, StatusCode};
+use axum::http::{header, HeaderMap, HeaderName, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -899,23 +899,76 @@ async fn http_health() -> impl IntoResponse {
     (StatusCode::OK, Json(json!({ "status": "ok" })))
 }
 
+fn is_valid_loopback_origin(origin_str: &str) -> bool {
+    let Ok(uri) = origin_str.parse::<Uri>() else {
+        return false;
+    };
+
+    let Some(scheme) = uri.scheme_str() else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return false;
+    }
+
+    if uri.path() != "/" || uri.query().is_some() {
+        return false;
+    }
+
+    let Some(authority) = uri.authority() else {
+        return false;
+    };
+
+    let authority_str = authority.as_str();
+    if origin_str.len() != scheme.len() + "://".len() + authority_str.len() {
+        return false;
+    }
+    if authority_str.contains('@') {
+        return false;
+    }
+
+    let host = authority.host();
+    match authority.port() {
+        Some(port) => {
+            let port_str = port.as_str();
+            if authority_str.len() != host.len() + 1 + port_str.len()
+                || !authority_str.starts_with(host)
+                || authority_str.as_bytes().get(host.len()) != Some(&b':')
+                || !authority_str.ends_with(port_str)
+            {
+                return false;
+            }
+        }
+        None => {
+            if authority_str != host {
+                return false;
+            }
+        }
+    }
+
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+
+    if let Some(ipv6) = host.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        return ipv6
+            .parse::<std::net::Ipv6Addr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    }
+
+    host.parse::<std::net::Ipv4Addr>()
+        .is_ok_and(|ip| ip.is_loopback())
+}
+
 fn validate_origin(
     headers: &HeaderMap,
     bind_addr: &std::net::SocketAddr,
 ) -> Result<(), &'static str> {
-    if let Some(origin) = headers.get(header::ORIGIN) {
+    for origin in headers.get_all(header::ORIGIN) {
         let origin_str = origin.to_str().map_err(|_| "Invalid Origin header")?;
-        // If bound to loopback, Origin must be a loopback origin (localhost or 127.0.0.1 or [::1]).
-        if bind_addr.ip().is_loopback() {
-            let is_loopback_origin = origin_str.starts_with("http://localhost")
-                || origin_str.starts_with("https://localhost")
-                || origin_str.starts_with("http://127.0.0.1")
-                || origin_str.starts_with("https://127.0.0.1")
-                || origin_str.starts_with("http://[::1]")
-                || origin_str.starts_with("https://[::1]");
-            if !is_loopback_origin {
-                return Err("Cross-origin request to loopback MCP server forbidden");
-            }
+        // If bound to loopback, Origin must be an exact loopback origin (localhost, loopback IPv4, or [::1]).
+        if bind_addr.ip().is_loopback() && !is_valid_loopback_origin(origin_str) {
+            return Err("Cross-origin request to loopback MCP server forbidden");
         }
     }
     Ok(())
@@ -1320,16 +1373,29 @@ mod tests {
         .await;
         assert_eq!(auth_resp.status(), StatusCode::OK);
 
-        // Forbidden non-loopback Origin -> 403 Forbidden.
-        let mut cross_origin_headers = headers.clone();
-        cross_origin_headers.insert(header::ORIGIN, "https://evil.com".parse().unwrap());
-        let origin_resp = super::http_mcp_dispatch(
-            axum::extract::State(state.clone()),
-            cross_origin_headers,
-            axum::Json(call("tools/list", "", json!({}))),
-        )
-        .await;
-        assert_eq!(origin_resp.status(), StatusCode::FORBIDDEN);
+        // Forbidden non-loopback and prefix-spoofing Origins -> 403 Forbidden.
+        for forbidden_origin in [
+            "https://evil.com",
+            "https://localhost.example.com",
+            "http://127.0.0.1.example.com",
+            "http://[::1].example.com",
+            "http://localhost@evil.com",
+            "http://localhost/path",
+        ] {
+            let mut cross_origin_headers = headers.clone();
+            cross_origin_headers.insert(header::ORIGIN, forbidden_origin.parse().unwrap());
+            let origin_resp = super::http_mcp_dispatch(
+                axum::extract::State(state.clone()),
+                cross_origin_headers,
+                axum::Json(call("tools/list", "", json!({}))),
+            )
+            .await;
+            assert_eq!(
+                origin_resp.status(),
+                StatusCode::FORBIDDEN,
+                "expected 403 Forbidden for Origin {forbidden_origin}"
+            );
+        }
 
         // Allowed loopback Origin -> 200 OK.
         let mut local_origin_headers = headers.clone();
@@ -1369,6 +1435,77 @@ mod tests {
         )
         .await;
         assert_eq!(good_version_resp.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn validate_origin_enforces_exact_loopback_authority() {
+        use axum::http::{header, HeaderMap};
+        use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+        let loopback_bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8765);
+
+        // Absent Origin (e.g. non-browser CLI client) is allowed.
+        assert!(super::validate_origin(&HeaderMap::new(), &loopback_bind).is_ok());
+
+        for valid in [
+            "http://localhost",
+            "https://localhost",
+            "http://localhost:3000",
+            "HTTP://LOCALHOST:3000",
+            "http://127.0.0.1",
+            "https://127.0.0.1:8443",
+            "http://[::1]",
+            "http://[::1]:8765",
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::ORIGIN, valid.parse().unwrap());
+            assert!(
+                super::validate_origin(&headers, &loopback_bind).is_ok(),
+                "expected valid loopback Origin to be accepted: {valid}"
+            );
+        }
+
+        for invalid in [
+            "https://evil.com",
+            "https://localhost.example.com",
+            "http://127.0.0.1.example.com",
+            "http://[::1].example.com",
+            "http://[::1].example.com:8080",
+            "http://localhost@evil.com",
+            "http://user:pass@localhost:3000",
+            "http://localhost/path",
+            "http://localhost/",
+            "http://localhost?foo=bar",
+            "http://localhost#frag",
+            "http://localhost:",
+            "http://localhost:99999",
+            "http://[127.0.0.1]",
+            "null",
+            "ftp://localhost",
+            "ws://localhost:3000",
+            "localhost:3000",
+            "",
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::ORIGIN, invalid.parse().unwrap());
+            assert_eq!(
+                super::validate_origin(&headers, &loopback_bind),
+                Err("Cross-origin request to loopback MCP server forbidden"),
+                "expected Origin to be rejected: {invalid}"
+            );
+        }
+
+        // Multiple Origin headers must fail closed if any entry is non-loopback.
+        let mut multi_headers = HeaderMap::new();
+        multi_headers.append(header::ORIGIN, "http://localhost:3000".parse().unwrap());
+        multi_headers.append(
+            header::ORIGIN,
+            "https://localhost.example.com".parse().unwrap(),
+        );
+        assert_eq!(
+            super::validate_origin(&multi_headers, &loopback_bind),
+            Err("Cross-origin request to loopback MCP server forbidden")
+        );
     }
 
     #[tokio::test]

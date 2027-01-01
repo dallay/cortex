@@ -413,7 +413,7 @@ onBeforeUnmount(() => {
               <AlertDescription class="space-y-2">
                 <p>{{ t("playground.noTargetsDescription") }}</p>
                 <a
-                  class="inline-flex items-center font-medium text-primary underline underline-offset-4 hover:text-primary/80"
+                  class="inline-flex items-center font-medium text-primary underline underline-offset-4"
                   data-testid="playground-providers-link"
                   href="/dashboard/providers"
                 >
@@ -569,7 +569,7 @@ onBeforeUnmount(() => {
         <CardHeader class="flex flex-row items-center justify-between space-y-0">
           <div>
             <CardTitle class="text-base">{{ t("playground.responseTitle") }}</CardTitle>
-            <CardDescription>
+            <CardDescription aria-atomic="true" aria-live="polite" role="status">
               {{ running ? t("playground.streamingStatus") : t("playground.responseDescription") }}
             </CardDescription>
           </div>
@@ -589,6 +589,7 @@ onBeforeUnmount(() => {
           </Alert>
 
           <div
+            :aria-busy="running"
             class="min-h-64 rounded-md border bg-muted/40 p-4 font-mono text-sm whitespace-pre-wrap break-words"
             data-testid="playground-output"
           >
@@ -599,8 +600,10 @@ onBeforeUnmount(() => {
           </div>
         </CardContent>
         <CardFooter
+          aria-live="polite"
           class="flex flex-wrap items-center gap-3 border-t pt-4 text-xs text-muted-foreground"
           data-testid="playground-metadata"
+          role="status"
         >
           <div class="flex items-center gap-1.5">
             <span>{{ t("playground.metaStatus") }}:</span>

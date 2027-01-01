@@ -1,10 +1,7 @@
+use std::net::SocketAddr;
 use std::time::Duration;
 
-use std::net::SocketAddr;
-
-use axum::{extract::ConnectInfo, routing::get, Router};
-
-use super::make_service;
+use laravel::axum::{extract::ConnectInfo, routing::get, Router};
 
 async fn peer_address(ConnectInfo(address): ConnectInfo<SocketAddr>) -> String {
     address.ip().to_string()
@@ -54,9 +51,12 @@ async fn make_service_injects_actual_tcp_peer_address() {
         .expect("bind test listener");
     let address = listener.local_addr().expect("listener address");
     let server = tokio::spawn(async move {
-        axum::serve(listener, make_service(router))
-            .await
-            .expect("serve test router");
+        laravel::axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .expect("serve test router");
     });
     let client = reqwest::Client::builder()
         .no_proxy()
@@ -87,14 +87,14 @@ async fn production_router_serves_http_over_a_tcp_listener() {
         .await
         .expect("bind ephemeral TCP port");
     let address = listener.local_addr().expect("listener address");
-    let router = super::build_router(&container);
+    let application = super::build_application(&container);
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
     let server = tokio::spawn(async move {
-        super::serve(listener, router, container, async move {
+        super::serve_laravel(listener, application, container, async move {
             let _ = shutdown_rx.await;
         })
         .await
-        .expect("serve production router");
+        .expect("serve production application");
     });
     let client = reqwest::Client::builder()
         .no_proxy()
@@ -104,6 +104,7 @@ async fn production_router_serves_http_over_a_tcp_listener() {
 
     let response = client
         .get(format!("http://{address}/login"))
+        .header("host", "localhost")
         .send()
         .await
         .expect("HTTP request reaches Rook");
@@ -173,7 +174,7 @@ async fn run_rejects_a_server_port_that_is_already_in_use() {
 
 #[tokio::test]
 async fn codex_accounts_is_available_only_through_management() {
-    use axum::{
+    use laravel::axum::{
         body::Body,
         http::{Request, StatusCode},
     };
@@ -225,15 +226,9 @@ db_path = {:?}
         })
         .await
         .unwrap();
-    let app = transport_axum::router(
-        container.usecases.clone(),
-        container.authz_config.clone(),
-        container.login_rate_limiter.clone(),
-        container.ip_rate_limiter.clone(),
-        container.api_key_rate_limiter.clone(),
-        container.csrf_guard.clone(),
-        container.rate_limit_store.clone(),
-    );
+    let application = super::build_application(&container);
+    application.boot().await.unwrap();
+    let app = application.into_router();
     let uri = "/api/codex/accounts";
     let denied = app
         .clone()
@@ -260,7 +255,7 @@ db_path = {:?}
         .await
         .unwrap();
     assert_eq!(allowed.status(), StatusCode::OK);
-    let body = axum::body::to_bytes(allowed.into_body(), 4096)
+    let body = laravel::axum::body::to_bytes(allowed.into_body(), 4096)
         .await
         .unwrap();
     assert_eq!(
@@ -276,7 +271,7 @@ db_path = {:?}
         )
         .await
         .unwrap();
-    assert_eq!(callback.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(callback.status(), StatusCode::NOT_FOUND);
     let callback_not_routed = app
         .clone()
         .oneshot(
@@ -313,7 +308,7 @@ db_path = {:?}
 
     let invalid_session = shared_kernel::RequestId::new().to_string();
     let csrf_token = container
-        .csrf_guard
+        .laravel_csrf_guard
         .generate_token_for(Some(&invalid_session))
         .unwrap();
     let invalid_session_cookie = format!("auth_token={invalid_session}; csrf_token={csrf_token}");

@@ -385,9 +385,9 @@ check-providers:
 
 # === Infra ===
 
-# Fast check of infrastructure crates (Axum transport, cache, audit SQLite, observability)
+# Fast check of infrastructure crates (Rook app, cache, audit SQLite, observability)
 check-infra:
-    cargo check -p transport-axum -p cache-memory -p audit-sqlite -p observability
+    cargo check -p rook -p cache-memory -p audit-sqlite -p observability
 
 # === Domain & Crate Checks ===
 

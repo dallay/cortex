@@ -905,6 +905,22 @@ pub trait ComboRepositoryPort: Send + Sync {
     /// Find a combo by its ID
     async fn find(&self, id: &ComboId) -> Result<Option<Combo>, ComboRepositoryError>;
 
+    /// Find multiple combos by their IDs. Missing IDs are ignored.
+    ///
+    /// Persistence adapters should override this with a batched query.
+    async fn find_many(&self, ids: &[ComboId]) -> Result<Vec<Combo>, ComboRepositoryError> {
+        let mut seen = std::collections::HashSet::with_capacity(ids.len());
+        let mut combos = Vec::with_capacity(ids.len());
+        for id in ids {
+            if seen.insert(*id) {
+                if let Some(combo) = self.find(id).await? {
+                    combos.push(combo);
+                }
+            }
+        }
+        Ok(combos)
+    }
+
     /// Find a combo by its name (case-insensitive)
     async fn find_by_name(&self, name: &str) -> Result<Option<Combo>, ComboRepositoryError>;
 

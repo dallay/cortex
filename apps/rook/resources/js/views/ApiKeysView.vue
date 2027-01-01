@@ -21,6 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {FieldError} from "@/components/ui/field";
 import {
   Table,
   TableBody,
@@ -618,7 +619,7 @@ function getKeyStatus(
           </DialogDescription>
         </DialogHeader>
 
-        <div v-if="revokeError" class="text-sm text-destructive">{{ revokeError }}</div>
+        <FieldError v-if="revokeError">{{ revokeError }}</FieldError>
 
         <DialogFooter>
           <Button variant="outline" @click="showRevokeConfirm = false">Cancel</Button>
@@ -652,7 +653,7 @@ function getKeyStatus(
         </KeyDisplayCard>
 
         <div v-else>
-          <div v-if="rotateError" class="text-sm text-destructive mb-4">{{ rotateError }}</div>
+          <FieldError v-if="rotateError" class="mb-4">{{ rotateError }}</FieldError>
           <DialogFooter>
             <Button variant="outline" @click="showRotateConfirm = false">Cancel</Button>
             <Button @click="handleRotate">Rotate Key</Button>

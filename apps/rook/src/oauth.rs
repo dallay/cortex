@@ -15,11 +15,12 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use shared_kernel::ProviderId;
 
+use super::connection_helpers;
 use crate::{app::providers, csrf::CsrfGuard};
 
 const MAX_CALLBACK_QUERY_BYTES: usize = 8192;
 const CALLBACK_CONTENT_SECURITY_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-type OAuthRouteResult<T> = Result<T, Box<Response>>;
+type OAuthRouteResult<T> = connection_helpers::RouteResult<T>;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -201,7 +202,7 @@ async fn authorize_flow(
     };
     match connections.start_oauth_flow(provider, flow).await {
         Ok(result) => private_no_store(Json(result).into_response()),
-        Err(error) => private_no_store(providers::map_error(error)),
+        Err(error) => private_no_store(connection_helpers::map_error(error)),
     }
 }
 
@@ -243,7 +244,7 @@ async fn oauth_status(
                 "NOT_FOUND",
                 "OAuth flow not found",
             )),
-            Err(error) => private_no_store(providers::map_error(error)),
+            Err(error) => private_no_store(connection_helpers::map_error(error)),
         };
     }
     let Some(connection_id) = query.get("connectionId") else {
@@ -294,7 +295,7 @@ async fn refresh_oauth(
     }
     match connections.refresh_oauth_connection(&id).await {
         Ok(()) => private_no_store(StatusCode::NO_CONTENT.into_response()),
-        Err(error) => private_no_store(providers::map_error(error)),
+        Err(error) => private_no_store(connection_helpers::map_error(error)),
     }
 }
 
@@ -329,7 +330,7 @@ async fn disconnect_oauth(
     }
     match connections.disconnect_oauth_connection(&id).await {
         Ok(()) => private_no_store(StatusCode::NO_CONTENT.into_response()),
-        Err(error) => private_no_store(providers::map_error(error)),
+        Err(error) => private_no_store(connection_helpers::map_error(error)),
     }
 }
 
@@ -356,7 +357,7 @@ async fn oauth_callback(request: Request, usecases: Arc<RookUsecases>) -> Respon
     match connections.complete_oauth_authorization(state, code).await {
         Ok(_) => callback_page(StatusCode::OK, locale, CallbackOutcome::Success),
         Err(error) => callback_page(
-            providers::map_error(error).status(),
+            connection_helpers::map_error(error).status(),
             locale,
             CallbackOutcome::Error,
         ),
@@ -395,23 +396,11 @@ fn oauth_provider(provider_id: &str) -> OAuthRouteResult<&'static ProviderDescri
 }
 
 fn manage_connections(usecases: &RookUsecases) -> OAuthRouteResult<&ManageConnections> {
-    usecases.manage_connections.as_ref().ok_or_else(|| {
-        Box::new(oauth_error(
-            StatusCode::NOT_FOUND,
-            "NOT_FOUND",
-            "OAuth is not configured",
-        ))
-    })
+    connection_helpers::manage_connections(usecases, "OAuth is not configured")
 }
 
 fn parse_connection_id(value: &str) -> OAuthRouteResult<ConnectionId> {
-    ConnectionId::parse_str(value).map_err(|_| {
-        Box::new(oauth_error(
-            StatusCode::BAD_REQUEST,
-            "VALIDATION_ERROR",
-            "invalid connectionId",
-        ))
-    })
+    connection_helpers::parse_connection_id(value, "invalid connectionId")
 }
 
 fn parse_connection_request(request: &Request) -> OAuthRouteResult<OAuthConnectionRequest> {
@@ -439,7 +428,7 @@ async fn oauth_connection(
     let connection = connections
         .get(id)
         .await
-        .map_err(|error| Box::new(providers::map_error(error)))?
+        .map_err(|error| Box::new(connection_helpers::map_error(error)))?
         .ok_or_else(|| {
             Box::new(oauth_error(
                 StatusCode::NOT_FOUND,
@@ -523,7 +512,7 @@ fn connection_status(connection: &ProviderConnection) -> Value {
 }
 
 fn oauth_error(status: StatusCode, code: &'static str, message: &str) -> Response {
-    super::json_response(status, json!({"error": message, "code": code}))
+    connection_helpers::api_error(status, code, message)
 }
 
 fn private_no_store(mut response: Response) -> Response {
