@@ -555,9 +555,37 @@ fn chat_reply(content: &str) -> ResponseTemplate {
 }
 
 fn vertex_chat(tokens: Arc<dyn AccessTokenSource>, server: &MockServer) -> VertexChat {
-    VertexChat::from_options(tokens, "vertex_ai/gemini-2.5-flash", &project_options())
+    // One attempt: retries have their own test, and Retry-After waits would slow the suite.
+    let options = ProviderOptions {
+        max_retries: Some(0),
+        ..project_options()
+    };
+    VertexChat::from_options(tokens, "vertex_ai/gemini-2.5-flash", &options)
         .unwrap()
         .with_endpoint(server.uri())
+}
+
+#[tokio::test]
+async fn vertex_chat_honors_max_retries() {
+    for (max_retries, expected) in [(Some(0), 1), (Some(1), 2)] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(503))
+            .mount(&server)
+            .await;
+        let options = ProviderOptions {
+            max_retries,
+            ..project_options()
+        };
+        VertexChat::from_options(FakeTokens::fixed(), "vertex_ai/gemini-2.5-flash", &options)
+            .unwrap()
+            .with_endpoint(server.uri())
+            .chat(&[ChatMessage::user("hi")], &CompletionOptions::default())
+            .await
+            .unwrap_err();
+        let requests = server.received_requests().await.unwrap().len();
+        assert_eq!(requests, expected, "max_retries {max_retries:?}");
+    }
 }
 
 #[tokio::test]

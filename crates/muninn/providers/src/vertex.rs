@@ -31,6 +31,7 @@ use tokio::sync::OnceCell;
 use crate::defaults::lookup_embedding_dimensions;
 use crate::factory::ProviderOptions;
 use crate::llm::OpenAiChat;
+use crate::provider_http::RetryPolicy;
 use crate::structured::schema_aligned_extract;
 
 const PROVIDER: &str = "Vertex AI";
@@ -654,6 +655,8 @@ pub struct VertexChat {
     project_id: String,
     location: String,
     endpoint: String,
+    /// Applied to the OpenAI-compatible client (`max_retries`).
+    retry: RetryPolicy,
     /// The OpenAI client for the last token, rebuilt when the token changes.
     client: Mutex<Option<(Secret, OpenAiChat)>>,
 }
@@ -694,11 +697,12 @@ impl VertexChat {
             project_id: project_id.to_owned(),
             location: location.to_owned(),
             endpoint: default_endpoint(location),
+            retry: RetryPolicy::default(),
             client: Mutex::new(None),
         })
     }
 
-    /// The factory's construction from `project_id` and `location`.
+    /// The factory's construction from `project_id`, `location` and `max_retries`.
     ///
     /// # Errors
     ///
@@ -708,12 +712,27 @@ impl VertexChat {
         model: &str,
         options: &ProviderOptions,
     ) -> MemoryResult<Self> {
-        Self::new(
+        let chat = Self::new(
             tokens,
             model,
             required_project(options)?,
             options.location.as_deref(),
-        )
+        )?;
+        Ok(match options.max_retries {
+            Some(max_retries) => chat.with_retry_policy(RetryPolicy::with_max_retries(max_retries)),
+            None => chat,
+        })
+    }
+
+    /// Replace the retry policy of the OpenAI-compatible client.
+    #[must_use]
+    pub fn with_retry_policy(mut self, retry: RetryPolicy) -> Self {
+        self.retry = retry;
+        *self
+            .client
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        self
     }
 
     /// Override the REST endpoint (trusted configuration).
@@ -743,7 +762,8 @@ impl VertexChat {
             base_url,
             Some(token.expose().to_owned()),
             self.wire_model.clone(),
-        )?;
+        )?
+        .with_retry_policy(self.retry);
         *cached = Some((token, client.clone()));
         Ok(client)
     }
