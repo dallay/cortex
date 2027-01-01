@@ -149,33 +149,33 @@ closes.
 
 ## 3. Bedrock and Vertex (unit C, parallel, behind `bedrock` and `vertex`)
 
-- [ ] 3.1 Bedrock seam and chat. Tests `converse_request_shape`, `completion_model_is_the_configured_id`,
+- [x] 3.1 Bedrock seam and chat. Tests `converse_request_shape`, `completion_model_is_the_configured_id`,
       `per_call_timeout_is_ignored`, `bedrock_does_not_record_usage` in `providers/tests/bedrock.rs`
       (runtime fake). Fill `providers/src/bedrock.rs` (`BedrockRuntime` seam, `BedrockChat`).
-- [ ] 3.2 Bedrock structured output. Tests `anthropic_ids_force_submit_extraction`,
+- [x] 3.2 Bedrock structured output. Tests `anthropic_ids_force_submit_extraction`,
       `eu_profile_uses_schema_aligned_extraction`, `invalid_tool_input_falls_back`.
-- [ ] 3.3 Bedrock errors. Tests `error_codes_map_like_upstream` (every code of the spec table, timeout,
+- [x] 3.3 Bedrock errors. Tests `error_codes_map_like_upstream` (every code of the spec table, timeout,
       connection), `messages_carry_code_not_service_text`.
-- [ ] 3.4 Bedrock embeddings. Tests `titan_body_normalizes`, `cohere_body_uses_search_document`,
+- [x] 3.4 Bedrock embeddings. Tests `titan_body_normalizes`, `cohere_body_uses_search_document`,
       `other_models_send_input_text`, `unknown_response_format_names_keys_only`,
       `batches_cap_at_25_and_keep_order`, `factory_unknown_model_fails_with_upstream_message`,
       `legacy_unknown_model_is_1024`, `wrong_length_vector_is_a_dimension_mismatch`,
       `embedding_failures_are_unclassified`.
-- [ ] 3.5 Bedrock SDK wire test. Test `sdk_client_round_trips_against_a_mock_endpoint` (real SDK client,
+- [x] 3.5 Bedrock SDK wire test. Test `sdk_client_round_trips_against_a_mock_endpoint` (real SDK client,
       `endpoint_url` to wiremock, static test credentials; one Converse, one InvokeModel, one
       `AccessDeniedException`). Credentials and region come only from options and the default chain;
       test `keys_are_not_options` is a compile-time property documented in the module.
-- [ ] 3.6 Vertex token seam and embeddings. Tests `predict_request_shape`,
+- [x] 3.6 Vertex token seam and embeddings. Tests `predict_request_shape`,
       `gemini_embedding_sends_one_text_per_request`, `batch_caps_follow_the_model_table`,
       `legacy_defaults`, `legacy_dimensions_follow_output_dimensionality`,
       `legacy_rejects_non_positive_output_dimensionality`, `legacy_rejects_retired_model_at_construction`,
       `factory_defaults_to_text_embedding_004`, `factory_retired_model_fails_at_first_embed`,
       `factory_unknown_model_assumes_768` (checks the warning), `wrong_length_vector_is_a_dimension_mismatch`
       in `providers/tests/vertex.rs`. Fill `providers/src/vertex.rs`.
-- [ ] 3.7 Vertex chat. Tests `vertex_chat_request`, `vertex_structured_uses_schema_aligned_extraction`,
+- [x] 3.7 Vertex chat. Tests `vertex_chat_request`, `vertex_structured_uses_schema_aligned_extraction`,
       `vertex_chat_errors_map_like_openai`.
-- [ ] 3.8 Vertex credentials. Tests `missing_adc_is_auth_without_paths`, `token_is_not_in_debug_or_errors`.
-- [ ] 3.9 Factory arms: replace the Bedrock and Vertex stubs; factory routing tests for `bedrock/` and
+- [x] 3.8 Vertex credentials. Tests `missing_adc_is_auth_without_paths`, `token_is_not_in_debug_or_errors`.
+- [x] 3.9 Factory arms: replace the Bedrock and Vertex stubs; factory routing tests for `bedrock/` and
       `vertex_ai/` run with the features on.
 
 ## 4. Local bundles and legacy embedders (unit D, parallel)

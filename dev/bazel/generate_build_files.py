@@ -77,11 +77,22 @@ TARGET_EXCLUSIONS: dict[tuple[str, str], str] = {
         "dependencies are not vendored by crate_universe, so the target cannot "
         "be built under Bazel."
     ),
+    ("crates/muninn/providers", "bedrock"): (
+        "The test requires the non-default `bedrock` feature whose optional "
+        "aws-config/aws-sdk-bedrockruntime/aws-smithy-types "
+        "dependencies are not vendored by crate_universe, so the target cannot "
+        "be built under Bazel."
+    ),
     ("crates/muninn/providers", "local_bert"): (
         "The test requires the non-default `local-bert` feature whose optional "
         "candle-core/candle-nn/candle-transformers/safetensors/tokenizers "
         "dependencies are not vendored by crate_universe, so the target cannot "
         "be built under Bazel."
+    ),
+    ("crates/muninn/providers", "vertex"): (
+        "The test requires the non-default `vertex` feature whose optional "
+        "google-cloud-auth dependency is not vendored by crate_universe, so the "
+        "target cannot be built under Bazel."
     ),
 }
 

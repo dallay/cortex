@@ -2535,8 +2535,8 @@
       "target": "relation_validation"
     },
     {
+      "exclusion": "The test requires the non-default `bedrock` feature whose optional aws-config/aws-sdk-bedrockruntime/aws-smithy-types dependencies are not vendored by crate_universe, so the target cannot be built under Bazel.",
       "kinds": "test",
-      "label": "//crates/muninn/providers:bedrock",
       "manifest": "crates/muninn/providers/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
       "target": "bedrock"
@@ -2612,8 +2612,8 @@
       "target": "structured"
     },
     {
+      "exclusion": "The test requires the non-default `vertex` feature whose optional google-cloud-auth dependency is not vendored by crate_universe, so the target cannot be built under Bazel.",
       "kinds": "test",
-      "label": "//crates/muninn/providers:vertex",
       "manifest": "crates/muninn/providers/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
       "target": "vertex"
