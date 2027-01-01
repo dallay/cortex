@@ -11,6 +11,8 @@ use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use crate::provider_http::{invalid_response, ErrorTable, JsonEndpoint, RetryPolicy};
+
 /// Deterministic embedder equivalent to the TCK `MockEmbedder`: the SHA-256
 /// hex digest of the text, read as bytes scaled to `[0, 1]` and zero padded.
 ///
@@ -63,15 +65,17 @@ impl Embedder for HashEmbedder {
     }
 }
 
+/// OpenAI embedding provider (upstream `OpenAIEmbeddingProvider`): an
 /// OpenAI-compatible `/embeddings` client. Works with OpenAI (upstream
 /// default `text-embedding-3-small`), Rook, Ollama and other compatible
-/// gateways.
+/// gateways. Sequential batches (default 100) sorted by `index`, no input
+/// truncation, the OpenAI SDK error table, usage recorded per batch and a
+/// vector-length check against the declared dimensions (D-4).
 #[derive(Clone)]
 pub struct OpenAiEmbedder {
-    http: reqwest::Client,
-    base_url: String,
-    api_key: Option<String>,
-    model: String,
+    endpoint: JsonEndpoint,
+    api_model: String,
+    canonical: String,
     dimensions: usize,
     identity: Option<EmbeddingIdentity>,
     batch_size: usize,
@@ -82,8 +86,8 @@ pub struct OpenAiEmbedder {
 impl std::fmt::Debug for OpenAiEmbedder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OpenAiEmbedder")
-            .field("base_url", &self.base_url)
-            .field("model", &self.model)
+            .field("base_url", &self.endpoint.base_url())
+            .field("model", &self.api_model)
             .field("dimensions", &self.dimensions)
             .field("batch_size", &self.batch_size)
             .field("send_dimensions", &self.send_dimensions)
@@ -95,12 +99,12 @@ impl std::fmt::Debug for OpenAiEmbedder {
 impl OpenAiEmbedder {
     /// Return the base URL string (for wrappers that need to display it).
     pub fn base_url_as_str(&self) -> &str {
-        &self.base_url
+        self.endpoint.base_url()
     }
 
-    /// Return the model name (for wrappers that need to display it).
+    /// Return the model name sent to the API.
     pub fn model_as_str(&self) -> &str {
-        &self.model
+        &self.api_model
     }
 }
 
@@ -119,57 +123,85 @@ struct EmbeddingItem {
     embedding: Vec<f64>,
 }
 
-/// Maximum inputs per request, matching OpenAI's batch limit.
-const MAX_BATCH: usize = 2048;
 const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 /// Upstream `OpenAIEmbeddingProvider` batch size.
-const FACTORY_BATCH: usize = 100;
+pub const DEFAULT_BATCH_SIZE: usize = 100;
 
 impl OpenAiEmbedder {
+    /// A client for `model` at `base_url` with declared `dimensions`,
+    /// batches of 100, a 60-second timeout and the default retry policy.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidInput` when the key is not a valid header value.
     pub fn new(
         base_url: impl Into<String>,
         api_key: Option<String>,
         model: impl Into<String>,
         dimensions: usize,
     ) -> MemoryResult<Self> {
+        let model = model.into();
+        let bare = model.strip_prefix("openai/").unwrap_or(&model).to_owned();
+        let canonical = format!("openai/{bare}");
         Self::build(
-            base_url.into(),
-            api_key,
-            model.into(),
+            &base_url.into(),
+            api_key.as_deref(),
+            (bare, canonical),
             dimensions,
-            DEFAULT_TIMEOUT,
+            ErrorTable::OpenAi,
         )
     }
 
     fn build(
-        base_url: String,
-        api_key: Option<String>,
-        model: String,
+        base_url: &str,
+        api_key: Option<&str>,
+        (model, canonical): (String, String),
         dimensions: usize,
-        timeout: Duration,
+        table: ErrorTable,
     ) -> MemoryResult<Self> {
-        let http = reqwest::Client::builder()
-            .timeout(timeout)
-            .build()
-            .map_err(|err| MemoryError::provider(err.to_string()))?;
+        let provider = match table {
+            ErrorTable::OpenAi => "openai",
+            ErrorTable::Gateway => "gateway",
+        };
+        let mut endpoint = JsonEndpoint::new(base_url, table, provider, DEFAULT_TIMEOUT)?;
+        if let Some(key) = api_key {
+            endpoint.set_header("authorization", &format!("Bearer {key}"), true)?;
+        }
         Ok(Self {
-            http,
-            base_url: base_url.trim_end_matches('/').to_owned(),
-            api_key,
-            identity: None,
-            model,
+            endpoint,
+            api_model: model,
+            canonical,
             dimensions,
-            batch_size: MAX_BATCH,
+            identity: None,
+            batch_size: DEFAULT_BATCH_SIZE,
             send_dimensions: false,
             usage: None,
         })
     }
 
+    /// The OpenAI-compatible gateway embedder (upstream
+    /// `LiteLLMEmbeddingProvider`): the model verbatim, the gateway error
+    /// table, `dimensions` never sent and no usage recording.
+    pub(crate) fn gateway(
+        base_url: &str,
+        api_key: Option<&str>,
+        model: &str,
+        dimensions: usize,
+    ) -> MemoryResult<Self> {
+        Self::build(
+            base_url,
+            api_key,
+            (model.to_owned(), model.to_owned()),
+            dimensions,
+            ErrorTable::Gateway,
+        )
+    }
+
     /// Factory constructor for `openai/<model>` embeddings: the bare model,
     /// `api_base` (default OpenAI), the key, explicit dimensions (then sent
-    /// on every request) or the defaults table, batches of 100 and the
-    /// client's usage ledger.
+    /// on every request) or the defaults table, batches of 100, timeout,
+    /// `max_retries` and the client's usage ledger.
     ///
     /// # Errors
     ///
@@ -179,28 +211,35 @@ impl OpenAiEmbedder {
         model: &str,
         options: &crate::factory::ProviderOptions,
     ) -> MemoryResult<Self> {
-        let bare = model.strip_prefix("openai/").unwrap_or(model);
         let dimensions = match options.dimensions {
             Some(dimensions) => dimensions,
             None => crate::defaults::lookup_embedding_dimensions(model)
                 .ok_or_else(|| crate::defaults::unknown_dimensions_error(model))?,
         };
-        let mut embedder = Self::build(
+        let embedder = Self::new(
             options
                 .api_base
                 .clone()
                 .unwrap_or_else(|| OPENAI_BASE_URL.to_owned()),
             options.api_key.as_ref().map(|key| key.expose().to_owned()),
-            bare.to_owned(),
+            model,
             dimensions,
-            options.timeout.unwrap_or(DEFAULT_TIMEOUT),
         )?
-        .with_batch_size(options.batch_size.unwrap_or(FACTORY_BATCH))
         .with_request_dimensions(options.dimensions.is_some());
-        if let Some(ledger) = &options.usage {
-            embedder = embedder.with_usage(Arc::clone(ledger));
+        Ok(embedder.apply_options(options))
+    }
+
+    /// Batch size, timeout, retries and usage ledger from factory options.
+    pub(crate) fn apply_options(mut self, options: &crate::factory::ProviderOptions) -> Self {
+        self = self.with_batch_size(options.batch_size.unwrap_or(DEFAULT_BATCH_SIZE));
+        self.endpoint.timeout = options.timeout.unwrap_or(DEFAULT_TIMEOUT);
+        if let Some(max_retries) = options.max_retries {
+            self.endpoint.retry = RetryPolicy::with_max_retries(max_retries);
         }
-        Ok(embedder)
+        if let Some(ledger) = &options.usage {
+            self = self.with_usage(Arc::clone(ledger));
+        }
+        self
     }
 
     /// Inputs per request (at least 1).
@@ -225,6 +264,13 @@ impl OpenAiEmbedder {
         self
     }
 
+    /// Replace the retry policy (default: 3 retries).
+    #[must_use]
+    pub const fn with_retry_policy(mut self, policy: RetryPolicy) -> Self {
+        self.endpoint.retry = policy;
+        self
+    }
+
     /// Configure a pinned deployment/revision and preprocessing contract. Mutable
     /// remote model aliases alone do not establish a stable vector space.
     pub fn with_identity(mut self, identity: EmbeddingIdentity) -> MemoryResult<Self> {
@@ -238,7 +284,7 @@ impl OpenAiEmbedder {
     }
 
     fn request_body(&self, inputs: &[String]) -> serde_json::Value {
-        let mut body = json!({"model": self.model, "input": inputs});
+        let mut body = json!({"model": self.api_model, "input": inputs});
         if self.send_dimensions {
             body["dimensions"] = json!(self.dimensions);
         }
@@ -246,30 +292,15 @@ impl OpenAiEmbedder {
     }
 
     async fn request(&self, inputs: &[String]) -> MemoryResult<Vec<Vec<f64>>> {
-        let mut request = self
-            .http
-            .post(format!("{}/embeddings", self.base_url))
-            .json(&self.request_body(inputs));
-        if let Some(key) = &self.api_key {
-            request = request.bearer_auth(key);
-        }
-        let response = request
-            .send()
-            .await
-            .map_err(|err| MemoryError::provider(format!("embedding request failed: {err}")))?;
-        let status = response.status();
-        if !status.is_success() {
-            return Err(MemoryError::provider(format!(
-                "embedding provider returned HTTP {status}"
-            )));
-        }
-        let mut body: EmbeddingResponse = response
-            .json()
-            .await
-            .map_err(|err| MemoryError::provider(format!("invalid embedding response: {err}")))?;
+        let reply = self
+            .endpoint
+            .post("/embeddings", &self.request_body(inputs), None)
+            .await?;
+        let mut body: EmbeddingResponse = serde_json::from_value(reply)
+            .map_err(|_| invalid_response(self.endpoint.provider()))?;
         if let Some(ledger) = &self.usage {
             ledger.record_response(
-                body.model.as_deref().unwrap_or(&self.model),
+                body.model.as_deref().unwrap_or(&self.api_model),
                 body.usage.as_ref(),
             );
         }
@@ -289,7 +320,7 @@ impl OpenAiEmbedder {
                 } else {
                     Err(MemoryError::DimensionMismatch(format!(
                         "model '{}' returned {} dimensions, configured {}",
-                        self.model,
+                        self.api_model,
                         item.embedding.len(),
                         self.dimensions
                     )))
@@ -309,6 +340,10 @@ impl Embedder for OpenAiEmbedder {
 
     fn dimensions(&self) -> usize {
         self.dimensions
+    }
+
+    fn model(&self) -> &str {
+        &self.canonical
     }
 
     async fn embed(&self, text: &str) -> MemoryResult<Vec<f64>> {
@@ -433,48 +468,6 @@ mod tests {
             embedder.with_identity(identity),
             Err(MemoryError::InvalidInput(message)) if message == "embedding identity dimensions mismatch"
         ));
-    }
-
-    #[tokio::test]
-    async fn invalid_request_url_is_mapped_to_provider_error() {
-        let embedder = OpenAiEmbedder::new("not a url", None, "m", 2)
-            .expect("client construction does not parse the endpoint URL");
-        let result = embedder.embed("text").await;
-        assert!(
-            matches!(result, Err(MemoryError::Provider(message)) if message.contains("embedding request failed"))
-        );
-    }
-
-    #[tokio::test]
-    async fn http_errors_are_mapped_to_provider_errors() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(503))
-            .mount(&server)
-            .await;
-        let embedder =
-            OpenAiEmbedder::new(server.uri(), None, "m", 2).expect("mock URL should be valid");
-        let result = embedder.embed("text").await;
-        assert!(matches!(
-            result,
-            Err(MemoryError::Provider(message))
-                if message.contains("embedding provider returned HTTP 503")
-        ));
-    }
-
-    #[tokio::test]
-    async fn malformed_response_is_mapped_to_provider_error() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .respond_with(ResponseTemplate::new(200).set_body_string("not json"))
-            .mount(&server)
-            .await;
-        let embedder =
-            OpenAiEmbedder::new(server.uri(), None, "m", 2).expect("mock URL should be valid");
-        let result = embedder.embed("text").await;
-        assert!(
-            matches!(result, Err(MemoryError::Provider(message)) if message.contains("invalid embedding response"))
-        );
     }
 
     #[tokio::test]

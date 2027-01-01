@@ -161,6 +161,11 @@ impl JsonEndpoint {
         &self.base_url
     }
 
+    /// The provider name used in error messages.
+    pub(crate) const fn provider(&self) -> &'static str {
+        self.provider
+    }
+
     /// Add a fixed header. A sensitive value is never shown by `reqwest`.
     pub(crate) fn set_header(
         &mut self,

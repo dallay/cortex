@@ -119,16 +119,16 @@ closes.
       `providers/src/anthropic.rs`.
 - [x] 2.6 Anthropic structured output. Tests `structured_forces_submit_extraction`,
       `invalid_tool_input_falls_back`, `missing_tool_use_falls_back`, `validation_text_is_not_logged`.
-- [ ] 2.7 Gateway chat and embeddings. Tests `gateway_keeps_the_model_verbatim`,
+- [x] 2.7 Gateway chat and embeddings. Tests `gateway_keeps_the_model_verbatim`,
       `gateway_always_sends_temperature`, `gateway_structured_uses_schema_aligned_extraction`,
       `gateway_errors_map_like_litellm` (500 and 403 unclassified, 503 service),
       `gateway_embeddings_batch_and_sort`, `gateway_embeddings_never_send_dimensions`,
       `gateway_embeddings_dimension_rules` in `providers/tests/gateway_provider.rs`. Fill
       `providers/src/litellm.rs`.
-- [ ] 2.8 Instructor. Tests `instructor_prefix_wraps_the_resolved_provider`,
+- [x] 2.8 Instructor. Tests `instructor_prefix_wraps_the_resolved_provider`,
       `instructor_delegates_to_native_structured`, `instructor_exposes_no_chat` in
       `providers/tests/gateway_provider.rs`. Fill `providers/src/instructor.rs`.
-- [ ] 2.9 OpenAI embedding provider. Tests `explicit_dimensions_are_sent`, `batches_of_100_keep_order`,
+- [x] 2.9 OpenAI embedding provider. Tests `explicit_dimensions_are_sent`, `batches_of_100_keep_order`,
       `unknown_model_without_dimensions_fails`, `embedding_usage_is_recorded_per_batch`,
       `response_without_usage_counts_one_request`, `empty_batch_sends_nothing`,
       `wrong_length_vector_is_a_dimension_mismatch`, `embedding_errors_map_like_openai` in
