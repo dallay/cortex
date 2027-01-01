@@ -413,7 +413,7 @@ onBeforeUnmount(() => {
               <AlertDescription class="space-y-2">
                 <p>{{ t("playground.noTargetsDescription") }}</p>
                 <a
-                  class="inline-flex items-center font-medium text-primary underline underline-offset-4 hover:text-primary/80"
+                  class="inline-flex items-center font-medium text-primary underline underline-offset-4"
                   data-testid="playground-providers-link"
                   href="/dashboard/providers"
                 >
