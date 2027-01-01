@@ -110,14 +110,14 @@ closes.
       `strict_mode_falls_back_after_400`, `strict_mode_falls_back_on_unparseable_reply`,
       `strict_mode_falls_back_on_validation_failure`, `auth_errors_do_not_fall_back`,
       `strict_mode_records_usage`, `reasoning_structured_omits_temperature`.
-- [ ] 2.5 Anthropic chat. Tests `lifts_first_system_and_sends_no_sampling`,
+- [x] 2.5 Anthropic chat. Tests `lifts_first_system_and_sends_no_sampling`,
       `tool_messages_become_user`, `default_max_tokens_is_4096`, `cache_system_marks_the_system_block`,
       `json_object_hint_is_ignored`, `completion_concatenates_text_blocks`,
       `usage_reads_cache_read_tokens`, `temperature_warning_is_logged_once`,
       `errors_map_like_the_anthropic_sdk` (403, 404, 529), `errors_never_echo_the_body`,
       `anthropic_does_not_record_usage` in `providers/tests/anthropic_provider.rs`. Rewrite
       `providers/src/anthropic.rs`.
-- [ ] 2.6 Anthropic structured output. Tests `structured_forces_submit_extraction`,
+- [x] 2.6 Anthropic structured output. Tests `structured_forces_submit_extraction`,
       `invalid_tool_input_falls_back`, `missing_tool_use_falls_back`, `validation_text_is_not_logged`.
 - [ ] 2.7 Gateway chat and embeddings. Tests `gateway_keeps_the_model_verbatim`,
       `gateway_always_sends_temperature`, `gateway_structured_uses_schema_aligned_extraction`,
