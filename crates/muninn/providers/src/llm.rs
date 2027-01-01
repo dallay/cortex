@@ -1,7 +1,7 @@
 //! OpenAI-compatible chat-completion provider.
 
 use async_trait::async_trait;
-use muninn_core::extraction::{ChatMessage, CompletionOptions, LlmProvider};
+use muninn_core::llm::{ChatMessage, Completion, CompletionOptions, LlmProvider};
 use muninn_core::{MemoryError, MemoryResult};
 use serde::Deserialize;
 use serde_json::json;
@@ -71,11 +71,11 @@ impl OpenAiChat {
 
 #[async_trait]
 impl LlmProvider for OpenAiChat {
-    async fn complete(
+    async fn chat(
         &self,
         messages: &[ChatMessage],
         options: &CompletionOptions,
-    ) -> MemoryResult<String> {
+    ) -> MemoryResult<Completion> {
         let mut body = json!({
             "model": self.model,
             "messages": messages,
@@ -105,11 +105,13 @@ impl LlmProvider for OpenAiChat {
             .json()
             .await
             .map_err(|err| MemoryError::provider(format!("invalid LLM response: {err}")))?;
-        body.choices
+        let content = body
+            .choices
             .into_iter()
             .next()
             .and_then(|choice| choice.message.content)
-            .ok_or_else(|| MemoryError::provider("LLM response has no content"))
+            .ok_or_else(|| MemoryError::provider("LLM response has no content"))?;
+        Ok(Completion::new(content, self.model.clone()))
     }
 }
 

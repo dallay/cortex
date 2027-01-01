@@ -574,6 +574,7 @@ impl EntityExtractor for LlmEntityExtractor {
                 &CompletionOptions {
                     temperature: self.temperature,
                     json_object: true,
+                    ..CompletionOptions::default()
                 },
             )
             .await
@@ -608,16 +609,19 @@ mod tests {
 
     #[async_trait]
     impl LlmProvider for Canned {
-        async fn complete(
+        async fn chat(
             &self,
             messages: &[ChatMessage],
             _: &CompletionOptions,
-        ) -> MemoryResult<String> {
+        ) -> MemoryResult<muninn_core::llm::Completion> {
             self.prompts
                 .lock()
                 .unwrap()
                 .push(messages[1].content.clone());
-            Ok(self.reply.clone())
+            Ok(muninn_core::llm::Completion::new(
+                self.reply.clone(),
+                "canned",
+            ))
         }
     }
 
@@ -690,7 +694,11 @@ mod tests {
 
     #[async_trait]
     impl LlmProvider for Failing {
-        async fn complete(&self, _: &[ChatMessage], _: &CompletionOptions) -> MemoryResult<String> {
+        async fn chat(
+            &self,
+            _: &[ChatMessage],
+            _: &CompletionOptions,
+        ) -> MemoryResult<muninn_core::llm::Completion> {
             Err(MemoryError::provider("provider exploded"))
         }
     }

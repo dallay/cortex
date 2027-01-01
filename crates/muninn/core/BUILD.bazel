@@ -66,6 +66,15 @@ rust_test(
 )
 
 rust_test(
+    name = "llm_contracts",
+    crate_name = "llm_contracts",
+    srcs = ["tests/llm_contracts.rs"],
+    edition = crate_edition(),
+    deps = [":muninn_core"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "resolution",
     crate_name = "resolution",
     srcs = ["tests/resolution.rs"],

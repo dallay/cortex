@@ -5,7 +5,7 @@
 //! an OpenAI-compatible proxy.
 
 use async_trait::async_trait;
-use muninn_core::extraction::{ChatMessage, CompletionOptions, LlmProvider};
+use muninn_core::llm::{ChatMessage, Completion, CompletionOptions, LlmProvider};
 use muninn_core::{MemoryError, MemoryResult};
 use serde::{Deserialize, Serialize};
 
@@ -135,11 +135,11 @@ impl AnthropicChat {
 
 #[async_trait]
 impl LlmProvider for AnthropicChat {
-    async fn complete(
+    async fn chat(
         &self,
         messages: &[ChatMessage],
         options: &CompletionOptions,
-    ) -> MemoryResult<String> {
+    ) -> MemoryResult<Completion> {
         let mut system = String::new();
         let mut anthropic_messages: Vec<AnthropicMessage> = Vec::new();
 
@@ -149,7 +149,7 @@ impl LlmProvider for AnthropicChat {
                 system = msg.content.clone();
             } else {
                 anthropic_messages.push(AnthropicMessage {
-                    role: msg.role.clone(),
+                    role: msg.role.as_str().to_owned(),
                     content: msg.content.clone(),
                 });
             }
@@ -199,11 +199,13 @@ impl LlmProvider for AnthropicChat {
             .await
             .map_err(|err| MemoryError::provider(format!("invalid Anthropic response: {err}")))?;
 
-        body.content
+        let content = body
+            .content
             .into_iter()
             .find(|block| block.block_type == "text")
             .and_then(|block| block.text)
-            .ok_or_else(|| MemoryError::provider("Anthropic response has no text content"))
+            .ok_or_else(|| MemoryError::provider("Anthropic response has no text content"))?;
+        Ok(Completion::new(content, self.model.clone()))
     }
 }
 

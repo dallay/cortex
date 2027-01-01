@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use muninn_core::extraction::{
     ChatMessage, CompletionOptions, EntityExtractor, ExtractOptions, LlmProvider,
 };
+use muninn_core::llm::Completion;
 use muninn_core::ontology::{OntologyEntityType, OntologyView};
 use muninn_core::MemoryResult;
 use muninn_providers::extraction::{LlmEntityExtractor, LlmExtractorOptions, LlmOntology};
@@ -15,20 +16,22 @@ use muninn_providers::extraction::{LlmEntityExtractor, LlmExtractorOptions, LlmO
 struct Canned {
     reply: String,
     prompts: Mutex<Vec<String>>,
+    options: Mutex<Vec<CompletionOptions>>,
 }
 
 #[async_trait]
 impl LlmProvider for Canned {
-    async fn complete(
+    async fn chat(
         &self,
         messages: &[ChatMessage],
-        _: &CompletionOptions,
-    ) -> MemoryResult<String> {
+        options: &CompletionOptions,
+    ) -> MemoryResult<Completion> {
         self.prompts
             .lock()
             .unwrap()
             .push(messages[1].content.clone());
-        Ok(self.reply.clone())
+        self.options.lock().unwrap().push(options.clone());
+        Ok(Completion::new(self.reply.clone(), "canned"))
     }
 }
 
@@ -36,6 +39,7 @@ fn canned(reply: &str) -> Arc<Canned> {
     Arc::new(Canned {
         reply: reply.to_owned(),
         prompts: Mutex::new(Vec::new()),
+        options: Mutex::new(Vec::new()),
     })
 }
 
@@ -116,6 +120,27 @@ async fn custom_types_carry_no_subtype_hints() {
     // No subtype table: any subtype is kept, uppercased, as upstream.
     assert_eq!(result.entities[0].subtype.as_deref(), Some("WHATEVER"));
     assert_eq!(extractor.entity_types(), ["PERSON", "LOCATION"]);
+}
+
+#[tokio::test]
+async fn extraction_runs_on_the_chat_contract() {
+    let provider = canned(
+        "{\"entities\": [{\"name\": \"Ada Lovelace\", \"type\": \"PERSON\"}], \
+         \"relations\": [], \"preferences\": []}",
+    );
+    let extractor = LlmEntityExtractor::for_poleo(provider.clone());
+    let result = extractor
+        .extract("Ada Lovelace wrote notes.", &ExtractOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(result.entities.len(), 1);
+    assert_eq!(result.entities[0].name, "Ada Lovelace");
+    assert_eq!(result.entities[0].entity_type, "PERSON");
+    let options = provider.options.lock().unwrap();
+    assert_eq!(options.len(), 1, "one chat call per extraction");
+    assert!(options[0].json_object);
+    assert_eq!(options[0].max_tokens, None);
+    assert!(options[0].stop.is_empty());
 }
 
 #[test]

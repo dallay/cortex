@@ -15,6 +15,7 @@ pub mod enrichment;
 pub mod error;
 pub mod extraction;
 pub mod extraction_rules;
+pub mod llm;
 pub mod memory;
 pub mod model;
 pub mod ontology;

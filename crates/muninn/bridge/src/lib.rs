@@ -25,6 +25,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use muninn_application::MemoryClient;
 use muninn_core::auth::{TokenVerifier, VerifiedPrincipal};
+use muninn_core::error::ProviderErrorKind;
 use muninn_core::ports::GraphMaintenance;
 use muninn_core::MemoryError;
 use serde_json::{json, Map, Value};
@@ -77,11 +78,20 @@ impl IntoResponse for BridgeError {
                     MemoryError::InvalidInput(_) => StatusCode::BAD_REQUEST,
                     MemoryError::NotFound(_) => StatusCode::NOT_FOUND,
                     MemoryError::NotSupported(_) => StatusCode::NOT_IMPLEMENTED,
-                    MemoryError::DimensionMismatch(_) => StatusCode::CONFLICT,
+                    MemoryError::DimensionMismatch(_)
+                    | MemoryError::EmbeddingDimensionMismatch(_) => StatusCode::CONFLICT,
+                    MemoryError::ProviderFailure(failure) => match failure.kind() {
+                        ProviderErrorKind::Service | ProviderErrorKind::Timeout => {
+                            StatusCode::BAD_GATEWAY
+                        }
+                        ProviderErrorKind::RateLimit { .. } => StatusCode::TOO_MANY_REQUESTS,
+                        _ => StatusCode::INTERNAL_SERVER_ERROR,
+                    },
                     MemoryError::Storage(_) | MemoryError::Provider(_) => {
                         StatusCode::INTERNAL_SERVER_ERROR
                     }
                 };
+                // Safe to echo: provider failures carry no body (AD12).
                 (status, err.to_string())
             }
         };
