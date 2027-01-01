@@ -127,9 +127,10 @@ clear option is disabled by default and must only be considered with disposable
 test data.
 
 `cypher_query` requires the separate `MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN`.
-The administrator token must differ from the ordinary bridge token. Both
-credentials are restricted to loopback binds; an ordinary owner token cannot
-run Cypher queries.
+`clear_all_data` requires both `--allow-destructive-clear` and
+`MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN`. The administrator token must differ
+from the ordinary bridge token. Both credentials are restricted to loopback
+binds; an ordinary owner token cannot run Cypher queries or wipe the graph.
 
 ## Architecture
 

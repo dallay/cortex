@@ -45,7 +45,7 @@ class ProductFixtureLifecycleTests(unittest.TestCase):
         self.assertNotEqual(owner, admin)
         self.assertEqual(env['MUNINN_BRIDGE_OWNER_IDENTIFIER'], 'tck')
         self.assertEqual(post.call_args_list[0].kwargs['headers'], {'Authorization': f'Bearer {owner}'})
-        self.assertEqual(post.call_args_list[1].kwargs['headers'], {'Authorization': f'Bearer {owner}'})
+        self.assertEqual(post.call_args_list[1].kwargs['headers'], {'Authorization': f'Bearer {admin}'})
         self.assertEqual(post.call_args_list[2].kwargs['headers'], {'Authorization': f'Bearer {admin}'})
 
     def test_container_removal_is_attempted_when_driver_close_fails(self):
