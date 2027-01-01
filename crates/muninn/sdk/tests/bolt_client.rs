@@ -146,14 +146,28 @@ async fn add_one_message(client: &MemoryClient, session: &str) {
         .expect("add message");
 }
 
+/// The per-client usage and dimension-mismatch scenarios share one fixture and
+/// run in order: every live test needs a database of its own (`MUNINN_SDK_USAGE_URI`
+/// in CI), and fewer Neo4j containers keep a loaded runner under the fixture's
+/// 5-second transaction timeout.
 #[tokio::test]
-async fn usage_after_an_openai_embedding() {
-    let Some(fixture) = fixture::DockerFixture::start("MUNINN_SDK_URI") else {
+async fn client_usage_and_dimension_checks_over_bolt() {
+    let Some(fixture) = fixture::DockerFixture::start("MUNINN_SDK_USAGE_URI") else {
         return;
     };
     drop(fixture.connect_fresh().await);
     let server = embeddings_server().await;
-    let client = MemoryClient::connect(openai_settings(&fixture.config, &server))
+    usage_after_an_openai_embedding(&fixture.config, &server).await;
+    two_clients_do_not_share_counters(&fixture.config, &server).await;
+    caller_supplied_ledger_is_shared(&fixture.config, &server).await;
+    connect_reports_the_embedding_dimension_mismatch(&fixture.config).await;
+}
+
+async fn usage_after_an_openai_embedding(
+    config: &muninn_neo4j::Neo4jConfig,
+    server: &wiremock::MockServer,
+) {
+    let client = MemoryClient::connect(openai_settings(config, server))
         .await
         .expect("connect over Bolt");
     add_one_message(&client, "usage-session").await;
@@ -166,17 +180,14 @@ async fn usage_after_an_openai_embedding() {
     client.close().await.expect("close");
 }
 
-#[tokio::test]
-async fn two_clients_do_not_share_counters() {
-    let Some(fixture) = fixture::DockerFixture::start("MUNINN_SDK_URI") else {
-        return;
-    };
-    drop(fixture.connect_fresh().await);
-    let server = embeddings_server().await;
-    let first = MemoryClient::connect(openai_settings(&fixture.config, &server))
+async fn two_clients_do_not_share_counters(
+    config: &muninn_neo4j::Neo4jConfig,
+    server: &wiremock::MockServer,
+) {
+    let first = MemoryClient::connect(openai_settings(config, server))
         .await
         .expect("first client");
-    let second = MemoryClient::connect(openai_settings(&fixture.config, &server))
+    let second = MemoryClient::connect(openai_settings(config, server))
         .await
         .expect("second client");
     add_one_message(&first, "first-session").await;
@@ -189,15 +200,12 @@ async fn two_clients_do_not_share_counters() {
     second.close().await.expect("close");
 }
 
-#[tokio::test]
-async fn caller_supplied_ledger_is_shared() {
-    let Some(fixture) = fixture::DockerFixture::start("MUNINN_SDK_URI") else {
-        return;
-    };
-    drop(fixture.connect_fresh().await);
-    let server = embeddings_server().await;
+async fn caller_supplied_ledger_is_shared(
+    config: &muninn_neo4j::Neo4jConfig,
+    server: &wiremock::MockServer,
+) {
     let ledger = std::sync::Arc::new(muninn_sdk::UsageLedger::new());
-    let client = MemoryClient::builder(openai_settings(&fixture.config, &server))
+    let client = MemoryClient::builder(openai_settings(config, server))
         .usage(ledger.clone())
         .connect()
         .await
@@ -208,17 +216,12 @@ async fn caller_supplied_ledger_is_shared() {
     client.close().await.expect("close");
 }
 
-#[tokio::test]
-async fn connect_reports_the_embedding_dimension_mismatch() {
-    let Some(fixture) = fixture::DockerFixture::start("MUNINN_SDK_URI") else {
-        return;
-    };
-    drop(fixture.connect_fresh().await);
-    let client = MemoryClient::connect(settings(&fixture.config))
+async fn connect_reports_the_embedding_dimension_mismatch(config: &muninn_neo4j::Neo4jConfig) {
+    let client = MemoryClient::connect(settings(config))
         .await
         .expect("8-dimension schema");
     client.close().await.expect("close");
-    let mut wider = settings(&fixture.config);
+    let mut wider = settings(config);
     wider.embedding.dimensions = 16;
     match MemoryClient::connect(wider).await {
         Err(SdkError::DimensionMismatch(message)) => {
