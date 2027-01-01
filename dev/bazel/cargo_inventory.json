@@ -2620,6 +2620,41 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/providers:anthropic_provider",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "anthropic_provider"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:gateway_provider",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "gateway_provider"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:openai_embeddings",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "openai_embeddings"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:openai_provider",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "openai_provider"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:provider_retry",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "provider_retry"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/sdk:background_enrichment",
       "manifest": "crates/muninn/sdk/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",

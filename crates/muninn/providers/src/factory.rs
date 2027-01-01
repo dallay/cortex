@@ -45,6 +45,9 @@ pub struct ProviderOptions {
     pub api_base: Option<String>,
     pub organization: Option<String>,
     pub timeout: Option<Duration>,
+    /// HTTP retries of the OpenAI, Anthropic and gateway adapters (default
+    /// 3; 0 disables).
+    pub max_retries: Option<u32>,
     pub return_raw: bool,
     pub cache_system: bool,
     pub default_max_tokens: Option<u32>,

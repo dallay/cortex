@@ -30,6 +30,15 @@ rust_test(
 )
 
 rust_test(
+    name = "anthropic_provider",
+    crate_name = "anthropic_provider",
+    srcs = ["tests/anthropic_provider.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_providers"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "defaults_factory",
     crate_name = "defaults_factory",
     srcs = ["tests/defaults_factory.rs"],
@@ -57,6 +66,15 @@ rust_test(
 )
 
 rust_test(
+    name = "gateway_provider",
+    crate_name = "gateway_provider",
+    srcs = ["tests/gateway_provider.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_providers"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "gliner",
     crate_name = "gliner",
     srcs = ["tests/gliner.rs"],
@@ -75,9 +93,36 @@ rust_test(
 )
 
 rust_test(
+    name = "openai_embeddings",
+    crate_name = "openai_embeddings",
+    srcs = ["tests/openai_embeddings.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_providers"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "openai_legacy",
     crate_name = "openai_legacy",
     srcs = ["tests/openai_legacy.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_providers"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "openai_provider",
+    crate_name = "openai_provider",
+    srcs = ["tests/openai_provider.rs"],
+    edition = crate_edition(),
+    deps = ["//crates/muninn/core:muninn_core", ":muninn_providers"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "provider_retry",
+    crate_name = "provider_retry",
+    srcs = ["tests/provider_retry.rs"],
     edition = crate_edition(),
     deps = ["//crates/muninn/core:muninn_core", ":muninn_providers"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),

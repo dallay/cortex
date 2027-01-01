@@ -96,49 +96,52 @@ closes.
 
 ## 2. OpenAI family (unit B, parallel)
 
-- [ ] 2.1 OpenAI chat request shapes. Tests `reasoning_prefixes_match_upstream`,
+- [x] 2.1 OpenAI chat request shapes. Tests `reasoning_prefixes_match_upstream`,
       `reasoning_model_request_shape`, `standard_model_request_shape`, `stop_timeout_and_organization_are_sent`,
       `json_object_hint_sets_response_format`, `optional_fields_are_omitted` in
       `providers/tests/openai_provider.rs`. Rewrite `providers/src/llm.rs` (`model()` as `openai/<bare>`,
       timeouts 60 s and ≥ 600 s, `return_raw`).
-- [ ] 2.2 OpenAI responses and errors. Tests `completion_carries_model_usage_and_finish_reason`,
+- [x] 2.2 OpenAI responses and errors. Tests `completion_carries_model_usage_and_finish_reason`,
       `null_content_is_empty`, `errors_map_like_the_openai_sdk` (401, 429 with and without numeric
       `Retry-After`, 400, 403, 404, 422, 500, 503, timeout, connection refused),
       `errors_never_echo_the_body`, `debug_redacts_the_key`.
-- [ ] 2.3 OpenAI usage. Tests `chat_records_usage_by_reported_model`, `two_chat_calls_aggregate`.
-- [ ] 2.4 OpenAI strict structured output. Tests `strict_mode_request_shape`,
+- [x] 2.3 OpenAI usage. Tests `chat_records_usage_by_reported_model`, `two_chat_calls_aggregate`.
+- [x] 2.4 OpenAI strict structured output. Tests `strict_mode_request_shape`,
       `strict_mode_falls_back_after_400`, `strict_mode_falls_back_on_unparseable_reply`,
       `strict_mode_falls_back_on_validation_failure`, `auth_errors_do_not_fall_back`,
       `strict_mode_records_usage`, `reasoning_structured_omits_temperature`.
-- [ ] 2.5 Anthropic chat. Tests `lifts_first_system_and_sends_no_sampling`,
+- [x] 2.5 Anthropic chat. Tests `lifts_first_system_and_sends_no_sampling`,
       `tool_messages_become_user`, `default_max_tokens_is_4096`, `cache_system_marks_the_system_block`,
       `json_object_hint_is_ignored`, `completion_concatenates_text_blocks`,
       `usage_reads_cache_read_tokens`, `temperature_warning_is_logged_once`,
       `errors_map_like_the_anthropic_sdk` (403, 404, 529), `errors_never_echo_the_body`,
       `anthropic_does_not_record_usage` in `providers/tests/anthropic_provider.rs`. Rewrite
       `providers/src/anthropic.rs`.
-- [ ] 2.6 Anthropic structured output. Tests `structured_forces_submit_extraction`,
+- [x] 2.6 Anthropic structured output. Tests `structured_forces_submit_extraction`,
       `invalid_tool_input_falls_back`, `missing_tool_use_falls_back`, `validation_text_is_not_logged`.
-- [ ] 2.7 Gateway chat and embeddings. Tests `gateway_keeps_the_model_verbatim`,
+- [x] 2.7 Gateway chat and embeddings. Tests `gateway_keeps_the_model_verbatim`,
       `gateway_always_sends_temperature`, `gateway_structured_uses_schema_aligned_extraction`,
       `gateway_errors_map_like_litellm` (500 and 403 unclassified, 503 service),
       `gateway_embeddings_batch_and_sort`, `gateway_embeddings_never_send_dimensions`,
       `gateway_embeddings_dimension_rules` in `providers/tests/gateway_provider.rs`. Fill
       `providers/src/litellm.rs`.
-- [ ] 2.8 Instructor. Tests `instructor_prefix_wraps_the_resolved_provider`,
+- [x] 2.8 Instructor. Tests `instructor_prefix_wraps_the_resolved_provider`,
       `instructor_delegates_to_native_structured`, `instructor_exposes_no_chat` in
       `providers/tests/gateway_provider.rs`. Fill `providers/src/instructor.rs`.
-- [ ] 2.9 OpenAI embedding provider. Tests `explicit_dimensions_are_sent`, `batches_of_100_keep_order`,
+- [x] 2.9 OpenAI embedding provider. Tests `explicit_dimensions_are_sent`, `batches_of_100_keep_order`,
       `unknown_model_without_dimensions_fails`, `embedding_usage_is_recorded_per_batch`,
       `response_without_usage_counts_one_request`, `empty_batch_sends_nothing`,
       `wrong_length_vector_is_a_dimension_mismatch`, `embedding_errors_map_like_openai` in
       `providers/tests/openai_embeddings.rs`. Update `providers/src/embeddings.rs`.
-- [ ] 2.10 Keep the Ollama wrappers working over the rewritten adapters (`providers/src/ollama.rs`);
+- [x] 2.10 Keep the Ollama wrappers working over the rewritten adapters (`providers/src/ollama.rs`);
       existing Ollama tests stay green.
-- [ ] 2.11 Factory arms: replace the `from_options` stubs in B's files. Factory tests from 1.13 that build
+- [x] 2.11 Factory arms: replace the `from_options` stubs in B's files. Factory tests from 1.13 that build
       OpenAI, Anthropic, gateway and Instructor adapters now assert the concrete `model()`.
+      Unit B note: the `model()` assertions live in B's targets (`factory_builds_the_openai_adapters`,
+      `anthropic_does_not_record_usage`, `gateway_keeps_the_model_verbatim`,
+      `instructor_exposes_no_chat`) so `defaults_factory.rs` (unit A) stays untouched.
 
-- [ ] 2.9 HTTP retries (Q-1, user decision). Tests `retries_rate_limit_then_succeeds`,
+- [x] 2.9 HTTP retries (Q-1, user decision). Tests `retries_rate_limit_then_succeeds`,
       `retry_after_header_sets_the_delay`, `retries_5xx_and_timeouts`, `auth_and_invalid_request_are_not_retried`,
       `max_retries_zero_makes_one_attempt`, `gives_up_after_max_retries_with_the_last_error` in
       `providers/tests/provider_retry.rs`. One shared retry helper in `providers/src/provider_http.rs`
