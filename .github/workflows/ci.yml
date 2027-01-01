@@ -1001,6 +1001,8 @@ jobs:
           cargo llvm-cov clean --workspace
           cargo llvm-cov --workspace --all-features --exclude muninn-c1-exporter --exclude muninn-providers --exclude muninn --exclude huginn --no-report
           cargo llvm-cov -p muninn-providers -p muninn --no-report
+          # The cloud and local-BERT adapters are opt-in features; cover them too.
+          cargo llvm-cov -p muninn-providers --features bedrock,vertex,local-bert --no-report
           # This explicitly ignored test needs its own fresh graph and the same LLVM profiles.
           MUNINN_FIXTURE_URI=bolt://spatial:7687 cargo llvm-cov -p muninn-neo4j --test spatial_locations --no-report -- --ignored
           # preference_atomic requires Neo4j transaction/lock timeout configuration

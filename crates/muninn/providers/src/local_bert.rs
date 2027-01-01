@@ -493,7 +493,7 @@ fn check_inventory(files: &[ManifestFile]) -> MemoryResult<()> {
         }
         let extension = Path::new(&file.path)
             .extension()
-            .and_then(|extension| extension.to_str())
+            .and_then(std::ffi::OsStr::to_str)
             .map(str::to_ascii_lowercase);
         if file.path != WEIGHTS
             && extension
