@@ -103,35 +103,30 @@ cargo run --release -p rook
 
 ## 📖 CLI Reference
 
+Running `rook` with no subcommand starts the proxy server using `$ROOK_CONFIG` or `~/.cortex/rook/config.toml`.
+
 ```text
 rook [COMMAND]
 ```
 
-Running `rook` with no subcommand starts the HTTP proxy server using `$ROOK_CONFIG` or `~/.cortex/rook/config.toml`.
-
 ### Subcommands
 
-| Subcommand   | Description                                                                |
-|--------------|----------------------------------------------------------------------------|
-| `init`       | Initialize `~/.cortex/rook/config.toml` and encryption secrets (`--dir`)   |
-| `admin`      | Admin setup and user management (`bootstrap`, `create-user`, `list-users`) |
-| `seed-admin` | Seed the initial admin password (`--config <PATH>`)                        |
-| `db`         | Database migration commands (`migrate`, `status`, `rollback`)              |
-| `auth`       | Account sign-in commands (`auth siwc`)                                     |
+| Command                                     | Description                                                                           |
+|---------------------------------------------|---------------------------------------------------------------------------------------|
+| `init [--dir <DIR>]`                        | Initialize local Rook configuration and encryption secrets (default `~/.cortex/rook`) |
+| `admin <bootstrap\|create-user\|list-users>` | Admin setup and user management commands                                              |
+| `seed-admin [--config <PATH>]`              | Seed the initial admin password (reads `$ROOK_SEED_PASSWORD` or prompts stdin)        |
+| `db <migrate\|status\|rollback>`            | Database migration commands                                                           |
+| `auth <siwc>`                               | Account sign-in commands (Sign in with ChatGPT offline maintenance)                   |
 
-### Options
-
-| Flag        | Description  |
-|-------------|--------------|
-| `--help`    | Show help    |
-| `--version` | Show version |
+Standard flags `--help` (`-h`) and `--version` (`-V`) are also supported.
 
 ### Environment Variables
 
-| Variable      | Description                                                |
-|---------------|------------------------------------------------------------|
-| `ROOK_CONFIG` | Path to configuration TOML file (`~/.cortex/rook/config.toml` by default) |
-| `RUST_LOG`    | Log level (`trace`, `debug`, `info`, `warn`, `error`)      |
+| Variable      | Description                                                            |
+|---------------|------------------------------------------------------------------------|
+| `ROOK_CONFIG` | Path to configuration TOML file (default `~/.cortex/rook/config.toml`) |
+| `RUST_LOG`    | Log level (`trace`, `debug`, `info`, `warn`, `error`)                  |
 
 ### Examples
 
@@ -142,10 +137,10 @@ rook init
 # Development with verbose logging
 RUST_LOG=debug cargo run --release -p rook
 
-# Start Rook with a custom configuration file
+# Run with an explicit config file
 ROOK_CONFIG=/etc/rook.toml rook
 
-# Seed the admin user with a custom configuration file
+# Seed the initial admin password with an explicit config file
 rook seed-admin --config /etc/rook.toml
 
 # Check database migration status
@@ -176,15 +171,15 @@ enabled = true
 
 ### Full Schema
 
-| Section         | Key                  | Type    | Default       | Description                              |
-|-----------------|----------------------|---------|---------------|------------------------------------------|
-| `server`        | `host`               | string  | `"127.0.0.1"` | Bind address                             |
-| `server`        | `port`               | integer | `3773`        | Server port                              |
+| Section         | Key                  | Type    | Default       | Description                                                                                  |
+|-----------------|----------------------|---------|---------------|----------------------------------------------------------------------------------------------|
+| `server`        | `host`               | string  | `"127.0.0.1"` | Bind address                                                                                 |
+| `server`        | `port`               | integer | `3773`        | Server port                                                                                  |
 | `routing`       | `strategy`           | string  | `"priority"`  | Routing policy (`priority`, `weighted`, `round-robin`, `least-latency`, `least-cost`, `auto`) |
-| `cache`         | `enabled`            | boolean | `true`        | Enable response caching                  |
-| `cache`         | `ttl_secs`           | integer | `300`         | Cache TTL in seconds                     |
-| `auth.api_keys` | `enabled`            | boolean | `true`        | Require SQLite-backed API key auth       |
-| `auth.api_keys` | `allow_env_fallback` | boolean | `false`       | Permit legacy `CLIENT_API_KEYS` fallback |
+| `cache`         | `enabled`            | boolean | `true`        | Enable response caching                                                                      |
+| `cache`         | `ttl_secs`           | integer | `300`         | Cache TTL in seconds                                                                         |
+| `auth.api_keys` | `enabled`            | boolean | `true`        | Require client API key auth                                                                  |
+| `auth.api_keys` | `allow_env_fallback` | boolean | `false`       | Permit legacy `CLIENT_API_KEYS` fallback                                                     |
 
 > **Note:** Provider configuration is done via the REST API at `/api/providers` after startup.
 > See [Configuration Docs](../../docs/rook/configuration.md) for detailed options.
@@ -254,10 +249,10 @@ apps/rook/
 
 ### Build Image
 
-`apps/rook/Dockerfile` packages a pre-built Linux binary (`rook-amd64` or `rook-arm64`) from a prepared build context directory rather than compiling from source. See the [Deployment Guide](../../docs/rook/deployment.md#build-the-image) for the canonical `linux/amd64` and `linux/arm64` context preparation steps.
+`apps/rook/Dockerfile` is a runtime packaging image that expects a pre-built `rook-${TARGETARCH}` binary (`rook-amd64` or `rook-arm64`) in the build context. Build the Linux binary first and stage it in a build context directory:
 
 ```bash
-# Example: prepare the linux/amd64 binary context and build the runtime image
+# Build on a Linux/amd64 host, or cross-compile with the required Linux toolchain
 cargo build --locked --release --target x86_64-unknown-linux-gnu -p rook
 mkdir -p docker-context
 cp target/x86_64-unknown-linux-gnu/release/rook docker-context/rook-amd64
@@ -265,15 +260,16 @@ cp apps/rook/Dockerfile docker-context/Dockerfile
 docker build --platform linux/amd64 -f docker-context/Dockerfile -t rook:local docker-context
 ```
 
+See the [Deployment Guide](../../docs/rook/deployment.md#docker-deployment) for `linux/arm64` builds and production environment setup.
+
 ### Run Container
 
 ```bash
 docker run -d \
   --name rook \
   -p 3773:3773 \
-  -v ./rook-config/rook.toml:/app/config/rook.toml:ro \
+  -v ./rook.toml:/app/config/rook.toml:ro \
   -v rook-data:/app/data \
-  -e ROOK_CONFIG=/app/config/rook.toml \
   rook:local
 ```
 
@@ -286,10 +282,11 @@ services:
     ports:
       - "3773:3773"
     volumes:
-      - ./rook-config/rook.toml:/app/config/rook.toml:ro
+      - ./rook.toml:/app/config/rook.toml:ro
       - rook-data:/app/data
     environment:
       - ROOK_CONFIG=/app/config/rook.toml
+      - RUST_LOG=info
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-H", "Host: localhost", "http://127.0.0.1:3773/health"]
       interval: 30s

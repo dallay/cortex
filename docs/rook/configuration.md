@@ -310,7 +310,7 @@ Rook stores all local configuration/state in one SQLite database. Hexagonal boun
 
 ### Audit Logging
 
-Audit logging uses the shared `[database].db_path` SQLite database.
+Audit logging uses the shared `[database].db_path` SQLite database and has no separate TOML configuration section.
 
 ### `[auth.api_keys]`
 

@@ -34,6 +34,8 @@ class ProductFixture:
         env = {**os.environ, 'NAM_NEO4J__URI': self.uri,
                'NAM_NEO4J__PASSWORD': self.password, 'NAM_EMBEDDING__PROVIDER': 'hash',
                'NAM_NEO4J__USERNAME': 'neo4j',
+               # Frozen 0.8.0 evidence: ingest stores one node per surface form.
+               'NAM_RESOLUTION__STRATEGY': 'none',
                'MUNINN_BRIDGE_HTTP_BEARER_TOKEN': self.owner_token,
                'MUNINN_BRIDGE_HTTP_ADMIN_BEARER_TOKEN': self.admin_token,
                'MUNINN_BRIDGE_OWNER_IDENTIFIER': self.owner_identifier}
@@ -62,7 +64,7 @@ class ProductFixture:
             self.process = None
 
     def _post(self, method, arguments, *, timeout):
-        token = self.admin_token if method == 'cypher_query' else self.owner_token
+        token = self.admin_token if method in ('cypher_query', 'clear_all_data') else self.owner_token
         return httpx.post(
             self.url + '/' + method, json=arguments, timeout=timeout,
             headers={'Authorization': f'Bearer {token}'}, trust_env=False,

@@ -2,18 +2,20 @@
 
 use async_trait::async_trait;
 use muninn_core::codec::{deserialize_metadata, python_json_dumps, serialize_metadata};
-use muninn_core::enrichment::{EnrichmentAttributes, EntityEnrichmentStore, GeoCoordinates};
+use muninn_core::enrichment::{
+    isoformat, EnrichmentAttributes, EntityEnrichmentStore, GeoCoordinates,
+};
 use muninn_core::model::{
     Entity, EntityGraph, EntityGraphEdge, EntityGraphNode, EntityMention, Fact, Metadata,
     Preference, Relationship,
 };
-use muninn_core::ports::{EntityUpdate, LongTermStore, RelatedEntity, Scored};
+use muninn_core::ports::{DuplicatePair, EntityUpdate, LongTermStore, RelatedEntity, Scored};
 use muninn_core::{MemoryError, MemoryResult};
 use neo4rs::{BoltNull, BoltType, Row};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::bolt::{column, opt_string, opt_vector, row_values, to_json, Props};
+use crate::bolt::{column, opt_string, opt_vector, row_values, to_datetime, to_json, Props};
 use crate::client::{transaction_rows, Neo4jClient, Params};
 use crate::queries::long_term as q;
 
@@ -141,8 +143,84 @@ fn metadata_param(metadata: &Metadata) -> BoltType {
     opt_string(serialize_metadata(metadata).as_deref())
 }
 
+/// Entity metadata as written: the keys `fold_enrichment` adds on read are
+/// node properties (or the `enrichment_data` blob), never metadata, so an
+/// entity read back and written again must not copy them into the JSON.
+pub fn entity_metadata_param(metadata: &Metadata) -> BoltType {
+    let mut stored = metadata.clone();
+    for key in ENRICHMENT_NODE_PROPERTIES
+        .iter()
+        .copied()
+        .chain(FOLDED_ENRICHMENT_KEYS)
+    {
+        stored.remove(key);
+    }
+    metadata_param(&stored)
+}
+
+/// Fold names that are not folded node properties: the renamed and passed
+/// through `enrichment_data` keys (`EnrichmentResult::enrichment_data`) and
+/// the enrichment timestamp.
+const FOLDED_ENRICHMENT_KEYS: [&str; 5] = [
+    "enrichment_metadata",
+    "enrichment_confidence",
+    "enriched_at",
+    "diffbot_uri",
+    "source_url",
+];
+
+/// Enrichment node properties folded into `Entity.metadata`
+/// (`long_term._ENRICHMENT_NODE_PROPERTIES`).
+const ENRICHMENT_NODE_PROPERTIES: [&str; 6] = [
+    "enriched_description",
+    "enriched_summary",
+    "wikipedia_url",
+    "wikidata_id",
+    "image_url",
+    "enrichment_provider",
+];
+
+/// `long_term._ENRICHMENT_DATA_RENAMES`: blob keys renamed on the way out.
+fn enrichment_data_key(key: &str) -> &str {
+    match key {
+        "description" => "enriched_description",
+        "summary" => "enriched_summary",
+        "metadata" => "enrichment_metadata",
+        "confidence" => "enrichment_confidence",
+        "retrieved_at" => "enriched_at",
+        other => other,
+    }
+}
+
+/// Upstream `_enrichment_metadata`: the `enrichment_data` blob (corrupt JSON
+/// is ignored), then the node properties, which win; `enriched_at` as ISO
+/// 8601. An entity that was never enriched gains nothing.
+fn fold_enrichment(props: &Props<'_>, metadata: &mut Metadata) {
+    if let Some(Ok(Value::Object(data))) = props
+        .string("enrichment_data")
+        .map(|raw| serde_json::from_str::<Value>(&raw))
+    {
+        for (key, value) in data {
+            if !value.is_null() {
+                metadata.insert(enrichment_data_key(&key).to_owned(), value);
+            }
+        }
+    }
+    for property in ENRICHMENT_NODE_PROPERTIES {
+        if let Some(value) = props.raw(property) {
+            metadata.insert(property.to_owned(), to_json(value));
+        }
+    }
+    if let Some(value) = props.raw("enriched_at") {
+        let enriched_at =
+            to_datetime(value).map_or_else(|| to_json(value), |at| Value::String(isoformat(at)));
+        metadata.insert("enriched_at".to_owned(), enriched_at);
+    }
+}
+
 /// Upstream `_parse_entity`. Aliases live in a top-level list; older nodes
 /// kept them inside the metadata JSON, which is used as a fallback.
+/// Enrichment results are folded into the metadata (`_enrichment_metadata`).
 pub fn entity_from_value(value: &BoltType) -> MemoryResult<Entity> {
     let props = Props::of(value)?;
     let mut metadata = deserialize_metadata(props.string("metadata").as_deref());
@@ -156,6 +234,7 @@ pub fn entity_from_value(value: &BoltType) -> MemoryResult<Entity> {
                 .collect();
         }
     }
+    fold_enrichment(&props, &mut metadata);
     Ok(Entity {
         id: props.uuid("id")?,
         name: props.string("name").unwrap_or_default(),
@@ -673,7 +752,7 @@ impl LongTermStore for Neo4jLongTermStore {
                     ("embedding", opt_vector(entity.embedding.as_deref())),
                     ("confidence", entity.confidence.into()),
                     ("aliases", BoltType::List(aliases.into())),
-                    ("metadata", metadata_param(&entity.metadata)),
+                    ("metadata", entity_metadata_param(&entity.metadata)),
                     ("location", NULL),
                 ],
             )
@@ -1011,6 +1090,118 @@ impl LongTermStore for Neo4jLongTermStore {
             })
             .collect::<MemoryResult<Vec<_>>>()
             .map(Some)
+    }
+
+    async fn potential_duplicates(&self, limit: i64) -> MemoryResult<Vec<DuplicatePair>> {
+        if limit < 1 {
+            return Ok(Vec::new());
+        }
+        let rows = self
+            .client
+            .execute(q::GET_POTENTIAL_DUPLICATES, vec![("limit", limit.into())])
+            .await?;
+        rows.iter()
+            .map(|row| {
+                Ok(DuplicatePair {
+                    source: entity_from_value(&column(row, "e1")?)?,
+                    target: entity_from_value(&column(row, "e2")?)?,
+                    confidence: row.get::<f64>("confidence").unwrap_or(0.0),
+                    match_type: row.get::<String>("match_type").ok(),
+                })
+            })
+            .collect()
+    }
+
+    async fn set_same_as_status(
+        &self,
+        source_id: Uuid,
+        target_id: Uuid,
+        status: &str,
+    ) -> MemoryResult<bool> {
+        let rows = self
+            .client
+            .execute(
+                q::UPDATE_SAME_AS_STATUS,
+                vec![
+                    ("source_id", id_param(source_id)),
+                    ("target_id", id_param(target_id)),
+                    ("status", status.into()),
+                ],
+            )
+            .await?;
+        Ok(!rows.is_empty())
+    }
+
+    async fn same_as_cluster(&self, entity_id: Uuid) -> MemoryResult<Vec<Entity>> {
+        self.entities(
+            q::GET_SAME_AS_CLUSTER,
+            vec![("entity_id", id_param(entity_id))],
+        )
+        .await
+    }
+
+    async fn add_entity_alias(&self, id: Uuid, alias: &str) -> MemoryResult<bool> {
+        let rows = self
+            .client
+            .execute(
+                &q::ADD_ENTITY_ALIAS,
+                vec![("id", id_param(id)), ("alias", alias.into())],
+            )
+            .await?;
+        Ok(!rows.is_empty())
+    }
+
+    async fn entities_without_embedding(
+        &self,
+        limit: i64,
+        exclude: &[Uuid],
+    ) -> MemoryResult<Vec<(Uuid, String)>> {
+        if limit < 1 {
+            return Ok(Vec::new());
+        }
+        let exclude: Vec<BoltType> = exclude.iter().map(|id| id_param(*id)).collect();
+        let rows = self
+            .client
+            .execute(
+                q::GET_ENTITIES_WITHOUT_EMBEDDINGS,
+                vec![
+                    ("limit", limit.into()),
+                    ("exclude", BoltType::List(exclude.into())),
+                ],
+            )
+            .await?;
+        rows.iter()
+            .map(|row| {
+                let values = row_values(row, &["id", "name"])?;
+                let props = Props::of(&values)?;
+                Ok((props.uuid("id")?, props.string("name").unwrap_or_default()))
+            })
+            .collect()
+    }
+
+    async fn count_entities_without_embedding(&self) -> MemoryResult<i64> {
+        let rows = self
+            .client
+            .execute(q::COUNT_ENTITIES_WITHOUT_EMBEDDINGS, vec![])
+            .await?;
+        Ok(rows
+            .first()
+            .and_then(|row| row.get::<i64>("count").ok())
+            .unwrap_or(0))
+    }
+
+    async fn set_entity_embedding(&self, id: Uuid, embedding: &[f64]) -> MemoryResult<bool> {
+        let rows = self
+            .client
+            .execute(
+                q::UPDATE_ENTITY_EMBEDDING,
+                vec![
+                    ("id", id_param(id)),
+                    ("embedding", embedding.to_vec().into()),
+                ],
+            )
+            .await?;
+        Ok(!rows.is_empty())
     }
 
     async fn entity_graph(&self, limit: i64) -> MemoryResult<EntityGraph> {
@@ -1491,6 +1682,10 @@ impl EntityEnrichmentStore for Neo4jLongTermStore {
                     (
                         "enriched_at",
                         attributes.enrichment_timestamp.to_rfc3339().into(),
+                    ),
+                    (
+                        "enrichment_data",
+                        attributes.enrichment_data.as_str().into(),
                     ),
                 ],
             )

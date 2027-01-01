@@ -12,7 +12,7 @@ use async_trait::async_trait;
 use muninn_application::enrichment::{EnrichmentService, GeocodingService};
 use muninn_application::{AddEntityOptions, LongTermMemory};
 use muninn_core::enrichment::{
-    EnrichmentConfig, EnrichmentFailure, EnrichmentProvider, EnrichmentResult, EnrichmentStatus,
+    EnrichmentConfig, EnrichmentFailure, EnrichmentProvider, EnrichmentResult,
     EntityEnrichmentStore, GeoCoordinates, GeocodeOutcome, Geocoder, GeocodingConfig,
     GeocodingResult,
 };
@@ -158,19 +158,12 @@ impl EnrichmentProvider for CannedProvider {
             return EnrichmentResult::failed(entity_name, entity_type, "wikimedia", failure);
         }
         EnrichmentResult {
-            entity_name: entity_name.to_owned(),
-            entity_type: entity_type.to_owned(),
-            provider: "wikimedia".to_owned(),
-            status: EnrichmentStatus::Success,
             description: Some("Polish physicist".to_owned()),
             summary: Some("A long summary.".to_owned()),
             wikipedia_url: Some("https://en.wikipedia.org/wiki/Marie_Curie".to_owned()),
             wikidata_id: Some("Q7186".to_owned()),
-            diffbot_uri: None,
-            image_url: None,
             confidence: 0.9,
-            source_url: None,
-            failure: None,
+            ..EnrichmentResult::success(entity_name, entity_type, "wikimedia")
         }
     }
 }

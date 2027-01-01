@@ -64,14 +64,11 @@ impl MemoryClient {
     }
 
     fn build(ports: MemoryPorts, options: &MemoryOptions, writes: bool) -> Self {
-        let ingestion = crate::extraction::IngestionExtraction {
-            long_term: LongTermMemory::read_only(
-                ports.long_term.clone(),
-                ports.embedder.clone(),
-                options.multi_tenant,
-            ),
-            extractor: None,
-        };
+        let ingestion = crate::extraction::IngestionExtraction::new(LongTermMemory::read_only(
+            ports.long_term.clone(),
+            ports.embedder.clone(),
+            options.multi_tenant,
+        ));
         let mut client = Self {
             short_term: ShortTermMemory::new(
                 ports.short_term,
@@ -112,6 +109,38 @@ impl MemoryClient {
         self
     }
 
+    /// Resolve entities against the graph: message ingest runs
+    /// `resolve_episode` over each message's mentions (unless the resolver's
+    /// `resolve_on_ingest` is off), and `add_entity(resolve = true)` takes its
+    /// canonical name and confidence from the resolver. A resolver with
+    /// strategy `none` leaves both paths unresolved.
+    pub fn with_resolution(
+        mut self,
+        resolver: Arc<crate::ontology_resolver::OntologyResolver>,
+    ) -> Self {
+        if let Some(ingestion) = &mut self.short_term.ingestion {
+            ingestion.resolver = Some(resolver.clone());
+        }
+        self.long_term = self.long_term.clone().with_resolver(resolver);
+        self
+    }
+
+    /// Enforce an ontology on every extraction before storage: relations it
+    /// does not permit are dropped, and in strict mode so are entities whose
+    /// type it does not declare. See
+    /// [`crate::ShortTermMemory::extraction_drops`].
+    pub fn with_ingest_ontology(
+        mut self,
+        ontology: Arc<dyn muninn_core::ontology::OntologyView>,
+        validation_mode: muninn_core::config::ValidationMode,
+    ) -> Self {
+        if let Some(ingestion) = &mut self.short_term.ingestion {
+            ingestion.ontology = Some(ontology);
+            ingestion.validation_mode = validation_mode;
+        }
+        self
+    }
+
     /// Opt in to entity enrichment and geocoding controls. Both stay unreachable
     /// until a caller wires the services here.
     pub fn with_enrichment(mut self, service: Arc<crate::enrichment::EnrichmentService>) -> Self {
@@ -121,6 +150,17 @@ impl MemoryClient {
 
     pub fn with_geocoding(mut self, service: Arc<crate::enrichment::GeocodingService>) -> Self {
         self.long_term = self.long_term.clone().with_geocoding(service);
+        self
+    }
+
+    /// Attach a background enrichment service: `long_term().add_entity` with
+    /// `enrich = true` queues each stored entity while the service runs. The
+    /// caller owns the service's `start` and `stop`.
+    pub fn with_background_enrichment(
+        mut self,
+        service: Arc<crate::background::BackgroundEnrichmentService>,
+    ) -> Self {
+        self.long_term = self.long_term.clone().with_background_enrichment(service);
         self
     }
 

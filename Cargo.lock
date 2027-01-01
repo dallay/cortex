@@ -4335,6 +4335,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "futures",
+ "icu_normalizer",
  "muninn-core",
  "serde",
  "serde_json",
@@ -4422,7 +4423,6 @@ version = "0.0.1"
 dependencies = [
  "async-trait",
  "chrono",
- "once_cell",
  "serde",
  "serde_json",
  "tokio",
@@ -4470,15 +4470,19 @@ dependencies = [
 name = "muninn-sdk"
 version = "0.0.1"
 dependencies = [
+ "async-trait",
  "muninn-application",
  "muninn-core",
  "muninn-neo4j",
+ "muninn-ontology",
  "muninn-providers",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]
@@ -5769,7 +5773,6 @@ dependencies = [
  "async-trait",
  "audit-sqlite",
  "auth-sqlite",
- "axum",
  "base64 0.23.1",
  "bytes",
  "cache-memory",
@@ -5811,7 +5814,6 @@ dependencies = [
  "toml",
  "tower",
  "tracing",
- "transport-axum",
  "url",
  "uuid",
  "wiremock",

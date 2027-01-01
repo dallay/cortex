@@ -17,6 +17,7 @@ fn entity(name: &str, entity_type: &str) -> ExtractedEntity {
         end_pos: None,
         confidence: 0.9,
         extractor: None,
+        ..Default::default()
     }
 }
 
@@ -120,6 +121,7 @@ fn extraction_result_is_empty_only_without_any_payload() {
         target: "Analytical Engine".to_owned(),
         relation_type: "WORKS_ON".to_owned(),
         confidence: 0.8,
+        ..Default::default()
     });
     assert!(!with_relation.is_empty());
 

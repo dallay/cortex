@@ -1307,6 +1307,45 @@ it('runs E2E using the locally loaded BuildKit image', () => {
       /if \[ "\$\{E2E_USE_PREBUILT_IMAGE:-0\}" = "1" \]; then[\s\S]+?docker image inspect rook:e2e-api-keys >\/dev\/null\nelse\n[\s\S]+?docker build /);
 });
 
+it('uploads E2E failure diagnostics and skips the port 4747 dev server in CI',
+    () => {
+      const e2e = jobBlock('test-e2e');
+      assert.match(e2e,
+          /E2E_ARTIFACTS_DIR: \$\{\{ runner\.temp \}\}\/e2e-artifacts/);
+
+      const uploadStep = yamlBlock(e2e,
+          /^\s+- name: Upload E2E diagnostics on failure$/);
+      assert.ok(uploadStep, 'test-e2e uploads failure diagnostics');
+      assert.match(uploadStep, /^\s+if: failure\(\)$/m);
+      assert.match(uploadStep,
+          pinnedAction('actions/upload-artifact', '\\d+\\.\\d+\\.\\d+'));
+      assert.match(uploadStep, /^\s+name: playwright-e2e-diagnostics$/m);
+      assert.match(uploadStep,
+          /^\s+path: \$\{\{ runner\.temp \}\}\/e2e-artifacts$/m);
+      assert.match(uploadStep, /^\s+retention-days: 7$/m);
+      assert.match(uploadStep, /^\s+if-no-files-found: warn$/m);
+
+      const uploadIdx = e2e.indexOf('name: Upload E2E diagnostics on failure');
+      const cleanupIdx = e2e.indexOf('name: Cleanup');
+      assert.ok(uploadIdx !== -1 && cleanupIdx !== -1 && uploadIdx < cleanupIdx,
+          'E2E failure diagnostics upload runs before Cleanup');
+
+      const script = fs.readFileSync(path.resolve(__dirname,
+          '../../dev/e2e/run-api-keys-e2e.sh'), 'utf8');
+      assert.match(script, /COOKIE_JAR="\$\{E2E_TMP_DIR\}\/cookies\.txt"/);
+      assert.match(script,
+          /docker logs "\$CONTAINER_NAME" > "\$\{E2E_ARTIFACTS_DIR\}\/rook-container\.log"[\s\S]+?docker rm -f "\$CONTAINER_NAME"/);
+      assert.match(script,
+          /if \[ -z "\$\{CI:-\}" \]; then[\s\S]+?pnpm run dev[\s\S]+?http:\/\/localhost:4747[\s\S]+?else/);
+
+      const playwrightConfig = fs.readFileSync(path.resolve(__dirname,
+          '../../apps/rook/playwright.config.ts'), 'utf8');
+      assert.match(playwrightConfig,
+          /reporter:\s*\[\["list"\],\s*\["html",\s*\{\s*open:\s*"never"\s*\}\]\]/);
+      assert.match(playwrightConfig, /trace:\s*"retain-on-failure"/);
+      assert.match(playwrightConfig, /screenshot:\s*"only-on-failure"/);
+    });
+
 it('gates website quality checks in CI / Required and shares them with Pages deployment',
     () => {
       const websiteJob = jobBlock('test-website');
@@ -1357,3 +1396,45 @@ it('validates C4 and Rook architecture docs in the markdown job', () => {
   assert.match(markdown,
       /run: python3 -B -m unittest discover -s scripts -p test_validate_architecture_docs\.py\s*$/m);
 });
+
+it('pins dtolnay/rust-toolchain to master in release.yml and matches rust-toolchain.toml',
+    () => {
+      const rustToolchainToml = fs.readFileSync(
+          path.join(__dirname, '../../rust-toolchain.toml'), 'utf8');
+      const repoChannel = rustToolchainToml.match(
+          /^channel\s*=\s*"([^"]+)"\s*$/m)?.[1];
+      assert.ok(repoChannel, 'rust-toolchain.toml declares channel');
+
+      const releaseEnv = yamlBlock(releaseWorkflow, /^env:\s*$/m);
+      assert.ok(releaseEnv, 'release.yml declares top-level env');
+      const workflowToolchain = releaseEnv.match(
+          /^\s+RUST_TOOLCHAIN:\s*"?([^"\s]+)"?\s*$/m)?.[1];
+      assert.equal(workflowToolchain, repoChannel,
+          'release.yml RUST_TOOLCHAIN matches rust-toolchain.toml channel');
+
+      const totalReferences = (
+          releaseWorkflow.match(/dtolnay\/rust-toolchain/g) || []).length;
+      assert.ok(totalReferences >= 4,
+          'release.yml configures Rust toolchain in all Rust release jobs');
+
+      const steps = [...releaseWorkflow.matchAll(
+          /^      - [\s\S]*?(?=^      - |^  [\w-]+:|$(?![\s\S]))/gm)]
+          .map((match) => match[0])
+          .filter((step) => step.includes('dtolnay/rust-toolchain'));
+      assert.equal(steps.length, totalReferences,
+          'every dtolnay/rust-toolchain reference is parsed as a step');
+
+      for (const step of steps) {
+        assert.match(step,
+            /^\s+(?:-\s+)?uses:\s+dtolnay\/rust-toolchain@[0-9a-f]{40} # master\s*$/m,
+            'dtolnay/rust-toolchain pins a 40-char commit SHA on master');
+        assert.doesNotMatch(step,
+            /dd44c20b1206a46e25fba8503d5d7c9a33bd355a/,
+            'does not pin the fixed 1.86.0 branch commit');
+        const withBlock = yamlBlock(step, /^\s+with:\s*$/m);
+        assert.ok(withBlock, 'dtolnay/rust-toolchain step has a with block');
+        assert.match(withBlock,
+            /^\s+toolchain:\s+\$\{\{\s*env\.RUST_TOOLCHAIN\s*\}\}\s*$/m,
+            'dtolnay/rust-toolchain step passes env.RUST_TOOLCHAIN');
+      }
+    });

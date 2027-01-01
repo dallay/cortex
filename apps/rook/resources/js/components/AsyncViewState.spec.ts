@@ -35,11 +35,30 @@ describe("AsyncViewState", () => {
 			global: { plugins: [makeI18n("en")] },
 		});
 
-		expect(wrapper.find('[data-testid="async-view-skeleton"]').exists()).toBe(
-			true,
-		);
+		const skeleton = wrapper.get('[data-testid="async-view-skeleton"]');
+		expect(skeleton.attributes("role")).toBe("status");
+		expect(skeleton.attributes("aria-live")).toBe("polite");
+		expect(skeleton.attributes("aria-atomic")).toBe("true");
+		expect(skeleton.attributes("aria-busy")).toBe("true");
+		expect(skeleton.get(".sr-only").text()).toBe(en.common.loading);
 		expect(wrapper.findAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
 		expect(wrapper.find('[data-testid="content"]').exists()).toBe(false);
+	});
+
+	it("uses custom loadingMessage for the skeleton visually hidden status text", () => {
+		const wrapper = mount(AsyncViewState, {
+			props: {
+				loading: true,
+				loadingMode: "skeleton",
+				loadingMessage: "Loading usage records...",
+			},
+			slots: { default: '<div data-testid="content">Loaded</div>' },
+			global: { plugins: [makeI18n("en")] },
+		});
+
+		expect(
+			wrapper.get('[data-testid="async-view-skeleton"] .sr-only').text(),
+		).toBe("Loading usage records...");
 	});
 
 	it("renders custom loading slot when provided", () => {

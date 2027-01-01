@@ -29,6 +29,10 @@ on:
         type: string
         required: true
 
+concurrency:
+  group: muninn-image-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -57,7 +61,8 @@ jobs:
           ref: ${{ inputs.release_tag || github.sha }}
           persist-credentials: false
 
-      - name: Build from the verified commit
+      - name: Verify commit and release version
+        id: verify-commit
         shell: bash
         run: |
           set -euo pipefail
@@ -68,12 +73,33 @@ jobs:
             test "$version" = "$EXPECTED_VERSION"
             test "$RELEASE_TAG" = "muninn@v$version"
           fi
-          docker build --platform "linux/$ARCH" \
-            --label "org.opencontainers.image.revision=$EXPECTED_SHA" \
-            --label "org.opencontainers.image.version=$version" \
-            --file apps/muninn/Dockerfile --tag "$IMAGE" .
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build from the verified commit
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: apps/muninn/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          tags: ${{ env.IMAGE }}
+          labels: |
+            org.opencontainers.image.revision=${{ env.EXPECTED_SHA }}
+            org.opencontainers.image.version=${{ steps.verify-commit.outputs.version }}
+          load: true
+          cache-from: type=gha,scope=muninn-${{ matrix.arch }}
+          cache-to: ${{ (github.event_name == 'workflow_call' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && format('type=gha,scope=muninn-{0},mode=max,ignore-error=true', matrix.arch) || '' }}
+
+      - name: Verify the built image
+        shell: bash
+        env:
+          VERSION: ${{ steps.verify-commit.outputs.version }}
+        run: |
+          set -euo pipefail
           test "$(docker image inspect "$IMAGE" --format '{{.Os}}/{{.Architecture}} {{.Config.User}}')" = "linux/$ARCH 7474:7474"
-          test "$(docker run --rm --network none "$IMAGE" --version)" = "muninn $version"
+          test "$(docker run --rm --network none "$IMAGE" --version)" = "muninn $VERSION"
 
       - name: Verify the private Neo4j and stdio MCP deployment
         shell: bash

@@ -38,12 +38,15 @@
 
 pub mod client;
 pub mod embedding;
+pub mod enrichment;
 pub mod error;
+pub mod extraction;
 pub mod secret;
 pub mod settings;
 
 pub use client::{MemoryClient, MemoryClientBuilder, SchemaPolicy};
 pub use error::{SdkError, SdkResult};
+pub use extraction::{create_extractor, BuiltExtractor, ExtractorBuilder};
 pub use muninn_application::{
     AddMessageOptions, AddMessagesBatchOptions, AddOptions, AddPreferenceOptions,
     ExtractSessionOptions, LongTermMemory, ProgressFn, ReasoningMemory, SearchMessagesOptions,
@@ -51,4 +54,6 @@ pub use muninn_application::{
 };
 pub use muninn_core::model;
 pub use secret::Secret;
-pub use settings::{Backend, MemorySettings};
+pub use settings::{
+    Backend, EnrichmentSettings, ExtractionSettings, GeocodingSettings, MemorySettings,
+};

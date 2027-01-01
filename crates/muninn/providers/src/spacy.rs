@@ -1,34 +1,180 @@
-//! HTTP boundary for the local spaCy stage.
-use async_trait::async_trait;
-use muninn_core::extraction::{EntityExtractor, ExtractOptions, ExtractionResult};
-use muninn_core::{MemoryError, MemoryResult};
+//! HTTP boundary for the local spaCy stage (`extraction/spacy_extractor.py`).
+use std::collections::BTreeMap;
 use std::time::Duration;
+
+use async_trait::async_trait;
+use muninn_core::extraction::{EntityExtractor, ExtractOptions, ExtractedEntity, ExtractionResult};
+use muninn_core::{MemoryError, MemoryResult};
+
+use crate::sidecar;
+
+const STAGE: &str = "spaCy extraction";
+const MAX_RESPONSE: usize = 1_048_576;
+/// Muninn's inclusive confidence floor for spaCy entities (a documented
+/// deviation; see `docs/muninn/extraction.md`).
+const CONFIDENCE_FLOOR: f64 = 0.85;
+const DEFAULT_CONFIDENCE: f64 = 0.85;
+const MAX_MAPPING_ENTRIES: usize = 256;
+const MAX_MAPPING_TEXT: usize = 64;
+const POLEO_TYPES: [&str; 5] = ["PERSON", "OBJECT", "LOCATION", "EVENT", "ORGANIZATION"];
+
+/// Upstream `SpacyEntityExtractor` arguments the sidecar applies.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpacyOptions {
+    /// spaCy label -> POLE+O type. `None` keeps the sidecar's pinned table.
+    pub type_mapping: Option<BTreeMap<String, String>>,
+    /// spaCy label -> subtype. `None` keeps the sidecar's pinned table.
+    pub subtype_mapping: Option<BTreeMap<String, String>>,
+    /// Constant confidence of every entity. Values below Muninn's 0.85
+    /// floor yield no entities.
+    pub default_confidence: f64,
+    /// Characters of context each side of an entity. `Some` also asks for
+    /// the `spacy_label`/`spacy_label_description` attributes; `None` keeps
+    /// the pre-0.9 wire shape without either.
+    pub context_window: Option<usize>,
+    /// Skip labels `type_mapping` does not name instead of typing them
+    /// `OBJECT`.
+    pub drop_unmapped: bool,
+}
+
+impl Default for SpacyOptions {
+    /// Upstream defaults: pinned mappings, 0.85, a 50-character window.
+    fn default() -> Self {
+        Self {
+            type_mapping: None,
+            subtype_mapping: None,
+            default_confidence: DEFAULT_CONFIDENCE,
+            context_window: Some(50),
+            drop_unmapped: false,
+        }
+    }
+}
+
+impl SpacyOptions {
+    /// The options `SpacyEntityExtractor::new` has always sent: none.
+    const fn legacy() -> Self {
+        Self {
+            type_mapping: None,
+            subtype_mapping: None,
+            default_confidence: DEFAULT_CONFIDENCE,
+            context_window: None,
+            drop_unmapped: false,
+        }
+    }
+
+    fn validate(&self) -> MemoryResult<()> {
+        let invalid = || MemoryError::provider(format!("{STAGE} invalid configuration"));
+        if !(0.0..=1.0).contains(&self.default_confidence) {
+            return Err(invalid());
+        }
+        let bounded = |map: &BTreeMap<String, String>| {
+            map.len() <= MAX_MAPPING_ENTRIES
+                && map.iter().all(|(key, value)| {
+                    (1..=MAX_MAPPING_TEXT).contains(&key.chars().count())
+                        && (1..=MAX_MAPPING_TEXT).contains(&value.chars().count())
+                })
+        };
+        if let Some(map) = &self.type_mapping {
+            // Muninn only stores POLE+O types.
+            if !bounded(map)
+                || !map
+                    .values()
+                    .all(|kind| POLEO_TYPES.contains(&kind.as_str()))
+            {
+                return Err(invalid());
+            }
+        }
+        if self
+            .subtype_mapping
+            .as_ref()
+            .is_some_and(|map| !bounded(map))
+        {
+            return Err(invalid());
+        }
+        Ok(())
+    }
+
+    fn request(&self, text: &str, entity_types: Option<&Vec<String>>) -> serde_json::Value {
+        let mut body = serde_json::json!({"text": text, "entity_types": entity_types});
+        if let Some(mapping) = &self.type_mapping {
+            body["type_mapping"] = serde_json::json!(mapping);
+        }
+        if let Some(mapping) = &self.subtype_mapping {
+            body["subtype_mapping"] = serde_json::json!(mapping);
+        }
+        if self.drop_unmapped {
+            body["drop_unmapped"] = serde_json::Value::Bool(true);
+        }
+        if self.default_confidence.to_bits() != DEFAULT_CONFIDENCE.to_bits() {
+            body["default_confidence"] = serde_json::json!(self.default_confidence);
+        }
+        if let Some(window) = self.context_window {
+            body["context_window"] = serde_json::json!(window);
+        }
+        body
+    }
+
+    /// The sidecar returns context and attributes exactly when asked.
+    fn details_are_valid(&self, entity: &ExtractedEntity, text: &str) -> bool {
+        let Some(window) = self.context_window else {
+            return entity.context.is_none() && entity.attributes.is_empty();
+        };
+        let label_ok = |key: &str| {
+            entity
+                .attributes
+                .get(key)
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|label| (1..=MAX_MAPPING_TEXT).contains(&label.chars().count()))
+        };
+        sidecar::context_matches(entity, text, window)
+            && entity.attributes.len() == 2
+            && label_ok("spacy_label")
+            && label_ok("spacy_label_description")
+    }
+}
 
 pub struct SpacyEntityExtractor {
     client: reqwest::Client,
     endpoint: reqwest::Url,
+    options: SpacyOptions,
 }
 impl SpacyEntityExtractor {
     /// Endpoint must be a trusted local sidecar. Redirects and URL credentials
     /// are disallowed; errors never include URLs, response bodies or input text.
+    ///
+    /// Sends only the text and entity types, the wire shape before 0.9
+    /// fidelity; use [`Self::with_options`] for upstream context and
+    /// attributes.
     pub fn new(endpoint: &str, timeout: Duration) -> MemoryResult<Self> {
-        let endpoint = reqwest::Url::parse(endpoint)
-            .map_err(|_| MemoryError::provider("spaCy extraction invalid endpoint"))?;
-        if !matches!(endpoint.scheme(), "http" | "https")
-            || !endpoint.username().is_empty()
-            || endpoint.password().is_some()
-            || timeout.is_zero()
-        {
-            return Err(MemoryError::provider(
-                "spaCy extraction invalid configuration",
-            ));
-        }
-        let client = reqwest::Client::builder()
-            .timeout(timeout)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|_| MemoryError::provider("spaCy extraction client initialization failed"))?;
-        Ok(Self { client, endpoint })
+        Self::with_options(endpoint, timeout, SpacyOptions::legacy())
+    }
+
+    /// Like [`Self::new`], with upstream `SpacyEntityExtractor` options.
+    ///
+    /// # Errors
+    ///
+    /// A provider error for an invalid endpoint, a zero timeout, a
+    /// confidence outside `[0, 1]`, a mapping entry that is empty or longer
+    /// than 64 characters, more than 256 entries, or a type mapping onto a
+    /// type outside POLE+O.
+    pub fn with_options(
+        endpoint: &str,
+        timeout: Duration,
+        options: SpacyOptions,
+    ) -> MemoryResult<Self> {
+        options.validate()?;
+        let (client, endpoint) = sidecar::client(STAGE, endpoint, timeout)?;
+        Ok(Self {
+            client,
+            endpoint,
+            options,
+        })
+    }
+
+    /// Stage name in a pipeline.
+    #[allow(clippy::unused_self)]
+    pub const fn name(&self) -> &'static str {
+        "spacy"
     }
 }
 #[async_trait]
@@ -38,40 +184,24 @@ impl EntityExtractor for SpacyEntityExtractor {
         text: &str,
         options: &ExtractOptions,
     ) -> MemoryResult<ExtractionResult> {
-        let mut response = self
+        let request = self
             .client
             .post(self.endpoint.clone())
-            .json(&serde_json::json!({"text":text, "entity_types":options.entity_types}))
-            .send()
-            .await
-            .map_err(|_| MemoryError::provider("spaCy extraction transport failed"))?;
-        if !response.status().is_success() {
-            return Err(MemoryError::provider("spaCy extraction service failed"));
-        }
-        const MAX_RESPONSE: usize = 1_048_576;
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| MemoryError::provider("spaCy extraction transport failed"))?
-        {
-            if chunk.len() > MAX_RESPONSE.saturating_sub(bytes.len()) {
-                return Err(MemoryError::provider("spaCy extraction response too large"));
-            }
-            bytes.extend_from_slice(&chunk);
-        }
+            .json(&self.options.request(text, options.entity_types.as_ref()));
+        let bytes = sidecar::send(STAGE, request, MAX_RESPONSE).await?;
         let mut result: ExtractionResult = serde_json::from_slice(&bytes)
-            .map_err(|_| MemoryError::provider("spaCy extraction invalid response"))?;
+            .map_err(|_| MemoryError::provider(format!("{STAGE} invalid response")))?;
         for entity in &result.entities {
-            entity
-                .validate(text)
-                .map_err(|_| MemoryError::provider("spaCy extraction invalid entity"))?;
-            if entity.extractor.as_deref() != Some("spacy") {
-                return Err(MemoryError::provider("spaCy extraction invalid entity"));
+            let invalid = || MemoryError::provider(format!("{STAGE} invalid entity"));
+            entity.validate(text).map_err(|_| invalid())?;
+            if entity.extractor.as_deref() != Some("spacy")
+                || !self.options.details_are_valid(entity, text)
+            {
+                return Err(invalid());
             }
         }
         result.entities.retain(|entity| {
-            entity.confidence >= 0.85
+            entity.confidence >= CONFIDENCE_FLOOR
                 && options
                     .entity_types
                     .as_ref()

@@ -446,6 +446,20 @@ class GeneratorTests(unittest.TestCase):
         unit_test = self.targets_by_name(plans[0])["muninn_c1_exporter_unit_test"]
         self.assertEqual(unit_test.attributes["tags"], ["no-sandbox"])
 
+    def test_rook_sqlite_concurrency_runs_exclusively(self):
+        rook = package(
+            name="rook",
+            directory="apps/rook",
+            targets=[
+                target("sqlite_concurrency", ["test"], "/repo/apps/rook/tests/sqlite_concurrency.rs", crate_types=["bin"]),
+                target("smoke", ["test"], "/repo/apps/rook/tests/smoke.rs", crate_types=["bin"]),
+            ],
+        )
+        plans, _ = self.plan([rook])
+        targets = self.targets_by_name(plans[0])
+        self.assertEqual(targets["sqlite_concurrency"].attributes["tags"], ["exclusive"])
+        self.assertNotIn("tags", targets["smoke"].attributes)
+
     # -- features ---------------------------------------------------------
 
     def test_default_feature_list_becomes_crate_features(self):

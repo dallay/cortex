@@ -12,6 +12,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::label_mapping::{is_known_label, map_label_to_poleo};
 use crate::models::{
     DomainInfo, EntityTypeDef, ImportWarning, OntologyDocument, PropertyDef, RelationshipDef,
     POLEO_TYPES,
@@ -68,54 +69,8 @@ pub struct EntitySchemaConfig {
 // POLE+O label mapping
 // -----------------------------------------------------------------------------
 
-/// Default label mapping from arbitrary labels to POLE+O types.
-/// Mirrors `neo4j_agent_memory.extraction.label_mapping.DEFAULT_LABEL_MAPPING`.
-const DEFAULT_LABEL_MAPPING: &[(&str, &str)] = &[
-    ("person", "PERSON"),
-    ("people", "PERSON"),
-    ("user", "PERSON"),
-    ("customer", "PERSON"),
-    ("patient", "PERSON"),
-    ("organization", "ORGANIZATION"),
-    ("company", "ORGANIZATION"),
-    ("business", "ORGANIZATION"),
-    ("institution", "ORGANIZATION"),
-    ("location", "LOCATION"),
-    ("place", "LOCATION"),
-    ("city", "LOCATION"),
-    ("country", "LOCATION"),
-    ("event", "EVENT"),
-    ("date", "EVENT"),
-    ("meeting", "EVENT"),
-    ("object", "OBJECT"),
-    ("product", "OBJECT"),
-    ("item", "OBJECT"),
-    ("document", "OBJECT"),
-];
-
-/// Map an arbitrary label to a POLE+O type and optional subtype.
-///
-/// Mirrors `neo4j_agent_memory.extraction.label_mapping.map_label_to_poleo`.
-///
-/// If the label is already a POLE+O type, returns `(label, None)`.
-/// If the label appears in the default mapping, returns `(mapped_type, None)`.
-/// Otherwise, falls back to `OBJECT` with the label as subtype.
-fn map_label_to_poleo(label: &str) -> (String, Option<String>) {
-    let upper = label.to_uppercase();
-    if POLEO_TYPES.contains(&upper.as_str()) {
-        return (upper, None);
-    }
-
-    let lower = label.to_lowercase();
-    for (mapped_label, pole_type) in DEFAULT_LABEL_MAPPING {
-        if lower == *mapped_label {
-            return (pole_type.to_string(), None);
-        }
-    }
-
-    // Fallback: treat as OBJECT with the label as subtype
-    ("OBJECT".to_string(), Some(label.to_uppercase()))
-}
+// The verbatim upstream table and `map_label_to_poleo` live in
+// `crate::label_mapping`.
 
 // -----------------------------------------------------------------------------
 // EntitySchemaConfig <-> OntologyDocument
@@ -409,16 +364,25 @@ pub fn to_entity_schema(doc: &OntologyDocument) -> EntitySchemaConfig {
 // DomainSchema -> OntologyDocument
 // -----------------------------------------------------------------------------
 
-/// A GLiNER2.5 domain-catalog schema shape.
+/// A GLiNER2.5 domain-catalog schema (`DomainSchema`).
 ///
-/// Mirrors the `DomainSchema` protocol from the Python reference.
-/// Duck-typed so this module stays free of extractor imports.
+/// Labels keep their catalog order, as the upstream dict does, so the
+/// converted ontology declares them in a stable order.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DomainSchema {
     pub name: String,
-    /// label -> description
-    pub entity_types: HashMap<String, String>,
+    /// `(label, description)`, in catalog order.
+    pub entity_types: Vec<(String, String)>,
     /// relation_type -> description
     pub relation_types: HashMap<String, String>,
+}
+
+impl DomainSchema {
+    /// Convert this catalog into an ontology document; see
+    /// [`from_domain_schema`].
+    pub fn to_ontology(&self, relationships: Option<&[RelationshipDef]>) -> OntologyDocument {
+        from_domain_schema(self, relationships)
+    }
 }
 
 /// Convert a GLiNER2.5 domain-catalog schema into an [`OntologyDocument`].
@@ -588,12 +552,7 @@ pub fn from_arrows(
         let (pole_type, subtype) = map_label_to_poleo(&label);
 
         // Check if label is unmapped
-        let lower = label.to_lowercase();
-        let upper = label.to_uppercase();
-        let is_known = DEFAULT_LABEL_MAPPING.iter().any(|(l, _)| *l == lower)
-            || POLEO_TYPES.contains(&upper.as_str());
-
-        if !is_known {
+        if !is_known_label(&label) {
             warnings.push(ImportWarning {
                 code: Some("unmapped_label".to_string()),
                 message: Some(format!(
@@ -863,27 +822,6 @@ mod tests {
     }
 
     #[test]
-    fn map_label_to_poleo_returns_pole_for_known_type() {
-        let (pole, sub) = map_label_to_poleo("PERSON");
-        assert_eq!(pole, "PERSON");
-        assert_eq!(sub, None);
-    }
-
-    #[test]
-    fn map_label_to_poleo_maps_known_label() {
-        let (pole, sub) = map_label_to_poleo("customer");
-        assert_eq!(pole, "PERSON");
-        assert_eq!(sub, None);
-    }
-
-    #[test]
-    fn map_label_to_poleo_falls_back_to_object() {
-        let (pole, sub) = map_label_to_poleo("Widget");
-        assert_eq!(pole, "OBJECT");
-        assert_eq!(sub, Some("WIDGET".to_string()));
-    }
-
-    #[test]
     fn subtype_label_returns_bare_when_unique() {
         let declared: HashSet<String> = HashSet::new();
         assert_eq!(subtype_label("PERSON", "CUSTOMER", &declared), "CUSTOMER");
@@ -1119,9 +1057,10 @@ mod tests {
 
     #[test]
     fn from_domain_schema_converts_catalog() {
-        let mut entity_types = HashMap::new();
-        entity_types.insert("Person".to_string(), "A person".to_string());
-        entity_types.insert("Company".to_string(), "A company".to_string());
+        let entity_types = vec![
+            ("Person".to_string(), "A person".to_string()),
+            ("Company".to_string(), "A company".to_string()),
+        ];
 
         let mut relation_types = HashMap::new();
         relation_types.insert("WORKS_FOR".to_string(), "Works for".to_string());
@@ -1521,7 +1460,7 @@ enable_subtypes: false
     fn from_domain_schema_empty_relationships() {
         let schema = DomainSchema {
             name: "empty".to_string(),
-            entity_types: HashMap::new(),
+            entity_types: Vec::new(),
             relation_types: HashMap::new(),
         };
 

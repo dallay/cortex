@@ -150,6 +150,11 @@ describe("UsageView", () => {
 		expect(row.text()).toContain("success");
 		expect(row.text()).toContain("10");
 		expect(wrapper.text()).toContain("All matching costs are unknown");
+
+		const totalStatus = wrapper.get('[role="status"]');
+		expect(totalStatus.attributes("aria-live")).toBe("polite");
+		expect(totalStatus.attributes("aria-atomic")).toBe("true");
+		expect(totalStatus.text()).toContain("1");
 	});
 
 	it("applies provider, model, API key, and date filters", async () => {

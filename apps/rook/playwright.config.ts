@@ -24,7 +24,7 @@ export default defineConfig({
      CI runs use PLAYWRIGHT_WORKERS from env; local/dev uses 1 to be safe. */
 	workers: Number.parseInt(process.env.PLAYWRIGHT_WORKERS ?? "1", 10),
 	/* Reporter to use. See https://playwright.dev/docs/test-reporters */
-	reporter: "html",
+	reporter: [["list"], ["html", { open: "never" }]],
 	/* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
 	use: {
 		/* Maximum time each action such as `click()` can take. Defaults to 0 (no limit). */
@@ -34,8 +34,9 @@ export default defineConfig({
 			? "http://localhost:4173/dashboard/"
 			: "http://localhost:4747/dashboard/",
 
-		/* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
-		trace: "on-first-retry",
+		/* Collect trace and screenshot on first failure without requiring retries. See https://playwright.dev/docs/trace-viewer */
+		trace: "retain-on-failure",
+		screenshot: "only-on-failure",
 
 		/* Automated E2E runs use headless; direct local runs keep visible browsers. */
 		headless: !!process.env.CI || process.env.PLAYWRIGHT_HEADLESS === "1",

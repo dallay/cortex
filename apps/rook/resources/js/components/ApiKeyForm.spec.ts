@@ -696,9 +696,11 @@ describe("ApiKeyForm", () => {
 				},
 				global: { plugins: [i18n] },
 			});
-			expect(wrapper.find('[data-testid="api-key-form-error"]').exists()).toBe(
-				true,
-			);
+			const errorAlert = wrapper.get('[data-testid="api-key-form-error"]');
+			expect(errorAlert.attributes("role")).toBe("alert");
+			expect(
+				errorAlert.find('[data-testid="icon"]').attributes("aria-hidden"),
+			).toBe("true");
 			expect(wrapper.text()).toContain("At least one scope is required");
 		});
 

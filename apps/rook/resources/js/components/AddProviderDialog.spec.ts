@@ -1248,9 +1248,13 @@ describe("AddProviderDialog — test before save", () => {
 		await wrapper.find('[data-testid="test-button"]').trigger("click");
 		await flushPromises();
 
-		expect(
-			wrapper.find('[data-testid="test-result-icon-error"]').exists(),
-		).toBe(true);
+		const liveRegion = wrapper.get('[data-testid="test-result-live-region"]');
+		expect(liveRegion.attributes("role")).toBe("alert");
+		expect(liveRegion.attributes("aria-live")).toBe("assertive");
+		expect(liveRegion.attributes("aria-atomic")).toBe("true");
+
+		const errorIcon = wrapper.get('[data-testid="test-result-icon-error"]');
+		expect(errorIcon.attributes("aria-hidden")).toBe("true");
 		expect(
 			wrapper.find('[data-testid="test-result-icon-warning"]').exists(),
 		).toBe(false);
@@ -1279,11 +1283,15 @@ describe("AddProviderDialog — test before save", () => {
 		await wrapper.find('[data-testid="test-button"]').trigger("click");
 		await flushPromises();
 
+		const liveRegion = wrapper.get('[data-testid="test-result-live-region"]');
+		expect(liveRegion.attributes("role")).toBe("status");
+		expect(liveRegion.attributes("aria-live")).toBe("polite");
+		expect(liveRegion.attributes("aria-atomic")).toBe("true");
+
 		// Unknown renders as the neutral/unknown icon (AlertCircle
 		// in muted color), NOT as the warning or error icon.
-		expect(
-			wrapper.find('[data-testid="test-result-icon-unknown"]').exists(),
-		).toBe(true);
+		const unknownIcon = wrapper.get('[data-testid="test-result-icon-unknown"]');
+		expect(unknownIcon.attributes("aria-hidden")).toBe("true");
 		expect(
 			wrapper.find('[data-testid="test-result-icon-warning"]').exists(),
 		).toBe(false);

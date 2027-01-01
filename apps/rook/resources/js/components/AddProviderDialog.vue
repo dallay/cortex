@@ -230,6 +230,12 @@ const testResultMessage = computed(() => {
   return `Status: ${r.status}`;
 });
 
+const isTestResultFailure = computed(() => {
+  const r = testResult.value;
+  if (!r) return false;
+  return r.status !== "ok" && r.status !== "warning" && r.status !== "unknown";
+});
+
 // ---------------------------------------------------------------------------
 // Wire format helpers
 // ---------------------------------------------------------------------------
@@ -884,57 +890,68 @@ onUnmounted(stopOAuthPolling);
 
         <!-- Test result -->
         <div
-          v-if="testResult"
-          class="flex items-start gap-2 rounded-md border p-3"
-          data-testid="test-result"
+          :aria-live="isTestResultFailure ? 'assertive' : 'polite'"
+          :role="isTestResultFailure ? 'alert' : 'status'"
+          aria-atomic="true"
+          data-testid="test-result-live-region"
         >
-          <CheckCircle2
-            v-if="testResult.valid && testResult.status === 'ok'"
-            class="h-5 w-5 text-green-500 mt-0.5"
-            data-testid="test-result-icon-ok"
-          />
-          <AlertTriangle
-            v-else-if="testResult.valid && testResult.status === 'warning'"
-            class="h-5 w-5 text-yellow-600 mt-0.5"
-            data-testid="test-result-icon-warning"
-          />
-          <AlertCircle
-            v-else-if="testResult.status === 'unknown'"
-            class="h-5 w-5 text-muted-foreground mt-0.5"
-            data-testid="test-result-icon-unknown"
-          />
-          <AlertCircle
-            v-else
-            class="h-5 w-5 text-destructive mt-0.5"
-            data-testid="test-result-icon-error"
-          />
-          <div class="flex-1">
-            <p
-              :class="
-                testResult.status === 'ok'
-                  ? 'text-green-600'
-                  : testResult.status === 'warning'
-                    ? 'text-yellow-600'
-                    : testResult.status === 'unknown'
-                      ? 'text-muted-foreground'
-                      : 'text-destructive'
-              "
-              class="text-sm font-medium"
-              data-testid="test-result-status"
-            >
-              {{
-                testResult.status === 'ok'
-                  ? t('providers.form.testSuccess')
-                  : testResult.status === 'warning'
-                    ? t('providers.form.testWarning')
-                    : testResult.status === 'unknown'
-                      ? t('providers.form.testUnknown')
-                      : t('providers.form.testFailed')
-              }}
-            </p>
-            <p class="text-xs text-muted-foreground mt-0.5" data-testid="test-result-message">
-              {{ testResultMessage }}
-            </p>
+          <div
+            v-if="testResult"
+            class="flex items-start gap-2 rounded-md border p-3"
+            data-testid="test-result"
+          >
+            <CheckCircle2
+              v-if="testResult.valid && testResult.status === 'ok'"
+              aria-hidden="true"
+              class="h-5 w-5 text-green-500 mt-0.5"
+              data-testid="test-result-icon-ok"
+            />
+            <AlertTriangle
+              v-else-if="testResult.valid && testResult.status === 'warning'"
+              aria-hidden="true"
+              class="h-5 w-5 text-yellow-600 mt-0.5"
+              data-testid="test-result-icon-warning"
+            />
+            <AlertCircle
+              v-else-if="testResult.status === 'unknown'"
+              aria-hidden="true"
+              class="h-5 w-5 text-muted-foreground mt-0.5"
+              data-testid="test-result-icon-unknown"
+            />
+            <AlertCircle
+              v-else
+              aria-hidden="true"
+              class="h-5 w-5 text-destructive mt-0.5"
+              data-testid="test-result-icon-error"
+            />
+            <div class="flex-1">
+              <p
+                :class="
+                  testResult.status === 'ok'
+                    ? 'text-green-600'
+                    : testResult.status === 'warning'
+                      ? 'text-yellow-600'
+                      : testResult.status === 'unknown'
+                        ? 'text-muted-foreground'
+                        : 'text-destructive'
+                "
+                class="text-sm font-medium"
+                data-testid="test-result-status"
+              >
+                {{
+                  testResult.status === 'ok'
+                    ? t('providers.form.testSuccess')
+                    : testResult.status === 'warning'
+                      ? t('providers.form.testWarning')
+                      : testResult.status === 'unknown'
+                        ? t('providers.form.testUnknown')
+                        : t('providers.form.testFailed')
+                }}
+              </p>
+              <p class="text-xs text-muted-foreground mt-0.5" data-testid="test-result-message">
+                {{ testResultMessage }}
+              </p>
+            </div>
           </div>
         </div>
       </div>

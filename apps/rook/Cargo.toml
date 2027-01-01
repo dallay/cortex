@@ -70,9 +70,7 @@ parking_lot = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
-axum = { workspace = true, features = ["macros"] }
 bytes = "1"
-transport-axum = { path = "../../crates/infrastructure/transport-axum" }
 tower = "0.5"
 tempfile = "=3.27.0"
 cortex-test-support = { path = "../../crates/test-support" }

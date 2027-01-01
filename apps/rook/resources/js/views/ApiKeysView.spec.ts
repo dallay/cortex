@@ -943,5 +943,60 @@ describe("ApiKeysView", () => {
 			expect(rotateButton.find("span").attributes("aria-hidden")).toBe("true");
 			expect(revokeButton.find("span").attributes("aria-hidden")).toBe("true");
 		});
+
+		it("renders revoke and rotate dialog errors inside role=alert elements", async () => {
+			mockApiKeys.value = [
+				{
+					id: "key-err",
+					label: "Error Test Key",
+					keyPrefix: "rk_live_err1",
+					scopes: ["chat:read"],
+					tier: "pro",
+					isActive: true,
+					revokedAt: null,
+					createdAt: "2025-01-01T00:00:00Z",
+					lastUsedAt: null,
+					expiresAt: null,
+					allowedModels: [],
+					allowedProviders: [],
+					spendingBudget: null,
+				},
+			];
+			mockTotal.value = 1;
+			mockRevoke.mockResolvedValueOnce(false);
+			mockRotate.mockResolvedValueOnce(null);
+
+			const wrapper = makeWrapper();
+			await flushPromises();
+
+			await wrapper
+				.get('button[aria-label="Revoke Error Test Key"]')
+				.trigger("click");
+			await flushPromises();
+			const revokeConfirmBtn = wrapper
+				.findAll("button")
+				.find((btn) => btn.text().trim() === "Revoke Key");
+			await revokeConfirmBtn?.trigger("click");
+			await flushPromises();
+
+			expect(wrapper.get('[role="alert"]').text()).toContain(
+				"Failed to revoke API key",
+			);
+
+			await wrapper
+				.get('button[aria-label="Rotate Error Test Key"]')
+				.trigger("click");
+			await flushPromises();
+			const rotateConfirmBtn = wrapper
+				.findAll("button")
+				.find((btn) => btn.text().trim() === "Rotate Key");
+			await rotateConfirmBtn?.trigger("click");
+			await flushPromises();
+
+			const alerts = wrapper.findAll('[role="alert"]');
+			expect(
+				alerts.some((node) => node.text().includes("Failed to rotate API key")),
+			).toBe(true);
+		});
 	});
 });
