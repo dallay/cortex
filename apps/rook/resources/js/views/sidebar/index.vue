@@ -17,7 +17,6 @@ import {computed} from "vue";
 import {useI18n} from "vue-i18n";
 import type {RouteLocationRaw} from "vue-router";
 import {RouterLink, useRoute} from "vue-router";
-import AppSidebar from "@/components/AppSidebar.vue";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -26,11 +25,8 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import {LocaleSwitcher} from "@/components/ui/locale-switcher";
-import {Separator} from "@/components/ui/separator";
-import {SidebarInset, SidebarProvider, SidebarTrigger,} from "@/components/ui/sidebar";
-import ThemeToggle from "@/components/ui/theme-toggle/ThemeToggle.vue";
 import {findCatalogEntry} from "@/config/providerCatalog";
+import DashboardShell from "@/layouts/DashboardShell.vue";
 
 interface Crumb {
   /** Resolved label (already passed through `t()`). */
@@ -116,38 +112,22 @@ const breadcrumbs = computed<Crumb[]>(() => {
 </script>
 
 <template>
-  <SidebarProvider>
-    <AppSidebar/>
-    <SidebarInset>
-      <header class="flex h-16 shrink-0 items-center gap-2 px-4">
-        <div class="flex items-center gap-2">
-          <SidebarTrigger class="-ml-1"/>
-          <Separator
-            class="mr-2 data-[orientation=vertical]:h-4"
-            orientation="vertical"
-          />
-          <Breadcrumb v-if="breadcrumbs.length > 0">
-            <BreadcrumbList>
-              <template v-for="(crumb, idx) in breadcrumbs" :key="idx">
-                <BreadcrumbItem>
-                  <BreadcrumbLink v-if="!crumb.isCurrent" as-child>
-                    <RouterLink :to="crumb.to">{{ crumb.label }}</RouterLink>
-                  </BreadcrumbLink>
-                  <BreadcrumbPage v-else>{{ crumb.label }}</BreadcrumbPage>
-                </BreadcrumbItem>
-                <BreadcrumbSeparator v-if="idx < breadcrumbs.length - 1"/>
-              </template>
-            </BreadcrumbList>
-          </Breadcrumb>
-        </div>
-        <div class="ml-auto flex items-center gap-2">
-          <LocaleSwitcher/>
-          <ThemeToggle/>
-        </div>
-      </header>
-      <div class="flex flex-1 flex-col gap-4 p-4 pt-0">
-        <RouterView/>
-      </div>
-    </SidebarInset>
-  </SidebarProvider>
+  <DashboardShell>
+    <template #header-context>
+      <Breadcrumb v-if="breadcrumbs.length > 0">
+        <BreadcrumbList>
+          <template v-for="(crumb, idx) in breadcrumbs" :key="idx">
+            <BreadcrumbItem>
+              <BreadcrumbLink v-if="!crumb.isCurrent" as-child>
+                <RouterLink :to="crumb.to">{{ crumb.label }}</RouterLink>
+              </BreadcrumbLink>
+              <BreadcrumbPage v-else>{{ crumb.label }}</BreadcrumbPage>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator v-if="idx < breadcrumbs.length - 1"/>
+          </template>
+        </BreadcrumbList>
+      </Breadcrumb>
+    </template>
+    <RouterView/>
+  </DashboardShell>
 </template>

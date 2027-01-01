@@ -196,7 +196,7 @@ function retryHome() {
         v-bind="dashboardLink('/endpoints')"
       >
         <CircleDot class="h-6 w-6 text-primary mb-2"/>
-        <h3 class="font-medium mb-1">{{ t('home.viewEndpoints') }}</h3>
+        <h2 class="font-medium mb-1">{{ t('home.viewEndpoints') }}</h2>
         <p class="text-sm text-muted-foreground">{{ t('home.viewEndpointsDescription') }}</p>
       </component>
 
@@ -206,7 +206,7 @@ function retryHome() {
         v-bind="dashboardLink('/api-keys')"
       >
         <Key class="h-6 w-6 text-primary mb-2"/>
-        <h3 class="font-medium mb-1">{{ t('home.manageKeys') }}</h3>
+        <h2 class="font-medium mb-1">{{ t('home.manageKeys') }}</h2>
         <p class="text-sm text-muted-foreground">{{ t('home.manageKeysDescription') }}</p>
       </component>
 
@@ -216,7 +216,7 @@ function retryHome() {
         v-bind="dashboardLink('/providers')"
       >
         <Globe class="h-6 w-6 text-primary mb-2"/>
-        <h3 class="font-medium mb-1">{{ t('home.viewProviders') }}</h3>
+        <h2 class="font-medium mb-1">{{ t('home.viewProviders') }}</h2>
         <p class="text-sm text-muted-foreground">{{ t('home.viewProvidersDescription') }}</p>
       </component>
     </div>
@@ -252,7 +252,7 @@ function retryHome() {
     <div v-if="!loading && !error && health?.status === 'no_providers_configured'"
          class="rounded-lg border border-dashed p-8 text-center">
       <Globe class="h-12 w-12 mx-auto text-muted-foreground mb-4"/>
-      <h3 class="font-medium mb-2">{{ t('home.noProvidersTitle') }}</h3>
+      <h2 class="font-medium mb-2">{{ t('home.noProvidersTitle') }}</h2>
       <p class="text-sm text-muted-foreground mb-4">{{ t('home.noProvidersDescription') }}</p>
       <component
         :is="linkComponent"

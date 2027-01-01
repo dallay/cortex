@@ -217,4 +217,20 @@ describe("HomeView", () => {
 		expect(fetchMetrics).toHaveBeenCalledOnce();
 		expect(fetchHealth).not.toHaveBeenCalled();
 	});
+	it("maintains contiguous heading levels without skipping from h1 to h3", async () => {
+		const wrapper = mount(HomeView, { global: { plugins: [i18n] } });
+		await flushPromises();
+		expect(wrapper.findAll("h1")).toHaveLength(1);
+		expect(wrapper.findAll("h2").length).toBeGreaterThanOrEqual(3);
+		expect(wrapper.findAll("h3")).toHaveLength(0);
+
+		healthState.status = "no_providers_configured";
+		const emptyWrapper = mount(HomeView, { global: { plugins: [i18n] } });
+		await flushPromises();
+		expect(emptyWrapper.findAll("h1")).toHaveLength(1);
+		expect(emptyWrapper.findAll("h3")).toHaveLength(0);
+		expect(emptyWrapper.findAll("h2").map((h) => h.text())).toContain(
+			en.home.noProvidersTitle,
+		);
+	});
 });
