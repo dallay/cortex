@@ -180,28 +180,29 @@ closes.
 
 ## 4. Local bundles and legacy embedders (unit D, parallel)
 
-- [ ] 4.1 Bundle verification. Tests `manifest_digest_must_match_bundle_id`, `tampered_file_is_rejected`,
+- [x] 4.1 Bundle verification. Tests `manifest_digest_must_match_bundle_id`, `tampered_file_is_rejected`,
       `path_traversal_is_rejected`, `symbolic_links_are_rejected`, `oversized_file_is_rejected`,
       `model_id_must_match`, `pickle_weights_are_rejected`, `remote_code_config_is_rejected`,
       `non_bert_model_type_is_rejected`, `unsupported_module_is_rejected`,
       `unsupported_pooling_is_rejected`, `errors_do_not_include_file_contents` in
       `providers/tests/local_bert.rs`, using a synthetic bundle builder in the test file. Fill
       `providers/src/local_bert.rs` (verification only).
-- [ ] 4.2 Inference. Tests `verified_bert_bundle_embeds` (unit norm with Normalize),
+- [x] 4.2 Inference. Tests `verified_bert_bundle_embeds` (unit norm with Normalize),
       `cls_pooling_without_normalization`, `max_seq_length_truncates`, `inference_is_serialized_off_the_runtime`,
       `empty_batch_loads_nothing`.
-- [ ] 4.3 Dimensions, device and no download. Tests `factory_unknown_model_fails_with_upstream_message`,
+- [x] 4.3 Dimensions, device and no download. Tests `factory_unknown_model_fails_with_upstream_message`,
       `declared_dimensions_must_equal_hidden_size`, `only_cpu_device_is_accepted`,
       `missing_bundle_does_not_download`, `legacy_default_model_and_cpu_only`,
       `legacy_unknown_model_declares_384`.
-- [ ] 4.4 Optional parity check. `#[ignore]` test `generic_loader_matches_minilm_candidate` comparing
+- [x] 4.4 Optional parity check. `#[ignore]` test `generic_loader_matches_minilm_candidate` comparing
       with `MiniLmEmbedder` on a configured local MiniLM bundle (needs `minilm-cpu` too).
-- [ ] 4.5 Legacy OpenAI embedder. Tests `legacy_truncates_by_characters`,
+      Unit D: compiled with `--features local-bert,minilm-cpu`; not run (no local bundles here).
+- [x] 4.5 Legacy OpenAI embedder. Tests `legacy_truncates_by_characters`,
       `legacy_input_under_budget_is_unchanged`, `legacy_batch_truncates_each_input`,
       `truncation_warning_has_counts_only`, `legacy_unknown_model_falls_back_to_1536`,
       `legacy_sends_dimensions_only_when_not_1536`, `legacy_errors_are_unclassified_without_body`,
       `legacy_records_usage` in `providers/tests/openai_legacy.rs`. Fill `providers/src/openai_legacy.rs`.
-- [ ] 4.6 Factory arm: replace the local-bert stub; routing tests for sentence-transformers ids run with
+- [x] 4.6 Factory arm: replace the local-bert stub; routing tests for sentence-transformers ids run with
       the feature on.
 
 ## 5. SDK, binary, docs and close (unit E)
