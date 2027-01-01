@@ -373,12 +373,18 @@ async fn factory_retired_model_fails_at_first_embed() {
     assert!(server.received_requests().await.unwrap().is_empty());
 }
 
-#[derive(Clone, Default)]
-struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+thread_local! {
+    static LOGS: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
-impl Write for LogBuffer {
+/// Writes into the current thread's buffer. One global subscriber avoids
+/// the callsite-interest races of per-thread default subscribers when tests
+/// run in parallel.
+struct ThreadWriter;
+
+impl Write for ThreadWriter {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
+        LOGS.with(|logs| logs.borrow_mut().extend_from_slice(bytes));
         Ok(bytes.len())
     }
 
@@ -387,31 +393,40 @@ impl Write for LogBuffer {
     }
 }
 
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogBuffer {
-    type Writer = Self;
+/// Logs emitted on this thread since [`capture_logs`].
+struct Captured;
 
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
+impl Captured {
+    fn text(&self) -> String {
+        LOGS.with(|logs| String::from_utf8(logs.borrow().clone()).expect("utf-8 logs"))
     }
+}
+
+fn capture_logs() -> Captured {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .with_writer(|| ThreadWriter)
+            .finish();
+        tracing::subscriber::set_global_default(subscriber).expect("one global subscriber");
+    });
+    LOGS.with(|logs| logs.borrow_mut().clear());
+    Captured
 }
 
 #[test]
 fn factory_unknown_model_assumes_768() {
-    let logs = LogBuffer::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(logs.clone())
-        .with_ansi(false)
-        .finish();
-    let embedder = tracing::subscriber::with_default(subscriber, || {
-        VertexEmbedder::from_options(
-            FakeTokens::fixed(),
-            "vertex_ai/acme-embed",
-            &project_options(),
-        )
-        .unwrap()
-    });
+    let logs = capture_logs();
+    let embedder = VertexEmbedder::from_options(
+        FakeTokens::fixed(),
+        "vertex_ai/acme-embed",
+        &project_options(),
+    )
+    .unwrap();
     assert_eq!(embedder.dimensions(), 768);
-    let output = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
+    let output = logs.text();
     let warning = "VertexAIEmbeddingProvider: dimensions for 'vertex_ai/acme-embed' not in \
                    defaults table; assuming 768.";
     assert_eq!(output.matches(warning).count(), 1, "{output}");

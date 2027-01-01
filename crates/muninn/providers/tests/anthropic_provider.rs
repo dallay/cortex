@@ -6,7 +6,7 @@
 //! shares the process.
 
 use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use muninn_core::error::ProviderErrorKind;
@@ -64,18 +64,18 @@ fn chat(server: &MockServer) -> AnthropicChat {
         .with_retry_policy(RetryPolicy::none())
 }
 
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl Captured {
-    fn text(&self) -> String {
-        String::from_utf8(self.0.lock().expect("log lock").clone()).expect("utf-8")
-    }
+thread_local! {
+    static LOGS: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-impl Write for Captured {
+/// Writes into the current thread's buffer. One global subscriber avoids
+/// the callsite-interest races of per-thread default subscribers when tests
+/// run in parallel.
+struct ThreadWriter;
+
+impl Write for ThreadWriter {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().expect("log lock").extend_from_slice(bytes);
+        LOGS.with(|logs| logs.borrow_mut().extend_from_slice(bytes));
         Ok(bytes.len())
     }
 
@@ -84,15 +84,27 @@ impl Write for Captured {
     }
 }
 
-fn capture_logs() -> (Captured, tracing::subscriber::DefaultGuard) {
-    let captured = Captured::default();
-    let writer = captured.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::TRACE)
-        .with_ansi(false)
-        .with_writer(move || writer.clone())
-        .finish();
-    (captured, tracing::subscriber::set_default(subscriber))
+/// Logs emitted on this thread since [`capture_logs`].
+struct Captured;
+
+impl Captured {
+    fn text(&self) -> String {
+        LOGS.with(|logs| String::from_utf8(logs.borrow().clone()).expect("utf-8 logs"))
+    }
+}
+
+fn capture_logs() -> Captured {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .with_writer(|| ThreadWriter)
+            .finish();
+        tracing::subscriber::set_global_default(subscriber).expect("one global subscriber");
+    });
+    LOGS.with(|logs| logs.borrow_mut().clear());
+    Captured
 }
 
 // 2.5 Chat.
@@ -295,7 +307,7 @@ async fn usage_reads_cache_read_tokens() {
 
 #[tokio::test]
 async fn temperature_warning_is_logged_once() {
-    let (captured, _guard) = capture_logs();
+    let captured = capture_logs();
     let server = server_replying(text_reply(&["ok"])).await;
     let adapter = chat(&server);
     for temperature in [0.7, 0.7, 0.0] {
@@ -562,7 +574,7 @@ async fn missing_tool_use_falls_back() {
 
 #[tokio::test]
 async fn validation_text_is_not_logged() {
-    let (captured, _guard) = capture_logs();
+    let captured = capture_logs();
     let server = first_then_text(tool_reply(&json!({"name": "private-user-data"}))).await;
     extract_person(&chat(&server))
         .await

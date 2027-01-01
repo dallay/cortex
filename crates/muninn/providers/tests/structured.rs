@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use async_trait::async_trait;
 use muninn_core::error::ProviderErrorKind;
@@ -311,12 +311,18 @@ async fn provider_errors_are_not_retried() {
     assert_eq!(provider.calls().len(), 1);
 }
 
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
+thread_local! {
+    static LOGS: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
-impl Write for Captured {
+/// Writes into the current thread's buffer. One global subscriber avoids
+/// the callsite-interest races of per-thread default subscribers when tests
+/// run in parallel.
+struct ThreadWriter;
+
+impl Write for ThreadWriter {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().expect("log lock").extend_from_slice(bytes);
+        LOGS.with(|logs| logs.borrow_mut().extend_from_slice(bytes));
         Ok(bytes.len())
     }
 
@@ -325,16 +331,32 @@ impl Write for Captured {
     }
 }
 
+/// Logs emitted on this thread since [`capture_logs`].
+struct Captured;
+
+impl Captured {
+    fn text(&self) -> String {
+        LOGS.with(|logs| String::from_utf8(logs.borrow().clone()).expect("utf-8 logs"))
+    }
+}
+
+fn capture_logs() -> Captured {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .with_writer(|| ThreadWriter)
+            .finish();
+        tracing::subscriber::set_global_default(subscriber).expect("one global subscriber");
+    });
+    LOGS.with(|logs| logs.borrow_mut().clear());
+    Captured
+}
+
 #[tokio::test]
 async fn retry_log_carries_no_model_output() {
-    let captured = Captured::default();
-    let writer = captured.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::TRACE)
-        .with_ansi(false)
-        .with_writer(move || writer.clone())
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let captured = capture_logs();
     let provider = Scripted::texts(&[
         "private-user-data",
         "{\"name\": \"private-user-data\"}",
@@ -343,7 +365,7 @@ async fn retry_log_carries_no_model_output() {
     extract(&provider, 2)
         .await
         .expect("valid on the third reply");
-    let logs = String::from_utf8(captured.0.lock().expect("log lock").clone()).expect("utf-8");
+    let logs = captured.text();
     assert!(logs.contains("INFO"), "{logs}");
     assert!(logs.contains("Person"), "{logs}");
     assert_eq!(logs.matches("SAP retry").count(), 2, "{logs}");
