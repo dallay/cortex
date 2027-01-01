@@ -135,7 +135,7 @@ for the official authentication headers.
 - `complete()` — ✅ Implemented (text + `tool_use` blocks; unknown block types skipped, never fail)
 - `stream()` — ✅ Implemented (text deltas + `content_block_start(tool_use)` / `input_json_delta` fragments; tool summary on final chunk)
 
-> Tool-calling round-trips through `MessageContent::ToolUse` / `MessageToolCall` in both directions. SSE-out (`content_block_start`, `input_json_delta`, `content_block_stop`, `stop_reason: tool_use`) lives in `transport-axum/src/anthropic_adapter.rs`.
+> Tool-calling round-trips through `MessageContent::ToolUse` / `MessageToolCall` in both directions. SSE-out (`content_block_start`, `input_json_delta`, `content_block_stop`, `stop_reason: tool_use`) lives in `crates/infrastructure/anthropic-compat-transport`.
 
 ---
 

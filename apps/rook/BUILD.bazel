@@ -68,9 +68,49 @@ rust_test(
 )
 
 rust_test(
+    name = "alias_api",
+    crate_name = "alias_api",
+    srcs = ["tests/alias_api.rs", "tests/support/laravel_app.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "alias_routing_e2e",
     crate_name = "alias_routing_e2e",
     srcs = ["tests/alias_routing_e2e.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "api_key_routes",
+    crate_name = "api_key_routes",
+    srcs = ["tests/api_key_routes.rs", "tests/support/laravel_app.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "auth_cookie_security",
+    crate_name = "auth_cookie_security",
+    srcs = ["tests/auth_cookie_security.rs", "tests/support/laravel_app.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "auth_integration_tests",
+    crate_name = "auth_integration_tests",
+    srcs = ["tests/auth_integration_tests.rs"],
     compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
     edition = crate_edition(),
     deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
@@ -110,9 +150,39 @@ rust_test(
 )
 
 rust_test(
+    name = "bootstrap_routes",
+    crate_name = "bootstrap_routes",
+    srcs = ["tests/bootstrap_routes.rs", "tests/support/laravel_app.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "cache_e2e",
     crate_name = "cache_e2e",
     srcs = ["tests/cache_e2e.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "cache_routes",
+    crate_name = "cache_routes",
+    srcs = ["tests/cache_routes.rs", "tests/support/laravel_app.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "capability_contract",
+    crate_name = "capability_contract",
+    srcs = ["tests/capability_contract.rs"],
     compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
     edition = crate_edition(),
     deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
@@ -132,12 +202,32 @@ rust_test(
 )
 
 rust_test(
+    name = "client_ip_rate_limit",
+    crate_name = "client_ip_rate_limit",
+    srcs = ["tests/client_ip_rate_limit.rs", "tests/support/laravel_app.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "codex_routes",
+    crate_name = "codex_routes",
+    srcs = ["tests/codex_routes.rs", "tests/support/laravel_app.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "combo_routing_query_benchmark",
     crate_name = "combo_routing_query_benchmark",
     srcs = ["tests/combo_routing_query_benchmark.rs"],
     compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
     edition = crate_edition(),
-    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/infrastructure/transport-axum:transport_axum", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -155,6 +245,16 @@ rust_test(
     name = "config_tests",
     crate_name = "config_tests",
     srcs = ["tests/config_tests.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "csrf_session_binding",
+    crate_name = "csrf_session_binding",
+    srcs = ["tests/csrf_session_binding.rs", "tests/support/laravel_app.rs"],
     compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
     edition = crate_edition(),
     deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
@@ -201,6 +301,52 @@ rust_test(
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
     env = {"CARGO_BIN_EXE_rook": "$(execpath :rook_bin)"},
     rustc_env = {"CARGO_BIN_EXE_rook": "apps/rook/rook_bin"},
+)
+
+rust_test(
+    name = "format_translation_integration",
+    crate_name = "format_translation_integration",
+    srcs = ["tests/format_translation_integration.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "gateway_e2e",
+    crate_name = "gateway_e2e",
+    srcs = [
+        "tests/gateway_e2e.rs",
+        "tests/gateway_e2e/responses.rs",
+        "tests/gateway_e2e/responses_accounting.rs",
+        "tests/gateway_e2e/responses_routes.rs",
+        "tests/support/laravel_app.rs",
+    ],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "gateway_perf",
+    crate_name = "gateway_perf",
+    srcs = ["tests/gateway_perf.rs", "tests/support/laravel_app.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "health_circuit_visibility",
+    crate_name = "health_circuit_visibility",
+    srcs = ["tests/health_circuit_visibility.rs", "tests/support/laravel_app.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
 rust_test(
@@ -288,6 +434,46 @@ rust_test(
 )
 
 rust_test(
+    name = "oauth_routes",
+    crate_name = "oauth_routes",
+    srcs = ["tests/oauth_routes.rs", "tests/support/laravel_app.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "openai_tool_stream_round_trip",
+    crate_name = "openai_tool_stream_round_trip",
+    srcs = ["tests/openai_tool_stream_round_trip.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "provider_quota_routes",
+    crate_name = "provider_quota_routes",
+    srcs = ["tests/provider_quota_routes.rs", "tests/support/laravel_app.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "provider_routes",
+    crate_name = "provider_routes",
+    srcs = ["tests/provider_routes.rs", "tests/support/laravel_app.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "quota_capture_tests",
     crate_name = "quota_capture_tests",
     srcs = ["tests/quota_capture_tests.rs"],
@@ -301,6 +487,26 @@ rust_test(
     name = "quota_identity_tests",
     crate_name = "quota_identity_tests",
     srcs = ["tests/quota_identity_tests.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "resilience_routes",
+    crate_name = "resilience_routes",
+    srcs = ["tests/resilience_routes.rs", "tests/support/laravel_app.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "responses_contract",
+    crate_name = "responses_contract",
+    srcs = ["tests/responses_contract.rs"],
     compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
     edition = crate_edition(),
     deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
@@ -329,9 +535,29 @@ rust_test(
 )
 
 rust_test(
+    name = "stream_encoding_regression",
+    crate_name = "stream_encoding_regression",
+    srcs = ["tests/stream_encoding_regression.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
     name = "usage_retention_tests",
     crate_name = "usage_retention_tests",
     srcs = ["tests/usage_retention_tests.rs"],
+    compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
+    edition = crate_edition(),
+    deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),
+    proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
+)
+
+rust_test(
+    name = "usage_routes",
+    crate_name = "usage_routes",
+    srcs = ["tests/support/laravel_app.rs", "tests/usage_routes.rs"],
     compile_data = ["//apps/rook:dashboard_dist", "resources/views/app.html"],
     edition = crate_edition(),
     deps = ["//crates/application/rook-usecases:rook_usecases", "//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/alias-sqlite:alias_sqlite", "//crates/infrastructure/anthropic-compat-transport:anthropic_compat_transport", "//crates/infrastructure/audit-sqlite:audit_sqlite", "//crates/infrastructure/auth-sqlite:auth_sqlite", "//crates/infrastructure/cache-memory:cache_memory", "//crates/infrastructure/combo-sqlite:combo_sqlite", "//crates/infrastructure/db-migration:db_migration", "//crates/infrastructure/encryption-inmemory:encryption_inmemory", "//crates/infrastructure/models-catalog:models_catalog", "//crates/infrastructure/oauth-callback-page:oauth_callback_page", "//crates/infrastructure/observability:observability", "//crates/infrastructure/openai-compat-transport:openai_compat_transport", "//crates/infrastructure/provider-sqlite:provider_sqlite", "//crates/infrastructure/providers-anthropic:providers_anthropic", "//crates/infrastructure/providers-gemini:providers_gemini", "//crates/infrastructure/providers-ollama:providers_ollama", "//crates/infrastructure/providers-openai:providers_openai", "//crates/test-support:cortex_test_support", ":rook"] + all_crate_deps(normal = True, normal_dev = True),

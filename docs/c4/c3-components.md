@@ -6,35 +6,32 @@
 
 ---
 
-## `transport-axum` Components
+## `apps/rook` HTTP Components
 
 ```mermaid
 graph TD
-    subgraph TransportAXUM["transport-axum"]
-        routes["routes.rs
+    subgraph RookHTTP["apps/rook"]
+        routes["app.rs / gateway.rs / messages.rs
         ──────────────
         POST /v1/chat/completions
+        POST /v1/responses
         POST /v1/messages
         GET /health
         GET /api/providers
         (if enabled)"]
 
-        openai["openai_adapter.rs
+        provider_routes["providers.rs / oauth.rs
         ──────────────
-        wire → domain
-        domain → wire
-        Streaming SSE support"]
-
-        provider_routes["provider_routes.rs
-        ──────────────
-        Provider CRUD handlers
-        Requires provider_crud.enabled"]
-
-        provider_dto["provider_dto.rs
-        ──────────────
-        DTOs for API
+        Provider & OAuth CRUD handlers
+        Requires provider_crud.enabled
         Always strips credentials"]
     end
+
+    openai_compat["openai-compat-transport
+    (separate crate)
+    ──────────────
+    OpenAI /v1/chat/completions &
+    /v1/responses wire ↔ domain + SSE"]
 
     anthropic_compat["anthropic-compat-transport
     (separate crate)
@@ -42,18 +39,16 @@ graph TD
     Anthropic /v1/messages
     wire ↔ domain + SSE"]
 
-    routes --> openai
+    routes --> openai_compat
     routes --> anthropic_compat
     routes --> provider_routes
-    provider_routes --> provider_dto
 ```
 
-| Component            | Responsibility                                          |
-|----------------------|---------------------------------------------------------|
-| `routes.rs`          | Axum router setup, endpoint mounting, request dispatch  |
-| `openai_adapter.rs`  | OpenAI `/v1/chat/completions` wire ↔ domain translation |
-| `provider_routes.rs` | CRUD endpoints for runtime provider management          |
-| `provider_dto.rs`    | Data transfer objects (request/response serialization)  |
+| Component | Responsibility |
+| --- | --- |
+| `app.rs` / `gateway.rs` / `messages.rs` | Laravel-Rust router setup, endpoint mounting, request dispatch |
+| `openai-compat-transport` | OpenAI `/v1/chat/completions` & `/v1/responses` wire ↔ domain translation + SSE |
+| `providers.rs` / `oauth.rs` | CRUD & OAuth endpoints for runtime provider management |
 
 > Anthropic `/v1/messages` wire ↔ domain translation and SSE encoding live in the dedicated `anthropic-compat-transport` crate (`crates/infrastructure/anthropic-compat-transport`).
 

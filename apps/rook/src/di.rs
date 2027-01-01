@@ -877,6 +877,7 @@ impl RookContainer {
             *guard = setup_token_value;
         }
 
+        // Build rate limit rule store if rate limiting is enabled
         let laravel_rate_limit_rules_store = config
             .rate_limiting
             .enabled

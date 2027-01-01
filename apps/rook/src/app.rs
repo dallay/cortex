@@ -28,6 +28,8 @@ mod cache;
 mod codex;
 #[path = "combos.rs"]
 mod combos;
+#[path = "connection_helpers.rs"]
+mod connection_helpers;
 #[path = "gateway.rs"]
 mod gateway;
 #[path = "messages.rs"]
