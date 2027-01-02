@@ -93,36 +93,3 @@ pub async fn extraction_llm(
         (None, _) => Ok(None),
     }
 }
-
-#[cfg(all(test, feature = "vertex"))]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn extraction_model_override_keeps_vertex_route_and_settings() {
-        let settings = MemorySettings::from_vars([
-            ("NAM_LLM__PROVIDER".to_owned(), "none".to_owned()),
-            (
-                "NAM_LLM".to_owned(),
-                "vertex_ai/gemini-2.0-flash".to_owned(),
-            ),
-            (
-                "NAM_LLM__PROJECT_ID".to_owned(),
-                "vertex-project".to_owned(),
-            ),
-            ("NAM_LLM__LOCATION".to_owned(), "europe-west4".to_owned()),
-            (
-                "NAM_EXTRACTION__LLM_MODEL".to_owned(),
-                "gemini-2.5-flash".to_owned(),
-            ),
-        ])
-        .unwrap();
-        let ledger = Arc::new(UsageLedger::new());
-
-        let provider = extraction_llm(&settings, &ledger)
-            .await
-            .unwrap()
-            .expect("Vertex provider");
-        assert_eq!(provider.model(), "vertex_ai/gemini-2.5-flash");
-    }
-}

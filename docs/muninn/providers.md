@@ -57,9 +57,9 @@ relation types come from the ontology.
 
 ### Usage
 
-The native OpenAI chat and embedding adapters record provider-reported token counts when they receive a
-`UsageLedger`. The gateway, legacy OpenAI embedding, Anthropic, Bedrock and Vertex adapters do not currently
-write usage to the ledger. The hash, MiniLM and sentence-transformer adapters do not use a remote token
+The native OpenAI chat and embedding adapters and the legacy OpenAI embedding adapter record provider-reported
+token counts when they receive a `UsageLedger`. The gateway, Anthropic, Bedrock and Vertex adapters do not
+currently write usage to the ledger. The hash, MiniLM and sentence-transformer adapters do not use a remote token
 provider. An empty ledger for an unrecorded remote adapter does not mean that no tokens were consumed. Muninn
 keeps one ledger per `MemoryClient` (`client.usage()`), because one process can serve several owners.
 `snapshot()`, `since(before)` and `reset()` follow upstream.

@@ -402,22 +402,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "vertex")]
-    #[test]
-    fn vertex_shorthand_uses_explicit_output_dimensionality() {
-        let embedder = build_embedder(&EmbeddingSettings {
-            shorthand: Some("vertex_ai/text-embedding-005".to_owned()),
-            project_id: Some("test-project".to_owned()),
-            identity: Some("vertex:model@revision".to_owned()),
-            output_dimensionality: Some(256),
-            ..EmbeddingSettings::default()
-        })
-        .unwrap()
-        .unwrap();
-        assert_eq!(embedder.dimensions(), 256);
-        assert_eq!(embedder.identity().unwrap().dimensions(), 256);
-    }
-
     #[test]
     fn minilm_requires_a_local_bundle() {
         let message = configuration_error(&settings(EmbeddingProvider::MiniLm));

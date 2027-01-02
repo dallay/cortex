@@ -909,9 +909,7 @@ fn doctor_embedding_details(args: &EmbeddingArgs) -> Result<(String, usize)> {
             if provider == "vertex_ai" {
                 return Ok((
                     model.to_owned(),
-                    output_dimensionality.unwrap_or(
-                        muninn_providers::defaults::VERTEX_DEFAULT_OUTPUT_DIMENSIONALITY,
-                    ),
+                    vertex_embedding_dimensions(args, model, output_dimensionality),
                 ));
             }
         }
@@ -923,52 +921,31 @@ fn doctor_embedding_details(args: &EmbeddingArgs) -> Result<(String, usize)> {
         } else {
             args.embedding_model.clone()
         };
-        return Ok((
-            model,
-            output_dimensionality
-                .unwrap_or(muninn_providers::defaults::VERTEX_DEFAULT_OUTPUT_DIMENSIONALITY),
-        ));
+        let dimensions = vertex_embedding_dimensions(args, &model, output_dimensionality);
+        return Ok((model, dimensions));
     }
     Ok((args.embedding_model.clone(), args.embedding_dimensions))
 }
 
-#[cfg(test)]
-mod doctor_tests {
-    use super::*;
-
-    #[test]
-    fn reports_effective_vertex_defaults_and_shorthand_without_network_access() {
-        let defaults = Cli::try_parse_from([
-            "muninn",
-            "--neo4j-password",
-            "synthetic-test-password",
-            "--embedding-provider",
-            "vertex-ai",
-            "doctor",
-        ])
-        .unwrap();
-        assert_eq!(
-            doctor_embedding_details(&defaults.embedding).unwrap(),
-            ("gemini-embedding-001".to_owned(), 768)
-        );
-
-        let shorthand = Cli::try_parse_from([
-            "muninn",
-            "--neo4j-password",
-            "synthetic-test-password",
-            "--embedding",
-            "vertex_ai/text-embedding-005",
-            "--embedding-output-dimensionality",
-            "256",
-            "doctor",
-        ])
-        .unwrap();
-        assert_eq!(
-            doctor_embedding_details(&shorthand.embedding).unwrap(),
-            ("text-embedding-005".to_owned(), 256)
-        );
-    }
+fn vertex_embedding_dimensions(
+    args: &EmbeddingArgs,
+    model: &str,
+    output_dimensionality: Option<usize>,
+) -> usize {
+    output_dimensionality
+        .or_else(|| {
+            (args.embedding_dimensions != EmbeddingSettings::default().dimensions)
+                .then_some(args.embedding_dimensions)
+        })
+        .or_else(|| {
+            muninn_providers::defaults::lookup_embedding_dimensions(&format!("vertex_ai/{model}"))
+        })
+        .unwrap_or(muninn_providers::defaults::VERTEX_DEFAULT_OUTPUT_DIMENSIONALITY)
 }
+
+#[cfg(test)]
+#[path = "doctor_tests.rs"]
+mod doctor_tests;
 
 /// Health check and environment diagnostics (no DB required).
 fn run_doctor(cli: &Cli) -> Result<()> {
