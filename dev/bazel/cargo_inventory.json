@@ -2458,6 +2458,13 @@
       "target": "relation_validation"
     },
     {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:anthropic_provider",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "anthropic_provider"
+    },
+    {
       "exclusion": "The test requires the non-default `bedrock` feature whose optional aws-config/aws-sdk-bedrockruntime/aws-smithy-types dependencies are not vendored by crate_universe, so the target cannot be built under Bazel.",
       "kinds": "test",
       "manifest": "crates/muninn/providers/Cargo.toml",
@@ -2484,6 +2491,13 @@
       "manifest": "crates/muninn/providers/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
       "target": "enrichment_fidelity"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:gateway_provider",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "gateway_provider"
     },
     {
       "kinds": "test",
@@ -2515,10 +2529,31 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/providers:openai_embeddings",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "openai_embeddings"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/providers:openai_legacy",
       "manifest": "crates/muninn/providers/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
       "target": "openai_legacy"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:openai_provider",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "openai_provider"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:provider_retry",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "provider_retry"
     },
     {
       "kinds": "test",
@@ -2540,41 +2575,6 @@
       "manifest": "crates/muninn/providers/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
       "target": "vertex"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/muninn/providers:anthropic_provider",
-      "manifest": "crates/muninn/providers/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
-      "target": "anthropic_provider"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/muninn/providers:gateway_provider",
-      "manifest": "crates/muninn/providers/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
-      "target": "gateway_provider"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/muninn/providers:openai_embeddings",
-      "manifest": "crates/muninn/providers/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
-      "target": "openai_embeddings"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/muninn/providers:openai_provider",
-      "manifest": "crates/muninn/providers/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
-      "target": "openai_provider"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/muninn/providers:provider_retry",
-      "manifest": "crates/muninn/providers/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
-      "target": "provider_retry"
     },
     {
       "kinds": "test",
