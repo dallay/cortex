@@ -33,7 +33,7 @@ async fn handler_errors_are_sanitized_tool_results() {
 async fn unknown_tools_answer_with_a_tool_error_not_a_protocol_error() {
     // Upstream's MCP server reports an unknown tool as a tool result with
     // `isError: true`, so the client can show the failure to the model.
-    let mut server = Server::default();
+    let server = Server::default();
     let result = server
         .handle(common::request(
             "tools/call",

@@ -31,6 +31,7 @@ pub use resources::{
 
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 pub enum Catalog {
@@ -103,7 +104,7 @@ fn serialize_result(value: &Value) -> Result<Vec<u8>, ResultSerializationError> 
 #[derive(Default)]
 pub struct Server {
     tools: BTreeMap<String, RegisteredTool>,
-    started: bool,
+    started: AtomicBool,
 }
 
 fn error(id: Value, code: i32, message: &str) -> Value {
@@ -133,7 +134,7 @@ impl Server {
         name: &str,
         handler: Box<dyn ToolHandler>,
     ) -> Result<(), &'static str> {
-        if self.started {
+        if self.started.load(Ordering::Acquire) {
             return Err("registry is frozen after first request");
         }
         if self.tools.contains_key(name) {
@@ -155,7 +156,7 @@ impl Server {
         Ok(())
     }
 
-    pub async fn handle(&mut self, request: Value) -> Option<Value> {
+    pub async fn handle(&self, request: Value) -> Option<Value> {
         let id = request.get("id").cloned();
         let valid_id = id
             .as_ref()
@@ -170,7 +171,7 @@ impl Server {
         let method = request["method"].as_str()?;
         let params = request.get("params");
         let id = id?;
-        self.started = true;
+        self.started.store(true, Ordering::Release);
         if method == "initialize" {
             let Some(params) = params.filter(|p| p.is_object()) else {
                 return Some(error(id, -32602, "Initialization parameters required"));
@@ -296,7 +297,7 @@ pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 pub async fn serve<R: tokio::io::AsyncBufRead + Unpin, W: tokio::io::AsyncWrite + Unpin>(
     mut reader: R,
     mut writer: W,
-    server: &mut Server,
+    server: &Server,
 ) -> std::io::Result<()> {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, Error, ErrorKind};
     loop {

@@ -5,7 +5,7 @@ async fn main() -> std::io::Result<()> {
     muninn_mcp::serve(
         tokio::io::BufReader::new(tokio::io::stdin()),
         tokio::io::stdout(),
-        &mut muninn_mcp::Server::default(),
+        &muninn_mcp::Server::default(),
     )
     .await
 }

@@ -812,7 +812,7 @@ async fn main() -> Result<()> {
                     "MCP transport 'sse' is deprecated; serving Streamable HTTP instead"
                 );
             }
-            let mut server = match profile {
+            let server = match profile {
                 McpProfileArg::ScopedRetrieval => mcp_command::server(
                     scope.clone(),
                     Arc::new(Neo4jShortTermStore::new(client.clone())),
@@ -833,7 +833,7 @@ async fn main() -> Result<()> {
                     muninn_mcp::serve(
                         tokio::io::BufReader::new(tokio::io::stdin()),
                         tokio::io::stdout(),
-                        &mut server,
+                        &server,
                     )
                     .await?;
                 }
