@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.2.0](https://github.com/dallay/cortex/compare/muninn@v0.1.0...muninn@v0.2.0) (2027-01-02)
+
+
+### Features
+
+* **muninn:** add LLM and embedding providers for agent-memory 0.9.0 parity (E4) ([#1003](https://github.com/dallay/cortex/issues/1003)) ([85494e6](https://github.com/dallay/cortex/commit/85494e699d371b701f5cb27e8dc09c57209c98d2))
+* **muninn:** add the Rust SDK and close parity foundation (E0, E1) ([#971](https://github.com/dallay/cortex/issues/971)) ([22d1f52](https://github.com/dallay/cortex/commit/22d1f52a29566909ecd42e7c6074933c5d59483b))
+* **muninn:** extraction, resolution and enrichment parity with agent-memory 0.9.0 ([#983](https://github.com/dallay/cortex/issues/983)) ([77c48c8](https://github.com/dallay/cortex/commit/77c48c820e16c786306782688c5b4f3184a5ce7a))
+* **rook:** show Codex account metadata in dashboard ([#869](https://github.com/dallay/cortex/issues/869)) ([d2b2462](https://github.com/dallay/cortex/commit/d2b24629ad9224a77364e986c180f05829f71603))
+
+
+### Bug Fixes
+
+* **muninn:** gate SDK MiniLM loading to the targets that compile it ([#976](https://github.com/dallay/cortex/issues/976)) ([f3d40f3](https://github.com/dallay/cortex/commit/f3d40f30b47de995d041d63a2fa0e2330fc87fe3))
+* **muninn:** parse Origin authority for loopback MCP requests ([#999](https://github.com/dallay/cortex/issues/999)) ([cdf2bee](https://github.com/dallay/cortex/commit/cdf2beec3df68e9ef188d41fedcd894b05bd1595))
+* **muninn:** require bridge:admin scope on clear_all_data ([#995](https://github.com/dallay/cortex/issues/995)) ([81e6a2f](https://github.com/dallay/cortex/commit/81e6a2f61a1c4e415d63e475a482e1dce13a7562))
+
+
+### Performance
+
+* **muninn:** embed query once and run MCP searches concurrently ([#967](https://github.com/dallay/cortex/issues/967)) ([c39398a](https://github.com/dallay/cortex/commit/c39398a6091e6fdc75e8a18c3e43397d3cb68bb0))
+* **muninn:** make HTTP MCP dispatch lock-free with atomic freeze ([#996](https://github.com/dallay/cortex/issues/996)) ([eefb430](https://github.com/dallay/cortex/commit/eefb430003e8e627abb43c52bb17f0e11655f368))
+
+
+### Styles
+
+* reformat dashboard and website files ([56e0492](https://github.com/dallay/cortex/commit/56e0492969706b123e8b04d48e9db8b1b42dc8bb))
+
 ## 0.1.0 (2026-12-07)
 
 ### Features
