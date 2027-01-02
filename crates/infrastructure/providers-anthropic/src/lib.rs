@@ -430,10 +430,33 @@ impl AnthropicProvider {
         config: AnthropicProviderConfig,
         quota_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
     ) -> anyhow::Result<Arc<Self>> {
-        let client = Client::builder()
+        Self::new_with_quota_recorder_and_endpoint_policy(config, quota_recorder, None)
+    }
+
+    pub fn new_with_endpoint_policy(
+        config: AnthropicProviderConfig,
+        policy: rook_core::EndpointPolicy,
+    ) -> anyhow::Result<Arc<Self>> {
+        Self::new_with_quota_recorder_and_endpoint_policy(config, None, Some(policy))
+    }
+
+    pub fn new_with_quota_recorder_and_endpoint_policy(
+        config: AnthropicProviderConfig,
+        quota_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
+        endpoint_policy: Option<rook_core::EndpointPolicy>,
+    ) -> anyhow::Result<Arc<Self>> {
+        let mut builder = Client::builder()
             .timeout(std::time::Duration::from_secs(config.timeout_secs))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()?;
+            .redirect(reqwest::redirect::Policy::none());
+        if let Some(policy) = endpoint_policy {
+            let endpoint =
+                providers_core::endpoint_resolver::resolver_for_url(policy, &config.base_url)?;
+            builder = builder.no_proxy().dns_resolver(endpoint.resolver);
+            if let Some((host, addresses)) = endpoint.literal {
+                builder = builder.resolve_to_addrs(&host, &addresses);
+            }
+        }
+        let client = builder.build()?;
         let chat_path = rook_core::descriptor_by_id(config.provider_id).map_or_else(
             || "/v1/messages".to_string(),
             |descriptor| descriptor.paths.chat.to_string(),

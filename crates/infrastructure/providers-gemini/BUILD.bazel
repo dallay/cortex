@@ -16,7 +16,7 @@ rust_library(
     crate_name = "providers_gemini",
     crate_root = "src/lib.rs",
     edition = crate_edition(),
-    deps = ["//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel"] + all_crate_deps(normal = True),
+    deps = ["//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/providers-core:providers_core"] + all_crate_deps(normal = True),
     proc_macro_deps = all_crate_deps(proc_macro = True),
 )
 
@@ -25,7 +25,7 @@ rust_test(
     crate = ":providers_gemini",
     aliases = aliases(normal_dev = True, proc_macro_dev = True),
     edition = crate_edition(),
-    deps = ["//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/providers-core:providers_core"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -34,7 +34,7 @@ rust_test(
     crate_name = "oauth_auth",
     srcs = ["tests/oauth_auth.rs"],
     edition = crate_edition(),
-    deps = ["//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", ":providers_gemini"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/providers-core:providers_core", ":providers_gemini"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )
 
@@ -43,6 +43,6 @@ rust_test(
     crate_name = "provider",
     srcs = ["tests/provider.rs"],
     edition = crate_edition(),
-    deps = ["//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", ":providers_gemini"] + all_crate_deps(normal = True, normal_dev = True),
+    deps = ["//crates/domain/rook-core:rook_core", "//crates/domain/shared-kernel:shared_kernel", "//crates/infrastructure/providers-core:providers_core", ":providers_gemini"] + all_crate_deps(normal = True, normal_dev = True),
     proc_macro_deps = all_crate_deps(proc_macro = True, proc_macro_dev = True),
 )

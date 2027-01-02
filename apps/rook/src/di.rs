@@ -1812,6 +1812,16 @@ pub fn build_provider_from_connection_with_policy(
         DecryptedCredentials::OAuth { .. } => String::new(),
     };
 
+    let uses_custom_endpoint = descriptor.endpoint_validation
+        == rook_core::EndpointValidation::OpenAiEndpointPolicy
+        || (descriptor.endpoint_validation == rook_core::EndpointValidation::None
+            && descriptor.protocol != rook_core::Protocol::OllamaNative
+            && !rook_core::is_canonical_or_default_base_url(
+                descriptor,
+                base_url_override.as_deref(),
+            ));
+    let guarded_policy = uses_custom_endpoint.then_some(endpoint_policy.clone());
+
     let provider = match descriptor.protocol {
         rook_core::Protocol::OpenAiChat => {
             let is_azure =
@@ -1849,27 +1859,26 @@ pub fn build_provider_from_connection_with_policy(
                             "compatible endpoints require API key authentication"
                         ))
                     } else {
-                        providers_openai::OpenAIProvider::new_with_oauth_and_quota_recorder(
+                        providers_openai::OpenAIProvider::new_with_oauth_and_endpoint_policy(
                             config,
                             *connection_id,
                             token_port.clone(),
                             quota_recorder.clone(),
+                            guarded_policy,
                         )
                     }
                 }
                 (None, DecryptedCredentials::OAuth { .. }) => {
-                    providers_openai::OpenAIProvider::new_with_oauth_access_token(
+                    providers_openai::OpenAIProvider::new_with_oauth_access_token_and_endpoint_policy(
                         config,
                         quota_recorder.clone(),
+                        guarded_policy,
                     )
                 }
-                _ if is_compatible => providers_openai::OpenAIProvider::new_with_endpoint_policy(
-                    config,
-                    endpoint_policy,
-                ),
-                _ => providers_openai::OpenAIProvider::new_with_quota_recorder(
+                _ => providers_openai::OpenAIProvider::new_with_quota_recorder_and_endpoint_policy(
                     config,
                     quota_recorder.clone(),
+                    guarded_policy,
                 ),
             };
             let provider = provider_result
@@ -1881,6 +1890,11 @@ pub fn build_provider_from_connection_with_policy(
             Arc::new(provider) as Arc<dyn ProviderPort>
         }
         rook_core::Protocol::AnthropicMessages => {
+            if descriptor.requires_base_url && base_url_override.is_none() {
+                return Err(ProviderBuildError::ConstructionFailed(
+                    "Anthropic-compatible provider requires base_url".to_string(),
+                ));
+            }
             let config = providers_anthropic::AnthropicProviderConfig {
                 id: ProviderId::new(connection_id.to_string()),
                 provider_id: descriptor.id,
@@ -1890,9 +1904,10 @@ pub fn build_provider_from_connection_with_policy(
                 models,
                 timeout_secs: 60,
             };
-            providers_anthropic::AnthropicProvider::new_with_quota_recorder(
+            providers_anthropic::AnthropicProvider::new_with_quota_recorder_and_endpoint_policy(
                 config,
                 quota_recorder.clone(),
+                guarded_policy,
             )
             .map(|provider| provider.with_chat_path(descriptor.paths.chat))
             .map_err(|e| ProviderBuildError::ConstructionFailed(e.to_string()))?
@@ -1932,14 +1947,20 @@ pub fn build_provider_from_connection_with_policy(
             };
             match (oauth_token_port, credentials) {
                 (Some(token_port), DecryptedCredentials::OAuth { project_id, .. }) => {
-                    providers_gemini::GeminiProvider::new_with_oauth(
+                    providers_gemini::GeminiProvider::new_with_oauth_and_endpoint_policy(
                         config,
                         *connection_id,
                         project_id.clone(),
                         token_port,
+                        guarded_policy,
                     )
                 }
-                _ => providers_gemini::GeminiProvider::new(config),
+                _ => match guarded_policy {
+                    Some(policy) => {
+                        providers_gemini::GeminiProvider::new_with_endpoint_policy(config, policy)
+                    }
+                    None => providers_gemini::GeminiProvider::new(config),
+                },
             }
             .map(|provider| {
                 provider

@@ -39,7 +39,20 @@ async fn start_server(
 }
 
 fn test_config(database_path: &std::path::Path) -> RookConfig {
-    toml::from_str(&format!(
+    test_config_with_grant(database_path, None)
+}
+
+fn test_config_with_grant(
+    database_path: &std::path::Path,
+    grant: Option<(&str, &str)>,
+) -> RookConfig {
+    let endpoint_policy = match grant {
+        Some((connection_id, origin)) => format!(
+            "[provider_endpoint_policy]\ngrants = [{{ connection_id = {connection_id:?}, allowed_origins = [{origin:?}] }}]"
+        ),
+        None => String::new(),
+    };
+    let config: RookConfig = toml::from_str(&format!(
         r#"
 [server]
 host = "127.0.0.1"
@@ -55,10 +68,37 @@ enabled = true
 enabled = false
 [database]
 db_path = {:?}
+{endpoint_policy}
 "#,
         database_path.display().to_string()
     ))
-    .expect("test config parses")
+    .expect("test config parses");
+    #[cfg(unix)]
+    let config = if grant.is_some() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let mut config = config;
+        static NEXT_CODEX_STATE_DIR: AtomicUsize = AtomicUsize::new(0);
+        let state_dir = database_path
+            .parent()
+            .expect("database path has a parent")
+            .join(format!(
+                "codex-state-test-{}",
+                NEXT_CODEX_STATE_DIR.fetch_add(1, Ordering::Relaxed)
+            ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&state_dir)
+            .expect("Codex state directory is private and unique");
+        config.server.codex_accounts = Some(rook::config::CodexAccountsConfig {
+            enabled: true,
+            client_id: rook::config::default_codex_client_id(),
+            state_dir: Some(state_dir),
+        });
+        config
+    } else {
+        config
+    };
+    config
 }
 
 fn with_session(request: RequestBuilder, token: &str, csrf_token: &str) -> RequestBuilder {
@@ -70,7 +110,24 @@ fn with_session(request: RequestBuilder, token: &str, csrf_token: &str) -> Reque
         .header("x-csrf-token", csrf_token)
 }
 
-async fn authenticate(container: &RookContainer) -> (String, String) {
+async fn login(container: &RookContainer, password: &str) -> (String, String) {
+    let session = container
+        .usecases
+        .login
+        .execute(rook_usecases::LoginInput {
+            username: "admin".to_string(),
+            password: password.to_string(),
+        })
+        .await
+        .expect("admin session is created");
+    let csrf_token = container
+        .laravel_csrf_guard
+        .generate_token_for(Some(&session.token))
+        .expect("CSRF token is generated");
+    (session.token, csrf_token)
+}
+
+async fn authenticate_with_password(container: &RookContainer) -> (String, String, String) {
     let password = format!("{}Aa!1", uuid::Uuid::new_v4().simple());
     container
         .usecases
@@ -80,20 +137,13 @@ async fn authenticate(container: &RookContainer) -> (String, String) {
         })
         .await
         .expect("admin password is set");
-    let session = container
-        .usecases
-        .login
-        .execute(rook_usecases::LoginInput {
-            username: "admin".to_string(),
-            password,
-        })
-        .await
-        .expect("admin session is created");
-    let csrf_token = container
-        .laravel_csrf_guard
-        .generate_token_for(Some(&session.token))
-        .expect("CSRF token is generated");
-    (session.token, csrf_token)
+    let (token, csrf) = login(container, &password).await;
+    (token, csrf, password)
+}
+
+async fn authenticate(container: &RookContainer) -> (String, String) {
+    let (token, csrf, _) = authenticate_with_password(container).await;
+    (token, csrf)
 }
 
 #[tokio::test]
@@ -243,7 +293,7 @@ async fn laravel_provider_management_preserves_the_dashboard_contract_and_encryp
     let container = build_fixture_container(&config)
         .await
         .expect("application container builds with synthetic encryption config");
-    let (session_token, csrf_token) = authenticate(&container).await;
+    let (session_token, csrf_token, admin_password) = authenticate_with_password(&container).await;
     let (base_url, server) = start_server(server::build_application(&container)).await;
     let client = reqwest::Client::new();
 
@@ -291,7 +341,8 @@ async fn laravel_provider_management_preserves_the_dashboard_contract_and_encryp
         "baseUrl": format!("{}/v1", upstream.uri()),
         "supportedModels": []
     });
-    let invalid_test = with_session(
+    // Ephemeral test-credentials must reject ungranted custom loopback URLs on built-in providers.
+    let ungranted_test = with_session(
         client
             .post(format!("{base_url}/api/providers/test-credentials"))
             .header("host", "localhost"),
@@ -307,32 +358,37 @@ async fn laravel_provider_management_preserves_the_dashboard_contract_and_encryp
     }))
     .send()
     .await
-    .expect("invalid credentials are tested through Laravel");
-    assert_eq!(invalid_test.status(), StatusCode::OK);
-    let invalid_test: Value = invalid_test.json().await.expect("test result is JSON");
-    assert_eq!(invalid_test["valid"], false);
-    assert!(!invalid_test.to_string().contains(INVALID_API_KEY));
+    .expect("ungranted custom test-credentials reaches Laravel");
+    assert_eq!(ungranted_test.status(), StatusCode::BAD_REQUEST);
+    let ungranted_body = ungranted_test.text().await.expect("error body is readable");
+    assert!(!ungranted_body.contains(INVALID_API_KEY));
+    assert!(
+        upstream.received_requests().await.unwrap().is_empty(),
+        "blocked test-credentials must not contact loopback upstream"
+    );
 
-    let valid_test = with_session(
+    // Active create with an ungranted custom loopback URL must also be rejected.
+    let ungranted_create = with_session(
         client
-            .post(format!("{base_url}/api/providers/test-credentials"))
+            .post(format!("{base_url}/api/providers"))
             .header("host", "localhost"),
         &session_token,
         &csrf_token,
     )
     .json(&json!({
         "providerKind": "openai",
-        "providerRuntimeId": "openai-s02-test-valid",
+        "providerRuntimeId": "openai-s02-active-blocked",
         "authType": "apiKey",
+        "name": "S02 Active Blocked Provider",
+        "priority": 1,
+        "isActive": true,
         "credentials": {"apiKey": VALID_API_KEY},
         "config": provider_config
     }))
     .send()
     .await
-    .expect("valid credentials are tested through Laravel");
-    assert_eq!(valid_test.status(), StatusCode::OK);
-    let valid_test: Value = valid_test.json().await.expect("test result is JSON");
-    assert_eq!(valid_test["valid"], true);
+    .expect("ungranted active create reaches Laravel");
+    assert_eq!(ungranted_create.status(), StatusCode::BAD_REQUEST);
 
     let before_create = with_session(
         client
@@ -364,7 +420,7 @@ async fn laravel_provider_management_preserves_the_dashboard_contract_and_encryp
         "authType": "apiKey",
         "name": "S02 Synthetic Provider",
         "priority": 1,
-        "isActive": true,
+        "isActive": false,
         "credentials": {"apiKey": VALID_API_KEY},
         "config": provider_config
     }))
@@ -373,14 +429,48 @@ async fn laravel_provider_management_preserves_the_dashboard_contract_and_encryp
     .expect("provider creation reaches Laravel");
     assert_eq!(created.status(), StatusCode::CREATED);
     let created: Value = created.json().await.expect("created provider is JSON");
-    let connection_id = created["id"].as_str().expect("provider ID exists");
-    let connection_url = format!("{base_url}/api/providers/{connection_id}");
+    let connection_id = created["id"]
+        .as_str()
+        .expect("provider ID exists")
+        .to_string();
     assert_eq!(created["credentials"], json!({}));
     assert!(created.get("oauthStatus").is_none());
     assert!(created.get("oauthExpiresAt").is_none());
     assert!(created.get("oauthClientId").is_none());
     assert!(created.get("oauthTenantId").is_none());
     assert!(!created.to_string().contains(VALID_API_KEY));
+
+    // Restart with a connection-scoped endpoint policy grant and activate the connection.
+    server.abort();
+    let _ = server.await;
+    container
+        .shutdown()
+        .await
+        .expect("initial container shuts down");
+    drop(container);
+    let granted_config =
+        test_config_with_grant(&database_path, Some((&connection_id, &upstream.uri())));
+    let container = build_fixture_container(&granted_config)
+        .await
+        .expect("granted container builds");
+    let (session_token, csrf_token) = login(&container, &admin_password).await;
+    let (base_url, server) = start_server(server::build_application(&container)).await;
+    let connection_url = format!("{base_url}/api/providers/{connection_id}");
+
+    let activated = with_session(
+        client.put(&connection_url).header("host", "localhost"),
+        &session_token,
+        &csrf_token,
+    )
+    .json(&json!({
+        "expectedUpdatedAt": created["updatedAt"],
+        "isActive": true
+    }))
+    .send()
+    .await
+    .expect("granted provider activation reaches Laravel");
+    assert_eq!(activated.status(), StatusCode::OK);
+    let created: Value = activated.json().await.expect("activated provider is JSON");
 
     rusqlite::Connection::open(&database_path)
         .expect("database opens for a legacy timestamp fixture")

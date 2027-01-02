@@ -278,7 +278,9 @@ async fn custom_gemini_descriptor_default_host_is_used_for_completion_and_health
         super::ProviderConnectionBuildOptions {
             quota_recorder: None,
             oauth_token_port: None,
-            endpoint_policy: rook_core::EndpointPolicy::default(),
+            endpoint_policy: rook_core::EndpointPolicy {
+                allowed_origins: vec![override_server.uri()],
+            },
         },
     )
     .unwrap();

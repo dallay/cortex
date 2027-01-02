@@ -8,6 +8,53 @@ use std::sync::Arc;
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
+async fn gemini_endpoint_policy_blocks_ungranted_and_allows_granted_origins() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("GET"))
+        .and(wiremock::matchers::path("/v1beta/models"))
+        .respond_with(wiremock::ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    for blocked in [
+        server.uri(),
+        "http://10.0.0.12:8080".to_string(),
+        "http://169.254.169.254".to_string(),
+    ] {
+        let result = GeminiProvider::new_with_endpoint_policy(
+            GeminiProviderConfig {
+                id: ProviderId::new("gemini-blocked"),
+                api_key: "test-key".into(),
+                base_url: Some(blocked.clone()),
+                models: vec![],
+                timeout_secs: 5,
+            },
+            rook_core::EndpointPolicy::default(),
+        );
+        assert!(result.is_err(), "ungranted origin must fail: {blocked}");
+    }
+
+    let granted = GeminiProvider::new_with_endpoint_policy(
+        GeminiProviderConfig {
+            id: ProviderId::new("gemini-granted"),
+            api_key: "test-key".into(),
+            base_url: Some(server.uri()),
+            models: vec![],
+            timeout_secs: 5,
+        },
+        rook_core::EndpointPolicy {
+            allowed_origins: vec![server.uri()],
+        },
+    )
+    .expect("granted origin should build");
+    assert!(matches!(
+        granted.health_check().await,
+        HealthStatus::Healthy { .. }
+    ));
+}
+
+#[tokio::test]
 async fn health_check_returns_healthy_on_2xx() {
     // Gemini's /v1beta/models endpoint accepts x-goog-api-key. A 200
     // response means credentials are valid and the model catalog is

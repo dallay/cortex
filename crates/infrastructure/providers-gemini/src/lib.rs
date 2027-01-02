@@ -75,20 +75,14 @@ pub struct GeminiProvider {
 
 impl GeminiProvider {
     pub fn new(config: GeminiProviderConfig) -> anyhow::Result<Arc<Self>> {
-        let client = Client::builder()
-            .timeout(std::time::Duration::from_secs(config.timeout_secs))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()?;
-        let descriptor = rook_core::descriptor_by_id("gemini").expect("Gemini descriptor");
-        Ok(Arc::new(Self {
-            config,
-            client,
-            oauth_token_port: None,
-            connection_id: None,
-            project_id: None,
-            generate_content_path: descriptor.paths.chat.to_string(),
-            health_path: descriptor.paths.health.to_string(),
-        }))
+        Self::build(config, None, None, None, None)
+    }
+
+    pub fn new_with_endpoint_policy(
+        config: GeminiProviderConfig,
+        policy: rook_core::EndpointPolicy,
+    ) -> anyhow::Result<Arc<Self>> {
+        Self::build(config, None, None, None, Some(policy))
     }
 
     pub fn new_with_oauth(
@@ -97,17 +91,61 @@ impl GeminiProvider {
         project_id: String,
         oauth_token_port: Arc<dyn rook_core::OAuthTokenPort>,
     ) -> anyhow::Result<Arc<Self>> {
-        let client = Client::builder()
-            .timeout(std::time::Duration::from_secs(config.timeout_secs))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()?;
+        Self::new_with_oauth_and_endpoint_policy(
+            config,
+            connection_id,
+            project_id,
+            oauth_token_port,
+            None,
+        )
+    }
+
+    pub fn new_with_oauth_and_endpoint_policy(
+        config: GeminiProviderConfig,
+        connection_id: ConnectionId,
+        project_id: String,
+        oauth_token_port: Arc<dyn rook_core::OAuthTokenPort>,
+        endpoint_policy: Option<rook_core::EndpointPolicy>,
+    ) -> anyhow::Result<Arc<Self>> {
+        Self::build(
+            config,
+            Some(oauth_token_port),
+            Some(connection_id),
+            Some(project_id),
+            endpoint_policy,
+        )
+    }
+
+    fn build(
+        config: GeminiProviderConfig,
+        oauth_token_port: Option<Arc<dyn rook_core::OAuthTokenPort>>,
+        connection_id: Option<ConnectionId>,
+        project_id: Option<String>,
+        endpoint_policy: Option<rook_core::EndpointPolicy>,
+    ) -> anyhow::Result<Arc<Self>> {
         let descriptor = rook_core::descriptor_by_id("gemini").expect("Gemini descriptor");
+        let effective_base_url = config
+            .base_url
+            .as_deref()
+            .unwrap_or(descriptor.default_base_url);
+        let mut builder = Client::builder()
+            .timeout(std::time::Duration::from_secs(config.timeout_secs))
+            .redirect(reqwest::redirect::Policy::none());
+        if let Some(policy) = endpoint_policy {
+            let endpoint =
+                providers_core::endpoint_resolver::resolver_for_url(policy, effective_base_url)?;
+            builder = builder.no_proxy().dns_resolver(endpoint.resolver);
+            if let Some((host, addresses)) = endpoint.literal {
+                builder = builder.resolve_to_addrs(&host, &addresses);
+            }
+        }
+        let client = builder.build()?;
         Ok(Arc::new(Self {
             config,
             client,
-            oauth_token_port: Some(oauth_token_port),
-            connection_id: Some(connection_id),
-            project_id: Some(project_id),
+            oauth_token_port,
+            connection_id,
+            project_id,
             generate_content_path: descriptor.paths.chat.to_string(),
             health_path: descriptor.paths.health.to_string(),
         }))

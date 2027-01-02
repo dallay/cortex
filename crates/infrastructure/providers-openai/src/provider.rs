@@ -232,7 +232,15 @@ impl OpenAIProvider {
         config: OpenAIProviderConfig,
         quota_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
     ) -> anyhow::Result<Self> {
-        Self::build(config, quota_recorder, None)
+        Self::new_with_quota_recorder_and_endpoint_policy(config, quota_recorder, None)
+    }
+
+    pub fn new_with_quota_recorder_and_endpoint_policy(
+        config: OpenAIProviderConfig,
+        quota_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
+        endpoint_policy: Option<rook_core::EndpointPolicy>,
+    ) -> anyhow::Result<Self> {
+        Self::build(config, quota_recorder, endpoint_policy)
     }
 
     pub fn new_with_endpoint_policy(
@@ -318,7 +326,27 @@ impl OpenAIProvider {
         oauth_token_port: Arc<dyn rook_core::OAuthTokenPort>,
         quota_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
     ) -> anyhow::Result<Self> {
-        let mut provider = Self::new_with_oauth_access_token(config, quota_recorder)?;
+        Self::new_with_oauth_and_endpoint_policy(
+            config,
+            connection_id,
+            oauth_token_port,
+            quota_recorder,
+            None,
+        )
+    }
+
+    pub fn new_with_oauth_and_endpoint_policy(
+        config: OpenAIProviderConfig,
+        connection_id: ConnectionId,
+        oauth_token_port: Arc<dyn rook_core::OAuthTokenPort>,
+        quota_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
+        endpoint_policy: Option<rook_core::EndpointPolicy>,
+    ) -> anyhow::Result<Self> {
+        let mut provider = Self::new_with_oauth_access_token_and_endpoint_policy(
+            config,
+            quota_recorder,
+            endpoint_policy,
+        )?;
         provider.oauth_token_port = Some(oauth_token_port);
         provider.connection_id = Some(connection_id);
         Ok(provider)
@@ -329,7 +357,19 @@ impl OpenAIProvider {
         config: OpenAIProviderConfig,
         quota_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
     ) -> anyhow::Result<Self> {
-        let mut provider = Self::new_with_quota_recorder(config, quota_recorder)?;
+        Self::new_with_oauth_access_token_and_endpoint_policy(config, quota_recorder, None)
+    }
+
+    pub fn new_with_oauth_access_token_and_endpoint_policy(
+        config: OpenAIProviderConfig,
+        quota_recorder: Option<Arc<dyn QuotaObservationRecorderPort>>,
+        endpoint_policy: Option<rook_core::EndpointPolicy>,
+    ) -> anyhow::Result<Self> {
+        let mut provider = Self::new_with_quota_recorder_and_endpoint_policy(
+            config,
+            quota_recorder,
+            endpoint_policy,
+        )?;
         provider.credential_kind = rook_core::AuthType::OAuth;
         Ok(provider)
     }

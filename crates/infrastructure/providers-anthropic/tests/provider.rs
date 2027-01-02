@@ -13,6 +13,64 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 #[tokio::test]
+async fn anthropic_endpoint_policy_blocks_ungranted_and_allows_granted_origins() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-3-5-sonnet",
+            "content": [{"type": "text", "text": "ok"}],
+            "stop_reason": "end_turn",
+            "usage": {"input_tokens": 1, "output_tokens": 1}
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    for blocked in [
+        server.uri(),
+        "http://10.0.0.12:8080".to_string(),
+        "http://169.254.169.254".to_string(),
+    ] {
+        let result = AnthropicProvider::new_with_endpoint_policy(
+            AnthropicProviderConfig {
+                id: ProviderId::new("anthropic-blocked"),
+                provider_id: "anthropic",
+                api_key: "sk-ant-test".into(),
+                base_url: blocked.clone(),
+                models: vec![],
+                timeout_secs: 5,
+            },
+            rook_core::EndpointPolicy::default(),
+        );
+        assert!(result.is_err(), "ungranted origin must fail: {blocked}");
+    }
+
+    let granted = AnthropicProvider::new_with_endpoint_policy(
+        AnthropicProviderConfig {
+            id: ProviderId::new("anthropic-granted"),
+            provider_id: "anthropic",
+            api_key: "sk-ant-test".into(),
+            base_url: server.uri(),
+            models: vec![],
+            timeout_secs: 5,
+        },
+        rook_core::EndpointPolicy {
+            allowed_origins: vec![server.uri()],
+        },
+    )
+    .expect("granted origin should build");
+    let response = granted
+        .complete(&make_test_request("claude-3-5-sonnet"))
+        .await
+        .expect("granted origin completion should succeed");
+    assert_eq!(response.content, "ok");
+}
+
+#[tokio::test]
 async fn responses_nonstream_tool_id_preserves_omission_without_normalizing_empty() {
     for id in [
         None,

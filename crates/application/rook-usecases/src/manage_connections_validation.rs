@@ -75,6 +75,14 @@ pub(super) fn validate_provider_config(
                     .for_ollama()
                     .validate_url(&url)
                     .map_err(|_| ValidationError::InvalidBaseUrl)?;
+            } else if !rook_core::is_canonical_or_default_base_url(
+                provider,
+                config.base_url.as_deref(),
+            ) && is_active
+            {
+                endpoint_policy
+                    .validate_url(&url)
+                    .map_err(|_| ValidationError::InvalidBaseUrl)?;
             }
             Ok(())
         }

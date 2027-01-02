@@ -749,6 +749,65 @@ pub fn provider_ids() -> impl Iterator<Item = &'static str> {
     PROVIDER_DESCRIPTORS.iter().map(|d| d.id)
 }
 
+fn normalize_url_for_match(raw: &str) -> Option<(String, String, String)> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (scheme, rest) = trimmed.split_once("://")?;
+    if rest.contains(['@', '?', '#']) {
+        return None;
+    }
+    let (authority, path) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, ""),
+    };
+    if authority.is_empty() {
+        return None;
+    }
+    let mut norm_path = path;
+    while norm_path.len() > 1 && norm_path.ends_with('/') {
+        norm_path = &norm_path[..norm_path.len() - 1];
+    }
+    if norm_path == "/" {
+        norm_path = "";
+    }
+    Some((
+        scheme.to_ascii_lowercase(),
+        authority.to_ascii_lowercase(),
+        norm_path.to_ascii_lowercase(),
+    ))
+}
+
+/// Returns `true` when `base_url_override` points to the provider's built-in
+/// canonical or default endpoint rather than a user-supplied custom URL.
+///
+/// Unlike quota-header canonical matching (which intentionally excludes
+/// providers with `canonical_base_urls: &[]` such as Gemini), this also
+/// recognizes `descriptor.default_base_url` so built-in providers using their
+/// vendor default work without operator `EndpointPolicy` grants.
+pub fn is_canonical_or_default_base_url(
+    descriptor: &ProviderDescriptor,
+    base_url_override: Option<&str>,
+) -> bool {
+    let Some(raw) = base_url_override else {
+        return !descriptor.requires_base_url && !descriptor.default_base_url.is_empty();
+    };
+    let Some(candidate) = normalize_url_for_match(raw) else {
+        return false;
+    };
+    let default_iter = (!descriptor.default_base_url.is_empty())
+        .then_some(descriptor.default_base_url)
+        .into_iter();
+    descriptor
+        .canonical_base_urls
+        .iter()
+        .copied()
+        .chain(default_iter)
+        .filter_map(normalize_url_for_match)
+        .any(|expected| candidate == expected)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -822,5 +881,79 @@ mod tests {
         let ids: Vec<&str> = provider_ids().collect();
         assert_eq!(ids.len(), 18);
         assert!(ids.contains(&"openai"));
+    }
+
+    #[test]
+    fn canonical_or_default_base_url_classification() {
+        let openai = descriptor_by_id("openai").unwrap();
+        let anthropic = descriptor_by_id("anthropic").unwrap();
+        let gemini = descriptor_by_id("gemini").unwrap();
+        let openai_compat = descriptor_by_id("openai-compatible").unwrap();
+        let anthropic_compat = descriptor_by_id("anthropic-compatible").unwrap();
+
+        assert!(is_canonical_or_default_base_url(openai, None));
+        assert!(is_canonical_or_default_base_url(
+            openai,
+            Some("https://api.openai.com/v1")
+        ));
+        assert!(is_canonical_or_default_base_url(
+            openai,
+            Some("https://api.openai.com/")
+        ));
+        assert!(is_canonical_or_default_base_url(
+            openai,
+            Some("  https://API.OPENAI.COM/V1/  ")
+        ));
+        assert!(!is_canonical_or_default_base_url(
+            openai,
+            Some("http://api.openai.com/v1")
+        ));
+        assert!(!is_canonical_or_default_base_url(
+            openai,
+            Some("https://api.openai.com:8443/v1")
+        ));
+        assert!(!is_canonical_or_default_base_url(
+            openai,
+            Some("http://127.0.0.1:8080")
+        ));
+
+        assert!(is_canonical_or_default_base_url(anthropic, None));
+        assert!(is_canonical_or_default_base_url(
+            anthropic,
+            Some("https://api.anthropic.com")
+        ));
+        assert!(!is_canonical_or_default_base_url(
+            anthropic,
+            Some("https://api.anthropic.com/v1")
+        ));
+
+        assert!(is_canonical_or_default_base_url(gemini, None));
+        assert!(is_canonical_or_default_base_url(
+            gemini,
+            Some("https://generativelanguage.googleapis.com")
+        ));
+        assert!(is_canonical_or_default_base_url(
+            gemini,
+            Some("https://generativelanguage.googleapis.com/")
+        ));
+        assert!(!is_canonical_or_default_base_url(
+            gemini,
+            Some("http://generativelanguage.googleapis.com")
+        ));
+        assert!(!is_canonical_or_default_base_url(
+            gemini,
+            Some("http://127.0.0.1:8080")
+        ));
+
+        assert!(!is_canonical_or_default_base_url(openai_compat, None));
+        assert!(!is_canonical_or_default_base_url(
+            openai_compat,
+            Some("https://api.openai.com/v1")
+        ));
+        assert!(!is_canonical_or_default_base_url(anthropic_compat, None));
+        assert!(!is_canonical_or_default_base_url(
+            anthropic_compat,
+            Some("https://api.anthropic.com")
+        ));
     }
 }

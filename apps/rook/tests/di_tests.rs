@@ -136,14 +136,22 @@ async fn migrated_openai_providers_route_with_bearer_auth() {
         "nan",
     ] {
         let descriptor = rook_core::descriptor_by_id(provider_id).expect("descriptor");
-        let provider = build_provider_from_connection(
+        let server_origin = server.uri();
+        let provider = build_provider_from_connection_with_policy(
             &ConnectionId::new(),
             descriptor,
             &DecryptedCredentials::ApiKey {
                 api_key: "migration-test-key".into(),
             },
-            Some(server.uri()),
+            Some(server_origin.clone()),
             vec![ModelId::new("test-model")],
+            ProviderConnectionBuildOptions {
+                quota_recorder: None,
+                oauth_token_port: None,
+                endpoint_policy: rook_core::EndpointPolicy {
+                    allowed_origins: vec![server_origin],
+                },
+            },
         )
         .unwrap_or_else(|error| panic!("{provider_id} should build: {error}"));
         assert!(provider.is_available(), "{provider_id} should authenticate");
@@ -1123,7 +1131,7 @@ fn build_provider_from_connection_openai_uses_default_base_url() {
     assert_eq!(provider.id().as_str(), id.to_string());
 }
 
-// 5.14 — OpenAI uses override base URL when one is provided
+// 5.14 — OpenAI uses override base URL when explicitly granted by EndpointPolicy
 #[test]
 fn build_provider_from_connection_openai_uses_override() {
     let creds = DecryptedCredentials::ApiKey {
@@ -1131,15 +1139,129 @@ fn build_provider_from_connection_openai_uses_override() {
     };
     let id = conn_id();
     let override_url = "https://custom.openai.example.com/v1".to_string();
-    let result = build_provider_from_connection(
+    let ungranted = build_provider_from_connection(
+        &id,
+        rook_core::descriptor_by_id("openai").expect("openai descriptor"),
+        &creds,
+        Some(override_url.clone()),
+        Vec::new(),
+    );
+    assert!(
+        ungranted.is_err(),
+        "ungranted custom OpenAI override must be rejected"
+    );
+    let result = build_provider_from_connection_with_policy(
         &id,
         rook_core::descriptor_by_id("openai").expect("openai descriptor"),
         &creds,
         Some(override_url),
         Vec::new(),
+        ProviderConnectionBuildOptions {
+            quota_recorder: None,
+            oauth_token_port: None,
+            endpoint_policy: rook_core::EndpointPolicy {
+                allowed_origins: vec!["https://custom.openai.example.com".to_string()],
+            },
+        },
     );
-    let provider = result.expect("expected Ok for OpenAI with override base_url");
+    let provider = result.expect("expected Ok for OpenAI with granted override base_url");
     assert_eq!(provider.id().as_str(), id.to_string());
+}
+
+#[test]
+fn build_provider_enforces_endpoint_policy_for_custom_urls_across_protocols() {
+    let api_creds = DecryptedCredentials::ApiKey {
+        api_key: "test-key".to_string(),
+    };
+    let custom_url = "http://127.0.0.1:19999".to_string();
+    let granted = rook_core::EndpointPolicy {
+        allowed_origins: vec![custom_url.clone()],
+    };
+
+    for provider_id in ["openai", "anthropic", "anthropic-compatible", "gemini"] {
+        let descriptor = rook_core::descriptor_by_id(provider_id).expect("descriptor");
+        let denied = build_provider_from_connection_with_policy(
+            &conn_id(),
+            descriptor,
+            &api_creds,
+            Some(custom_url.clone()),
+            vec![],
+            ProviderConnectionBuildOptions {
+                quota_recorder: None,
+                oauth_token_port: None,
+                endpoint_policy: rook_core::EndpointPolicy::default(),
+            },
+        );
+        assert!(
+            denied.is_err(),
+            "{provider_id} must reject ungranted custom URL"
+        );
+
+        let allowed = build_provider_from_connection_with_policy(
+            &conn_id(),
+            descriptor,
+            &api_creds,
+            Some(custom_url.clone()),
+            vec![],
+            ProviderConnectionBuildOptions {
+                quota_recorder: None,
+                oauth_token_port: None,
+                endpoint_policy: granted.clone(),
+            },
+        );
+        assert!(
+            allowed.is_ok(),
+            "{provider_id} must allow explicitly granted custom URL"
+        );
+    }
+
+    // OAuth paths on OpenAI and Gemini must also enforce EndpointPolicy for custom URLs.
+    for (provider_id, token_port) in [
+        (
+            "openai",
+            Some(Arc::new(StubTokenPort) as Arc<dyn rook_core::OAuthTokenPort>),
+        ),
+        ("openai", None),
+        (
+            "gemini",
+            Some(Arc::new(StubTokenPort) as Arc<dyn rook_core::OAuthTokenPort>),
+        ),
+    ] {
+        let descriptor = rook_core::descriptor_by_id(provider_id).expect("descriptor");
+        let denied = build_provider_from_connection_with_policy(
+            &conn_id(),
+            descriptor,
+            &oauth_creds(),
+            Some(custom_url.clone()),
+            vec![],
+            ProviderConnectionBuildOptions {
+                quota_recorder: None,
+                oauth_token_port: token_port.clone(),
+                endpoint_policy: rook_core::EndpointPolicy::default(),
+            },
+        );
+        assert!(
+            denied.is_err(),
+            "{provider_id} OAuth must reject ungranted custom URL"
+        );
+
+        let allowed = build_provider_from_connection_with_policy(
+            &conn_id(),
+            descriptor,
+            &oauth_creds(),
+            Some(custom_url.clone()),
+            vec![],
+            ProviderConnectionBuildOptions {
+                quota_recorder: None,
+                oauth_token_port: token_port,
+                endpoint_policy: granted.clone(),
+            },
+        );
+        assert!(
+            allowed.is_ok(),
+            "{provider_id} OAuth must allow explicitly granted custom URL"
+        );
+    }
 }
 
 // 5.15 — Ollama requires base_url; None override returns OllamaRequiresBaseUrl

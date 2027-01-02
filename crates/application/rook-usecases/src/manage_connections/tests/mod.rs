@@ -3171,28 +3171,292 @@ fn provider_config_rejects_normalized_cloud_metadata_hosts() {
 }
 
 #[test]
-fn provider_config_allows_explicit_private_provider_endpoints() {
-    for (kind, url) in [
-        (
-            rook_core::descriptor_by_id("openai").expect("openai descriptor"),
-            "http://10.0.0.12:8080/v1",
-        ),
-        (
-            rook_core::descriptor_by_id("ollama").expect("ollama descriptor"),
-            "http://127.0.0.1:11434",
-        ),
-    ] {
-        assert!(
+fn provider_config_requires_endpoint_policy_grant_for_private_openai_endpoints() {
+    let openai = rook_core::descriptor_by_id("openai").expect("openai descriptor");
+    let ollama = rook_core::descriptor_by_id("ollama").expect("ollama descriptor");
+    let private_openai = "http://10.0.0.12:8080/v1";
+
+    // Active custom private OpenAI URL must be rejected under default policy.
+    assert!(
+        matches!(
             validate_provider_config(
-                kind,
-                &connection_config(url),
+                openai,
+                &connection_config(private_openai),
                 &rook_core::EndpointPolicy::default(),
-                false
-            )
-            .is_ok(),
-            "explicit self-hosted endpoint should remain supported: {url}"
-        );
+                true
+            ),
+            Err(ValidationError::InvalidBaseUrl)
+        ),
+        "active private OpenAI endpoint must require an explicit EndpointPolicy grant"
+    );
+
+    // Inactive custom private OpenAI URL can be saved so an operator can attach a grant.
+    assert!(validate_provider_config(
+        openai,
+        &connection_config(private_openai),
+        &rook_core::EndpointPolicy::default(),
+        false
+    )
+    .is_ok());
+
+    // With an explicit origin grant, active private OpenAI endpoint is allowed.
+    let granted_policy = rook_core::EndpointPolicy {
+        allowed_origins: vec!["http://10.0.0.12:8080".into()],
+    };
+    assert!(validate_provider_config(
+        openai,
+        &connection_config(private_openai),
+        &granted_policy,
+        true
+    )
+    .is_ok());
+
+    // Local default Ollama loopback remains allowed under default policy.
+    assert!(validate_provider_config(
+        ollama,
+        &connection_config("http://127.0.0.1:11434"),
+        &rook_core::EndpointPolicy::default(),
+        true
+    )
+    .is_ok());
+}
+
+#[test]
+fn custom_builtin_urls_enforce_endpoint_policy_in_validation_create_update_and_test_credentials() {
+    #[derive(Default)]
+    struct LocalRepo(std::sync::Mutex<Vec<ProviderConnection>>);
+
+    #[async_trait]
+    impl ProviderRepositoryPort for LocalRepo {
+        async fn list(&self) -> Result<Vec<ProviderConnection>, RepositoryError> {
+            Ok(self.0.lock().unwrap().clone())
+        }
+        async fn find(
+            &self,
+            id: &ConnectionId,
+        ) -> Result<Option<ProviderConnection>, RepositoryError> {
+            Ok(self.0.lock().unwrap().iter().find(|c| c.id == *id).cloned())
+        }
+        async fn create(&self, conn: &ProviderConnection) -> Result<(), RepositoryError> {
+            self.0.lock().unwrap().push(conn.clone());
+            Ok(())
+        }
+        async fn update(
+            &self,
+            conn: &ProviderConnection,
+            _expected_updated_at: DateTime<Utc>,
+        ) -> Result<(), RepositoryError> {
+            let mut store = self.0.lock().unwrap();
+            if let Some(existing) = store.iter_mut().find(|c| c.id == conn.id) {
+                *existing = conn.clone();
+            }
+            Ok(())
+        }
+        async fn delete(&self, id: &ConnectionId) -> Result<(), RepositoryError> {
+            self.0.lock().unwrap().retain(|c| c.id != *id);
+            Ok(())
+        }
     }
+
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("runtime")
+        .block_on(async {
+            for provider_id in ["openai", "anthropic", "gemini"] {
+                let provider = rook_core::descriptor_by_id(provider_id).expect("descriptor");
+
+                // Canonical default (None) and explicit canonical/default URL pass without grants.
+                let default_cfg = ConnectionConfig {
+                    base_url: None,
+                    ..connection_config(provider.default_base_url)
+                };
+                assert!(
+                    validate_provider_config(
+                        provider,
+                        &default_cfg,
+                        &rook_core::EndpointPolicy::default(),
+                        true
+                    )
+                    .is_ok(),
+                    "{provider_id} default (None) must pass without grants"
+                );
+                assert!(
+                    validate_provider_config(
+                        provider,
+                        &connection_config(provider.default_base_url),
+                        &rook_core::EndpointPolicy::default(),
+                        true
+                    )
+                    .is_ok(),
+                    "{provider_id} explicit default URL must pass without grants"
+                );
+
+                // Ungranted loopback, private, and metadata URLs must be rejected when active.
+                for blocked_url in [
+                    "http://127.0.0.1:19999",
+                    "http://10.0.0.12:8080",
+                    "http://169.254.169.254/latest/meta-data/",
+                ] {
+                    assert!(
+                        validate_provider_config(
+                            provider,
+                            &connection_config(blocked_url),
+                            &rook_core::EndpointPolicy::default(),
+                            true
+                        )
+                        .is_err(),
+                        "{provider_id} active {blocked_url} must be rejected under default policy"
+                    );
+                }
+
+                // test_credentials must reject ungranted custom URLs on built-in providers.
+                let mc = ManageConnections::new(
+                    Arc::new(LocalRepo::default()),
+                    Arc::new(EmptyRegistry),
+                    Arc::new(PlainKeyManager),
+                    Arc::new(NoopProviderBuilder),
+                );
+                for blocked_url in [
+                    "http://127.0.0.1:19999",
+                    "http://10.0.0.12:8080",
+                    "http://169.254.169.254/",
+                    "https://proxy.example.com/v1",
+                ] {
+                    let err = mc
+                        .test_credentials(TestCredentialsRequest {
+                            provider,
+                            provider_runtime_id: ProviderId::new(format!("{provider_id}-probe")),
+                            auth_type: AuthType::ApiKey,
+                            credentials: CredentialsInput::ApiKey {
+                                api_key: "sk-test".into(),
+                            },
+                            config: connection_config(blocked_url),
+                        })
+                        .await
+                        .expect_err("test_credentials must reject custom URLs");
+                    assert!(
+                        matches!(
+                            err,
+                            ManageConnectionsError::Validation(
+                                ValidationError::InvalidBaseUrl
+                                    | ValidationError::CloudMetadataEndpointNotAllowed
+                            )
+                        ),
+                        "{provider_id} test_credentials unexpected error for {blocked_url}: {err:?}"
+                    );
+                }
+
+                // create with is_active: true must reject ungranted custom URL.
+                let err = mc
+                    .create(CreateConnectionRequest {
+                        provider,
+                        provider_runtime_id: ProviderId::new(format!("{provider_id}-active-probe")),
+                        name: format!("{provider_id} active custom"),
+                        priority: 10,
+                        is_active: true,
+                        auth_type: AuthType::ApiKey,
+                        credentials: CredentialsInput::ApiKey {
+                            api_key: "sk-test".into(),
+                        },
+                        config: connection_config("http://127.0.0.1:19999"),
+                    })
+                    .await
+                    .expect_err("active create with ungranted custom URL must fail");
+                assert!(matches!(
+                    err,
+                    ManageConnectionsError::Validation(ValidationError::InvalidBaseUrl)
+                ));
+
+                // Save inactive, then verify update without grant fails, and with grant succeeds.
+                let repo = Arc::new(LocalRepo::default());
+                let mc_no_grant = ManageConnections::new(
+                    repo.clone(),
+                    Arc::new(EmptyRegistry),
+                    Arc::new(PlainKeyManager),
+                    Arc::new(NoopProviderBuilder),
+                );
+                let created = mc_no_grant
+                    .create(CreateConnectionRequest {
+                        provider,
+                        provider_runtime_id: ProviderId::new(format!("{provider_id}-custom")),
+                        name: format!("{provider_id} custom proxy"),
+                        priority: 10,
+                        is_active: false,
+                        auth_type: AuthType::ApiKey,
+                        credentials: CredentialsInput::ApiKey {
+                            api_key: "sk-test".into(),
+                        },
+                        config: connection_config("http://10.0.0.12:8080"),
+                    })
+                    .await
+                    .expect("inactive custom URL connection should save");
+
+                let activate_err = mc_no_grant
+                    .update(
+                        &created.id,
+                        UpdateConnectionRequest {
+                            expected_updated_at: created.updated_at,
+                            is_active: Some(true),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .expect_err("activating ungranted custom URL must fail");
+                assert!(matches!(
+                    activate_err,
+                    ManageConnectionsError::Validation(ValidationError::InvalidBaseUrl)
+                ));
+
+                let granted_policy_cfg = rook_core::EndpointPolicyConfig {
+                    grants: vec![rook_core::EndpointGrant {
+                        connection_id: created.id.to_string(),
+                        allowed_origins: vec!["http://10.0.0.12:8080".into()],
+                    }],
+                };
+                let mc_granted = ManageConnections::new(
+                    repo.clone(),
+                    Arc::new(EmptyRegistry),
+                    Arc::new(PlainKeyManager),
+                    Arc::new(NoopProviderBuilder),
+                )
+                .with_endpoint_policy(granted_policy_cfg);
+
+                let activated = mc_granted
+                    .update(
+                        &created.id,
+                        UpdateConnectionRequest {
+                            expected_updated_at: created.updated_at,
+                            is_active: Some(true),
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .expect("activating granted custom URL must succeed");
+                assert!(activated.is_active);
+            }
+
+            // anthropic-compatible also rejects ungranted URLs when active and allows granted ones.
+            let anthropic_compat =
+                rook_core::descriptor_by_id("anthropic-compatible").expect("descriptor");
+            let mut compat_cfg = connection_config("http://10.0.0.12:8080");
+            compat_cfg.supported_models = vec![shared_kernel::ModelId::new("claude-custom")];
+            assert!(validate_provider_config(
+                anthropic_compat,
+                &compat_cfg,
+                &rook_core::EndpointPolicy::default(),
+                true
+            )
+            .is_err());
+            assert!(validate_provider_config(
+                anthropic_compat,
+                &compat_cfg,
+                &rook_core::EndpointPolicy {
+                    allowed_origins: vec!["http://10.0.0.12:8080".into()],
+                },
+                true
+            )
+            .is_ok());
+        });
 }
 
 #[test]
