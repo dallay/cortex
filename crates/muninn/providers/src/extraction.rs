@@ -375,6 +375,7 @@ fn labelled_schema(labels: &[String], relation_types: &[String]) -> ResponseSche
                         "confidence": confidence_property("Confidence, 0.0 to 1.0.")
                     },
                     "required": ["name", "label", "confidence"],
+                    "additionalProperties": false,
                     "title": "LabelledEntity",
                     "type": "object"
                 },
@@ -388,6 +389,7 @@ fn labelled_schema(labels: &[String], relation_types: &[String]) -> ResponseSche
                         "confidence": confidence_property("Confidence, 0.0 to 1.0.")
                     },
                     "required": ["source", "target", "relation_type", "confidence"],
+                    "additionalProperties": false,
                     "title": "LabelledRelation",
                     "type": "object"
                 },
@@ -403,6 +405,7 @@ fn labelled_schema(labels: &[String], relation_types: &[String]) -> ResponseSche
                         "confidence": confidence_property("Confidence, 0.0 to 1.0.")
                     },
                     "required": ["category", "preference", "context", "confidence"],
+                    "additionalProperties": false,
                     "title": "LabelledPreference",
                     "type": "object"
                 }
@@ -413,6 +416,7 @@ fn labelled_schema(labels: &[String], relation_types: &[String]) -> ResponseSche
                 "preferences": list("Preferences", "Preferences stated.", "LabelledPreference")
             },
             "required": ["entities", "relations", "preferences"],
+            "additionalProperties": false,
             "title": "LabelledExtraction",
             "type": "object"
         }),
@@ -423,7 +427,7 @@ fn labelled_schema(labels: &[String], relation_types: &[String]) -> ResponseSche
 pub fn extraction_payload_schema() -> ResponseSchema {
     let confidence = |description: Option<&str>| {
         let mut property = json!({
-            "default": 1.0, "maximum": 1.0, "minimum": 0.0, "title": "Confidence", "type": "number"
+            "maximum": 1.0, "minimum": 0.0, "title": "Confidence", "type": "number"
         });
         if let Some(description) = description {
             property["description"] = json!(description);
@@ -433,7 +437,6 @@ pub fn extraction_payload_schema() -> ResponseSchema {
     let optional = |title: &str, description: &str| {
         json!({
             "anyOf": [{"type": "string"}, {"type": "null"}],
-            "default": null,
             "description": description,
             "title": title
         })
@@ -461,7 +464,8 @@ pub fn extraction_payload_schema() -> ResponseSchema {
                             Some("Confidence score for the extraction (0.0 to 1.0).")
                         )
                     },
-                    "required": ["name", "type"],
+                    "required": ["name", "type", "subtype", "confidence"],
+                    "additionalProperties": false,
                     "title": "EntityPayload",
                     "type": "object"
                 },
@@ -479,7 +483,8 @@ pub fn extraction_payload_schema() -> ResponseSchema {
                         ),
                         "confidence": confidence(None)
                     },
-                    "required": ["category", "preference"],
+                    "required": ["category", "preference", "context", "confidence"],
+                    "additionalProperties": false,
                     "title": "PreferencePayload",
                     "type": "object"
                 },
@@ -496,7 +501,8 @@ pub fn extraction_payload_schema() -> ResponseSchema {
                         ),
                         "confidence": confidence(None)
                     },
-                    "required": ["source", "target", "relation_type"],
+                    "required": ["source", "target", "relation_type", "confidence"],
+                    "additionalProperties": false,
                     "title": "RelationPayload",
                     "type": "object"
                 }
@@ -507,6 +513,8 @@ pub fn extraction_payload_schema() -> ResponseSchema {
                 "relations": list("Relations", "RelationPayload"),
                 "preferences": list("Preferences", "PreferencePayload")
             },
+            "required": ["entities", "relations", "preferences"],
+            "additionalProperties": false,
             "title": "ExtractionPayload",
             "type": "object"
         }),
@@ -1221,6 +1229,47 @@ mod tests {
             prompts: Mutex::new(Vec::new()),
         });
         (LlmEntityExtractor::for_poleo(canned.clone()), canned)
+    }
+
+    fn assert_openai_strict_objects(value: &Value) {
+        if let Some(object) = value.as_object() {
+            assert!(
+                !object.contains_key("default"),
+                "unsupported default: {object:?}"
+            );
+            if let Some(properties) = object.get("properties").and_then(Value::as_object) {
+                assert_eq!(
+                    object.get("additionalProperties"),
+                    Some(&Value::Bool(false))
+                );
+                let required: Vec<&str> = object
+                    .get("required")
+                    .and_then(Value::as_array)
+                    .expect("strict object requires every property")
+                    .iter()
+                    .map(|name| name.as_str().expect("required name is a string"))
+                    .collect();
+                assert_eq!(required.len(), properties.len());
+                for name in properties.keys() {
+                    assert!(required.contains(&name.as_str()), "missing {name}");
+                }
+            }
+            for child in object.values() {
+                assert_openai_strict_objects(child);
+            }
+        } else if let Some(array) = value.as_array() {
+            for child in array {
+                assert_openai_strict_objects(child);
+            }
+        }
+    }
+
+    #[test]
+    fn extraction_schemas_are_compatible_with_openai_strict_mode() {
+        assert_openai_strict_objects(&extraction_payload_schema().schema);
+        assert_openai_strict_objects(
+            &labelled_schema(&["PERSON".to_owned()], &["KNOWS".to_owned()]).schema,
+        );
     }
 
     #[tokio::test]

@@ -29,7 +29,9 @@ use muninn_neo4j::{
 use muninn_providers::{
     DiffbotEnrichment, NominatimGeocoder, SpacyEntityExtractor, WikimediaEnrichment,
 };
-use muninn_sdk::settings::{EmbeddingProvider as SdkEmbeddingProvider, EmbeddingSettings};
+use muninn_sdk::settings::{
+    EmbeddingProvider as SdkEmbeddingProvider, EmbeddingSettings, DEFAULT_EMBEDDING_MODEL,
+};
 use muninn_sdk::Secret;
 use tracing_subscriber::EnvFilter;
 
@@ -896,6 +898,56 @@ fn run_stats(json: bool) -> Result<()> {
     Ok(())
 }
 
+fn doctor_embedding_details(args: &EmbeddingArgs) -> Result<(String, usize)> {
+    let output_dimensionality = args
+        .embedding_output_dimensionality
+        .map(usize::try_from)
+        .transpose()
+        .context("embedding output dimensionality does not fit this platform")?;
+    if let Some(shorthand) = args.embedding.as_deref() {
+        if let Some((provider, model)) = shorthand.split_once('/') {
+            if provider == "vertex_ai" {
+                return Ok((
+                    model.to_owned(),
+                    vertex_embedding_dimensions(args, model, output_dimensionality),
+                ));
+            }
+        }
+        return Ok((shorthand.to_owned(), args.embedding_dimensions));
+    }
+    if matches!(&args.embedding_provider, EmbeddingProvider::VertexAi) {
+        let model = if args.embedding_model == DEFAULT_EMBEDDING_MODEL {
+            muninn_providers::defaults::VERTEX_DEFAULT_EMBEDDING_MODEL.to_owned()
+        } else {
+            args.embedding_model.clone()
+        };
+        let dimensions = output_dimensionality
+            .unwrap_or(muninn_providers::defaults::VERTEX_DEFAULT_OUTPUT_DIMENSIONALITY);
+        return Ok((model, dimensions));
+    }
+    Ok((args.embedding_model.clone(), args.embedding_dimensions))
+}
+
+fn vertex_embedding_dimensions(
+    args: &EmbeddingArgs,
+    model: &str,
+    output_dimensionality: Option<usize>,
+) -> usize {
+    output_dimensionality
+        .or_else(|| {
+            (args.embedding_dimensions != EmbeddingSettings::default().dimensions)
+                .then_some(args.embedding_dimensions)
+        })
+        .or_else(|| {
+            muninn_providers::defaults::lookup_embedding_dimensions(&format!("vertex_ai/{model}"))
+        })
+        .unwrap_or(muninn_providers::defaults::VERTEX_DEFAULT_OUTPUT_DIMENSIONALITY)
+}
+
+#[cfg(test)]
+#[path = "doctor_tests.rs"]
+mod doctor_tests;
+
 /// Health check and environment diagnostics (no DB required).
 fn run_doctor(cli: &Cli) -> Result<()> {
     println!("=== Muninn Doctor ===\n");
@@ -921,8 +973,9 @@ fn run_doctor(cli: &Cli) -> Result<()> {
             .as_deref()
             .unwrap_or_else(|| cli.embedding.embedding_provider.name())
     );
-    println!("  Model: {}", cli.embedding.embedding_model);
-    println!("  Dimensions: {}", cli.embedding.embedding_dimensions);
+    let (model, dimensions) = doctor_embedding_details(&cli.embedding)?;
+    println!("  Model: {model}");
+    println!("  Dimensions: {dimensions}");
     println!();
 
     println!("Extraction:");

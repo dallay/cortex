@@ -428,8 +428,12 @@ impl VertexEmbedder {
         }
         .to_owned();
         let canonical = format!("{PREFIX}{model}");
+        let output_dimensionality = options
+            .output_dimensionality
+            .unwrap_or(DEFAULT_OUTPUT_DIMENSIONALITY);
         let dimensions = options
-            .dimensions
+            .output_dimensionality
+            .or(options.dimensions)
             .or_else(|| lookup_embedding_dimensions(&canonical))
             .unwrap_or_else(|| {
                 tracing::warn!(
@@ -451,7 +455,7 @@ impl VertexEmbedder {
                 .task_type
                 .clone()
                 .unwrap_or_else(|| DEFAULT_TASK_TYPE.to_owned()),
-            output_dimensionality: Some(DEFAULT_OUTPUT_DIMENSIONALITY),
+            output_dimensionality: Some(output_dimensionality),
             dimensions,
             batch_size: options.batch_size.unwrap_or(MAX_BATCH_SIZE),
             endpoint: None,
@@ -463,6 +467,7 @@ impl VertexEmbedder {
         validate_location(&parts.location)?;
         validate_model(&parts.model)?;
         let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(REQUEST_TIMEOUT)
             .build()
             .map_err(|_| MemoryError::provider(format!("{PROVIDER} client setup failed")))?;

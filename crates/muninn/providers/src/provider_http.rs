@@ -250,12 +250,43 @@ impl JsonEndpoint {
                 error: map_status(self.table, self.provider, status, response.headers()),
             });
         }
-        response.json().await.map_err(|_| Failure {
-            retryable: false,
-            retry_after: None,
-            error: invalid_response(self.provider),
+        response.json().await.map_err(|error| {
+            let body_failure = is_body_failure(&error);
+            let retryable = error.is_timeout() || body_failure;
+            let mapped = if error.is_timeout() {
+                map_transport(self.provider, &error)
+            } else if body_failure {
+                MemoryError::provider_failure(
+                    ProviderErrorKind::Service,
+                    format!("{} response body failed", self.provider),
+                )
+            } else {
+                invalid_response(self.provider)
+            };
+            Failure {
+                error: mapped,
+                retryable,
+                retry_after: None,
+            }
         })
     }
+}
+
+fn is_body_failure(error: &reqwest::Error) -> bool {
+    if error.is_body() {
+        return true;
+    }
+    if !error.is_decode() {
+        return false;
+    }
+    let mut source = std::error::Error::source(error);
+    while let Some(cause) = source {
+        if cause.is::<serde_json::Error>() {
+            return false;
+        }
+        source = std::error::Error::source(cause);
+    }
+    true
 }
 
 /// One failed attempt and whether the retry policy applies to it.

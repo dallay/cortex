@@ -610,17 +610,22 @@ fn llm_section_is_honored() {
         ("NAM_LLM__MAX_TOKENS", "512"),
         ("NAM_LLM__BASE_URL", "http://localhost:4000/v1"),
         ("NAM_LLM__MAX_RETRIES", "1"),
+        ("NAM_LLM__PROJECT_ID", "vertex-project"),
+        ("NAM_LLM__LOCATION", "europe-west4"),
         ("NAM_EXTRACTION__LLM_MODEL", "claude-3-5-haiku-latest"),
     ])
     .unwrap();
     let llm = settings.llm.unwrap();
     assert_eq!(llm.provider, LlmProvider::Anthropic);
     assert_eq!(llm.model, "claude-sonnet-4-20250514");
-    assert_eq!(llm.api_key.unwrap().expose(), "sk-test-SECRET");
+    assert_eq!(llm.api_key.as_ref().unwrap().expose(), "sk-test-SECRET");
     assert!((llm.temperature - 0.7).abs() < f64::EPSILON);
     assert_eq!(llm.max_tokens, 512);
     assert_eq!(llm.base_url.as_deref(), Some("http://localhost:4000/v1"));
     assert_eq!(llm.max_retries, Some(1));
+    let llm_debug = format!("{llm:?}");
+    assert!(llm_debug.contains("vertex-project"), "{llm_debug}");
+    assert!(llm_debug.contains("europe-west4"), "{llm_debug}");
     assert_eq!(
         settings.extraction.llm_model.as_deref(),
         Some("claude-3-5-haiku-latest")
@@ -727,6 +732,55 @@ fn llm_model_id_follows_upstream_prefixing() {
 }
 
 #[test]
+fn llm_model_override_preserves_a_disabled_provider_shorthand() {
+    let llm = read(&[
+        ("NAM_LLM__PROVIDER", "none"),
+        ("NAM_LLM", "vertex_ai/gemini-2.0-flash"),
+    ])
+    .unwrap()
+    .llm
+    .unwrap();
+    let overridden = llm.with_model("gemini-2.5-flash");
+    assert_eq!(overridden.provider, LlmProvider::None);
+    assert_eq!(
+        overridden.shorthand.as_deref(),
+        Some("vertex_ai/gemini-2.5-flash")
+    );
+    assert_eq!(overridden.model_id(), "vertex_ai/gemini-2.5-flash");
+}
+
+#[test]
+fn llm_debug_redacts_credentials_in_base_url() {
+    let llm = read(&[(
+        "NAM_LLM__BASE_URL",
+        "https://user:secret@example.invalid/v1",
+    )])
+    .unwrap()
+    .llm
+    .unwrap();
+    let debug = format!("{llm:?}");
+    assert!(!debug.contains("user"), "{debug}");
+    assert!(!debug.contains("secret"), "{debug}");
+    assert!(!debug.contains("example.invalid"), "{debug}");
+}
+
+#[test]
+fn vertex_defaults_do_not_rewrite_a_provider_shorthand() {
+    let settings = read(&[
+        ("NAM_EMBEDDING__PROVIDER", "vertex_ai"),
+        ("NAM_EMBEDDING", "openai/text-embedding-3-large"),
+    ])
+    .unwrap();
+    assert_eq!(
+        settings.embedding.shorthand.as_deref(),
+        Some("openai/text-embedding-3-large")
+    );
+    assert_eq!(settings.embedding.model, "text-embedding-3-small");
+    assert_eq!(settings.embedding.dimensions, 1536);
+    assert_eq!(settings.embedding.output_dimensionality, None);
+}
+
+#[test]
 fn llm_key_is_redacted() {
     let settings = read(&[
         ("NAM_NEO4J__PASSWORD", "hunter2-secret"),
@@ -736,6 +790,13 @@ fn llm_key_is_redacted() {
     let printed = format!("{settings:?}");
     assert!(!printed.contains("hunter2-secret"), "{printed}");
     assert!(!printed.contains("sk-test-SECRET"), "{printed}");
+    let url = read(&[(
+        "NAM_LLM__BASE_URL",
+        "https://user:secret@example.invalid/v1",
+    )])
+    .unwrap();
+    let printed = format!("{url:?}");
+    assert!(!printed.contains("secret"), "{printed}");
     let error = read(&[("NAM_LLM__TEMPERATURE", "sk-test-SECRET")]).unwrap_err();
     assert!(!error.to_string().contains("sk-test-SECRET"), "{error}");
 }

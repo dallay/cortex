@@ -93,6 +93,7 @@ fn options(settings: &EmbeddingSettings, ledger: &Arc<UsageLedger>) -> ProviderO
         api_base: (settings.base_url != OPENAI_BASE_URL).then(|| settings.base_url.clone()),
         dimensions: (settings.dimensions != NATIVE_OPENAI_DIMENSIONS)
             .then_some(settings.dimensions),
+        output_dimensionality: settings.output_dimensionality,
         batch_size: settings.batch_size,
         max_retries: settings.max_retries,
         aws_region: settings.aws_region.clone(),

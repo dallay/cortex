@@ -4996,6 +4996,7 @@ version = "0.0.1"
 dependencies = [
  "async-trait",
  "aws-config",
+ "aws-credential-types",
  "aws-sdk-bedrockruntime",
  "aws-smithy-types",
  "candle-core",

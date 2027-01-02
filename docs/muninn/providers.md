@@ -57,10 +57,12 @@ relation types come from the ontology.
 
 ### Usage
 
-Every adapter records the provider-reported token counts in a `UsageLedger`: requests, input, cached, output
-and reasoning tokens for each model. Upstream keeps one process-wide ledger. Muninn keeps one per
-`MemoryClient` (`client.usage()`), because one process can serve several owners. `snapshot()`,
-`since(before)` and `reset()` follow upstream.
+The native OpenAI chat and embedding adapters and the legacy OpenAI embedding adapter record provider-reported
+token counts when they receive a `UsageLedger`. The gateway, Anthropic, Bedrock and Vertex adapters do not
+currently write usage to the ledger. The hash, MiniLM and sentence-transformer adapters do not use a remote token
+provider. An empty ledger for an unrecorded remote adapter does not mean that no tokens were consumed. Muninn
+keeps one ledger per `MemoryClient` (`client.usage()`), because one process can serve several owners.
+`snapshot()`, `since(before)` and `reset()` follow upstream.
 
 ## Credentials
 
@@ -93,6 +95,11 @@ cargo build --locked -p muninn --features bedrock,vertex,local-bert
 `muninn-sdk` and `apps/muninn` forward the three features to `muninn-providers`. A provider that is not compiled
 in fails at construction with a configuration error that names its feature. `minilm-cpu` remains the separate
 pinned MiniLM path (see [local MiniLM](minilm-product.md)).
+
+The workspace baseline is Rust 1.81. `muninn-providers` declares Rust 1.94.1, the maximum required by its
+optional cloud features: `bedrock` requires Rust 1.94.1 and `vertex` requires Rust 1.93.0. Cargo's
+`rust-version` applies to the whole package, not to an individual feature, so a build of `muninn-providers`
+uses its declared package minimum even when the cloud features are disabled.
 
 The AWS SDK crates (`aws-config`, `aws-sdk-bedrockruntime`, `aws-smithy-types`) and `google-cloud-auth` are
 Apache-2.0 dependencies resolved from crates.io. They are not vendored or patched, so they need no notice in

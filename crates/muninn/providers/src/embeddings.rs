@@ -311,6 +311,15 @@ impl OpenAiEmbedder {
                 inputs.len()
             )));
         }
+        let mut seen = vec![false; inputs.len()];
+        for item in &body.data {
+            let Some(seen) = seen.get_mut(item.index) else {
+                return Err(invalid_response(self.endpoint.provider()));
+            };
+            if std::mem::replace(seen, true) {
+                return Err(invalid_response(self.endpoint.provider()));
+            }
+        }
         body.data.sort_by_key(|item| item.index);
         body.data
             .into_iter()
@@ -421,6 +430,53 @@ mod tests {
             embedder.embed("a").await,
             Err(MemoryError::DimensionMismatch(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn openai_embedder_rejects_duplicate_and_out_of_range_indices() {
+        for data in [
+            json!([
+                {"index": 0, "embedding": [1.0, 0.0]},
+                {"index": 0, "embedding": [0.0, 1.0]}
+            ]),
+            json!([
+                {"index": 0, "embedding": [1.0, 0.0]},
+                {"index": 2, "embedding": [0.0, 1.0]}
+            ]),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": data})))
+                .mount(&server)
+                .await;
+            let embedder = OpenAiEmbedder::new(server.uri(), None, "m", 2).unwrap();
+            let error = embedder
+                .embed_batch(&["a".to_owned(), "b".to_owned()])
+                .await
+                .expect_err("each input needs one unique in-range index");
+            assert!(matches!(error, MemoryError::Provider(_)), "{error:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn gateway_embedder_rejects_duplicate_response_indices() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "data": [
+                    {"index": 0, "embedding": [1.0, 0.0]},
+                    {"index": 0, "embedding": [0.0, 1.0]}
+                ]
+            })))
+            .mount(&server)
+            .await;
+        let uri = server.uri();
+        let embedder = OpenAiEmbedder::gateway(&uri, None, "gateway/test", 2).unwrap();
+        let error = embedder
+            .embed_batch(&["a".to_owned(), "b".to_owned()])
+            .await
+            .expect_err("gateway response indexes must be unique");
+        assert!(matches!(error, MemoryError::Provider(_)), "{error:?}");
     }
 
     #[test]

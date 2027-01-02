@@ -183,6 +183,56 @@ async fn predict_request_shape() {
 }
 
 #[tokio::test]
+async fn factory_forwards_explicit_output_dimensionality_to_request_and_embedder() {
+    let server = predict_server(PREDICT_005, 256).await;
+    let options = ProviderOptions {
+        project_id: Some("p".to_owned()),
+        output_dimensionality: Some(256),
+        ..ProviderOptions::default()
+    };
+    let embedder = VertexEmbedder::from_options(
+        FakeTokens::fixed(),
+        "vertex_ai/text-embedding-005",
+        &options,
+    )
+    .unwrap()
+    .with_endpoint(server.uri());
+
+    assert_eq!(embedder.dimensions(), 256);
+    assert_eq!(embedder.embed("hello").await.unwrap().len(), 256);
+    let request = server.received_requests().await.unwrap().remove(0);
+    let body: Value = serde_json::from_slice(&request.body).unwrap();
+    assert_eq!(body["parameters"]["outputDimensionality"], 256);
+}
+
+#[tokio::test]
+async fn embedding_client_does_not_follow_redirects() {
+    let target = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/capture"))
+        .respond_with(Predictions { dims: 768 })
+        .expect(0)
+        .mount(&target)
+        .await;
+
+    let source = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(307)
+                .insert_header("Location", format!("{}/capture", target.uri())),
+        )
+        .mount(&source)
+        .await;
+    let embedder = VertexEmbedder::builder(FakeTokens::fixed(), "p")
+        .endpoint(source.uri())
+        .build()
+        .unwrap();
+
+    assert!(embedder.embed("private text").await.is_err());
+    target.verify().await;
+}
+
+#[tokio::test]
 async fn gemini_embedding_sends_one_text_per_request() {
     let server = predict_server(
         "/v1/projects/p/locations/us-central1/publishers/google/models/gemini-embedding-001:predict",

@@ -98,6 +98,26 @@ async fn remote_providers_require_identity() {
     assert!(message.contains("identity"), "{message}");
 }
 
+#[cfg(feature = "vertex")]
+#[tokio::test]
+async fn vertex_shorthand_uses_explicit_output_dimensionality() {
+    let embedder = build_embedder(
+        &EmbeddingSettings {
+            shorthand: Some("vertex_ai/text-embedding-005".to_owned()),
+            project_id: Some("test-project".to_owned()),
+            identity: Some("vertex:model@revision".to_owned()),
+            output_dimensionality: Some(256),
+            ..EmbeddingSettings::default()
+        },
+        &ledger(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(embedder.dimensions(), 256);
+    assert_eq!(embedder.identity().unwrap().dimensions(), 256);
+}
+
 #[tokio::test]
 async fn openai_builds_the_legacy_embedder() {
     let server = embeddings_server(3072).await;
@@ -353,4 +373,21 @@ async fn llm_model_overrides_the_extraction_stage() {
     assert!(message.contains("openai/gpt-4.1-mini"), "{message}");
     alone.extraction.config.enable_llm_fallback = false;
     assert!(extraction_llm(&alone, &ledger()).await.unwrap().is_none());
+}
+
+#[cfg(feature = "vertex")]
+#[tokio::test]
+async fn extraction_model_override_keeps_vertex_route_and_settings() {
+    let settings = read(&[
+        ("NAM_LLM__PROVIDER", "none"),
+        ("NAM_LLM", "vertex_ai/gemini-2.0-flash"),
+        ("NAM_LLM__PROJECT_ID", "vertex-project"),
+        ("NAM_LLM__LOCATION", "europe-west4"),
+        ("NAM_EXTRACTION__LLM_MODEL", "gemini-2.5-flash"),
+    ]);
+    let provider = extraction_llm(&settings, &ledger())
+        .await
+        .unwrap()
+        .expect("Vertex provider");
+    assert_eq!(provider.model(), "vertex_ai/gemini-2.5-flash");
 }

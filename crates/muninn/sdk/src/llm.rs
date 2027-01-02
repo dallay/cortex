@@ -51,6 +51,8 @@ pub async fn build_llm(
         api_key: settings.api_key.clone(),
         api_base: settings.base_url.clone(),
         max_retries: settings.max_retries,
+        project_id: settings.project_id.clone(),
+        location: settings.location.clone(),
         usage: Some(Arc::clone(ledger)),
         ..ProviderOptions::default()
     };

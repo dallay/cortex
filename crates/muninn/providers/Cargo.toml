@@ -2,6 +2,7 @@
 name = "muninn-providers"
 version = "0.0.1"
 edition.workspace = true
+rust-version = "1.94.1"
 publish = false
 license = "Apache-2.0"
 description = "Embedding and LLM provider adapters for Muninn"
@@ -12,6 +13,7 @@ minilm-cpu = ["dep:muninn-c1-exporter"]
 # Amazon Bedrock adapters (AWS SDK; credentials from the AWS default chain).
 bedrock = [
   "dep:aws-config",
+  "dep:aws-credential-types",
   "dep:aws-sdk-bedrockruntime",
   "dep:aws-smithy-types",
   "dep:futures",
@@ -34,6 +36,7 @@ tokio.workspace = true
 muninn-core = { path = "../core" }
 async-trait.workspace = true
 aws-config = { workspace = true, optional = true }
+aws-credential-types = { workspace = true, optional = true }
 aws-sdk-bedrockruntime = { workspace = true, optional = true }
 aws-smithy-types = { workspace = true, optional = true }
 candle-core = { workspace = true, optional = true }

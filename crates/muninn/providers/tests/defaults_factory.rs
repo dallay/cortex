@@ -235,14 +235,28 @@ async fn transport_failures_map_to_timeout_or_service() {
         "provider error: timeout: openai request timed out"
     );
 
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
     let address = listener.local_addr().expect("address");
-    drop(listener);
-    let refused = reqwest::Client::new()
-        .get(format!("http://{address}/"))
+    let server = tokio::spawn(async move {
+        use tokio::io::AsyncWriteExt;
+
+        let (mut stream, _) = listener.accept().await.expect("accept TLS handshake");
+        stream
+            .write_all(b"not a TLS stream")
+            .await
+            .expect("reject TLS");
+    });
+    let refused = reqwest::Client::builder()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .expect("client")
+        .get(format!("https://{address}/"))
         .send()
         .await
-        .expect_err("connection refused");
+        .expect_err("invalid TLS handshake");
+    server.await.expect("server");
     let mapped = map_transport("openai", &refused);
     assert_eq!(kind_of(&mapped), Some(ProviderErrorKind::Service));
     assert!(

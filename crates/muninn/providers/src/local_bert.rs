@@ -325,31 +325,50 @@ impl Embedder for LocalBertEmbedder {
             ));
         }
         // Acquire before spawning so queued calls do not fill the blocking pool.
-        let permit = Arc::clone(&self.capacity)
-            .acquire_owned()
-            .await
-            .map_err(|_| MemoryError::provider("local BERT worker unavailable"))?;
+        let capacity = Arc::clone(&self.capacity);
         let encoder = Arc::clone(&self.encoder);
-        let texts = texts.to_vec();
         let dimensions = self.dimensions;
-        tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            let mut vectors = Vec::with_capacity(texts.len());
-            for chunk in texts.chunks(CHUNK_SIZE) {
-                vectors.extend(encoder.encode(chunk)?);
+        run_inference(capacity, move || {
+            let texts = texts.to_vec();
+            move || {
+                let mut vectors = Vec::with_capacity(texts.len());
+                for chunk in texts.chunks(CHUNK_SIZE) {
+                    vectors.extend(encoder.encode(chunk)?);
+                }
+                if vectors.len() != texts.len()
+                    || vectors.iter().any(|vector| {
+                        vector.len() != dimensions || !vector.iter().all(|value| value.is_finite())
+                    })
+                {
+                    return Err(MemoryError::provider("local BERT output invalid"));
+                }
+                Ok(vectors)
             }
-            if vectors.len() != texts.len()
-                || vectors.iter().any(|vector| {
-                    vector.len() != dimensions || !vector.iter().all(|value| value.is_finite())
-                })
-            {
-                return Err(MemoryError::provider("local BERT output invalid"));
-            }
-            Ok(vectors)
         })
         .await
-        .map_err(|_| MemoryError::provider("local BERT worker interrupted"))?
     }
+}
+
+async fn run_inference<T, F, P>(
+    capacity: Arc<tokio::sync::Semaphore>,
+    prepare: P,
+) -> MemoryResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> MemoryResult<T> + Send + 'static,
+    P: FnOnce() -> F + Send,
+{
+    let permit = capacity
+        .acquire_owned()
+        .await
+        .map_err(|_| MemoryError::provider("local BERT worker unavailable"))?;
+    let work = prepare();
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        work()
+    })
+    .await
+    .map_err(|_| MemoryError::provider("local BERT worker interrupted"))?
 }
 
 // ---------------------------------------------------------------------------
@@ -920,3 +939,7 @@ fn l2_normalize(pooled: &Tensor) -> candle_core::Result<Tensor> {
         .clamp(1e-12, f64::from(f32::MAX))?;
     pooled.broadcast_div(&norms)
 }
+
+#[cfg(test)]
+#[path = "local_bert/worker_tests.rs"]
+mod worker_tests;
