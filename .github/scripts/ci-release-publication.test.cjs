@@ -226,6 +226,168 @@ function makeNpmFixture(t, registryState) {
   return {packageDirectory, packedDirectories, run, published};
 }
 
+function stripYamlComment(value) {
+  return value.replace(/\s+#.*$/, '').trim();
+}
+
+function parseWorkflowJobs(workflowText) {
+  const lines = workflowText.split(/\r?\n/);
+  const jobsStart = lines.findIndex((line) => /^jobs:\s*$/.test(line));
+  assert.notEqual(jobsStart, -1, 'workflow must declare a top-level jobs section');
+
+  const jobs = new Map();
+  let currentJobId = null;
+  let currentJobLines = [];
+
+  for (let i = jobsStart + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line.trim() !== '' && !line.startsWith(' ')) {
+      break;
+    }
+    const jobMatch = line.match(/^  ([A-Za-z0-9_-]+):\s*$/);
+    if (jobMatch) {
+      if (currentJobId !== null) {
+        jobs.set(currentJobId, currentJobLines.join('\n'));
+      }
+      currentJobId = jobMatch[1];
+      currentJobLines = [];
+    } else if (currentJobId !== null) {
+      currentJobLines.push(line);
+    }
+  }
+  if (currentJobId !== null) {
+    jobs.set(currentJobId, currentJobLines.join('\n'));
+  }
+
+  return jobs;
+}
+
+function parseJobSteps(jobBody) {
+  const lines = jobBody.split(/\r?\n/);
+  const stepsIndex = lines.findIndex((line) => /^ {4}steps:\s*$/.test(line));
+  if (stepsIndex === -1) {
+    return [];
+  }
+
+  const rawSteps = [];
+  let currentStepLines = null;
+
+  for (let i = stepsIndex + 1; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line.trim() !== '' && !line.startsWith('      ')) {
+      break;
+    }
+    if (/^ {6}-\s/.test(line)) {
+      if (currentStepLines !== null) {
+        rawSteps.push(currentStepLines);
+      }
+      currentStepLines = [line];
+    } else if (currentStepLines !== null) {
+      currentStepLines.push(line);
+    }
+  }
+  if (currentStepLines !== null) {
+    rawSteps.push(currentStepLines);
+  }
+
+  return rawSteps.map((stepLines) => {
+    const step = {raw: stepLines.join('\n'), with: {}};
+    let inWith = false;
+
+    for (let idx = 0; idx < stepLines.length; idx += 1) {
+      const line = idx === 0 ? stepLines[idx].replace(/^ {6}- /, '        ') : stepLines[idx];
+      if (inWith) {
+        if (line.trim() === '' || /^ {10}#/.test(line)) {
+          continue;
+        }
+        const withEntry = line.match(/^ {10}([A-Za-z0-9_-]+):\s*(.*)$/);
+        if (withEntry) {
+          step.with[withEntry[1]] = stripYamlComment(withEntry[2]);
+          continue;
+        }
+        if (/^ {12}/.test(line)) {
+          continue;
+        }
+        inWith = false;
+      }
+
+      if (/^ {8}with:\s*$/.test(line)) {
+        inWith = true;
+        continue;
+      }
+      const fieldMatch = line.match(/^ {8}(name|id|if|uses):\s*(.+)$/);
+      if (fieldMatch) {
+        step[fieldMatch[1]] = stripYamlComment(fieldMatch[2]);
+      }
+    }
+
+    return step;
+  });
+}
+
+test('release workflow scopes every GitHub App token and limits release-please token usage', () => {
+  const jobs = parseWorkflowJobs(workflow);
+  const appTokenSteps = [];
+
+  for (const [jobId, jobBody] of jobs.entries()) {
+    for (const step of parseJobSteps(jobBody)) {
+      if (step.uses && step.uses.startsWith('actions/create-github-app-token@')) {
+        appTokenSteps.push({jobId, step});
+        const permissionEntries = Object.entries(step.with)
+            .filter(([key]) => key.startsWith('permission-'));
+        assert.ok(permissionEntries.length > 0,
+            `${jobId} (${step.name || step.id || 'unnamed step'}) must declare explicit permission-* inputs on actions/create-github-app-token`);
+        for (const [key, value] of permissionEntries) {
+          assert.match(value, /^(read|write|admin)$/,
+              `${jobId} ${key} must be an explicit permission level, got "${value}"`);
+        }
+      }
+    }
+  }
+
+  assert.ok(appTokenSteps.length >= 2,
+      'expected at least release-please and sync-release-candidates to mint GitHub App tokens');
+
+  const releasePleaseBody = jobs.get('release-please');
+  assert.ok(releasePleaseBody, 'release-please job must exist in release.yml');
+  const releasePleaseSteps = parseJobSteps(releasePleaseBody);
+
+  const tokenStep = releasePleaseSteps.find((step) => step.id === 'app-token');
+  assert.ok(tokenStep, 'release-please must define the app-token step');
+  assert.match(tokenStep.uses || '', /^actions\/create-github-app-token@[0-9a-f]{40}$/);
+  assert.ok(tokenStep.if && tokenStep.if.includes("github.event_name == 'push'"),
+      'app-token step must preserve its push / non-dry-run workflow_dispatch guard');
+  assert.equal(tokenStep.with['app-id'], '${{ secrets.APP_ID }}');
+  assert.equal(tokenStep.with['private-key'], '${{ secrets.APP_PRIVATE_KEY }}');
+
+  const releasePleasePermissions = Object.fromEntries(
+      Object.entries(tokenStep.with).filter(([key]) => key.startsWith('permission-')));
+  assert.deepEqual(releasePleasePermissions, {
+    'permission-contents': 'write',
+    'permission-issues': 'write',
+    'permission-pull-requests': 'write',
+  });
+
+  const checkoutStep = releasePleaseSteps.find(
+      (step) => step.uses && step.uses.startsWith('actions/checkout@'));
+  assert.ok(checkoutStep, 'release-please must define an actions/checkout step');
+  assert.equal(checkoutStep.with.token, undefined,
+      'release-please checkout must use the default read-only github.token');
+  assert.equal(checkoutStep.with['persist-credentials'], 'false');
+  assert.doesNotMatch(checkoutStep.raw, /steps\.app-token\.outputs\.token/);
+
+  const releasePleaseActionStep = releasePleaseSteps.find(
+      (step) => step.uses && step.uses.startsWith('googleapis/release-please-action@'));
+  assert.ok(releasePleaseActionStep, 'release-please must invoke googleapis/release-please-action');
+  assert.equal(releasePleaseActionStep.with.token, '${{ steps.app-token.outputs.token }}');
+
+  const stepsReferencingAppToken = releasePleaseSteps.filter(
+      (step) => step.raw.includes('steps.app-token.outputs.token'));
+  assert.equal(stepsReferencingAppToken.length, 1,
+      'only googleapis/release-please-action may consume steps.app-token.outputs.token');
+  assert.equal(stepsReferencingAppToken[0], releasePleaseActionStep);
+});
+
 test('release runs for a recovery tag share concurrency without dry runs replacing them', () => {
   assert.match(workflow,
       /group: release-\$\{\{[^\n]*inputs\.release_tag[^\n]*inputs\.dry_run/s);
