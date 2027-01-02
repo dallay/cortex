@@ -233,13 +233,14 @@ are not historical alerts; their exceptions require both the exact path and an
 exact synthetic value. The remaining paths belong to alerts closed by earlier
 triage.
 
-The configuration holds 54 rule-level allowlist entries over 45 distinct paths.
+The configuration holds 55 rule-level allowlist entries over 46 distinct paths.
 The global `[allowlist]` entries are listed separately in Appendix B.
 
 | Path                                                                                | State          | Reason recorded in `.gitleaks.toml`                                                                                                                                                                                  |
 |-------------------------------------------------------------------------------------|----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `.agents/skills/testing/playwright-best-practices/advanced/authentication-flows.md` | Triaged here   | Synthetic verification token in the vendored Playwright authentication-flows example                                                                                                                                 |
 | `.agents/skills/testing/playwright-best-practices/advanced/third-party.md`          | Triaged here   | Synthetic payment-intent client secret in the vendored Playwright third-party example                                                                                                                                |
+| `.github/scripts/ci-release-publication.test.cjs`                                   | Triaged here   | Synthetic npm auth token fixture in release publication tests                                                                                                                                                        |
 | `README.md`                                                                         | Triaged here   | Publishable SonarCloud project badge token in the historical README badge URL; project badge tokens grant no project access and are meant to be public                                                               |
 | `apps/rook/e2e/laravel-providers.spec.ts`                                 | Triaged here   | Synthetic valid and invalid API keys in the Laravel provider E2E test                                                                                                                                                 |
 | `apps/rook/dashboard/e2e/laravel-providers.spec.ts`                       | Triaged here   | Synthetic valid and invalid API keys in the Laravel provider E2E test                                                                                                                                                 |
