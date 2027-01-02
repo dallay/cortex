@@ -921,7 +921,8 @@ fn doctor_embedding_details(args: &EmbeddingArgs) -> Result<(String, usize)> {
         } else {
             args.embedding_model.clone()
         };
-        let dimensions = vertex_embedding_dimensions(args, &model, output_dimensionality);
+        let dimensions = output_dimensionality
+            .unwrap_or(muninn_providers::defaults::VERTEX_DEFAULT_OUTPUT_DIMENSIONALITY);
         return Ok((model, dimensions));
     }
     Ok((args.embedding_model.clone(), args.embedding_dimensions))

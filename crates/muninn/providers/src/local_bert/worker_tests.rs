@@ -14,25 +14,6 @@ async fn blocked_worker_keeps_runtime_responsive_and_defers_queued_preparation()
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let (release_tx, release_rx) = mpsc::channel();
 
-    let release_ticks = Arc::clone(&ticks);
-    let release_second = Arc::clone(&second_started);
-    let releaser = std::thread::spawn(move || {
-        let started = Instant::now();
-        let minimum_wait = started + Duration::from_millis(50);
-        let deadline = started + Duration::from_secs(1);
-        while Instant::now() < deadline
-            && (release_ticks.load(Ordering::SeqCst) == 0 || Instant::now() < minimum_wait)
-        {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        let snapshot = (
-            release_ticks.load(Ordering::SeqCst),
-            release_second.load(Ordering::SeqCst),
-        );
-        let _ = release_tx.send(());
-        snapshot
-    });
-
     let first_active = Arc::clone(&active);
     let first_max = Arc::clone(&max_active);
     let first = tokio::spawn(run_inference(Arc::clone(&capacity), move || {
@@ -45,7 +26,29 @@ async fn blocked_worker_keeps_runtime_responsive_and_defers_queued_preparation()
             Ok(())
         }
     }));
-    started_rx.await.expect("worker started");
+    tokio::time::timeout(Duration::from_secs(1), started_rx)
+        .await
+        .expect("worker startup watchdog")
+        .expect("worker started");
+
+    let release_ticks = Arc::clone(&ticks);
+    let release_second = Arc::clone(&second_started);
+    let releaser = std::thread::spawn(move || {
+        let observation_started = Instant::now();
+        let minimum_wait = observation_started + Duration::from_millis(50);
+        let deadline = observation_started + Duration::from_secs(1);
+        while Instant::now() < deadline
+            && (release_ticks.load(Ordering::SeqCst) == 0 || Instant::now() < minimum_wait)
+        {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let snapshot = (
+            release_ticks.load(Ordering::SeqCst),
+            release_second.load(Ordering::SeqCst),
+        );
+        let _ = release_tx.send(());
+        snapshot
+    });
 
     let second_active = Arc::clone(&active);
     let second_max = Arc::clone(&max_active);

@@ -47,7 +47,7 @@ fn reports_effective_vertex_dimensions_without_network_access() {
     .unwrap();
     assert_eq!(
         doctor_embedding_details(&provider_dimensions.embedding).unwrap(),
-        ("text-embedding-005".to_owned(), 256)
+        ("text-embedding-005".to_owned(), 768)
     );
 
     let shorthand_output_dimensionality = Cli::try_parse_from([
