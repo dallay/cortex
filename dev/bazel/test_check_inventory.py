@@ -130,6 +130,12 @@ class InventoryCheckerTests(unittest.TestCase):
         with self.assertRaisesRegex(checker.InventoryError, "metadata must contain packages"):
             checker.cargo_inventory({"workspace_members": []})
 
+    def test_lockfile_mode_defaults_to_error_and_accepts_update(self):
+        self.assertEqual(checker.parse_args([]).lockfile_mode, "error")
+        self.assertEqual(checker.parse_args(["--lockfile-mode=update"]).lockfile_mode, "update")
+        with self.assertRaises(SystemExit):
+            checker.parse_args(["--lockfile-mode=invalid"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -178,23 +178,29 @@ def validate(metadata: dict[str, Any], mapping: dict[str, Any], labels: set[str]
     return sorted(coverage, key=lambda row: (row["manifest"], row["target"], row["kinds"]))
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mapping", type=Path, default=DEFAULT_MAPPING)
     parser.add_argument("--metadata-fixture", type=Path, help="Use Cargo metadata JSON instead of running Cargo")
     parser.add_argument("--query-fixture", type=Path, help="Read Bazel query labels, one per line, instead of running Bazel")
+    parser.add_argument(
+        "--lockfile-mode",
+        choices=("error", "update", "refresh", "off"),
+        default="error",
+        help="Value passed to bazel query --lockfile_mode (defaults to error)",
+    )
     parser.add_argument("--format", choices=("text", "json"), default="text")
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
-def main() -> int:
-    args = parse_args()
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
     try:
         metadata = json.loads(args.metadata_fixture.read_text() if args.metadata_fixture else _run(
             ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"]))
         mapping = json.loads(args.mapping.read_text())
         label_output = args.query_fixture.read_text() if args.query_fixture else _run(
-            ["bazel", "query", "//...", "--output=label", "--lockfile_mode=error"])
+            ["bazel", "query", "//...", "--output=label", f"--lockfile_mode={args.lockfile_mode}"])
         labels = {line.strip() for line in label_output.splitlines() if line.strip() and not line.startswith("#")}
         coverage = validate(metadata, mapping, labels)
     except (OSError, json.JSONDecodeError, InventoryError) as error:

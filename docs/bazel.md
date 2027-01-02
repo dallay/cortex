@@ -60,11 +60,13 @@ regenerates and checks the module lockfile without the repin environment. It doe
 drift, run it without `--check` and review the generated files. New targets and hand-tuned
 BUILD files may also need updates to the inventory.
 
-CI checks the lockfiles before inventory or compilation. A stale lockfile is expected whenever a
-manifest changes, including when a branch merges `main`, so on a pull request the advisory job
-reports the staleness, uploads a candidate `bazel-lockfiles` patch, and keeps running the test
-suite against a refreshed resolution. The job no longer turns red for a stale lockfile. A push to
-`main` stays strict and fails when the lockfiles do not match the manifests.
+CI separates lockfile verification from the full test suite into two independent jobs. The
+dedicated `Bazel lockfiles` job runs `dev/bazel/sync_lockfiles.sh --check` on both pull requests
+and pushes (skipping Bazel setup on `docs-only` pull requests); when lockfiles are stale, it
+generates and uploads a candidate `bazel-lockfiles` repair patch artifact, writes repair
+instructions to the step summary, and exits non-zero. The `Bazel test (Linux, advisory)` job stays
+non-blocking and runs inventory and `bazel test //... --lockfile_mode=update` so tests and `main`
+cache saves still complete even if lockfiles are stale.
 
 Rebase onto the tested base or rerun `just bazel-sync` on your checkout if the patch no longer
 applies. Review it before committing. CI does not push to PR branches. The local `pre-push` hook

@@ -202,66 +202,114 @@ describe('git name-status diff parser', () => {
 });
 
 describe('Bazel advisory workflow contract', () => {
-  it('skips Bazel steps only when the classifier returns exactly docs-only',
+  it('splits strict lockfile verification from advisory Linux tests with docs-only pass-through',
       () => {
         const workflow = readFileSync(join(__dirname, '../workflows/bazel.yml'),
             'utf8');
-        const steps = workflow.split(/^      - /m);
+        const lockfilesJobMatch = workflow.match(
+            /^  bazel-lockfiles:\n([\s\S]*?)(?=^  bazel-test-linux:)/m);
+        const testJobMatch = workflow.match(
+            /^  bazel-test-linux:\n([\s\S]*)$/m);
+        assert.ok(lockfilesJobMatch, 'bazel-lockfiles job must exist');
+        assert.ok(testJobMatch, 'bazel-test-linux job must exist');
+        const lockfilesJob = lockfilesJobMatch[1];
+        const testJob = testJobMatch[1];
+
+        assert.match(workflow, /name: Bazel \(non-blocking\)/);
+        assert.match(lockfilesJob, /name: Bazel lockfiles/);
+        assert.match(testJob, /name: Bazel test \(Linux, advisory\)/);
+        assert.doesNotMatch(testJob, /^\s+needs:/m);
+
+        const lockfilesSteps = lockfilesJob.split(/^      - /m);
+        for (const prefix of [
+          'uses: bazel-contrib/setup-bazel',
+          'name: Restore Bazel repository cache',
+          'name: Verify Bazel lockfiles',
+        ]) {
+          const step = lockfilesSteps.find(
+              (candidate) => candidate.startsWith(prefix));
+          assert.ok(step, `bazel-lockfiles: ${prefix}`);
+          assert.match(step,
+              /if: steps\.affected\.outputs\.mode != 'docs-only'/);
+        }
+        assert.ok(lockfilesSteps.some((candidate) =>
+            candidate.includes('ci-affected-crates.cjs')));
+
+        const testSteps = testJob.split(/^      - /m);
         for (const prefix of [
           'name: Install Linux Secret Service build dependencies',
           'uses: bazel-contrib/setup-bazel',
           'name: Restore Bazel repository cache',
           'name: Restore Bazel disk cache',
-          'name: Verify Bazel lockfiles',
           'name: Run Bazel tooling tests',
           'name: Check generated Bazel files',
           'name: Check Bazel inventory',
           'name: Run Bazel test suite',
         ]) {
-          const step = steps.find((candidate) => candidate.startsWith(prefix));
-          assert.ok(step, prefix);
+          const step = testSteps.find(
+              (candidate) => candidate.startsWith(prefix));
+          assert.ok(step, `bazel-test-linux: ${prefix}`);
           assert.match(step,
               /if: steps\.affected\.outputs\.mode != 'docs-only'/);
         }
-        for (const step of steps.filter(
+        assert.ok(testSteps.some((candidate) =>
+            candidate.includes('ci-affected-crates.cjs')));
+
+        for (const step of testSteps.filter(
             (candidate) => candidate.includes('uses: actions/cache/save'))) {
           assert.match(step,
               /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
         }
         assert.match(workflow, /schedule:\n\s+- cron:/);
-        assert.match(workflow,
+        assert.match(lockfilesJob,
             /BASE: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.before \}\}/);
-        assert.match(workflow,
+        assert.match(lockfilesJob,
+            /HEAD: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
+        assert.match(testJob,
+            /BASE: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.before \}\}/);
+        assert.match(testJob,
             /HEAD: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
         assert.doesNotMatch(workflow, /continue-on-error:\s*true/);
-        assert.match(workflow, /name: Bazel \(non-blocking\)/);
-        assert.match(workflow, /name: Bazel test \(Linux, advisory\)/);
-        const lockCheck = workflow.indexOf(
-            'bash dev/bazel/sync_lockfiles.sh --check');
-        assert.ok(lockCheck >= 0);
-        assert.ok(lockCheck < workflow.indexOf(
-            'python3 dev/bazel/check_inventory.py'));
-        // A stale lockfile is reported instead of failing the job on a pull
-        // request, and only a push to main stays strict.
-        assert.match(workflow, /echo "stale=true" >> "\$GITHUB_OUTPUT"/);
-        assert.match(workflow, /echo "repairable=true" >> "\$GITHUB_OUTPUT"/);
-        assert.match(workflow,
+
+        // Lockfile verification fails strictly on both pull_request and push
+        // events, and generates/uploads the repair patch artifact on failure.
+        assert.match(lockfilesJob,
+            /bash dev\/bazel\/sync_lockfiles\.sh --check/);
+        assert.match(lockfilesJob, /echo "stale=true" >> "\$GITHUB_OUTPUT"/);
+        assert.match(lockfilesJob,
+            /echo "repairable=true" >> "\$GITHUB_OUTPUT"/);
+        assert.doesNotMatch(lockfilesJob,
             /if \[\[ "\$GITHUB_EVENT_NAME" == "push" \]\]; then/);
-        assert.match(workflow, /Bazel lockfiles are stale on main/);
-        assert.match(workflow,
-            /if: steps\.lockfiles\.outputs\.repairable == 'true'/);
-        assert.doesNotMatch(workflow,
-            /if: failure\(\) && github\.event_name == 'pull_request' && steps\.lockfiles\.outputs\.repairable == 'true'/);
+        const verifyStep = lockfilesSteps.find((candidate) =>
+            candidate.startsWith('name: Verify Bazel lockfiles'));
+        assert.ok(verifyStep);
+        assert.match(verifyStep,
+            /echo "::error::Bazel lockfiles are stale\.[\s\S]*?exit "\$status"\n\s+fi\b/);
+        const generatePatchStep = lockfilesSteps.find((candidate) =>
+            candidate.startsWith('name: Generate Bazel lockfile repair patch'));
+        assert.ok(generatePatchStep);
+        assert.match(generatePatchStep,
+            /if: failure\(\) && steps\.lockfiles\.outputs\.repairable == 'true'/);
+        const uploadPatchStep = lockfilesSteps.find((candidate) =>
+            candidate.startsWith('name: Upload Bazel lockfile repair patch'));
+        assert.ok(uploadPatchStep);
+        assert.match(uploadPatchStep,
+            /if: failure\(\) && steps\.lockfile_patch\.outputs\.available == 'true'/);
+        assert.match(uploadPatchStep, /name: bazel-lockfiles/);
+
+        // Advisory test job never aborts on stale lockfiles.
+        assert.doesNotMatch(testJob, /sync_lockfiles\.sh/);
         assert.match(workflow, /permissions:\s+contents: read/);
         assert.doesNotMatch(workflow,
             /pull_request_target|git push|contents: write/);
-        assert.match(workflow,
+        assert.match(testJob,
             /python3 dev\/bazel\/generate_build_files\.py --check/);
-        assert.match(workflow, /python3 dev\/bazel\/check_inventory\.py/);
-        assert.match(workflow,
+        assert.match(testJob,
+            /python3 dev\/bazel\/check_inventory\.py --lockfile-mode=update/);
+        assert.match(testJob,
             /python3 -m unittest dev\.bazel\.test_check_inventory dev\.bazel\.test_generate_build_files/);
-        assert.match(workflow, /bazel test \/\/\.\.\. --lockfile_mode=update/);
-        assert.doesNotMatch(workflow,
+        assert.match(testJob, /bazel test \/\/\.\.\. --lockfile_mode=update/);
+        assert.doesNotMatch(testJob,
             /bazel test \/\/\.\.\. --lockfile_mode=error/);
         assert.doesNotMatch(workflow, /paths-ignore:/);
       });
