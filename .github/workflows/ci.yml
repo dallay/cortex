@@ -311,7 +311,7 @@ jobs:
       - name: Install cargo-nextest
         uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
         with:
-          tool: nextest@0.9.151
+          tool: nextest@0.9.154
       - name: Cache cargo
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
       - name: Run unit and integration tests
@@ -659,7 +659,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         with:
-          version: v0.76.2
+          version: v0.77.0
           scan-type: fs
           scan-ref: .
           scanners: vuln,misconfig
@@ -782,7 +782,7 @@ jobs:
         # the runner image must not decide which Python reaches the CLI.
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.11'
+          python-version: '3.15'
       - name: Install Semgrep CLI
         # setuptools<81 keeps pkg_resources, which the pinned semgrep requires when
         # importing. It must match the pin of the just ci-semgrep recipe.
@@ -829,7 +829,7 @@ jobs:
       image: node:24-bookworm
     services:
       neo4j:
-        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
         env:
           NEO4J_db_transaction_timeout: 5s
           NEO4J_db_lock_acquisition_timeout: 5s
@@ -839,14 +839,14 @@ jobs:
           --tmpfs /data:rw,noexec,nosuid,size=1g
           --tmpfs /logs:rw,noexec,nosuid,size=256m
       spatial:
-        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
         env:
           NEO4J_AUTH: neo4j/${{ github.run_id }}-${{ github.run_attempt }}-coverage
         options: >-
           --tmpfs /data:rw,noexec,nosuid,size=1g
           --tmpfs /logs:rw,noexec,nosuid,size=256m
       isolation:
-        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
         env:
           NEO4J_db_transaction_timeout: 5s
           NEO4J_db_lock_acquisition_timeout: 5s
@@ -856,7 +856,7 @@ jobs:
           --tmpfs /data:rw,noexec,nosuid,size=1g
           --tmpfs /logs:rw,noexec,nosuid,size=256m
       preferences:
-        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
         env:
           NEO4J_db_transaction_timeout: 5s
           NEO4J_db_lock_acquisition_timeout: 5s
@@ -869,7 +869,7 @@ jobs:
       # application indexes. The shared `neo4j` service already holds the data
       # and indexes of the test binaries that ran before it.
       summary:
-        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
         env:
           NEO4J_db_transaction_timeout: 5s
           NEO4J_db_lock_acquisition_timeout: 5s
@@ -879,7 +879,7 @@ jobs:
           --tmpfs /data:rw,noexec,nosuid,size=1g
           --tmpfs /logs:rw,noexec,nosuid,size=256m
       consolidation:
-        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
         env:
           NEO4J_db_transaction_timeout: 5s
           NEO4J_db_lock_acquisition_timeout: 5s
@@ -890,7 +890,7 @@ jobs:
           --tmpfs /logs:rw,noexec,nosuid,size=256m
       # The SDK round trip requires a fresh graph, independent of the shared fixture.
       sdk:
-        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
         env:
           NEO4J_db_transaction_timeout: 5s
           NEO4J_db_lock_acquisition_timeout: 5s
@@ -902,7 +902,7 @@ jobs:
       # The SDK usage and dimension-mismatch scenarios run in order in one
       # test, on a database of their own.
       sdkusage:
-        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
         env:
           NEO4J_db_transaction_timeout: 5s
           NEO4J_db_lock_acquisition_timeout: 5s
@@ -914,7 +914,7 @@ jobs:
       # The short-term 0.9.0 live scenarios also require an empty database
       # without application indexes; they share one fixture setup.
       shortterm:
-        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
         env:
           NEO4J_db_transaction_timeout: 5s
           NEO4J_db_lock_acquisition_timeout: 5s
@@ -926,7 +926,7 @@ jobs:
       # The enrichment 0.9.0 round trip writes its own entities; a dedicated
       # graph keeps them out of the fixtures that must start empty.
       enrichment:
-        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
         env:
           NEO4J_db_transaction_timeout: 5s
           NEO4J_db_lock_acquisition_timeout: 5s
@@ -938,7 +938,7 @@ jobs:
       # The resolution 0.9.0 scenarios count every entity without a vector, so
       # they require an empty database without application indexes.
       resolution:
-        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        image: neo4j:5.26-community@sha256:1d8d184679210c332c1ce719bc6b4d17dbed03ee80c419d0c10296fe6ecf3fd5
         env:
           NEO4J_db_transaction_timeout: 5s
           NEO4J_db_lock_acquisition_timeout: 5s
@@ -984,7 +984,7 @@ jobs:
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
         with:
-          tool: cargo-llvm-cov@0.9.1
+          tool: cargo-llvm-cov@0.9.4
       - name: Wait for Neo4j readiness and verify authentication
         run: |
           attempt=0
