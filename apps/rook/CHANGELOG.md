@@ -5,6 +5,51 @@ All notable Rook releases are documented in this file.
 The file is maintained by Release Please. Rook releases use the independent
 `rook@vX.Y.Z` tag and never imply a repository-wide Cortex version.
 
+## [0.5.0](https://github.com/dallay/cortex/compare/rook@v0.4.0...rook@v0.5.0) (2027-01-02)
+
+
+### Features
+
+* **muninn:** extraction, resolution and enrichment parity with agent-memory 0.9.0 ([#983](https://github.com/dallay/cortex/issues/983)) ([77c48c8](https://github.com/dallay/cortex/commit/77c48c820e16c786306782688c5b4f3184a5ce7a))
+
+
+### Bug Fixes
+
+* **rook:** add live regions to feedback and form error components ([#997](https://github.com/dallay/cortex/issues/997)) ([1c9b3d2](https://github.com/dallay/cortex/commit/1c9b3d294ffa30741d9ecf25d02640b01d926a8c))
+* **rook:** calibrate OKLCH tokens and opaque focus rings ([#998](https://github.com/dallay/cortex/issues/998)) ([fdfaae8](https://github.com/dallay/cortex/commit/fdfaae837e3fa5b7a159add3fb550ed9eb520c66))
+* **rook:** unify dashboard shells with accessible landmarks ([#1000](https://github.com/dallay/cortex/issues/1000)) ([001141d](https://github.com/dallay/cortex/commit/001141d6e59d96017faac1e97b12f4e876f3114f))
+
+
+### Performance
+
+* **rook:** batch SQLite combo and routing state queries ([#1002](https://github.com/dallay/cortex/issues/1002)) ([a6ab34e](https://github.com/dallay/cortex/commit/a6ab34e757772aa4db624e85c548633d3ebf1d80))
+
+
+### Documentation
+
+* **rook:** align quick start configs, CLI reference, and Docker docs ([#988](https://github.com/dallay/cortex/issues/988)) ([4e12265](https://github.com/dallay/cortex/commit/4e12265f2c0cd4eafe8bd618d0869a09a68bc76a))
+
+
+### Code Refactoring
+
+* **rook:** migrate server tests to laravel-rust and remove dead axum wiring ([#992](https://github.com/dallay/cortex/issues/992)) ([a0e1483](https://github.com/dallay/cortex/commit/a0e148354f732c5455a2b2f61d120a813b4c55f9))
+* **rook:** retire transport-axum and migrate integration tests ([#993](https://github.com/dallay/cortex/issues/993)) ([3149c76](https://github.com/dallay/cortex/commit/3149c76de7f17f1f2e74cb7608edafd36e3a7bb5))
+
+
+### Continuous Integration
+
+* **e2e:** preserve failure diagnostics and skip CI dev server ([#987](https://github.com/dallay/cortex/issues/987)) ([aa3bb25](https://github.com/dallay/cortex/commit/aa3bb25ffaf83d5b1fbc64df7b2b05bc504ae1b0))
+
+
+### Tests
+
+* **e2e:** enforce Playwright lint guardrails and negative-path specs ([#1004](https://github.com/dallay/cortex/issues/1004)) ([e3e12e6](https://github.com/dallay/cortex/commit/e3e12e612a58eaf50495dd48bd07e8b398f7fddb))
+
+
+### Chores
+
+* **rook:** prune unused UI components and dependencies ([#991](https://github.com/dallay/cortex/issues/991)) ([f534b81](https://github.com/dallay/cortex/commit/f534b81a1a17f0158ba6d6b368ba7ecaad2f03a8))
+
 ## [0.4.0](https://github.com/dallay/cortex/compare/rook@v0.3.0...rook@v0.4.0) (2026-12-31)
 
 
