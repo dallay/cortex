@@ -1,6 +1,7 @@
 //! The `Embedder` port against upstream's two embedding protocols
 //! (`embeddings/base.py` and `llm/protocol.py:EmbeddingProvider`).
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use async_trait::async_trait;
@@ -14,6 +15,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 #[derive(Default)]
 struct Recording {
     calls: Mutex<Vec<String>>,
+    active: AtomicUsize,
+    max_active: AtomicUsize,
 }
 
 #[async_trait]
@@ -23,10 +26,15 @@ impl Embedder for Recording {
     }
 
     async fn embed(&self, text: &str) -> MemoryResult<Vec<f64>> {
+        let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+        self.max_active.fetch_max(active, Ordering::SeqCst);
+        tokio::task::yield_now().await;
         let mut calls = self.calls.lock().expect("calls lock");
         calls.push(text.to_owned());
         #[allow(clippy::cast_precision_loss)]
-        Ok(vec![calls.len() as f64])
+        let vector = vec![calls.len() as f64];
+        self.active.fetch_sub(1, Ordering::SeqCst);
+        Ok(vector)
     }
 }
 
@@ -43,6 +51,7 @@ async fn default_embed_batch_is_sequential() {
         .expect("batch embeds");
     assert_eq!(vectors, vec![vec![1.0], vec![2.0], vec![3.0]]);
     assert_eq!(*embedder.calls.lock().expect("calls lock"), ["a", "b", "c"]);
+    assert_eq!(embedder.max_active.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

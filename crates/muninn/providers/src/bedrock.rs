@@ -25,6 +25,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use aws_config::timeout::TimeoutConfig;
 use aws_config::{BehaviorVersion, Region};
+use aws_credential_types::provider::error::CredentialsError;
 use aws_sdk_bedrockruntime::error::{ProvideErrorMetadata, SdkError};
 use aws_sdk_bedrockruntime::primitives::Blob;
 use aws_sdk_bedrockruntime::types::{
@@ -158,6 +159,8 @@ impl fmt::Debug for InvokeCall {
 /// carries the service message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BedrockCallError {
+    /// The AWS credential chain could not provide credentials.
+    Auth,
     /// Read or connect timeout.
     Timeout,
     /// The endpoint could not be reached.
@@ -174,6 +177,7 @@ pub enum BedrockCallError {
 impl BedrockCallError {
     fn describe(&self) -> String {
         match self {
+            Self::Auth => format!("{PROVIDER} credentials could not be resolved"),
             Self::Timeout => format!("{PROVIDER} request timed out"),
             Self::Connect => format!("{PROVIDER} connection failed"),
             Self::Service { code, status } => {
@@ -191,6 +195,7 @@ impl BedrockCallError {
     fn into_chat_error(self) -> MemoryError {
         let message = self.describe();
         let kind = match &self {
+            Self::Auth => Some(ProviderErrorKind::Auth),
             Self::Timeout => Some(ProviderErrorKind::Timeout),
             Self::Connect => Some(ProviderErrorKind::Service),
             Self::Service { code, .. } => code.as_deref().and_then(kind_for_code),
@@ -270,8 +275,11 @@ impl SdkBedrockRuntime {
     }
 }
 
-fn sdk_error<E: ProvideErrorMetadata>(error: &SdkError<E>) -> BedrockCallError {
+fn sdk_error<E: ProvideErrorMetadata + std::error::Error + 'static>(
+    error: &SdkError<E>,
+) -> BedrockCallError {
     match error {
+        _ if contains_credentials_error(error) => BedrockCallError::Auth,
         SdkError::TimeoutError(_) => BedrockCallError::Timeout,
         SdkError::DispatchFailure(failure) if failure.is_timeout() => BedrockCallError::Timeout,
         SdkError::DispatchFailure(failure) if failure.is_io() || failure.is_other() => {
@@ -283,6 +291,17 @@ fn sdk_error<E: ProvideErrorMetadata>(error: &SdkError<E>) -> BedrockCallError {
         },
         _ => BedrockCallError::Other,
     }
+}
+
+fn contains_credentials_error(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut source = Some(error);
+    while let Some(error) = source {
+        if error.is::<CredentialsError>() {
+            return true;
+        }
+        source = error.source();
+    }
+    false
 }
 
 fn build_error<T, E>(result: Result<T, E>) -> Result<T, BedrockCallError> {

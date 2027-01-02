@@ -424,7 +424,7 @@ async fn extractor_uses_native_structured_when_available() {
         vec![Ok(json!({
             "entities": [{"name": "Ada", "type": "person", "subtype": "alias", "confidence": 0.9}],
             "relations": [],
-            "preferences": [{"category": "food", "preference": "tea", "context": null}]
+            "preferences": [{"category": "food", "preference": "tea", "context": null, "confidence": 0.8}]
         }))],
         "not used",
     );
@@ -453,7 +453,7 @@ async fn extractor_uses_native_structured_when_available() {
     assert_eq!(name, "ExtractionPayload");
     assert_eq!(
         schema["$defs"]["EntityPayload"]["required"],
-        json!(["name", "type"])
+        json!(["name", "type", "subtype", "confidence"])
     );
     assert_eq!(*temperature, 0.3);
     assert_eq!(messages[0].role, "system");

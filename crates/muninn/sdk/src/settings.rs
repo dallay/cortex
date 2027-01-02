@@ -109,7 +109,7 @@ pub const DEFAULT_LLM_MAX_TOKENS: u32 = 4096;
 ///
 /// As upstream, `temperature` and `max_tokens` are validated and kept but
 /// only the model and key reach the provider factory.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct LlmSettings {
     pub provider: LlmProvider,
     pub model: String,
@@ -119,11 +119,15 @@ pub struct LlmSettings {
     /// At least 1, default 4096.
     pub max_tokens: u32,
     /// OpenAI-compatible base URL (gateway, Rook, Ollama); the gateway route
-    /// needs it.
+    /// needs it. Kept out of `Debug` because user-info may contain credentials.
     pub base_url: Option<String>,
     /// HTTP retries of the OpenAI, Anthropic and gateway adapters (default
     /// 3; 0 disables).
     pub max_retries: Option<u32>,
+    /// Google Cloud project for Vertex AI.
+    pub project_id: Option<String>,
+    /// Google Cloud region for Vertex AI.
+    pub location: Option<String>,
     /// A `provider/model` string (`NAM_LLM`); wins over `provider` and
     /// `model`.
     pub shorthand: Option<String>,
@@ -139,8 +143,28 @@ impl Default for LlmSettings {
             max_tokens: DEFAULT_LLM_MAX_TOKENS,
             base_url: None,
             max_retries: None,
+            project_id: None,
+            location: None,
             shorthand: None,
         }
+    }
+}
+
+impl std::fmt::Debug for LlmSettings {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LlmSettings")
+            .field("provider", &self.provider)
+            .field("model", &self.model)
+            .field("api_key", &self.api_key)
+            .field("temperature", &self.temperature)
+            .field("max_tokens", &self.max_tokens)
+            .field("base_url", &self.base_url.as_ref().map(|_| "[REDACTED]"))
+            .field("max_retries", &self.max_retries)
+            .field("project_id", &self.project_id)
+            .field("location", &self.location)
+            .field("shorthand", &self.shorthand)
+            .finish()
     }
 }
 
@@ -164,15 +188,19 @@ impl LlmSettings {
     #[must_use]
     pub fn with_model(&self, model: &str) -> Self {
         let mut settings = self.clone();
-        let prefix = settings.shorthand.take().and_then(|shorthand| {
-            shorthand
-                .split_once('/')
-                .map(|(prefix, _)| prefix.to_owned())
-        });
-        settings.model = match prefix {
-            Some(prefix) if !model.contains('/') => format!("{prefix}/{model}"),
-            _ => model.to_owned(),
-        };
+        if let Some(shorthand) = &settings.shorthand {
+            let model_id = if model.contains('/') {
+                model.to_owned()
+            } else if let Some((prefix, _)) = shorthand.split_once('/') {
+                format!("{prefix}/{model}")
+            } else {
+                model.to_owned()
+            };
+            settings.model = model_id.clone();
+            settings.shorthand = Some(model_id);
+        } else {
+            settings.model = model.to_owned();
+        }
         settings
     }
 }
@@ -616,7 +644,7 @@ impl Reader {
     /// retired model is rejected.
     fn vertex_defaults(&mut self) -> SdkResult<()> {
         let embedding = &mut self.settings.embedding;
-        if embedding.provider != EmbeddingProvider::VertexAi {
+        if embedding.shorthand.is_some() || embedding.provider != EmbeddingProvider::VertexAi {
             return Ok(());
         }
         if vertex_retired_message(&embedding.model).is_some() {
@@ -730,6 +758,8 @@ impl Reader {
             }
             "base_url" => llm.base_url = Some(not_blank(value, name)?),
             "max_retries" => llm.max_retries = Some(retries(value, name)?),
+            "project_id" => llm.project_id = Some(not_blank(value, name)?),
+            "location" => llm.location = Some(not_blank(value, name)?),
             _ => return Err(unknown(name)),
         }
         Ok(())

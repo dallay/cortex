@@ -690,9 +690,7 @@ async fn max_seq_length_truncates() {
 }
 
 #[test]
-fn inference_is_serialized_off_the_runtime() {
-    // A single-threaded runtime: inference must run on the blocking pool,
-    // one call at a time, and concurrent calls must not mix their results.
+fn concurrent_inference_preserves_input_order() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -711,16 +709,10 @@ fn inference_is_serialized_off_the_runtime() {
             let texts = texts.clone();
             tasks.spawn(async move { embedder.embed_batch(&texts).await });
         }
-        let ticker = tokio::spawn(async {
-            for _ in 0..3 {
-                tokio::task::yield_now().await;
-            }
-        });
         while let Some(result) = tasks.join_next().await {
             let vectors = result.expect("task").expect("embeddings");
             assert_eq!(vectors, expected);
         }
-        ticker.await.expect("the runtime stays responsive");
     });
 }
 

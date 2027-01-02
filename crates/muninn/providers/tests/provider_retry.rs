@@ -118,6 +118,103 @@ async fn retries_rate_limit_then_succeeds() {
 }
 
 #[tokio::test]
+async fn retries_a_truncated_success_response_body() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("address");
+    let server = tokio::spawn(async move {
+        let mut attempts = 0;
+        while attempts < 2 {
+            let accepted =
+                tokio::time::timeout(Duration::from_millis(300), listener.accept()).await;
+            let Ok(Ok((mut stream, _))) = accepted else {
+                break;
+            };
+            let mut request = [0; 1024];
+            let _ = stream.read(&mut request).await;
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{",
+                )
+                .await
+                .expect("send truncated body");
+            attempts += 1;
+        }
+        attempts
+    });
+
+    let error = OpenAiChat::new(format!("http://{address}"), None, "gpt-4o-mini")
+        .expect("client")
+        .with_timeout(Duration::from_millis(50))
+        .with_retry_policy(RetryPolicy {
+            max_retries: 1,
+            base_delay: Duration::from_millis(1),
+            max_delay: Duration::from_millis(1),
+        })
+        .chat(&[ChatMessage::user("hi")], &CompletionOptions::default())
+        .await
+        .expect_err("truncated response is not valid JSON");
+    assert_eq!(
+        error.provider_kind(),
+        Some(&ProviderErrorKind::Service),
+        "{error}"
+    );
+    assert_eq!(server.await.expect("server"), 2);
+}
+
+#[tokio::test]
+async fn retries_and_classifies_a_response_body_timeout() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = listener.local_addr().expect("address");
+    let server = tokio::spawn(async move {
+        let mut handlers = Vec::new();
+        for _ in 0..2 {
+            let (mut stream, _) = tokio::time::timeout(Duration::from_secs(1), listener.accept())
+                .await
+                .expect("request timeout")
+                .expect("accept");
+            handlers.push(tokio::spawn(async move {
+                let mut request = [0; 1024];
+                let _ = stream.read(&mut request).await;
+                stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n",
+                    )
+                    .await
+                    .expect("send headers");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }));
+        }
+        for handler in handlers {
+            handler.await.expect("response handler");
+        }
+    });
+
+    let error = OpenAiChat::new(format!("http://{address}"), None, "gpt-4o-mini")
+        .expect("client")
+        .with_timeout(Duration::from_millis(25))
+        .with_retry_policy(RetryPolicy {
+            max_retries: 1,
+            base_delay: Duration::from_millis(1),
+            max_delay: Duration::from_millis(1),
+        })
+        .chat(&[ChatMessage::user("hi")], &CompletionOptions::default())
+        .await
+        .expect_err("body read timed out");
+    assert_eq!(
+        error.provider_kind(),
+        Some(&ProviderErrorKind::Timeout),
+        "{error}"
+    );
+    server.await.expect("server");
+}
+
+#[tokio::test]
 async fn retry_after_header_sets_the_delay() {
     let server = failing_then(
         vec![ResponseTemplate::new(429).insert_header("retry-after", "0.3")],

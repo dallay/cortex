@@ -52,6 +52,7 @@ pub struct ProviderOptions {
     pub cache_system: bool,
     pub default_max_tokens: Option<u32>,
     pub dimensions: Option<usize>,
+    pub output_dimensionality: Option<usize>,
     pub batch_size: Option<usize>,
     pub aws_region: Option<String>,
     pub aws_profile: Option<String>,

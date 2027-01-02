@@ -493,6 +493,10 @@ it('retains Rust LCOV after a failed gate and prints totals before enforcing the
           .filter(line => line.trim() ===
             'cargo llvm-cov -p muninn-providers -p muninn --no-report').length;
       assert.equal(standardProviderRuns, 1);
+      const featureProviderRuns = generate.split('\n')
+          .filter(line => line.trim() ===
+            'cargo llvm-cov -p muninn-providers --features bedrock,vertex,local-bert --no-report').length;
+      assert.equal(featureProviderRuns, 1);
     });
 
 it('Gitleaks has the full history without persisting credentials', () => {

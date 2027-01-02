@@ -366,17 +366,32 @@ async fn errors_map_like_the_openai_sdk() {
         .expect_err("times out");
     assert_eq!(timeout.provider_kind(), Some(&ProviderErrorKind::Timeout));
 
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
     let address = listener.local_addr().expect("address");
-    drop(listener);
-    let refused = OpenAiChat::new(format!("http://{address}"), None, "gpt-4o-mini")
+    let server = tokio::spawn(async move {
+        use tokio::io::AsyncWriteExt;
+
+        let (mut stream, _) = listener.accept().await.expect("accept TLS handshake");
+        stream
+            .write_all(b"not a TLS stream")
+            .await
+            .expect("reject TLS");
+    });
+    let connect_failure = OpenAiChat::new(format!("https://{address}"), None, "gpt-4o-mini")
         .expect("client")
+        .with_timeout(Duration::from_secs(2))
         .with_retry_policy(RetryPolicy::none())
         .chat(&[ChatMessage::user("hi")], &CompletionOptions::default())
         .await
-        .expect_err("connection refused");
-    assert_eq!(refused.provider_kind(), Some(&ProviderErrorKind::Service));
-    assert!(!refused.to_string().contains(&address.to_string()));
+        .expect_err("connection failure");
+    server.await.expect("server");
+    assert_eq!(
+        connect_failure.provider_kind(),
+        Some(&ProviderErrorKind::Service)
+    );
+    assert!(!connect_failure.to_string().contains(&address.to_string()));
 
     // A URL that cannot be built is neither a timeout nor a service failure.
     let invalid = OpenAiChat::new("not a url", None, "gpt-4o-mini")

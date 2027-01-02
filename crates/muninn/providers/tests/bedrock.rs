@@ -688,11 +688,26 @@ async fn identity_must_match_dimensions() {
 // ---------------------------------------------------------------------------
 
 mod wire {
+    use aws_credential_types::provider::{error::CredentialsError, future, ProvideCredentials};
     use aws_sdk_bedrockruntime::config::{BehaviorVersion, Credentials, Region};
     use wiremock::matchers::{header_exists, method, path_regex};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
+
+    #[derive(Debug)]
+    struct FailingCredentials;
+
+    impl ProvideCredentials for FailingCredentials {
+        fn provide_credentials<'a>(&'a self) -> future::ProvideCredentials<'a>
+        where
+            Self: 'a,
+        {
+            future::ProvideCredentials::ready(Err(CredentialsError::provider_error(
+                std::io::Error::other("credentials failed at /private/credentials-file"),
+            )))
+        }
+    }
 
     fn sdk_runtime(endpoint: &str) -> Arc<SdkBedrockRuntime> {
         // Static test credentials; the strings match no AWS key pattern.
@@ -831,6 +846,26 @@ mod wire {
         assert!(message.contains("403"), "{message}");
         assert!(!message.contains("sk-test-SECRET"), "{message}");
         assert!(!format!("{error:?}").contains("sk-test-SECRET"));
+    }
+
+    #[tokio::test]
+    async fn credential_chain_failure_is_a_sanitized_auth_error() {
+        let config = aws_sdk_bedrockruntime::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .region(Region::new("us-east-1"))
+            .credentials_provider(FailingCredentials)
+            .endpoint_url("http://127.0.0.1:9")
+            .build();
+        let runtime = Arc::new(SdkBedrockRuntime::from_client(
+            aws_sdk_bedrockruntime::Client::from_conf(config),
+        ));
+        let error = BedrockChat::new(runtime, "bedrock/anthropic.claude-3-haiku")
+            .chat(&[ChatMessage::user("hi")], &CompletionOptions::default())
+            .await
+            .expect_err("credentials are unavailable");
+        assert_eq!(error.provider_kind(), Some(&ProviderErrorKind::Auth));
+        assert!(!error.to_string().contains("private"), "{error}");
+        assert!(!error.to_string().contains("credentials-file"), "{error}");
     }
 
     #[tokio::test]

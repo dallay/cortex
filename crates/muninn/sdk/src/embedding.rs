@@ -93,6 +93,7 @@ fn options(settings: &EmbeddingSettings, ledger: &Arc<UsageLedger>) -> ProviderO
         api_base: (settings.base_url != OPENAI_BASE_URL).then(|| settings.base_url.clone()),
         dimensions: (settings.dimensions != NATIVE_OPENAI_DIMENSIONS)
             .then_some(settings.dimensions),
+        output_dimensionality: settings.output_dimensionality,
         batch_size: settings.batch_size,
         max_retries: settings.max_retries,
         aws_region: settings.aws_region.clone(),
@@ -399,6 +400,22 @@ mod tests {
             embedder.identity().unwrap().key(),
             "openai:model-revision-7:preprocess-v1:pool-v1"
         );
+    }
+
+    #[cfg(feature = "vertex")]
+    #[test]
+    fn vertex_shorthand_uses_explicit_output_dimensionality() {
+        let embedder = build_embedder(&EmbeddingSettings {
+            shorthand: Some("vertex_ai/text-embedding-005".to_owned()),
+            project_id: Some("test-project".to_owned()),
+            identity: Some("vertex:model@revision".to_owned()),
+            output_dimensionality: Some(256),
+            ..EmbeddingSettings::default()
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(embedder.dimensions(), 256);
+        assert_eq!(embedder.identity().unwrap().dimensions(), 256);
     }
 
     #[test]
