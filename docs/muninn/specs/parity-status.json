@@ -1594,6 +1594,254 @@
         "cargo:crates/muninn/sdk/src/error.rs::every_memory_error_maps_to_one_variant"
       ]
     },
+    "api:src/neo4j_agent_memory/embeddings/base.py:BaseEmbedder.dimensions": {
+      "muninn_location": [
+        "crates/muninn/core/src/ports.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/embedder_contract.rs::default_embed_batch_is_sequential"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/base.py:BaseEmbedder.embed": {
+      "muninn_location": [
+        "crates/muninn/core/src/ports.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/embedder_contract.rs::default_embed_batch_is_sequential"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/base.py:BaseEmbedder.embed_batch": {
+      "muninn_location": [
+        "crates/muninn/core/src/ports.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/embedder_contract.rs::default_embed_batch_is_sequential"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/base.py:Embedder.dimensions": {
+      "muninn_location": [
+        "crates/muninn/core/src/ports.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/embedder_contract.rs::embed_one_equals_embed"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/base.py:Embedder.embed": {
+      "muninn_location": [
+        "crates/muninn/core/src/ports.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/embedder_contract.rs::embed_one_equals_embed"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/base.py:Embedder.embed_batch": {
+      "muninn_location": [
+        "crates/muninn/core/src/ports.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/embedder_contract.rs::empty_batch_returns_empty_without_calls"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/base.py:adapt_to_embedding_provider": {
+      "muninn_location": [],
+      "reason": "One Embedder trait serves both protocols, so no adapter between them is needed.",
+      "status": "no_aplica",
+      "test_id": []
+    },
+    "api:src/neo4j_agent_memory/embeddings/base.py:adapt_to_legacy_embedder": {
+      "muninn_location": [],
+      "reason": "One Embedder trait serves both protocols, so no adapter between them is needed.",
+      "status": "no_aplica",
+      "test_id": []
+    },
+    "api:src/neo4j_agent_memory/embeddings/bedrock.py:BedrockEmbedder.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/bedrock.rs"
+      ],
+      "reason": "Bedrock takes no access keys: credentials come only from the AWS default chain (D-5).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/bedrock.rs::legacy_unknown_model_is_1024"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/bedrock.py:BedrockEmbedder.dimensions": {
+      "muninn_location": [
+        "crates/muninn/providers/src/bedrock.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/bedrock.rs::legacy_unknown_model_is_1024"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/bedrock.py:BedrockEmbedder.embed": {
+      "muninn_location": [
+        "crates/muninn/providers/src/bedrock.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/bedrock.rs::titan_body_normalizes"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/bedrock.py:BedrockEmbedder.embed_batch": {
+      "muninn_location": [
+        "crates/muninn/providers/src/bedrock.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/bedrock.rs::batches_cap_at_25_and_keep_order"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/openai.py:OpenAIEmbedder.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/openai_legacy.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_legacy.rs::legacy_unknown_model_falls_back_to_1536"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/openai.py:OpenAIEmbedder.dimensions": {
+      "muninn_location": [
+        "crates/muninn/providers/src/openai_legacy.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_legacy.rs::legacy_unknown_model_falls_back_to_1536"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/openai.py:OpenAIEmbedder.embed": {
+      "muninn_location": [
+        "crates/muninn/providers/src/openai_legacy.rs"
+      ],
+      "reason": "Legacy truncation uses only the 32,000-character budget; there is no tokenizer (D-9).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_legacy.rs::legacy_truncates_by_characters"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/openai.py:OpenAIEmbedder.embed_batch": {
+      "muninn_location": [
+        "crates/muninn/providers/src/openai_legacy.rs"
+      ],
+      "reason": "Legacy truncation uses only the 32,000-character budget; there is no tokenizer (D-9).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_legacy.rs::legacy_batch_truncates_each_input"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/sentence_transformers.py:SentenceTransformerEmbedder.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/local_bert.rs"
+      ],
+      "reason": "Models load only from verified local BERT bundles, on CPU, with no hub download (D-10).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/local_bert.rs::legacy_default_model_and_cpu_only"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/sentence_transformers.py:SentenceTransformerEmbedder.dimensions": {
+      "muninn_location": [
+        "crates/muninn/providers/src/local_bert.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/local_bert.rs::legacy_unknown_model_declares_384"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/sentence_transformers.py:SentenceTransformerEmbedder.embed": {
+      "muninn_location": [
+        "crates/muninn/providers/src/local_bert.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/local_bert.rs::verified_bert_bundle_embeds"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/sentence_transformers.py:SentenceTransformerEmbedder.embed_batch": {
+      "muninn_location": [
+        "crates/muninn/providers/src/local_bert.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/local_bert.rs::inference_is_serialized_off_the_runtime"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/sentence_transformers.py:preload": {
+      "muninn_location": [],
+      "reason": "Windows import workaround for torch; Muninn loads no Python runtime.",
+      "status": "no_aplica",
+      "test_id": []
+    },
+    "api:src/neo4j_agent_memory/embeddings/vertex_ai.py:VertexAIEmbedder.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/vertex.rs"
+      ],
+      "reason": "Vertex AI uses Application Default Credentials only and needs an explicit project id (D-6).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/vertex.rs::legacy_rejects_retired_model_at_construction"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/vertex_ai.py:VertexAIEmbedder.dimensions": {
+      "muninn_location": [
+        "crates/muninn/providers/src/vertex.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/vertex.rs::legacy_dimensions_follow_output_dimensionality"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/vertex_ai.py:VertexAIEmbedder.embed": {
+      "muninn_location": [
+        "crates/muninn/providers/src/vertex.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/vertex.rs::predict_request_shape"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/vertex_ai.py:VertexAIEmbedder.embed_batch": {
+      "muninn_location": [
+        "crates/muninn/providers/src/vertex.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/vertex.rs::gemini_embedding_sends_one_text_per_request"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/vertex_ai.py:VertexAIEmbedder.model": {
+      "muninn_location": [
+        "crates/muninn/providers/src/vertex.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/vertex.rs::legacy_defaults"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/vertex_ai.py:VertexAIEmbedder.output_dimensionality": {
+      "muninn_location": [
+        "crates/muninn/providers/src/vertex.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/vertex.rs::legacy_rejects_non_positive_output_dimensionality"
+      ]
+    },
+    "api:src/neo4j_agent_memory/embeddings/vertex_ai.py:VertexAIEmbedder.task_type": {
+      "muninn_location": [
+        "crates/muninn/providers/src/vertex.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/vertex.rs::legacy_defaults"
+      ]
+    },
     "api:src/neo4j_agent_memory/enrichment/background.py:BackgroundEnrichmentService.__init__": {
       "muninn_location": [
         "crates/muninn/application/src/background.rs"
@@ -2303,7 +2551,7 @@
       "muninn_location": [
         "crates/muninn/sdk/src/extraction.rs"
       ],
-      "reason": "Takes an explicit LlmProvider instead of a model name; LLM settings are deferred to E4.",
+      "reason": "Takes an explicit LlmProvider instead of a model name; MemoryClient builds that provider from the llm settings.",
       "status": "parcial",
       "test_id": [
         "cargo:crates/muninn/sdk/tests/extractor_builder.rs::entity_types_reach_the_llm_and_lowercased_gliner_labels"
@@ -2313,7 +2561,7 @@
       "muninn_location": [
         "crates/muninn/sdk/src/extraction.rs"
       ],
-      "reason": "Takes an explicit LlmProvider instead of a model name; LLM settings are deferred to E4.",
+      "reason": "Takes an explicit LlmProvider instead of a model name; MemoryClient builds that provider from the llm settings.",
       "status": "parcial",
       "test_id": [
         "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_ontology_sets_sorted_types_and_the_llm_prompt_guidance"
@@ -2363,12 +2611,13 @@
       "muninn_location": [
         "crates/muninn/sdk/src/extraction.rs"
       ],
-      "reason": "Takes no schema_config, and an LLM stage needs an explicit provider: building one from settings returns NotImplemented until E4.",
+      "reason": "Takes no schema_config, and the LLM stage takes an explicit provider, which MemoryClient builds from the llm settings.",
       "status": "parcial",
       "test_id": [
         "cargo:crates/muninn/sdk/tests/extractor_builder.rs::extractor_type_none_builds_the_noop_extractor",
         "cargo:crates/muninn/sdk/tests/extractor_builder.rs::single_extractor_types_need_their_backend",
-        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::the_pipeline_follows_the_enable_flags_and_endpoints"
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::the_pipeline_follows_the_enable_flags_and_endpoints",
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_llm_alone_wires_the_default_pipeline"
       ]
     },
     "api:src/neo4j_agent_memory/extraction/factory.py:create_gliner_extractor": {
@@ -2386,10 +2635,11 @@
       "muninn_location": [
         "crates/muninn/sdk/src/extraction.rs"
       ],
-      "reason": "Reached through create_extractor with extractor_type llm and an explicit provider; LLMConfig and schema_config inputs are deferred to E4.",
+      "reason": "Reached through create_extractor with extractor_type llm and a provider MemoryClient builds from the llm settings; schema_config is not an input.",
       "status": "parcial",
       "test_id": [
-        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::single_extractor_types_need_their_backend"
+        "cargo:crates/muninn/sdk/tests/extractor_builder.rs::single_extractor_types_need_their_backend",
+        "cargo:crates/muninn/sdk/tests/provider_settings.rs::extractor_uses_the_built_llm"
       ]
     },
     "api:src/neo4j_agent_memory/extraction/factory.py:create_spacy_extractor": {
@@ -2532,45 +2782,54 @@
       "muninn_location": [
         "crates/muninn/providers/src/extraction.rs"
       ],
-      "reason": "Takes an explicit LlmProvider; building a default provider from model/api_key belongs to the LLM settings deferred to E4.",
-      "status": "parcial",
+      "status": "implementado",
       "test_id": [
         "cargo:crates/muninn/providers/tests/llm_extractor.rs::an_ontology_without_types_keeps_the_poleo_defaults",
         "cargo:crates/muninn/providers/tests/llm_extractor.rs::explicit_types_and_subtypes_win_over_the_ontology",
         "cargo:crates/muninn/providers/tests/llm_extractor.rs::a_custom_prompt_uses_python_format_slots_and_escapes",
         "cargo:crates/muninn/providers/tests/llm_extractor.rs::a_malformed_custom_prompt_is_rejected_without_echoing_it",
-        "cargo:crates/muninn/providers/tests/llm_extractor.rs::empty_explicit_types_fall_back_like_upstream"
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::empty_explicit_types_fall_back_like_upstream",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::extraction_runs_on_the_chat_contract",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::extractor_builds_a_default_provider_from_model_and_key",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::default_provider_needs_a_key_for_remote_models"
       ]
     },
     "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.extract": {
       "muninn_location": [
         "crates/muninn/providers/src/extraction.rs"
       ],
-      "reason": "Only upstream's prompt-and-JSON path exists: the provider-native structured-output path, including labelled extraction against a custom ontology, is deferred to E4.",
-      "status": "parcial",
+      "status": "implementado",
       "test_id": [
         "cargo:crates/muninn/providers/tests/llm_extractor.rs::an_empty_entity_type_list_falls_back_to_the_configured_types",
-        "cargo:crates/muninn/providers/tests/llm_extractor.rs::ontology_subtypes_filter_the_reply"
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::ontology_subtypes_filter_the_reply",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::extraction_runs_on_the_chat_contract",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::extractor_uses_native_structured_when_available",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::extractor_falls_back_to_json_mode",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::structured_payload_is_validated_like_pydantic",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::a_custom_ontology_extracts_its_own_labels"
       ]
     },
     "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.for_custom_types": {
       "muninn_location": [
         "crates/muninn/providers/src/extraction.rs"
       ],
-      "reason": "Takes an explicit LlmProvider; building a default provider from model/api_key belongs to the LLM settings deferred to E4.",
-      "status": "parcial",
+      "status": "implementado",
       "test_id": [
-        "cargo:crates/muninn/providers/tests/llm_extractor.rs::custom_types_carry_no_subtype_hints"
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::custom_types_carry_no_subtype_hints",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::extraction_runs_on_the_chat_contract",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::default_provider_options_cover_the_class_constructors"
       ]
     },
     "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.for_poleo": {
       "muninn_location": [
         "crates/muninn/providers/src/extraction.rs"
       ],
-      "reason": "Takes an explicit LlmProvider; building a default provider from model/api_key belongs to the LLM settings deferred to E4.",
-      "status": "parcial",
+      "status": "implementado",
       "test_id": [
-        "cargo:crates/muninn/providers/tests/llm_extractor.rs::an_ontology_without_types_keeps_the_poleo_defaults"
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::an_ontology_without_types_keeps_the_poleo_defaults",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::extraction_runs_on_the_chat_contract",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::default_provider_options_cover_the_class_constructors",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::the_poleo_ontology_keeps_the_default_payload"
       ]
     },
     "api:src/neo4j_agent_memory/extraction/llm_extractor.py:LLMEntityExtractor.name": {
@@ -2579,7 +2838,8 @@
       ],
       "status": "implementado",
       "test_id": [
-        "cargo:crates/muninn/providers/tests/llm_extractor.rs::the_extractor_is_named_llm"
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::the_extractor_is_named_llm",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::extraction_runs_on_the_chat_contract"
       ]
     },
     "api:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult.failed_items": {
@@ -2998,6 +3258,426 @@
       "status": "implementado",
       "test_id": [
         "cargo:crates/muninn/application/tests/streaming.rs::relations_deduplicate_case_insensitively_on_endpoints"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/anthropic.py:AnthropicProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/anthropic.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/anthropic_provider.rs::cache_system_marks_the_system_block",
+        "cargo:crates/muninn/providers/tests/provider_retry.rs::retries_rate_limit_then_succeeds",
+        "cargo:crates/muninn/providers/tests/provider_retry.rs::default_policy_matches_the_sdks"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/anthropic.py:AnthropicProvider.complete": {
+      "muninn_location": [
+        "crates/muninn/providers/src/anthropic.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/anthropic_provider.rs::lifts_first_system_and_sends_no_sampling"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/anthropic.py:AnthropicProvider.complete_structured": {
+      "muninn_location": [
+        "crates/muninn/providers/src/anthropic.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/anthropic_provider.rs::structured_forces_submit_extraction"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/bedrock.py:BedrockEmbeddingProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/bedrock.rs"
+      ],
+      "reason": "Bedrock takes no access keys: credentials come only from the AWS default chain (D-5).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/bedrock.rs::factory_unknown_model_fails_with_upstream_message"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/bedrock.py:BedrockEmbeddingProvider.embed": {
+      "muninn_location": [
+        "crates/muninn/providers/src/bedrock.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/bedrock.rs::batches_cap_at_25_and_keep_order"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/bedrock.py:BedrockEmbeddingProvider.embed_one": {
+      "muninn_location": [
+        "crates/muninn/providers/src/bedrock.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/bedrock.rs::titan_body_normalizes"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/bedrock.py:BedrockProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/bedrock.rs"
+      ],
+      "reason": "Bedrock takes no access keys: credentials come only from the AWS default chain (D-5).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/bedrock.rs::converse_request_shape"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/bedrock.py:BedrockProvider.complete": {
+      "muninn_location": [
+        "crates/muninn/providers/src/bedrock.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/bedrock.rs::converse_request_shape"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/bedrock.py:BedrockProvider.complete_structured": {
+      "muninn_location": [
+        "crates/muninn/providers/src/bedrock.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/bedrock.rs::eu_profile_uses_schema_aligned_extraction"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/instructor.py:InstructorProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/instructor.rs"
+      ],
+      "reason": "The Python packaging checks for the instructor library do not apply.",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gateway_provider.rs::instructor_prefix_wraps_the_resolved_provider"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/instructor.py:InstructorProvider.complete_structured": {
+      "muninn_location": [
+        "crates/muninn/providers/src/instructor.rs"
+      ],
+      "reason": "instructor/ delegates to the wrapped provider's native structured path and translates its errors (D-8).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gateway_provider.rs::instructor_delegates_to_native_structured"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/litellm.py:LiteLLMEmbeddingProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/litellm.rs"
+      ],
+      "reason": "No LiteLLM library: the gateway route needs an explicit api_base and extra keyword arguments are not forwarded (D-7).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gateway_provider.rs::gateway_embeddings_never_send_dimensions"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/litellm.py:LiteLLMEmbeddingProvider.embed": {
+      "muninn_location": [
+        "crates/muninn/providers/src/litellm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gateway_provider.rs::gateway_embeddings_batch_and_sort"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/litellm.py:LiteLLMEmbeddingProvider.embed_one": {
+      "muninn_location": [
+        "crates/muninn/providers/src/litellm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gateway_provider.rs::gateway_embeddings_batch_and_sort"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/litellm.py:LiteLLMProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/litellm.rs"
+      ],
+      "reason": "No LiteLLM library: the gateway route needs an explicit api_base and extra keyword arguments are not forwarded (D-7).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gateway_provider.rs::gateway_keeps_the_model_verbatim"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/litellm.py:LiteLLMProvider.complete": {
+      "muninn_location": [
+        "crates/muninn/providers/src/litellm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gateway_provider.rs::gateway_always_sends_temperature"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/litellm.py:LiteLLMProvider.complete_structured": {
+      "muninn_location": [
+        "crates/muninn/providers/src/litellm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gateway_provider.rs::gateway_structured_uses_schema_aligned_extraction"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/openai.py:OpenAIEmbeddingProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/embeddings.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_embeddings.rs::explicit_dimensions_are_sent",
+        "cargo:crates/muninn/providers/tests/provider_retry.rs::retries_rate_limit_then_succeeds",
+        "cargo:crates/muninn/providers/tests/provider_retry.rs::default_policy_matches_the_sdks"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/openai.py:OpenAIEmbeddingProvider.embed": {
+      "muninn_location": [
+        "crates/muninn/providers/src/embeddings.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_embeddings.rs::batches_of_100_keep_order"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/openai.py:OpenAIEmbeddingProvider.embed_one": {
+      "muninn_location": [
+        "crates/muninn/providers/src/embeddings.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_embeddings.rs::explicit_dimensions_are_sent"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/openai.py:OpenAIProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/llm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_provider.rs::reasoning_model_request_shape",
+        "cargo:crates/muninn/providers/tests/provider_retry.rs::retries_rate_limit_then_succeeds",
+        "cargo:crates/muninn/providers/tests/provider_retry.rs::default_policy_matches_the_sdks"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/openai.py:OpenAIProvider.complete": {
+      "muninn_location": [
+        "crates/muninn/providers/src/llm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_provider.rs::standard_model_request_shape"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/openai.py:OpenAIProvider.complete_structured": {
+      "muninn_location": [
+        "crates/muninn/providers/src/llm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_provider.rs::strict_mode_falls_back_after_400"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/openai.py:is_reasoning_model": {
+      "muninn_location": [
+        "crates/muninn/providers/src/llm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_provider.rs::reasoning_prefixes_match_upstream"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/sentence_transformers.py:SentenceTransformersProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/local_bert.rs"
+      ],
+      "reason": "Models load only from verified local BERT bundles, on CPU, with no hub download (D-10).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/local_bert.rs::factory_unknown_model_fails_with_upstream_message"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/sentence_transformers.py:SentenceTransformersProvider.embed": {
+      "muninn_location": [
+        "crates/muninn/providers/src/local_bert.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/local_bert.rs::verified_bert_bundle_embeds"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/sentence_transformers.py:SentenceTransformersProvider.embed_one": {
+      "muninn_location": [
+        "crates/muninn/providers/src/local_bert.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/local_bert.rs::cls_pooling_without_normalization"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/vertex_ai.py:VertexAIEmbeddingProvider.__init__": {
+      "muninn_location": [
+        "crates/muninn/providers/src/vertex.rs"
+      ],
+      "reason": "Vertex AI uses Application Default Credentials only and needs an explicit project id (D-6).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/vertex.rs::factory_unknown_model_assumes_768"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/vertex_ai.py:VertexAIEmbeddingProvider.embed": {
+      "muninn_location": [
+        "crates/muninn/providers/src/vertex.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/vertex.rs::factory_retired_model_fails_at_first_embed"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/adapters/vertex_ai.py:VertexAIEmbeddingProvider.embed_one": {
+      "muninn_location": [
+        "crates/muninn/providers/src/vertex.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/vertex.rs::predict_request_shape"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/defaults.py:lookup_embedding_dimensions": {
+      "muninn_location": [
+        "crates/muninn/providers/src/defaults.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/defaults_factory.rs::dimension_lookup_rules"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/errors.py:EmbeddingDimensionMismatchError.__init__": {
+      "muninn_location": [
+        "crates/muninn/core/src/error.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::dimension_mismatch_carries_its_fields"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/errors.py:ProviderRateLimitError.__init__": {
+      "muninn_location": [
+        "crates/muninn/core/src/error.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::retry_after_parses_numeric_seconds_only"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/errors.py:StructuredExtractionError.__init__": {
+      "muninn_location": [
+        "crates/muninn/core/src/error.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::structured_error_keeps_attempts_off_display"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/factory.py:from_provider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/factory.rs"
+      ],
+      "reason": "No LiteLLM library: the gateway route needs an explicit api_base and extra keyword arguments are not forwarded (D-7).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/defaults_factory.rs::factory_routes_like_upstream"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/protocol.py:EmbeddingProvider.embed": {
+      "muninn_location": [
+        "crates/muninn/core/src/ports.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/embedder_contract.rs::empty_batch_returns_empty_without_calls"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/protocol.py:EmbeddingProvider.embed_one": {
+      "muninn_location": [
+        "crates/muninn/core/src/ports.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/embedder_contract.rs::embed_one_equals_embed"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/protocol.py:LLMProvider.complete": {
+      "muninn_location": [
+        "crates/muninn/core/src/llm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::complete_delegates_to_chat"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/protocol.py:StructuredExtractor.complete_structured": {
+      "muninn_location": [
+        "crates/muninn/core/src/llm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::typed_structured_result"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/structured.py:schema_aligned_extract": {
+      "muninn_location": [
+        "crates/muninn/providers/src/structured.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/structured.rs::validation_failure_is_retried_with_feedback"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/usage.py:record": {
+      "muninn_location": [
+        "crates/muninn/core/src/usage.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::ledger_record_adds_per_model"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/usage.py:record_response": {
+      "muninn_location": [
+        "crates/muninn/core/src/usage.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::ledger_reads_openai_usage_details"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/usage.py:reset": {
+      "muninn_location": [
+        "crates/muninn/core/src/usage.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::ledger_reset_clears"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/usage.py:since": {
+      "muninn_location": [
+        "crates/muninn/core/src/usage.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::ledger_since_reports_only_changes"
+      ]
+    },
+    "api:src/neo4j_agent_memory/llm/usage.py:snapshot": {
+      "muninn_location": [
+        "crates/muninn/core/src/usage.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::ledger_snapshot_is_a_copy"
       ]
     },
     "api:src/neo4j_agent_memory/memory/long_term.py:LongTermMemory.add_entity": {
@@ -3797,6 +4477,102 @@
         "cargo:crates/muninn/application/tests/resolvers.rs::semantic_embedder_failure_propagates"
       ]
     },
+    "type:src/neo4j_agent_memory/config/settings.py:EmbeddingConfig": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/settings.rs"
+      ],
+      "reason": "device accepts only cpu, and sentence_transformers takes its identity from a verified local bundle (D-10, D-25).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/sdk/src/settings_tests.rs::cloud_embedding_fields_are_honored",
+        "cargo:crates/muninn/sdk/src/settings_tests.rs::vertex_defaults_follow_upstream",
+        "cargo:crates/muninn/sdk/tests/provider_settings.rs::remote_providers_require_identity"
+      ]
+    },
+    "type:src/neo4j_agent_memory/config/settings.py:EmbeddingProvider": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/settings.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/src/settings_tests.rs::embedding_provider_names_parse"
+      ]
+    },
+    "type:src/neo4j_agent_memory/config/settings.py:LLMConfig": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/settings.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/src/settings_tests.rs::llm_section_is_honored",
+        "cargo:crates/muninn/sdk/src/settings_tests.rs::out_of_range_temperature_is_rejected",
+        "cargo:crates/muninn/sdk/tests/provider_settings.rs::llm_section_builds_the_provider"
+      ]
+    },
+    "type:src/neo4j_agent_memory/config/settings.py:LLMProvider": {
+      "muninn_location": [
+        "crates/muninn/sdk/src/settings.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/sdk/src/settings_tests.rs::llm_provider_names_parse"
+      ]
+    },
+    "type:src/neo4j_agent_memory/embeddings/base.py:BaseEmbedder": {
+      "muninn_location": [
+        "crates/muninn/core/src/ports.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/embedder_contract.rs::default_embed_batch_is_sequential"
+      ]
+    },
+    "type:src/neo4j_agent_memory/embeddings/base.py:Embedder": {
+      "muninn_location": [
+        "crates/muninn/core/src/ports.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/embedder_contract.rs::embed_one_equals_embed"
+      ]
+    },
+    "type:src/neo4j_agent_memory/embeddings/bedrock.py:BedrockEmbedder": {
+      "muninn_location": [
+        "crates/muninn/providers/src/bedrock.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/bedrock.rs::cohere_body_uses_search_document"
+      ]
+    },
+    "type:src/neo4j_agent_memory/embeddings/openai.py:OpenAIEmbedder": {
+      "muninn_location": [
+        "crates/muninn/providers/src/openai_legacy.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_legacy.rs::legacy_sends_dimensions_only_when_not_1536"
+      ]
+    },
+    "type:src/neo4j_agent_memory/embeddings/sentence_transformers.py:SentenceTransformerEmbedder": {
+      "muninn_location": [
+        "crates/muninn/providers/src/local_bert.rs"
+      ],
+      "reason": "Models load only from verified local BERT bundles, on CPU, with no hub download (D-10).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/local_bert.rs::verified_bert_bundle_embeds"
+      ]
+    },
+    "type:src/neo4j_agent_memory/embeddings/vertex_ai.py:VertexAIEmbedder": {
+      "muninn_location": [
+        "crates/muninn/providers/src/vertex.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/vertex.rs::batch_caps_follow_the_model_table"
+      ]
+    },
     "type:src/neo4j_agent_memory/enrichment/background.py:BackgroundEnrichmentService": {
       "muninn_location": [
         "crates/muninn/application/src/background.rs"
@@ -3996,7 +4772,7 @@
       "muninn_location": [
         "crates/muninn/sdk/src/extraction.rs"
       ],
-      "reason": "spaCy and GLiNER2 stages take sidecar endpoints instead of model names, and the LLM stage takes an explicit provider because LLM settings are deferred to E4.",
+      "reason": "spaCy and GLiNER2 stages take sidecar endpoints instead of model names, and the LLM stage takes an explicit provider, which MemoryClient builds from the llm settings.",
       "status": "parcial",
       "test_id": [
         "cargo:crates/muninn/sdk/tests/extractor_builder.rs::an_empty_builder_builds_the_noop_extractor",
@@ -4018,11 +4794,13 @@
       "muninn_location": [
         "crates/muninn/providers/src/extraction.rs"
       ],
-      "reason": "Only upstream's prompt-and-JSON path exists: the provider-native structured-output path, including labelled extraction against a custom ontology, is deferred to E4.",
-      "status": "parcial",
+      "status": "implementado",
       "test_id": [
         "cargo:crates/muninn/providers/tests/llm_extractor.rs::an_ontology_replaces_the_subtype_block_with_its_fragment",
-        "cargo:crates/muninn/providers/tests/llm_extractor.rs::ontology_subtypes_filter_the_reply"
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::ontology_subtypes_filter_the_reply",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::extraction_runs_on_the_chat_contract",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::extractor_uses_native_structured_when_available",
+        "cargo:crates/muninn/providers/tests/llm_extractor.rs::a_custom_ontology_extracts_its_own_labels"
       ]
     },
     "type:src/neo4j_agent_memory/extraction/pipeline.py:BatchExtractionResult": {
@@ -4180,6 +4958,223 @@
       "test_id": [
         "cargo:crates/muninn/application/tests/streaming.rs::streaming_extractor_defaults",
         "cargo:crates/muninn/application/tests/streaming.rs::defaults_match_upstream"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/adapters/anthropic.py:AnthropicProvider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/anthropic.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/anthropic_provider.rs::temperature_warning_is_logged_once"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/adapters/bedrock.py:BedrockEmbeddingProvider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/bedrock.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/bedrock.rs::factory_unknown_model_fails_with_upstream_message"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/adapters/bedrock.py:BedrockProvider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/bedrock.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/bedrock.rs::error_codes_map_like_upstream"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/adapters/instructor.py:InstructorProvider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/instructor.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gateway_provider.rs::instructor_prefix_wraps_the_resolved_provider"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/adapters/litellm.py:LiteLLMEmbeddingProvider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/litellm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gateway_provider.rs::gateway_embeddings_never_send_dimensions"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/adapters/litellm.py:LiteLLMProvider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/litellm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/gateway_provider.rs::gateway_errors_map_like_litellm"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/adapters/openai.py:OpenAIEmbeddingProvider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/embeddings.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_embeddings.rs::unknown_model_without_dimensions_fails"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/adapters/openai.py:OpenAIProvider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/llm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/openai_provider.rs::errors_map_like_the_openai_sdk"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/adapters/sentence_transformers.py:SentenceTransformersProvider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/local_bert.rs"
+      ],
+      "reason": "Models load only from verified local BERT bundles, on CPU, with no hub download (D-10).",
+      "status": "parcial",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/local_bert.rs::missing_bundle_does_not_download"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/adapters/vertex_ai.py:VertexAIEmbeddingProvider": {
+      "muninn_location": [
+        "crates/muninn/providers/src/vertex.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/vertex.rs::factory_defaults_to_text_embedding_004"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/errors.py:EmbeddingDimensionMismatchError": {
+      "muninn_location": [
+        "crates/muninn/core/src/error.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::dimension_mismatch_carries_its_fields"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/errors.py:ProviderAuthError": {
+      "muninn_location": [
+        "crates/muninn/core/src/error.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::provider_kinds_share_the_provider_category"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/errors.py:ProviderError": {
+      "muninn_location": [
+        "crates/muninn/core/src/error.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::provider_kinds_share_the_provider_category"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/errors.py:ProviderInvalidRequestError": {
+      "muninn_location": [
+        "crates/muninn/core/src/error.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::provider_kinds_share_the_provider_category"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/errors.py:ProviderRateLimitError": {
+      "muninn_location": [
+        "crates/muninn/core/src/error.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::retry_after_parses_numeric_seconds_only"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/errors.py:ProviderServiceError": {
+      "muninn_location": [
+        "crates/muninn/core/src/error.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::provider_kinds_share_the_provider_category"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/errors.py:ProviderTimeoutError": {
+      "muninn_location": [
+        "crates/muninn/core/src/error.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::provider_kinds_share_the_provider_category"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/errors.py:StructuredExtractionError": {
+      "muninn_location": [
+        "crates/muninn/core/src/error.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::structured_error_keeps_attempts_off_display"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/protocol.py:EmbeddingProvider": {
+      "muninn_location": [
+        "crates/muninn/core/src/ports.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/providers/tests/embedder_contract.rs::model_defaults_to_unknown"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/protocol.py:LLMProvider": {
+      "muninn_location": [
+        "crates/muninn/core/src/llm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::plain_providers_are_not_structured"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/protocol.py:StructuredExtractor": {
+      "muninn_location": [
+        "crates/muninn/core/src/llm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::typed_structured_result"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/types.py:ChatMessage": {
+      "muninn_location": [
+        "crates/muninn/core/src/llm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::optional_message_fields_stay_off_the_wire"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/types.py:Completion": {
+      "muninn_location": [
+        "crates/muninn/core/src/llm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::raw_response_is_opt_in"
+      ]
+    },
+    "type:src/neo4j_agent_memory/llm/types.py:Usage": {
+      "muninn_location": [
+        "crates/muninn/core/src/llm.rs"
+      ],
+      "status": "implementado",
+      "test_id": [
+        "cargo:crates/muninn/core/tests/llm_contracts.rs::usage_defaults_to_zero"
       ]
     },
     "type:src/neo4j_agent_memory/memory/users.py:UserMemory": {

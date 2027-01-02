@@ -2073,6 +2073,13 @@
       "target": "extraction_rules"
     },
     {
+      "kinds": "test",
+      "label": "//crates/muninn/core:llm_contracts",
+      "manifest": "crates/muninn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/core#muninn-core@0.0.1",
+      "target": "llm_contracts"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/muninn/core:muninn_core",
       "manifest": "crates/muninn/core/Cargo.toml",
@@ -2451,6 +2458,27 @@
       "target": "relation_validation"
     },
     {
+      "exclusion": "The test requires the non-default `bedrock` feature whose optional aws-config/aws-sdk-bedrockruntime/aws-smithy-types dependencies are not vendored by crate_universe, so the target cannot be built under Bazel.",
+      "kinds": "test",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "bedrock"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:defaults_factory",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "defaults_factory"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:embedder_contract",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "embedder_contract"
+    },
+    {
       "kinds": "test",
       "label": "//crates/muninn/providers:enrichment_fidelity",
       "manifest": "crates/muninn/providers/Cargo.toml",
@@ -2472,6 +2500,13 @@
       "target": "llm_extractor"
     },
     {
+      "exclusion": "The test requires the non-default `local-bert` feature whose optional candle-core/candle-nn/candle-transformers/safetensors/tokenizers dependencies are not vendored by crate_universe, so the target cannot be built under Bazel.",
+      "kinds": "test",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "local_bert"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/muninn/providers:muninn_providers",
       "manifest": "crates/muninn/providers/Cargo.toml",
@@ -2480,10 +2515,66 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/providers:openai_legacy",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "openai_legacy"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/providers:spacy_fidelity",
       "manifest": "crates/muninn/providers/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
       "target": "spacy_fidelity"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:structured",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "structured"
+    },
+    {
+      "exclusion": "The test requires the non-default `vertex` feature whose optional google-cloud-auth dependency is not vendored by crate_universe, so the target cannot be built under Bazel.",
+      "kinds": "test",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "vertex"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:anthropic_provider",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "anthropic_provider"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:gateway_provider",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "gateway_provider"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:openai_embeddings",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "openai_embeddings"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:openai_provider",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "openai_provider"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:provider_retry",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "provider_retry"
     },
     {
       "kinds": "test",
@@ -2519,6 +2610,13 @@
       "manifest": "crates/muninn/sdk/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
       "target": "muninn_sdk"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/sdk:provider_settings",
+      "manifest": "crates/muninn/sdk/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
+      "target": "provider_settings"
     },
     {
       "kinds": "test",

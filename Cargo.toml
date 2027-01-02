@@ -149,6 +149,20 @@ ring = "0.17"
 
 tempfile = "=3.27.0"
 
+# Local BERT inference (Candle). One pin for muninn-c1-exporter and the
+# optional `local-bert` provider; candle-core is patched under third_party/.
+candle-core = { version = "=0.11.0", default-features = false }
+candle-nn = { version = "=0.11.0", default-features = false }
+candle-transformers = { version = "=0.11.0", default-features = false }
+safetensors = "=0.8.0"
+tokenizers = { version = "=0.22.2", default-features = false, features = ["onig"] }
+
+# Cloud providers (optional Muninn features `bedrock` and `vertex`).
+aws-config = { version = "1.13.0", default-features = false, features = ["rt-tokio", "default-https-client", "credentials-process", "sso"] }
+aws-sdk-bedrockruntime = { version = "1.151.0", default-features = false, features = ["rt-tokio", "default-https-client"] }
+aws-smithy-types = "1.9.0"
+google-cloud-auth = { version = "1.20.0", default-features = false, features = ["default-rustls-provider"] }
+
 # Local OAuth test servers
 rcgen = "=0.14.10"
 

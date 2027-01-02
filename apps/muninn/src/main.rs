@@ -80,6 +80,28 @@ enum EmbeddingProvider {
     Minilm,
     /// Disable embeddings; semantic search returns nothing.
     None,
+    /// Amazon Bedrock, AWS default credential chain (requires bedrock feature).
+    Bedrock,
+    /// Google Vertex AI, Application Default Credentials (requires vertex feature).
+    #[value(alias = "vertex_ai")]
+    VertexAi,
+    /// Verified local BERT sentence-transformers bundle (requires local-bert feature).
+    #[value(alias = "sentence_transformers")]
+    SentenceTransformers,
+}
+
+impl EmbeddingProvider {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Openai => "openai",
+            Self::Hash => "hash",
+            Self::Minilm => "minilm",
+            Self::None => "none",
+            Self::Bedrock => "bedrock",
+            Self::VertexAi => "vertex_ai",
+            Self::SentenceTransformers => "sentence_transformers",
+        }
+    }
 }
 
 #[derive(Args)]
@@ -115,6 +137,37 @@ struct EmbeddingArgs {
     embedding_bundle_path: Option<std::path::PathBuf>,
     #[arg(long, env = "NAM_EMBEDDING__BUNDLE_ID")]
     embedding_bundle_id: Option<String>,
+    /// Upstream `provider/model` shorthand (`openai/text-embedding-3-large`);
+    /// wins over the provider and model flags.
+    #[arg(long, env = "NAM_EMBEDDING")]
+    embedding: Option<String>,
+    /// Bedrock region; the AWS default chain otherwise.
+    #[arg(long, env = "NAM_EMBEDDING__AWS_REGION")]
+    embedding_aws_region: Option<String>,
+    /// AWS shared-config profile for Bedrock.
+    #[arg(long, env = "NAM_EMBEDDING__AWS_PROFILE")]
+    embedding_aws_profile: Option<String>,
+    /// Vertex AI project id.
+    #[arg(long, env = "NAM_EMBEDDING__PROJECT_ID")]
+    embedding_project_id: Option<String>,
+    /// Vertex AI location (default us-central1).
+    #[arg(long, env = "NAM_EMBEDDING__LOCATION")]
+    embedding_location: Option<String>,
+    /// Vertex AI task type (default RETRIEVAL_DOCUMENT).
+    #[arg(long, env = "NAM_EMBEDDING__TASK_TYPE")]
+    embedding_task_type: Option<String>,
+    /// Vertex AI truncation target (default 768).
+    #[arg(long, env = "NAM_EMBEDDING__OUTPUT_DIMENSIONALITY", value_parser = clap::value_parser!(u64).range(1..))]
+    embedding_output_dimensionality: Option<u64>,
+    /// Texts per request; the adapter's default otherwise.
+    #[arg(long, env = "NAM_EMBEDDING__BATCH_SIZE", value_parser = clap::value_parser!(u64).range(1..))]
+    embedding_batch_size: Option<u64>,
+    /// Sentence-transformers device; only cpu is supported.
+    #[arg(long, env = "NAM_EMBEDDING__DEVICE")]
+    embedding_device: Option<String>,
+    /// HTTP retries of the OpenAI embedders (default 3; 0 disables; at most 10).
+    #[arg(long, env = "NAM_EMBEDDING__MAX_RETRIES", value_parser = clap::value_parser!(u32).range(0..=10))]
+    embedding_max_retries: Option<u32>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -331,20 +384,29 @@ enum OntologyCommand {
     },
 }
 
-fn embedder(args: &EmbeddingArgs) -> Result<Option<Arc<dyn Embedder>>> {
-    Ok(muninn_sdk::embedding::build_embedder(&embedding_settings(
-        args,
-    ))?)
+async fn embedder(args: &EmbeddingArgs) -> Result<Option<Arc<dyn Embedder>>> {
+    // The binary has no usage reporting; the ledger only satisfies the factory.
+    let ledger = Arc::new(muninn_core::usage::UsageLedger::new());
+    Ok(muninn_sdk::embedding::build_embedder(&embedding_settings(args)?, &ledger).await?)
 }
 
 /// The SDK owns the embedder factory; the CLI only maps its flags onto it.
-fn embedding_settings(args: &EmbeddingArgs) -> EmbeddingSettings {
-    EmbeddingSettings {
+fn embedding_settings(args: &EmbeddingArgs) -> Result<EmbeddingSettings> {
+    let size = |value: Option<u64>| {
+        value
+            .map(usize::try_from)
+            .transpose()
+            .context("embedding size flag does not fit this platform")
+    };
+    Ok(EmbeddingSettings {
         provider: match args.embedding_provider {
             EmbeddingProvider::Openai => SdkEmbeddingProvider::OpenAi,
             EmbeddingProvider::Hash => SdkEmbeddingProvider::Hash,
             EmbeddingProvider::Minilm => SdkEmbeddingProvider::MiniLm,
             EmbeddingProvider::None => SdkEmbeddingProvider::None,
+            EmbeddingProvider::Bedrock => SdkEmbeddingProvider::Bedrock,
+            EmbeddingProvider::VertexAi => SdkEmbeddingProvider::VertexAi,
+            EmbeddingProvider::SentenceTransformers => SdkEmbeddingProvider::SentenceTransformers,
         },
         model: args.embedding_model.clone(),
         dimensions: args.embedding_dimensions,
@@ -353,7 +415,17 @@ fn embedding_settings(args: &EmbeddingArgs) -> EmbeddingSettings {
         identity: args.embedding_identity.clone(),
         bundle_path: args.embedding_bundle_path.clone(),
         bundle_id: args.embedding_bundle_id.clone(),
-    }
+        batch_size: size(args.embedding_batch_size)?,
+        device: args.embedding_device.clone(),
+        project_id: args.embedding_project_id.clone(),
+        location: args.embedding_location.clone(),
+        task_type: args.embedding_task_type.clone(),
+        output_dimensionality: size(args.embedding_output_dimensionality)?,
+        aws_region: args.embedding_aws_region.clone(),
+        aws_profile: args.embedding_aws_profile.clone(),
+        max_retries: args.embedding_max_retries,
+        shorthand: args.embedding.clone(),
+    })
 }
 
 /// Build the configured extraction stage. The default provider adds nothing,
@@ -632,7 +704,7 @@ async fn main() -> Result<()> {
         ),
         _ => None,
     };
-    let embedder = embedder(&cli.embedding)?;
+    let embedder = embedder(&cli.embedding).await?;
     let (extraction, enrichment, geocoding) = optional_stages(&cli)?;
     let resolution = cli.resolution.config()?;
     let dimensions = embedder
@@ -844,12 +916,10 @@ fn run_doctor(cli: &Cli) -> Result<()> {
     println!("Embeddings:");
     println!(
         "  Provider: {}",
-        match cli.embedding.embedding_provider {
-            EmbeddingProvider::Openai => "openai",
-            EmbeddingProvider::Hash => "hash",
-            EmbeddingProvider::Minilm => "minilm",
-            EmbeddingProvider::None => "none",
-        }
+        cli.embedding
+            .embedding
+            .as_deref()
+            .unwrap_or_else(|| cli.embedding.embedding_provider.name())
     );
     println!("  Model: {}", cli.embedding.embedding_model);
     println!("  Dimensions: {}", cli.embedding.embedding_dimensions);
@@ -961,8 +1031,8 @@ mod tests {
         assert!(stages.2.is_none());
     }
 
-    #[test]
-    fn mcp_accepts_embedding_none_without_remote_identity_or_credentials() {
+    #[tokio::test]
+    async fn mcp_accepts_embedding_none_without_remote_identity_or_credentials() {
         let cli = parse_cli(&[
             "muninn",
             "--neo4j-password",
@@ -974,7 +1044,7 @@ mod tests {
             "owner-a",
         ]);
         assert!(cli.embedding.embedding_identity.is_none());
-        assert!(embedder(&cli.embedding).unwrap().is_none());
+        assert!(embedder(&cli.embedding).await.unwrap().is_none());
     }
 
     #[test]
@@ -1510,8 +1580,8 @@ mod tests {
         .is_err());
     }
 
-    #[test]
-    fn hash_and_none_provider_selections_are_explicit() {
+    #[tokio::test]
+    async fn hash_and_none_provider_selections_are_explicit() {
         let hash = parse_cli(&[
             "muninn",
             "--neo4j-password",
@@ -1522,7 +1592,7 @@ mod tests {
             "2",
             "bridge",
         ]);
-        let provider = embedder(&hash.embedding).unwrap().unwrap();
+        let provider = embedder(&hash.embedding).await.unwrap().unwrap();
         assert_eq!(provider.dimensions(), 2);
         assert_eq!(
             provider.identity().unwrap().key(),
@@ -1537,11 +1607,11 @@ mod tests {
             "none",
             "bridge",
         ]);
-        assert!(embedder(&disabled.embedding).unwrap().is_none());
+        assert!(embedder(&disabled.embedding).await.unwrap().is_none());
     }
 
-    #[test]
-    fn remote_provider_uses_the_supplied_immutable_identity() {
+    #[tokio::test]
+    async fn remote_provider_uses_the_supplied_immutable_identity() {
         let cli = parse_cli(&[
             "muninn",
             "--neo4j-password",
@@ -1556,7 +1626,7 @@ mod tests {
             "2",
             "bridge",
         ]);
-        let provider = embedder(&cli.embedding).unwrap().unwrap();
+        let provider = embedder(&cli.embedding).await.unwrap().unwrap();
         assert_eq!(provider.dimensions(), 2);
         assert_eq!(
             provider.identity().unwrap().key(),
@@ -1564,8 +1634,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn remote_provider_requires_explicit_revision_identity() {
+    #[tokio::test]
+    async fn remote_provider_requires_explicit_revision_identity() {
         let cli = Cli::try_parse_from([
             "muninn",
             "--neo4j-password",
@@ -1573,15 +1643,15 @@ mod tests {
             "bridge",
         ])
         .unwrap();
-        let error = match embedder(&cli.embedding) {
+        let error = match embedder(&cli.embedding).await {
             Ok(_) => panic!("mutable model alias must not identify persisted vectors"),
             Err(error) => error,
         };
         assert!(error.to_string().contains("identity"));
     }
 
-    #[test]
-    fn minilm_requires_explicit_local_bundle_before_connecting() {
+    #[tokio::test]
+    async fn minilm_requires_explicit_local_bundle_before_connecting() {
         let cli = Cli::try_parse_from([
             "muninn",
             "--neo4j-password",
@@ -1591,7 +1661,7 @@ mod tests {
             "bridge",
         ])
         .expect("MiniLM must be selectable explicitly");
-        let error = match embedder(&cli.embedding) {
+        let error = match embedder(&cli.embedding).await {
             Ok(_) => panic!("missing bundle must be rejected"),
             Err(error) => error,
         };
@@ -1599,8 +1669,8 @@ mod tests {
     }
 
     #[cfg(not(all(feature = "minilm-cpu", any(target_os = "linux", target_os = "macos"))))]
-    #[test]
-    fn local_bundle_is_rejected_when_minilm_support_is_not_compiled() {
+    #[tokio::test]
+    async fn local_bundle_is_rejected_when_minilm_support_is_not_compiled() {
         let cli = parse_cli(&[
             "muninn",
             "--neo4j-password",
@@ -1613,7 +1683,7 @@ mod tests {
             "synthetic-bundle",
             "bridge",
         ]);
-        let error = match embedder(&cli.embedding) {
+        let error = match embedder(&cli.embedding).await {
             Ok(_) => panic!("feature-off build must not load a model"),
             Err(error) => error,
         };

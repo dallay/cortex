@@ -92,13 +92,26 @@ same keys as a JSON object of sections.
 | `NAM_NEO4J__PASSWORD` | `neo4j.password` (secret) | empty |
 | `NAM_NEO4J__DATABASE` | `neo4j.database` | server default |
 | `NAM_NEO4J__MAX_CONNECTION_POOL_SIZE` | `neo4j.max_connection_pool_size` | `16` |
-| `NAM_EMBEDDING__PROVIDER` | `openai`, `hash`, `minilm` or `none` | `openai` |
+| `NAM_EMBEDDING__PROVIDER` | `openai`, `bedrock`, `vertex_ai`, `sentence_transformers`, `hash`, `minilm` or `none` | `openai` |
 | `NAM_EMBEDDING__MODEL` | `embedding.model` | `text-embedding-3-small` |
 | `NAM_EMBEDDING__DIMENSIONS` | `embedding.dimensions` | `1536` |
 | `NAM_EMBEDDING__API_KEY` | `embedding.api_key` (secret) | none |
 | `NAM_EMBEDDING__BASE_URL` | `embedding.base_url` | `https://api.openai.com/v1` |
-| `NAM_EMBEDDING__IDENTITY` | immutable model identity, required for `openai` | none |
-| `NAM_EMBEDDING__BUNDLE_PATH`, `NAM_EMBEDDING__BUNDLE_ID` | local MiniLM bundle (`minilm-cpu` feature) | none |
+| `NAM_EMBEDDING__IDENTITY` | immutable model identity, required for `openai`, `bedrock` and `vertex_ai` | none |
+| `NAM_EMBEDDING__BUNDLE_PATH`, `NAM_EMBEDDING__BUNDLE_ID` | local bundle (`minilm`, `sentence_transformers`) | none |
+| `NAM_EMBEDDING__BATCH_SIZE`, `NAM_EMBEDDING__MAX_RETRIES` | texts per request; HTTP retries (OpenAI) | adapter default |
+| `NAM_EMBEDDING__AWS_REGION`, `NAM_EMBEDDING__AWS_PROFILE` | Bedrock region and profile | AWS chain |
+| `NAM_EMBEDDING__PROJECT_ID`, `NAM_EMBEDDING__LOCATION` | Vertex AI project (required) and location | none, `us-central1` |
+| `NAM_EMBEDDING__TASK_TYPE`, `NAM_EMBEDDING__OUTPUT_DIMENSIONALITY` | Vertex AI task and truncation | `RETRIEVAL_DOCUMENT`, `768` |
+| `NAM_EMBEDDING__DEVICE` | sentence-transformers device; only `cpu` | `cpu` |
+| `NAM_EMBEDDING` | `provider/model` shorthand, resolved by `from_provider` | none |
+| `NAM_LLM__PROVIDER` | `openai`, `anthropic`, `custom` or `none` | `openai` |
+| `NAM_LLM__MODEL` | `llm.model` | `gpt-4o-mini` |
+| `NAM_LLM__API_KEY` | `llm.api_key` (secret) | none |
+| `NAM_LLM__BASE_URL` | Muninn: OpenAI-compatible gateway (LiteLLM proxy, Rook, Ollama) | none |
+| `NAM_LLM__MAX_RETRIES` | Muninn: HTTP retries | `3` |
+| `NAM_LLM__TEMPERATURE`, `NAM_LLM__MAX_TOKENS` | validated, not forwarded (as upstream) | `0`, `4096` |
+| `NAM_LLM` | `provider/model` shorthand | none |
 | `NAM_MEMORY__MULTI_TENANT` | require `user_identifier` on writes | `false` |
 
 ### Extraction
@@ -128,13 +141,15 @@ array (`NAM_EXTRACTION__ENTITY_TYPES='["PERSON","OBJECT"]'`), as in pydantic-set
 
 spaCy and GLiNER2 run in loopback sidecars (see [extraction](extraction.md)), so a stage without an endpoint is not
 built: both are off by default. The model fields (`spacy_model`, `gliner_model`, `gliner_device`, `gliner_quantize`,
-`gliner_compile`, `gliner_overlap_policy`) belong to the sidecar process and fail as not implemented; `llm_model` waits
-for E4. Debug output hides the endpoints, which can carry credentials.
+`gliner_compile`, `gliner_overlap_policy`) belong to the sidecar process and fail as not implemented.
+`NAM_EXTRACTION__LLM_MODEL` replaces the model of the settings-built LLM for the extraction stage. Debug output hides
+the endpoints, which can carry credentials.
 
-`MemoryClient::connect` wires an extractor from these settings only when a spaCy or GLiNER2 stage is enabled and has an
-endpoint, so default settings keep the previous no-extraction behavior. An `llm` extractor type needs a provider
-settings cannot supply yet and fails with `NotImplemented` (E4). Pass an extractor explicitly with
-`MemoryClientBuilder::extractor`, for example one built with `ExtractorBuilder` and an LLM provider:
+`MemoryClient::connect` wires an extractor from these settings when a spaCy or GLiNER2 stage is enabled and has an
+endpoint, or when the LLM fallback is enabled and an LLM is configured (the `llm` section, or a provider passed with
+`MemoryClientBuilder::llm`). Default settings keep the previous no-extraction behavior. An `llm` extractor type
+without an LLM fails with a configuration error. Pass an extractor explicitly with `MemoryClientBuilder::extractor`,
+for example one built with `ExtractorBuilder` and an LLM provider:
 
 ```rust,ignore
 use muninn_sdk::extraction::ExtractorBuilder;
@@ -252,6 +267,26 @@ No upstream setting is silently ignored:
 
 - **Secrets** (`password`, `api_key`) print as `Secret(***)`. Error messages name the variable but never its value.
 - **No `.env` file is read**; only the process environment.
+
+## Providers
+
+`MemoryClient::connect` builds the embedder from the `embedding` section and the LLM from the `llm` section, through
+the `muninn-providers` factory (see [providers](providers.md)). With a `NAM_EMBEDDING` or `NAM_LLM` shorthand the
+factory resolves the `provider/model` string. The other fields of the section still apply. An unknown provider
+without a base URL fails with the factory's message.
+
+- `openai` builds upstream's legacy OpenAI embedder (32,000-character truncation, batches of 100).
+- `bedrock` and `vertex_ai` need their cargo feature (`bedrock`, `vertex`) and an identity. Credentials come from
+  the AWS default chain and from Google Application Default Credentials. `vertex_ai` applies upstream's defaults:
+  `gemini-embedding-001` with 768 output dimensions, and a retired model is rejected.
+- `sentence_transformers` needs the `local-bert` feature and a verified local bundle. Its identity comes from the
+  bundle.
+
+A provider that is not compiled in fails with a configuration error that names its feature.
+
+Every client owns a `UsageLedger` (`client.usage()`): `snapshot()`, `since(before)` and `reset()` count requests and
+tokens for each model. Two clients never share counters unless the caller passes the same ledger with
+`MemoryClientBuilder::usage`. `MemoryClientBuilder::llm` supplies an LLM that wins over the settings.
 
 ## Errors
 

@@ -9,6 +9,23 @@ description = "Embedding and LLM provider adapters for Muninn"
 [features]
 default = []
 minilm-cpu = ["dep:muninn-c1-exporter"]
+# Amazon Bedrock adapters (AWS SDK; credentials from the AWS default chain).
+bedrock = [
+  "dep:aws-config",
+  "dep:aws-sdk-bedrockruntime",
+  "dep:aws-smithy-types",
+  "dep:futures",
+]
+# Google Vertex AI adapters (Google Application Default Credentials).
+vertex = ["dep:google-cloud-auth"]
+# Generic local BERT sentence-transformers bundles (Candle, CPU).
+local-bert = [
+  "dep:candle-core",
+  "dep:candle-nn",
+  "dep:candle-transformers",
+  "dep:safetensors",
+  "dep:tokenizers",
+]
 
 [dependencies]
 muninn-c1-exporter = { path = "../c1-exporter", optional = true, features = ["cpu-f32"] }
@@ -16,15 +33,41 @@ muninn-c1-exporter = { path = "../c1-exporter", optional = true, features = ["cp
 tokio.workspace = true
 muninn-core = { path = "../core" }
 async-trait.workspace = true
+aws-config = { workspace = true, optional = true }
+aws-sdk-bedrockruntime = { workspace = true, optional = true }
+aws-smithy-types = { workspace = true, optional = true }
+candle-core = { workspace = true, optional = true }
+candle-nn = { workspace = true, optional = true }
+candle-transformers = { workspace = true, optional = true }
+futures = { workspace = true, optional = true }
+google-cloud-auth = { workspace = true, optional = true }
 reqwest.workspace = true
+safetensors = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+tokenizers = { workspace = true, optional = true }
 tracing.workspace = true
 
 [dev-dependencies]
 tokio.workspace = true
+tracing-subscriber = "0.3"
 wiremock = "0.6"
 
 [lints]
 workspace = true
+
+[[test]]
+name = "bedrock"
+path = "tests/bedrock.rs"
+required-features = ["bedrock"]
+
+[[test]]
+name = "vertex"
+path = "tests/vertex.rs"
+required-features = ["vertex"]
+
+[[test]]
+name = "local_bert"
+path = "tests/local_bert.rs"
+required-features = ["local-bert"]

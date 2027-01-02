@@ -254,6 +254,8 @@ jobs:
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run Clippy on the opt-in cloud adapters
+        run: cargo clippy --locked -p muninn-providers --features bedrock,vertex --all-targets -- -D warnings
 
   check:
     name: Check
@@ -322,6 +324,8 @@ jobs:
           cargo nextest run --workspace --all-features --profile ci --exclude muninn-c1-exporter --exclude muninn-providers --exclude muninn "${args[@]}"
       - name: Run default-feature Muninn tests
         run: cargo test --locked -p muninn-providers -p muninn
+      - name: Run opt-in cloud adapter tests
+        run: cargo test --locked -p muninn-providers --features bedrock,vertex
       - name: Run doctests
         if: ${{ !cancelled() }}
         run: cargo test --workspace --all-features --doc
@@ -371,10 +375,13 @@ jobs:
         run: cargo test --locked -p muninn-c1-exporter --features cpu-f32 --target aarch64-apple-darwin
       - name: Test product opt-in feature
         run: cargo test --locked -p muninn-providers -p muninn --features minilm-cpu --target aarch64-apple-darwin
+      - name: Test local BERT bundle feature
+        run: cargo test --locked -p muninn-providers --features local-bert --target aarch64-apple-darwin
       - name: Clippy dedicated feature gates
         run: |
           cargo clippy --locked -p muninn-c1-exporter --features cpu-f32 --all-targets --target aarch64-apple-darwin -- -D warnings
           cargo clippy --locked -p muninn-providers -p muninn --features minilm-cpu --all-targets --target aarch64-apple-darwin -- -D warnings
+          cargo clippy --locked -p muninn-providers --features local-bert --all-targets --target aarch64-apple-darwin -- -D warnings
       - name: Test C1 and product harness contracts (no inference or database)
         run: PYTHONPATH=dev/muninn python3 -m unittest discover -s dev/muninn/tests -p 'test_c1*.py'
       - name: Test active MiniLM security delta against historical lock bytes
@@ -886,6 +893,18 @@ jobs:
         options: >-
           --tmpfs /data:rw,noexec,nosuid,size=1g
           --tmpfs /logs:rw,noexec,nosuid,size=256m
+      # The SDK usage and dimension-mismatch scenarios run in order in one
+      # test, on a database of their own.
+      sdkusage:
+        image: neo4j:5.26-community@sha256:414adfe41c6ff32abb752be37f265c77607c166cab298f65a917fc4f05776218
+        env:
+          NEO4J_db_transaction_timeout: 5s
+          NEO4J_db_lock_acquisition_timeout: 5s
+          NEO4J_db_transaction_monitor_check_interval: 500ms
+          NEO4J_AUTH: neo4j/${{ github.run_id }}-${{ github.run_attempt }}-coverage
+        options: >-
+          --tmpfs /data:rw,noexec,nosuid,size=1g
+          --tmpfs /logs:rw,noexec,nosuid,size=256m
       # The short-term 0.9.0 live scenarios also require an empty database
       # without application indexes; they share one fixture setup.
       shortterm:
@@ -937,6 +956,7 @@ jobs:
       MUNINN_SUMMARY_URI: bolt://summary:7687
       MUNINN_CONSOLIDATION_URI: bolt://consolidation:7687
       MUNINN_SDK_URI: bolt://sdk:7687
+      MUNINN_SDK_USAGE_URI: bolt://sdkusage:7687
       MUNINN_SHORT_TERM_0_9_URI: bolt://shortterm:7687
       MUNINN_ENRICHMENT_0_9_URI: bolt://enrichment:7687
       MUNINN_RESOLUTION_0_9_URI: bolt://resolution:7687
@@ -981,6 +1001,8 @@ jobs:
           cargo llvm-cov clean --workspace
           cargo llvm-cov --workspace --all-features --exclude muninn-c1-exporter --exclude muninn-providers --exclude muninn --exclude huginn --no-report
           cargo llvm-cov -p muninn-providers -p muninn --no-report
+          # The cloud and local-BERT adapters are opt-in features; cover them too.
+          cargo llvm-cov -p muninn-providers --features bedrock,vertex,local-bert --no-report
           # This explicitly ignored test needs its own fresh graph and the same LLVM profiles.
           MUNINN_FIXTURE_URI=bolt://spatial:7687 cargo llvm-cov -p muninn-neo4j --test spatial_locations --no-report -- --ignored
           # preference_atomic requires Neo4j transaction/lock timeout configuration

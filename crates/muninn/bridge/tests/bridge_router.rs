@@ -10,8 +10,8 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use muninn_application::{MemoryClient, MemoryOptions, MemoryPorts};
 use muninn_bridge::{
-    BridgeAdminToken, BridgeBindError, BridgeConfigError, BridgeHttpConfig, BridgeState,
-    BridgeStaticToken,
+    BridgeAdminToken, BridgeBindError, BridgeConfigError, BridgeError, BridgeHttpConfig,
+    BridgeState, BridgeStaticToken,
 };
 use muninn_core::model::{
     Conversation, Entity, EntityGraph, EntityMention, EntityRef, Fact, Message, Metadata,
@@ -4688,4 +4688,43 @@ async fn add_entity_without_resolve_skips_the_attached_resolver() {
     let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     // The bridge contract opts out of resolution unless the request asks.
     assert_eq!(value["canonical_name"], "ACME CORPORATION", "{value}");
+}
+
+#[tokio::test]
+async fn classified_provider_failures_map_to_http_statuses() {
+    use axum::response::IntoResponse;
+    use muninn_core::error::ProviderErrorKind;
+
+    let cases = [
+        (ProviderErrorKind::Service, StatusCode::BAD_GATEWAY),
+        (ProviderErrorKind::Timeout, StatusCode::BAD_GATEWAY),
+        (
+            ProviderErrorKind::RateLimit { retry_after: None },
+            StatusCode::TOO_MANY_REQUESTS,
+        ),
+        (ProviderErrorKind::Auth, StatusCode::INTERNAL_SERVER_ERROR),
+        (
+            ProviderErrorKind::InvalidRequest,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+        (
+            ProviderErrorKind::StructuredExtraction,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+    ];
+    for (kind, expected) in cases {
+        let error = MemoryError::provider_failure(kind.clone(), "openai returned HTTP 500");
+        let response = BridgeError::from(error).into_response();
+        assert_eq!(response.status(), expected, "{kind}");
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let body = String::from_utf8(body.to_vec()).expect("utf-8");
+        assert!(body.contains("openai returned HTTP 500"), "{body}");
+    }
+    let mismatch = MemoryError::dimension_mismatch(8, 16, "message_embedding_idx");
+    assert_eq!(
+        BridgeError::from(mismatch).into_response().status(),
+        StatusCode::CONFLICT
+    );
 }

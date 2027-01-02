@@ -48,8 +48,21 @@ pub trait Embedder: Send + Sync {
         Err(crate::MemoryError::invalid("embedder identity is required"))
     }
 
+    /// Canonical `provider/model` name; `"unknown"` when not set
+    /// (`EmbeddingProvider.model`).
+    fn model(&self) -> &str {
+        "unknown"
+    }
+
     async fn embed(&self, text: &str) -> MemoryResult<Vec<f64>>;
 
+    /// Upstream's `embed_one`: the same vector as [`Embedder::embed`].
+    async fn embed_one(&self, text: &str) -> MemoryResult<Vec<f64>> {
+        self.embed(text).await
+    }
+
+    /// Upstream's batch `embed`: vectors in input order; an empty input
+    /// returns an empty list without calling the provider.
     async fn embed_batch(&self, texts: &[String]) -> MemoryResult<Vec<Vec<f64>>> {
         let mut vectors = Vec::with_capacity(texts.len());
         for text in texts {

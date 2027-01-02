@@ -13,6 +13,9 @@ path = "src/main.rs"
 [features]
 default = []
 minilm-cpu = ["muninn-providers/minilm-cpu", "muninn-sdk/minilm-cpu"]
+bedrock = ["muninn-providers/bedrock", "muninn-sdk/bedrock"]
+vertex = ["muninn-providers/vertex", "muninn-sdk/vertex"]
+local-bert = ["muninn-providers/local-bert", "muninn-sdk/local-bert"]
 
 [dependencies]
 async-trait.workspace = true

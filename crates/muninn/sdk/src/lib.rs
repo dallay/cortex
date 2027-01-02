@@ -41,6 +41,7 @@ pub mod embedding;
 pub mod enrichment;
 pub mod error;
 pub mod extraction;
+pub mod llm;
 pub mod secret;
 pub mod settings;
 
@@ -53,7 +54,8 @@ pub use muninn_application::{
     SessionExtractionStats, ShortTermMemory, StartTraceOptions, UserMemory,
 };
 pub use muninn_core::model;
+pub use muninn_core::usage::{UsageLedger, UsageSnapshot};
 pub use secret::Secret;
 pub use settings::{
-    Backend, EnrichmentSettings, ExtractionSettings, GeocodingSettings, MemorySettings,
+    Backend, EnrichmentSettings, ExtractionSettings, GeocodingSettings, LlmSettings, MemorySettings,
 };

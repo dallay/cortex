@@ -15,12 +15,15 @@ pub mod enrichment;
 pub mod error;
 pub mod extraction;
 pub mod extraction_rules;
+pub mod llm;
 pub mod memory;
 pub mod model;
 pub mod ontology;
 pub mod ports;
 pub mod query;
 pub mod resolution;
+pub mod secret;
+pub mod usage;
 
 pub use config::{
     Backend, EmbeddingConfig, EmbeddingProvider, EnrichmentConfig, EnrichmentProvider,

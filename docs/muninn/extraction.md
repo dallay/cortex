@@ -179,6 +179,13 @@ spaCy, GLiNER2 and LLM stages as upstream's `extraction/factory.py` does. The
 [the SDK settings](sdk.md#extraction). These settings are separate from the
 binary's `NAM_EXTRACTION__PROVIDER`/`__ENDPOINT` flags above.
 
+The LLM stage gets its provider from the `llm` settings section (or from
+`MemoryClientBuilder::llm`), and `NAM_EXTRACTION__LLM_MODEL` overrides its model.
+The extractor asks for native structured output when the provider offers it
+(OpenAI strict `json_schema`, an Anthropic forced tool) and falls back to JSON
+mode otherwise. A custom ontology switches to the labelled payload. See
+[providers](providers.md#structured-output).
+
 ## Ingestion controls
 
 ```json
