@@ -870,8 +870,9 @@ impl ExtractionBatchRunner for TxnBatchRunner<'_> {
 }
 
 /// Shared batched `UNWIND` extraction writer used by both
-/// [`Neo4jShortTermStore::append_message_atomic`] and
-/// [`Neo4jLongTermStore::persist_extraction_batches`].
+/// [`crate::Neo4jShortTermStore`]'s
+/// [`ShortTermStore::append_message_atomic`](muninn_core::ports::ShortTermStore::append_message_atomic)
+/// and [`Neo4jLongTermStore::persist_extraction_batches`].
 pub(crate) async fn persist_extraction_batches_in_txn(
     txn: &mut neo4rs::Txn,
     batches: &[MessageExtractionBatch],
