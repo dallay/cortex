@@ -322,6 +322,8 @@ jobs:
           args=()
           if [[ -n "$filter" ]]; then args+=(-E "$filter"); fi
           cargo nextest run --workspace --all-features --profile ci --exclude muninn-c1-exporter --exclude muninn-providers --exclude muninn "${args[@]}"
+      - name: Validate Rook onboarding docs
+        run: cargo test --locked -p rook --test onboarding_docs
       - name: Run default-feature Muninn tests
         run: cargo test --locked -p muninn-providers -p muninn
       - name: Run opt-in cloud adapter tests

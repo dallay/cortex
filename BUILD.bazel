@@ -24,6 +24,8 @@ alias(
 exports_files([
     "Cargo.lock",
     "Cargo.toml",
+    "README.md",
+    "docs/rook/configuration.md",
     "rust-toolchain.toml",
 ])
 

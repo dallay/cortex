@@ -103,30 +103,30 @@ cargo run --release -p rook
 
 ## 📖 CLI Reference
 
-Running `rook` with no subcommand starts the proxy server.
+Running `rook` with no subcommand starts the proxy server using `$ROOK_CONFIG` or `~/.cortex/rook/config.toml`.
 
-```bash
+```text
 rook [COMMAND]
 ```
 
 ### Subcommands
 
-| Command                                     | Description                                                                   |
-|---------------------------------------------|-------------------------------------------------------------------------------|
+| Command                                     | Description                                                                           |
+|---------------------------------------------|---------------------------------------------------------------------------------------|
 | `init [--dir <DIR>]`                        | Initialize local Rook configuration and encryption secrets (default `~/.cortex/rook`) |
-| `admin <bootstrap\|create-user\|list-users>` | Admin setup and user management commands                                      |
-| `seed-admin [--config <PATH>]`              | Seed the initial admin password (reads `$ROOK_SEED_PASSWORD` or prompts stdin) |
-| `db <migrate\|status\|rollback>`            | Database migration commands                                                   |
-| `auth <siwc>`                               | Account sign-in commands (Sign in with ChatGPT offline maintenance)           |
+| `admin <bootstrap\|create-user\|list-users>` | Admin setup and user management commands                                              |
+| `seed-admin [--config <PATH>]`              | Seed the initial admin password (reads `$ROOK_SEED_PASSWORD` or prompts stdin)        |
+| `db <migrate\|status\|rollback>`            | Database migration commands                                                           |
+| `auth <siwc>`                               | Account sign-in commands (Sign in with ChatGPT offline maintenance)                   |
 
 Standard flags `--help` (`-h`) and `--version` (`-V`) are also supported.
 
 ### Environment Variables
 
-| Variable      | Description                                                         |
-|---------------|---------------------------------------------------------------------|
+| Variable      | Description                                                            |
+|---------------|------------------------------------------------------------------------|
 | `ROOK_CONFIG` | Path to configuration TOML file (default `~/.cortex/rook/config.toml`) |
-| `RUST_LOG`    | Log level (`trace`, `debug`, `info`, `warn`, `error`)               |
+| `RUST_LOG`    | Log level (`trace`, `debug`, `info`, `warn`, `error`)                  |
 
 ### Examples
 
@@ -140,8 +140,8 @@ RUST_LOG=debug cargo run --release -p rook
 # Run with an explicit config file
 ROOK_CONFIG=/etc/rook.toml rook
 
-# Seed the initial admin password
-ROOK_CONFIG=/etc/rook.toml rook seed-admin
+# Seed the initial admin password with an explicit config file
+rook seed-admin --config /etc/rook.toml
 
 # Check database migration status
 rook db status

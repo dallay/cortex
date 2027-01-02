@@ -471,6 +471,13 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/rook:onboarding_docs",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "onboarding_docs"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/rook:openai_tool_stream_round_trip",
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.4.0",
