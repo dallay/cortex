@@ -6,7 +6,38 @@ const {createHash} = require('node:crypto');
 const os = require('node:os');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
+const {performance} = require('node:perf_hooks');
 const {setTimeout: delay} = require('node:timers/promises');
+
+const DEFAULT_POLL_TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_POLL_TIMEOUT_MS = 15 * 60 * 1000;
+const DEFAULT_POLL_INTERVAL_MS = 1000;
+const MAX_POLL_INTERVAL_MS = 30 * 1000;
+
+function parseBoundedPositiveInt(name, defaultValue, min, max) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') {
+    return defaultValue;
+  }
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`${name} must be an integer between ${min} and ${max}`);
+  }
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(`${name} must be an integer between ${min} and ${max}`);
+  }
+  return value;
+}
+
+function readPollConfig() {
+  return {
+    timeoutMs: parseBoundedPositiveInt(
+        'NPM_INTEGRITY_POLL_TIMEOUT_MS', DEFAULT_POLL_TIMEOUT_MS, 1, MAX_POLL_TIMEOUT_MS),
+    initialIntervalMs: parseBoundedPositiveInt(
+        'NPM_INTEGRITY_POLL_INTERVAL_MS', DEFAULT_POLL_INTERVAL_MS, 1, MAX_POLL_INTERVAL_MS),
+    maxIntervalMs: MAX_POLL_INTERVAL_MS,
+  };
+}
 
 function errorCode(output) {
   return output.match(/\bE[A-Z0-9]{3,}\b/)?.[0];
@@ -127,7 +158,7 @@ function registryIntegrity(packageName, version) {
   return integrity;
 }
 
-async function publishTarball(packageName, packageVersion, {integrity, tarball}) {
+async function publishTarball(packageName, packageVersion, {integrity, tarball}, pollConfig) {
   const existing = registryIntegrity(packageName, packageVersion);
   if (existing !== null) {
     if (existing !== integrity) {
@@ -143,13 +174,28 @@ async function publishTarball(packageName, packageVersion, {integrity, tarball})
   if (process.env.PACKAGE_BUNDLE_DIRECTORY) {
     // A successful publish may precede visibility at the registry read endpoint.
     // Retry only explicit absence; mismatched integrity and other errors fail closed.
-    for (const wait of [0, 1000, 2000, 4000, 8000, 16000]) {
-      if (wait) await delay(wait);
+    const startedAt = performance.now();
+    const deadline = startedAt + pollConfig.timeoutMs;
+    let attempt = 0;
+    let nextDelayMs = pollConfig.initialIntervalMs;
+    while (true) {
+      attempt += 1;
       const observed = registryIntegrity(packageName, packageVersion);
       if (observed === integrity) return;
       if (observed !== null) {
         throw new Error(`published npm version has conflicting integrity: ${packageName}@${packageVersion}`);
       }
+      const now = performance.now();
+      const remainingMs = deadline - now;
+      if (remainingMs <= 0) break;
+      const sleepMs = Math.min(nextDelayMs, Math.ceil(remainingMs));
+      const elapsedSeconds = ((now - startedAt) / 1000).toFixed(1);
+      console.log(
+          `Waiting for ${packageName}@${packageVersion} integrity on npm ` +
+          `(attempt ${attempt}, ${elapsedSeconds}s elapsed); retrying in ${sleepMs}ms`,
+      );
+      await delay(sleepMs);
+      nextDelayMs = Math.min(nextDelayMs * 2, pollConfig.maxIntervalMs);
     }
     throw new Error('npm registry did not return the published tarball integrity');
   }
@@ -163,11 +209,13 @@ async function publishPackage() {
       !/^\d+\.\d+\.\d+$/.test(packageVersion)) {
     throw new Error('package name or stable release version is invalid');
   }
+  const pollConfig = readPollConfig();
   if (process.env.PACKAGE_BUNDLE_DIRECTORY) {
     if (process.env.PACKAGE_BUNDLE_DIRECTORY !== 'bundles') {
       throw new Error('only the fixed npm bundle directory is supported');
     }
-    await publishTarball(packageName, packageVersion, readBundle(packageName, packageVersion));
+    await publishTarball(
+        packageName, packageVersion, readBundle(packageName, packageVersion), pollConfig);
     return;
   }
   const localPackage = JSON.parse(
@@ -182,8 +230,12 @@ async function publishPackage() {
       'pack', '--json', '--pack-destination', temporaryDirectory, packageDirectory,
     ]);
     requireSuccess(packed, 'pack');
-    await publishTarball(packageName, packageVersion,
-        parsePackOutput(packed.stdout, packageName, packageVersion, temporaryDirectory));
+    await publishTarball(
+        packageName,
+        packageVersion,
+        parsePackOutput(packed.stdout, packageName, packageVersion, temporaryDirectory),
+        pollConfig,
+    );
   } finally {
     fs.rmSync(temporaryDirectory, {recursive: true, force: true});
   }

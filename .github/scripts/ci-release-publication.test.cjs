@@ -427,45 +427,177 @@ test('an npm registry error other than not found fails closed', (t) => {
   assert.match(result.stderr, /ECONNRESET|registry.*fail/i);
   assert.deepEqual(data.published(), []);
 });
-function makeDelayedBundleFixture(t, finalState) {
-  const directory=fixture(t);
-  const bundles=path.join(directory,'bundles'); fs.mkdirSync(bundles);
-  const name='@dallay/rook-linux-x64', version='1.2.3', filename='dallay-rook-linux-x64-1.2.3.tgz';
-  const bytes=Buffer.from('validated synthetic tarball');
-  const integrity='sha512-'+crypto.createHash('sha512').update(bytes).digest('base64');
-  fs.writeFileSync(path.join(bundles,filename),bytes);
-  fs.writeFileSync(path.join(bundles,'rook-linux-x64.json'),JSON.stringify([{name,version,filename,integrity}]));
-  const bin=path.join(directory,'bin'); fs.mkdirSync(bin);
-  const events=path.join(directory,'events');
-  fs.writeFileSync(path.join(bin,'npm'), `#!/usr/bin/env node
-const fs=require('node:fs');
-const event=process.argv[2];
-const old=fs.existsSync(process.env.TEST_EVENTS)?fs.readFileSync(process.env.TEST_EVENTS,'utf8').trim().split('\\n'):[];
-fs.appendFileSync(process.env.TEST_EVENTS,event+'\\n');
-if(event==='publish')process.exit(0);
-if(event!=='view')process.exit(2);
-if(!old.includes('publish')|| (process.env.TEST_FINAL==='matching' && old.filter(x=>x==='view').length===1)) {
-  console.error('npm error code E404');process.exit(1);
+function makeDelayedBundleFixture(t, finalState, {notFoundCount = 1, env = {}} = {}) {
+  const directory = fixture(t);
+  const bundles = path.join(directory, 'bundles');
+  fs.mkdirSync(bundles);
+  const name = '@dallay/rook-linux-x64';
+  const version = '1.2.3';
+  const filename = 'dallay-rook-linux-x64-1.2.3.tgz';
+  const bytes = Buffer.from('validated synthetic tarball');
+  const integrity = 'sha512-' + crypto.createHash('sha512').update(bytes).digest('base64');
+  fs.writeFileSync(path.join(bundles, filename), bytes);
+  fs.writeFileSync(
+      path.join(bundles, 'rook-linux-x64.json'),
+      JSON.stringify([{name, version, filename, integrity}]),
+  );
+  const bin = path.join(directory, 'bin');
+  fs.mkdirSync(bin);
+  const events = path.join(directory, 'events');
+  fs.writeFileSync(path.join(bin, 'npm'), `#!/usr/bin/env node
+'use strict';
+const fs = require('node:fs');
+const event = process.argv[2];
+const old = fs.existsSync(process.env.TEST_EVENTS) ?
+  fs.readFileSync(process.env.TEST_EVENTS, 'utf8').trim().split('\\n').filter(Boolean) : [];
+fs.appendFileSync(process.env.TEST_EVENTS, event + '\\n');
+if (event === 'publish') process.exit(0);
+if (event !== 'view') process.exit(2);
+const publishIndex = old.indexOf('publish');
+if (publishIndex === -1) {
+  console.error('npm error code E404');
+  process.exit(1);
 }
-if(process.env.TEST_FINAL==='unavailable') {console.error('npm error code ECONNRESET');process.exit(1);}
-console.log(JSON.stringify(process.env.TEST_FINAL==='conflict'?'sha512-conflicting':process.env.TEST_INTEGRITY));
-`,{mode:0o755});
-  const run=()=>spawnSync(process.execPath,[npmScript],{cwd:directory,encoding:'utf8',env:{...process.env,PATH:bin+path.delimiter+process.env.PATH,PACKAGE_NAME:name,PACKAGE_VERSION:version,PACKAGE_BUNDLE_DIRECTORY:'bundles',TEST_EVENTS:events,TEST_INTEGRITY:integrity,TEST_FINAL:finalState}});
-  return {run,events:()=>fs.readFileSync(events,'utf8').trim().split('\n')};
+const postPublishViews = old.slice(publishIndex + 1).filter((entry) => entry === 'view').length;
+const notFoundCount = Number(process.env.TEST_NOT_FOUND_COUNT);
+if (process.env.TEST_FINAL === 'always-missing' || postPublishViews < notFoundCount) {
+  console.error('npm error code E404');
+  process.exit(1);
+}
+if (process.env.TEST_FINAL === 'unavailable') {
+  console.error('npm error code ECONNRESET');
+  process.exit(1);
+}
+console.log(JSON.stringify(
+    process.env.TEST_FINAL === 'conflict' ? 'sha512-conflicting' : process.env.TEST_INTEGRITY));
+`, {mode: 0o755});
+  const run = () => spawnSync(process.execPath, [npmScript], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: bin + path.delimiter + process.env.PATH,
+      PACKAGE_NAME: name,
+      PACKAGE_VERSION: version,
+      PACKAGE_BUNDLE_DIRECTORY: 'bundles',
+      TEST_EVENTS: events,
+      TEST_INTEGRITY: integrity,
+      TEST_FINAL: finalState,
+      TEST_NOT_FOUND_COUNT: String(notFoundCount),
+      ...env,
+    },
+  });
+  const readEvents = () => fs.existsSync(events) ?
+    fs.readFileSync(events, 'utf8').trim().split('\n').filter(Boolean) : [];
+  return {run, events: readEvents};
 }
 
+test('npm publish jobs enforce explicit 15-minute timeouts in release workflow', () => {
+  for (const jobId of ['publish-npm-platform', 'publish-npm-base']) {
+    const body = workflow.match(
+        new RegExp(`^  ${jobId}:\\n([\\s\\S]*?)(?=^  [a-z0-9-]+:|(?![\\s\\S]))`, 'm'))?.[1] || '';
+    assert.ok(body, `job ${jobId} not found in release.yml`);
+    assert.match(body, /^    timeout-minutes: 15$/m, jobId);
+  }
+});
+
 test('npm publication waits for initially absent metadata then verifies without publishing again', (t) => {
-  const fixture=makeDelayedBundleFixture(t,'matching');
-  const result=fixture.run();
-  assert.equal(result.status,0,result.stderr);
-  assert.deepEqual(fixture.events(),['view','publish','view','view']);
+  const delayed = makeDelayedBundleFixture(t, 'matching', {
+    notFoundCount: 1,
+    env: {
+      NPM_INTEGRITY_POLL_INTERVAL_MS: '10',
+      NPM_INTEGRITY_POLL_TIMEOUT_MS: '5000',
+    },
+  });
+  const result = delayed.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(delayed.events(), ['view', 'publish', 'view', 'view']);
+});
+
+test('npm publication propagates across more than six E404 responses and logs progress safely', (t) => {
+  const syntheticToken = 'synthetic-secret-auth-value';
+  const delayed = makeDelayedBundleFixture(t, 'matching', {
+    notFoundCount: 8,
+    env: {
+      NODE_AUTH_TOKEN: syntheticToken,
+      NPM_INTEGRITY_POLL_INTERVAL_MS: '1',
+      NPM_INTEGRITY_POLL_TIMEOUT_MS: '15000',
+    },
+  });
+  const result = delayed.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(delayed.events(), [
+    'view',
+    'publish',
+    'view', 'view', 'view', 'view', 'view', 'view', 'view', 'view', 'view',
+  ]);
+  assert.match(result.stdout, /attempt 1, \d+\.\ds elapsed/);
+  assert.match(result.stdout, /attempt 8, \d+\.\ds elapsed/);
+  assert.doesNotMatch(`${result.stdout}\n${result.stderr}`, new RegExp(syntheticToken));
+});
+
+test('npm publication fails after the integrity polling deadline expires', (t) => {
+  const delayed = makeDelayedBundleFixture(t, 'always-missing', {
+    env: {
+      NPM_INTEGRITY_POLL_INTERVAL_MS: '5',
+      NPM_INTEGRITY_POLL_TIMEOUT_MS: '120',
+    },
+  });
+  const result = delayed.run();
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stderr, /npm registry did not return the published tarball integrity/);
+  const events = delayed.events();
+  assert.equal(events[0], 'view');
+  assert.equal(events[1], 'publish');
+  assert.equal(events.filter((entry) => entry === 'publish').length, 1);
+  assert.ok(events.slice(2).length >= 2, `expected multiple poll attempts, got ${events.length - 2}`);
 });
 
 test('npm publication fails immediately on conflicting integrity or registry error', (t) => {
-  for (const state of ['conflict','unavailable']) {
-    const fixture=makeDelayedBundleFixture(t,state);
-    const result=fixture.run();
-    assert.notEqual(result.status,0,result.stderr);
-    assert.deepEqual(fixture.events(),['view','publish','view']);
+  for (const state of ['conflict', 'unavailable']) {
+    const delayed = makeDelayedBundleFixture(t, state, {
+      notFoundCount: 0,
+      env: {
+        NPM_INTEGRITY_POLL_INTERVAL_MS: '5',
+        NPM_INTEGRITY_POLL_TIMEOUT_MS: '5000',
+      },
+    });
+    const result = delayed.run();
+    assert.notEqual(result.status, 0, result.stderr);
+    assert.deepEqual(delayed.events(), ['view', 'publish', 'view']);
+  }
+});
+
+test('npm publication fails immediately on conflict or registry error after prior E404 polls', (t) => {
+  for (const state of ['conflict', 'unavailable']) {
+    const delayed = makeDelayedBundleFixture(t, state, {
+      notFoundCount: 2,
+      env: {
+        NPM_INTEGRITY_POLL_INTERVAL_MS: '5',
+        NPM_INTEGRITY_POLL_TIMEOUT_MS: '5000',
+      },
+    });
+    const result = delayed.run();
+    assert.notEqual(result.status, 0, result.stderr);
+    assert.deepEqual(delayed.events(), ['view', 'publish', 'view', 'view', 'view']);
+  }
+});
+
+test('npm publication rejects invalid or out-of-range polling environment overrides before npm runs', (t) => {
+  const invalidCases = [
+    {NPM_INTEGRITY_POLL_TIMEOUT_MS: '0'},
+    {NPM_INTEGRITY_POLL_TIMEOUT_MS: '-10'},
+    {NPM_INTEGRITY_POLL_TIMEOUT_MS: 'abc'},
+    {NPM_INTEGRITY_POLL_TIMEOUT_MS: '900001'},
+    {NPM_INTEGRITY_POLL_INTERVAL_MS: '0'},
+    {NPM_INTEGRITY_POLL_INTERVAL_MS: '1.5'},
+    {NPM_INTEGRITY_POLL_INTERVAL_MS: '30001'},
+  ];
+  for (const overrides of invalidCases) {
+    const delayed = makeDelayedBundleFixture(t, 'matching', {env: overrides});
+    const result = delayed.run();
+    assert.notEqual(result.status, 0, JSON.stringify(overrides));
+    assert.match(result.stderr, /must be an integer between/, JSON.stringify(overrides));
+    assert.deepEqual(delayed.events(), [], JSON.stringify(overrides));
   }
 });

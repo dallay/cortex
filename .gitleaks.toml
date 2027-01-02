@@ -451,6 +451,13 @@ regexTarget = "match"
 paths = ['''^dev/rook/test_capture_gateway\.py$''']
 regexes = ['''^.*synthetic-parent-secret$''']
 
+[[rules.allowlists]]
+description = "Synthetic npm auth token fixture in release publication tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^\.github/scripts/ci-release-publication\.test\.cjs$''']
+regexes = ['''(?i)^token\s*=\s*'synthetic-secret-auth-value$''']
+
 [[rules]]
 id = "openai_gcp_hf_api_key"
 description = "OpenAI/GCP/Hugging Face API Key pattern"
