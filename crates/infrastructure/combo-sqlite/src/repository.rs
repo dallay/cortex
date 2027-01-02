@@ -1,4 +1,7 @@
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use async_trait::async_trait;
@@ -10,8 +13,12 @@ use rook_core::{Combo, ComboAlias, ComboStep, ComboStrategy};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use shared_kernel::{ComboId, ConnectionId, ModelId, ProviderId};
 
+const COMBO_ID_CHUNK_SIZE: usize = 400;
+
 pub struct ComboSqliteRepository {
     conn: Mutex<Connection>,
+    #[cfg(test)]
+    query_count: AtomicUsize,
 }
 
 impl ComboSqliteRepository {
@@ -23,7 +30,24 @@ impl ComboSqliteRepository {
         }
         Ok(Self {
             conn: Mutex::new(conn),
+            #[cfg(test)]
+            query_count: AtomicUsize::new(0),
         })
+    }
+
+    fn record_query(&self) {
+        #[cfg(test)]
+        self.query_count.fetch_add(1, Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
+    fn reset_query_count(&self) {
+        self.query_count.store(0, Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
+    fn query_count(&self) -> usize {
+        self.query_count.load(Ordering::SeqCst)
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, Connection>, ComboRepositoryError> {
@@ -43,6 +67,7 @@ impl ComboSqliteRepository {
 impl ComboRepositoryPort for ComboSqliteRepository {
     async fn list(&self) -> Result<Vec<Combo>, ComboRepositoryError> {
         let conn = self.lock()?;
+        self.record_query();
         let mut stmt = conn
             .prepare(
                 "SELECT id, name, strategy, created_at, updated_at
@@ -51,39 +76,39 @@ impl ComboRepositoryPort for ComboSqliteRepository {
             )
             .map_err(db_error)?;
 
-        let combo_rows = stmt
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                ))
-            })
-            .map_err(db_error)?;
+        let combo_rows = stmt.query_map([], read_combo_row).map_err(db_error)?;
 
         let mut combos = Vec::new();
         for combo_row in combo_rows {
-            let (id_str, name, strategy_str, created_at_str, updated_at_str) =
-                combo_row.map_err(db_error)?;
+            combos.push(parse_combo_row(combo_row.map_err(db_error)?)?);
+        }
 
-            let id = ComboId::parse_str(&id_str)
-                .map_err(|e| ComboRepositoryError::Database(format!("invalid combo id: {e}")))?;
-            let strategy = parse_strategy(&strategy_str)?;
-            let created_at = parse_datetime(&created_at_str)?;
-            let updated_at = parse_datetime(&updated_at_str)?;
+        if combos.is_empty() {
+            return Ok(combos);
+        }
 
-            let steps = load_steps(&conn, &id)?;
+        self.record_query();
+        let mut steps_stmt = conn
+            .prepare(
+                "SELECT combo_id, provider_id, model, connection_id, priority
+                 FROM combo_steps
+                 ORDER BY combo_id ASC, step_order ASC",
+            )
+            .map_err(db_error)?;
 
-            combos.push(Combo {
-                id,
-                name,
-                strategy,
-                steps,
-                created_at,
-                updated_at,
-            });
+        let step_rows = steps_stmt
+            .query_map([], read_combo_step_with_combo_id_row)
+            .map_err(db_error)?;
+
+        let mut steps_by_combo: HashMap<ComboId, Vec<ComboStep>> =
+            HashMap::with_capacity(combos.len());
+        for step_row in step_rows {
+            let (combo_id, step) = parse_combo_step_with_combo_id(step_row.map_err(db_error)?)?;
+            steps_by_combo.entry(combo_id).or_default().push(step);
+        }
+
+        for combo in &mut combos {
+            combo.steps = steps_by_combo.remove(&combo.id).unwrap_or_default();
         }
 
         Ok(combos)
@@ -91,89 +116,119 @@ impl ComboRepositoryPort for ComboSqliteRepository {
 
     async fn find(&self, id: &ComboId) -> Result<Option<Combo>, ComboRepositoryError> {
         let conn = self.lock()?;
+        self.record_query();
         let combo_row = conn
             .query_row(
                 "SELECT id, name, strategy, created_at, updated_at
                  FROM combos
                  WHERE id = ?1",
                 params![id.to_string()],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, String>(3)?,
-                        row.get::<_, String>(4)?,
-                    ))
-                },
+                read_combo_row,
             )
             .optional()
             .map_err(db_error)?;
 
         match combo_row {
-            Some((id_str, name, strategy_str, created_at_str, updated_at_str)) => {
-                let id = ComboId::parse_str(&id_str).map_err(|e| {
-                    ComboRepositoryError::Database(format!("invalid combo id: {e}"))
-                })?;
-                let strategy = parse_strategy(&strategy_str)?;
-                let created_at = parse_datetime(&created_at_str)?;
-                let updated_at = parse_datetime(&updated_at_str)?;
-
-                let steps = load_steps(&conn, &id)?;
-
-                Ok(Some(Combo {
-                    id,
-                    name,
-                    strategy,
-                    steps,
-                    created_at,
-                    updated_at,
-                }))
+            Some(raw) => {
+                let mut combo = parse_combo_row(raw)?;
+                self.record_query();
+                combo.steps = load_steps(&conn, &combo.id)?;
+                Ok(Some(combo))
             }
             None => Ok(None),
         }
     }
 
+    async fn find_many(&self, ids: &[ComboId]) -> Result<Vec<Combo>, ComboRepositoryError> {
+        let mut seen = HashSet::with_capacity(ids.len());
+        let unique_ids: Vec<ComboId> = ids.iter().copied().filter(|id| seen.insert(*id)).collect();
+        if unique_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let conn = self.lock()?;
+        let mut combos = Vec::with_capacity(unique_ids.len());
+
+        for chunk in unique_ids.chunks(COMBO_ID_CHUNK_SIZE) {
+            let id_strings: Vec<String> = chunk.iter().map(ToString::to_string).collect();
+            let placeholders = sql_placeholders(id_strings.len());
+
+            self.record_query();
+            let combos_sql = format!(
+                "SELECT id, name, strategy, created_at, updated_at
+                 FROM combos
+                 WHERE id IN ({placeholders})"
+            );
+            let mut stmt = conn.prepare(&combos_sql).map_err(db_error)?;
+            let combo_rows = stmt
+                .query_map(rusqlite::params_from_iter(id_strings), read_combo_row)
+                .map_err(db_error)?;
+
+            let mut chunk_combos = Vec::with_capacity(chunk.len());
+            for combo_row in combo_rows {
+                chunk_combos.push(parse_combo_row(combo_row.map_err(db_error)?)?);
+            }
+
+            if chunk_combos.is_empty() {
+                continue;
+            }
+
+            let found_id_strings: Vec<String> =
+                chunk_combos.iter().map(|c| c.id.to_string()).collect();
+            let step_placeholders = sql_placeholders(found_id_strings.len());
+
+            self.record_query();
+            let steps_sql = format!(
+                "SELECT combo_id, provider_id, model, connection_id, priority
+                 FROM combo_steps
+                 WHERE combo_id IN ({step_placeholders})
+                 ORDER BY combo_id ASC, step_order ASC"
+            );
+            let mut steps_stmt = conn.prepare(&steps_sql).map_err(db_error)?;
+            let step_rows = steps_stmt
+                .query_map(
+                    rusqlite::params_from_iter(found_id_strings),
+                    read_combo_step_with_combo_id_row,
+                )
+                .map_err(db_error)?;
+
+            let mut steps_by_combo: HashMap<ComboId, Vec<ComboStep>> =
+                HashMap::with_capacity(chunk_combos.len());
+            for step_row in step_rows {
+                let (combo_id, step) = parse_combo_step_with_combo_id(step_row.map_err(db_error)?)?;
+                steps_by_combo.entry(combo_id).or_default().push(step);
+            }
+
+            for combo in &mut chunk_combos {
+                combo.steps = steps_by_combo.remove(&combo.id).unwrap_or_default();
+            }
+
+            combos.extend(chunk_combos);
+        }
+
+        Ok(combos)
+    }
+
     async fn find_by_name(&self, name: &str) -> Result<Option<Combo>, ComboRepositoryError> {
         let conn = self.lock()?;
+        self.record_query();
         let combo_row = conn
             .query_row(
                 "SELECT id, name, strategy, created_at, updated_at
                  FROM combos
                  WHERE name = ?1 COLLATE NOCASE",
                 params![name],
-                |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, String>(3)?,
-                        row.get::<_, String>(4)?,
-                    ))
-                },
+                read_combo_row,
             )
             .optional()
             .map_err(db_error)?;
 
         match combo_row {
-            Some((id_str, name, strategy_str, created_at_str, updated_at_str)) => {
-                let id = ComboId::parse_str(&id_str).map_err(|e| {
-                    ComboRepositoryError::Database(format!("invalid combo id: {e}"))
-                })?;
-                let strategy = parse_strategy(&strategy_str)?;
-                let created_at = parse_datetime(&created_at_str)?;
-                let updated_at = parse_datetime(&updated_at_str)?;
-
-                let steps = load_steps(&conn, &id)?;
-
-                Ok(Some(Combo {
-                    id,
-                    name,
-                    strategy,
-                    steps,
-                    created_at,
-                    updated_at,
-                }))
+            Some(raw) => {
+                let mut combo = parse_combo_row(raw)?;
+                self.record_query();
+                combo.steps = load_steps(&conn, &combo.id)?;
+                Ok(Some(combo))
             }
             None => Ok(None),
         }
@@ -482,6 +537,78 @@ impl ComboAliasRepositoryPort for ComboSqliteRepository {
 }
 
 // Helper functions
+
+type RawComboRow = (String, String, String, String, String);
+type RawComboStepWithIdRow = (String, String, String, Option<String>, u8);
+
+fn read_combo_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawComboRow> {
+    Ok((
+        row.get::<_, String>(0)?,
+        row.get::<_, String>(1)?,
+        row.get::<_, String>(2)?,
+        row.get::<_, String>(3)?,
+        row.get::<_, String>(4)?,
+    ))
+}
+
+fn parse_combo_row(
+    (id_str, name, strategy_str, created_at_str, updated_at_str): RawComboRow,
+) -> Result<Combo, ComboRepositoryError> {
+    let id = ComboId::parse_str(&id_str)
+        .map_err(|e| ComboRepositoryError::Database(format!("invalid combo id: {e}")))?;
+    let strategy = parse_strategy(&strategy_str)?;
+    let created_at = parse_datetime(&created_at_str)?;
+    let updated_at = parse_datetime(&updated_at_str)?;
+
+    Ok(Combo {
+        id,
+        name,
+        strategy,
+        steps: Vec::new(),
+        created_at,
+        updated_at,
+    })
+}
+
+fn read_combo_step_with_combo_id_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<RawComboStepWithIdRow> {
+    Ok((
+        row.get::<_, String>(0)?,
+        row.get::<_, String>(1)?,
+        row.get::<_, String>(2)?,
+        row.get::<_, Option<String>>(3)?,
+        row.get::<_, u8>(4)?,
+    ))
+}
+
+fn parse_combo_step_with_combo_id(
+    (combo_id_str, provider_id_str, model_str, connection_id_str, priority): RawComboStepWithIdRow,
+) -> Result<(ComboId, ComboStep), ComboRepositoryError> {
+    let combo_id = ComboId::parse_str(&combo_id_str)
+        .map_err(|e| ComboRepositoryError::Database(format!("invalid combo id: {e}")))?;
+    let connection_id =
+        match connection_id_str {
+            Some(id_str) => Some(ConnectionId::parse_str(&id_str).map_err(|e| {
+                ComboRepositoryError::Database(format!("invalid connection id: {e}"))
+            })?),
+            None => None,
+        };
+
+    Ok((
+        combo_id,
+        ComboStep {
+            provider_id: ProviderId::new(provider_id_str),
+            model: ModelId::new(model_str),
+            connection_id,
+            priority,
+        },
+    ))
+}
+
+fn sql_placeholders(count: usize) -> String {
+    vec!["?"; count].join(", ")
+}
 
 fn load_steps(
     conn: &Connection,
@@ -902,5 +1029,167 @@ mod tests {
 
         let result = ComboRepositoryPort::update(&repo, &combo).await;
         assert!(matches!(result, Err(ComboRepositoryError::NotFound(_))));
+    }
+
+    #[tokio::test]
+    async fn list_executes_two_queries_and_preserves_order_and_zero_step_combos() {
+        let (repo, _temp) = setup_test_repo().await;
+
+        let base_time = Utc::now();
+        let zero_step_id = ComboId::new();
+
+        // Insert a zero-step combo directly to ensure list handles zero-step rows
+        {
+            let conn = repo.conn.lock().unwrap();
+            let ts = (base_time - chrono::Duration::seconds(10)).to_rfc3339();
+            conn.execute(
+                "INSERT INTO combos (id, name, strategy, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![zero_step_id.to_string(), "zero-steps", "priority", ts, ts],
+            )
+            .expect("insert zero-step combo");
+        }
+
+        // Seed 15 combos with 3 steps each and deterministic ascending created_at
+        for idx in 0..15usize {
+            let mut combo = create_test_combo(
+                &format!("combo-{idx:02}"),
+                vec![
+                    ComboStep {
+                        provider_id: ProviderId::new("openai"),
+                        model: ModelId::new(format!("model-a-{idx}")),
+                        connection_id: None,
+                        priority: 1,
+                    },
+                    ComboStep {
+                        provider_id: ProviderId::new("anthropic"),
+                        model: ModelId::new(format!("model-b-{idx}")),
+                        connection_id: None,
+                        priority: 2,
+                    },
+                    ComboStep {
+                        provider_id: ProviderId::new("gemini"),
+                        model: ModelId::new(format!("model-c-{idx}")),
+                        connection_id: None,
+                        priority: 3,
+                    },
+                ],
+            );
+            let ts = base_time + chrono::Duration::seconds(idx as i64);
+            combo.created_at = ts;
+            combo.updated_at = ts;
+            ComboRepositoryPort::create(&repo, &combo)
+                .await
+                .expect("create combo");
+        }
+
+        repo.reset_query_count();
+        let listed = ComboRepositoryPort::list(&repo).await.expect("list combos");
+
+        assert_eq!(
+            repo.query_count(),
+            2,
+            "ComboSqliteRepository::list must execute exactly 2 SQLite queries regardless of combo count"
+        );
+        assert_eq!(listed.len(), 16);
+        // Most recent first (created_at DESC)
+        assert_eq!(listed[0].name, "combo-14");
+        assert_eq!(listed[14].name, "combo-00");
+        assert_eq!(listed[15].name, "zero-steps");
+        assert!(listed[15].steps.is_empty());
+
+        // Verify step_order ASC is preserved for every combo
+        for combo in &listed[..15] {
+            assert_eq!(combo.steps.len(), 3);
+            assert_eq!(combo.steps[0].priority, 1);
+            assert_eq!(combo.steps[1].priority, 2);
+            assert_eq!(combo.steps[2].priority, 3);
+            assert_eq!(combo.steps[0].provider_id, ProviderId::new("openai"));
+            assert_eq!(combo.steps[1].provider_id, ProviderId::new("anthropic"));
+            assert_eq!(combo.steps[2].provider_id, ProviderId::new("gemini"));
+        }
+    }
+
+    #[tokio::test]
+    async fn find_many_chunks_at_400_ids_preserves_steps_and_ignores_missing() {
+        let (repo, _temp) = setup_test_repo().await;
+
+        // Empty input executes zero queries
+        repo.reset_query_count();
+        let empty = ComboRepositoryPort::find_many(&repo, &[])
+            .await
+            .expect("empty find_many");
+        assert!(empty.is_empty());
+        assert_eq!(repo.query_count(), 0);
+
+        // Insert 405 combos directly in a single transaction for fast test setup
+        let mut all_ids = Vec::with_capacity(405);
+        {
+            let mut conn = repo.conn.lock().unwrap();
+            let tx = conn.transaction().expect("begin tx");
+            let now = Utc::now().to_rfc3339();
+            for idx in 0..405usize {
+                let id = ComboId::new();
+                all_ids.push(id);
+                tx.execute(
+                    "INSERT INTO combos (id, name, strategy, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        id.to_string(),
+                        format!("bulk-{idx:03}"),
+                        "priority",
+                        now,
+                        now
+                    ],
+                )
+                .expect("insert combo");
+                for step_order in 0..2i64 {
+                    tx.execute(
+                        "INSERT INTO combo_steps (combo_id, step_order, provider_id, model, connection_id, priority)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                        params![
+                            id.to_string(),
+                            step_order,
+                            if step_order == 0 { "openai" } else { "anthropic" },
+                            format!("model-{step_order}"),
+                            Option::<String>::None,
+                            (step_order + 1) as u8,
+                        ],
+                    )
+                    .expect("insert step");
+                }
+            }
+            tx.commit().expect("commit tx");
+        }
+
+        // Single chunk with missing ID and duplicate ID -> 2 queries
+        let subset_ids = vec![all_ids[0], all_ids[1], ComboId::new(), all_ids[0]];
+        repo.reset_query_count();
+        let subset = ComboRepositoryPort::find_many(&repo, &subset_ids)
+            .await
+            .expect("subset find_many");
+        assert_eq!(repo.query_count(), 2);
+        assert_eq!(subset.len(), 2);
+        for combo in &subset {
+            assert_eq!(combo.steps.len(), 2);
+            assert_eq!(combo.steps[0].priority, 1);
+            assert_eq!(combo.steps[1].priority, 2);
+        }
+
+        // 405 unique IDs + 2 missing IDs = 407 unique IDs -> 2 chunks -> 4 queries
+        let mut multi_chunk_ids = all_ids.clone();
+        multi_chunk_ids.push(ComboId::new());
+        multi_chunk_ids.push(ComboId::new());
+        repo.reset_query_count();
+        let found = ComboRepositoryPort::find_many(&repo, &multi_chunk_ids)
+            .await
+            .expect("multi-chunk find_many");
+        assert_eq!(
+            repo.query_count(),
+            4,
+            "407 unique IDs must execute 2 queries per 400-ID chunk (4 total)"
+        );
+        assert_eq!(found.len(), 405);
+        assert!(found.iter().all(|c| c.steps.len() == 2));
     }
 }

@@ -53,7 +53,6 @@ async function getCsrfToken(
 // when multiple tests run concurrently.
 // =============================================================================
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 async function loginAsAdmin(
 	_page: Page,
 	_password: string = ADMIN_PASSWORD,
@@ -616,9 +615,10 @@ test.describe("API Keys - Provider Restrictions", () => {
 
 		// Get available providers
 		const providers = await getProvidersViaApi(page);
-		if (providers.length === 0) {
-			test.skip("No providers available in the registry — skipping");
-		}
+		test.skip(
+			providers.length === 0,
+			"No providers available in the registry — skipping",
+		);
 
 		// Open create modal
 		await page.getByRole("button", { name: /create api key/i }).click();
@@ -705,7 +705,9 @@ test.describe("API Keys - Provider Restrictions", () => {
 		await page.waitForLoadState("networkidle");
 
 		// Wait for table to load
-		await page.waitForSelector("tbody tr", { timeout: 10000 });
+		await expect(page.locator("tbody tr").first()).toBeVisible({
+			timeout: 10000,
+		});
 
 		// Find and edit the key - use getByRole for more reliable selection
 		const rows = page.locator("tbody tr");
@@ -757,9 +759,10 @@ test.describe("API Keys - Provider Restrictions", () => {
 
 		// Get available providers
 		const providers = await getProvidersViaApi(page);
-		if (providers.length === 0) {
-			test.skip("No providers available in the registry — skipping");
-		}
+		test.skip(
+			providers.length === 0,
+			"No providers available in the registry — skipping",
+		);
 		const firstProvider = providers[0];
 
 		// Create key restricted to first provider via API
@@ -907,9 +910,10 @@ test.describe("API Keys - Provider Restrictions", () => {
 
 		// Get providers
 		const providers = await getProvidersViaApi(page);
-		if (providers.length === 0) {
-			test.skip("No providers available in the registry — skipping");
-		}
+		test.skip(
+			providers.length === 0,
+			"No providers available in the registry — skipping",
+		);
 
 		// Create key with restrictions - capture the key ID
 		const key = await createApiKeyWithProvidersViaApi(

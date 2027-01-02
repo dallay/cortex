@@ -689,10 +689,12 @@ fn validate_vector_metadata(
             );
             // A usable index that differs only in dimensions means the embedder
             // does not match the stored vectors, not that storage failed.
-            return Err(if usable {
-                MemoryError::DimensionMismatch(message)
-            } else {
-                MemoryError::storage(message)
+            return Err(match (usable, observed) {
+                (true, Some(observed)) => {
+                    MemoryError::dimension_mismatch(observed, expected, *name)
+                }
+                (true, None) => MemoryError::DimensionMismatch(message),
+                (false, _) => MemoryError::storage(message),
             });
         }
     }
@@ -940,10 +942,17 @@ mod vector_metadata_tests {
     fn only_a_dimension_difference_is_a_dimension_mismatch() {
         let rows = inventory();
         match validate_vector_index_configuration(&rows, 16) {
-            Err(MemoryError::DimensionMismatch(message)) => {
-                assert!(message.contains("vector.dimensions=16"), "{message}");
+            Err(MemoryError::EmbeddingDimensionMismatch(mismatch)) => {
+                assert_eq!(mismatch.expected, 384);
+                assert_eq!(mismatch.actual, 16);
+                assert!(
+                    VECTOR_INDEXES
+                        .iter()
+                        .any(|(name, _, _)| *name == mismatch.index_name),
+                    "{mismatch}"
+                );
             }
-            other => panic!("expected DimensionMismatch, got {other:?}"),
+            other => panic!("expected EmbeddingDimensionMismatch, got {other:?}"),
         }
         let mut rows = inventory();
         rows[0]["options"]["indexConfig"]["vector.similarity_function"] = json!("EUCLIDEAN");

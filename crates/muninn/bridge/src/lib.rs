@@ -5,8 +5,9 @@
 //! [`MemoryClient`]. It never simulates behavior: a method either reaches
 //! Muninn or fails.
 //!
-//! `clear_all_data` wipes the whole graph, so it is refused unless the
-//! operator explicitly marks the backing database as disposable.
+//! `clear_all_data` wipes the whole graph, so it requires `bridge:admin`
+//! scope and is refused unless the operator explicitly marks the backing
+//! database as disposable.
 
 mod auth;
 mod long_term;
@@ -24,6 +25,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use muninn_application::MemoryClient;
 use muninn_core::auth::{TokenVerifier, VerifiedPrincipal};
+use muninn_core::error::ProviderErrorKind;
 use muninn_core::ports::GraphMaintenance;
 use muninn_core::MemoryError;
 use serde_json::{json, Map, Value};
@@ -76,11 +78,20 @@ impl IntoResponse for BridgeError {
                     MemoryError::InvalidInput(_) => StatusCode::BAD_REQUEST,
                     MemoryError::NotFound(_) => StatusCode::NOT_FOUND,
                     MemoryError::NotSupported(_) => StatusCode::NOT_IMPLEMENTED,
-                    MemoryError::DimensionMismatch(_) => StatusCode::CONFLICT,
+                    MemoryError::DimensionMismatch(_)
+                    | MemoryError::EmbeddingDimensionMismatch(_) => StatusCode::CONFLICT,
+                    MemoryError::ProviderFailure(failure) => match failure.kind() {
+                        ProviderErrorKind::Service | ProviderErrorKind::Timeout => {
+                            StatusCode::BAD_GATEWAY
+                        }
+                        ProviderErrorKind::RateLimit { .. } => StatusCode::TOO_MANY_REQUESTS,
+                        _ => StatusCode::INTERNAL_SERVER_ERROR,
+                    },
                     MemoryError::Storage(_) | MemoryError::Provider(_) => {
                         StatusCode::INTERNAL_SERVER_ERROR
                     }
                 };
+                // Safe to echo: provider failures carry no body (AD12).
                 (status, err.to_string())
             }
         };
@@ -106,13 +117,13 @@ async fn handle(
     Extension(principal): Extension<VerifiedPrincipal>,
     body: Option<Json<Value>>,
 ) -> Response {
-    if method == "cypher_query"
+    if requires_admin_scope(&method)
         && !principal
             .scopes
             .iter()
             .any(|scope| scope == auth::ADMIN_SCOPE)
     {
-        return BridgeError::Forbidden("cypher_query requires bridge:admin scope".into())
+        return BridgeError::Forbidden(format!("{method} requires bridge:admin scope"))
             .into_response();
     }
 
@@ -136,6 +147,10 @@ async fn handle(
             err.into_response()
         }
     }
+}
+
+fn requires_admin_scope(method: &str) -> bool {
+    matches!(method, "cypher_query" | "clear_all_data")
 }
 
 fn bind_owner_scope(

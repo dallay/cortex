@@ -8,6 +8,7 @@
 
 use std::time::Duration;
 
+use muninn_core::error::ProviderErrorKind;
 use muninn_core::MemoryError;
 
 /// Result alias for the SDK.
@@ -47,6 +48,10 @@ pub enum SdkError {
     /// Muninn does not implement this upstream feature yet.
     #[error("not implemented yet: {feature} (planned in {epic})")]
     NotImplemented { feature: String, epic: &'static str },
+    /// An LLM or embedding provider failed with a classified error other
+    /// than a rate limit. The message carries no provider body.
+    #[error("provider error: {0}")]
+    Provider(String),
     /// A provider asked the caller to slow down.
     #[error("rate limited{}", retry_after.map(|delay| format!(", retry after {}s", delay.as_secs())).unwrap_or_default())]
     RateLimited { retry_after: Option<Duration> },
@@ -86,6 +91,7 @@ impl SdkError {
                 | Self::Schema(_)
                 | Self::Storage(_)
                 | Self::Embedding(_)
+                | Self::Provider(_)
                 | Self::RateLimited { .. }
         )
     }
@@ -100,6 +106,15 @@ impl From<MemoryError> for SdkError {
             MemoryError::Provider(message) => Self::Embedding(message),
             MemoryError::DimensionMismatch(message) => Self::DimensionMismatch(message),
             MemoryError::NotSupported(operation) => Self::NotSupported { operation },
+            MemoryError::ProviderFailure(failure) => match failure.kind() {
+                ProviderErrorKind::RateLimit { retry_after } => Self::RateLimited {
+                    retry_after: *retry_after,
+                },
+                _ => Self::Provider(failure.to_string()),
+            },
+            MemoryError::EmbeddingDimensionMismatch(mismatch) => {
+                Self::DimensionMismatch(mismatch.to_string())
+            }
         }
     }
 }
@@ -108,6 +123,7 @@ impl From<MemoryError> for SdkError {
 mod tests {
     use std::time::Duration;
 
+    use muninn_core::error::ProviderErrorKind;
     use muninn_core::MemoryError;
 
     use super::SdkError;
@@ -132,6 +148,15 @@ mod tests {
                 "embedding dimension mismatch: e",
             ),
             (MemoryError::NotSupported("f".into()), "not supported: f"),
+            (
+                MemoryError::provider_failure(ProviderErrorKind::Auth, "openai returned HTTP 401"),
+                "provider error: auth: openai returned HTTP 401",
+            ),
+            (
+                MemoryError::dimension_mismatch(8, 16, "message_embedding_idx"),
+                "embedding dimension mismatch: index message_embedding_idx expects 8 \
+                 dimensions, the embedder produces 16",
+            ),
         ];
         for (source, expected) in cases {
             assert_eq!(SdkError::from(source).to_string(), expected);
@@ -162,6 +187,7 @@ mod tests {
             SdkError::Schema("index".into()),
             SdkError::Storage("tx".into()),
             SdkError::Embedding("http".into()),
+            SdkError::Provider("service: http 503".into()),
             SdkError::RateLimited { retry_after: None },
         ] {
             assert_eq!(kinds(&error), (false, false, true), "{error}");
@@ -174,6 +200,43 @@ mod tests {
         ] {
             assert_eq!(kinds(&error), (false, false, false), "{error}");
         }
+    }
+
+    #[test]
+    fn rate_limit_keeps_its_delay() {
+        let error = SdkError::from(MemoryError::provider_failure(
+            ProviderErrorKind::RateLimit {
+                retry_after: Some(Duration::from_secs(2)),
+            },
+            "openai returned HTTP 429",
+        ));
+        assert!(matches!(
+            error,
+            SdkError::RateLimited {
+                retry_after: Some(delay)
+            } if delay == Duration::from_secs(2)
+        ));
+        assert_eq!(kinds(&error), (false, false, true));
+    }
+
+    #[test]
+    fn classified_provider_failures_are_operational_provider_errors() {
+        for kind in [
+            ProviderErrorKind::Auth,
+            ProviderErrorKind::Timeout,
+            ProviderErrorKind::InvalidRequest,
+            ProviderErrorKind::Service,
+            ProviderErrorKind::StructuredExtraction,
+        ] {
+            let error = SdkError::from(MemoryError::provider_failure(
+                kind,
+                "anthropic returned HTTP 500",
+            ));
+            assert!(matches!(error, SdkError::Provider(_)), "{error}");
+            assert_eq!(kinds(&error), (false, false, true));
+        }
+        let mismatch = SdkError::from(MemoryError::dimension_mismatch(8, 16, "idx"));
+        assert!(matches!(mismatch, SdkError::DimensionMismatch(_)));
     }
 
     #[test]

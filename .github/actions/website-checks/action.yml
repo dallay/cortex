@@ -11,10 +11,13 @@ runs:
         cache: pnpm
     - name: Install website dependencies
       shell: bash
-      run: pnpm --filter @dallay/cortex-website... install --frozen-lockfile
+      run: pnpm install --frozen-lockfile
     - name: Biome
       shell: bash
       run: pnpm --filter @dallay/cortex-website lint
+    - name: Lint Playwright E2E specs
+      shell: bash
+      run: pnpm run lint:e2e apps/website/tests/browser apps/website/tests/performance
     - name: Markdown
       shell: bash
       run: pnpm exec markdownlint-cli2 README.md apps/website/README.md

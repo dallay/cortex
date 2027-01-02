@@ -114,3 +114,124 @@ fn doctor_stats_and_ontology_cli_fail_before_handler_dispatch_without_neo4j() {
         assert!(!stdout.contains(output_marker), "{stdout}");
     }
 }
+
+/// Run `stats` with the embedding flags; the embedder is built before the
+/// database, so a factory error surfaces without Neo4j.
+fn embedding_failure(flags: &[&str], environment: &[(&str, &str)]) -> String {
+    let mut arguments = vec![
+        "--neo4j-uri",
+        FAST_FAILURE_URI,
+        "--neo4j-password",
+        "synthetic-test-password",
+    ];
+    arguments.extend_from_slice(flags);
+    arguments.push("stats");
+    let output = run_cli(&arguments, environment);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(!output.status.success(), "{stderr}");
+    assert!(!stderr.contains("Neo4j initialisation failed"), "{stderr}");
+    stderr
+}
+
+#[test]
+fn embedding_shorthand_flag() {
+    // The shorthand reaches `from_provider`: an unknown provider has no route.
+    let stderr = embedding_failure(
+        &[
+            "--embedding",
+            "cohere/embed-english-v3.0",
+            "--embedding-identity",
+            "c:v3",
+        ],
+        &[],
+    );
+    assert!(
+        stderr.contains("No embedding adapter available for provider 'cohere'."),
+        "{stderr}"
+    );
+    let stderr = embedding_failure(
+        &["--embedding-identity", "c:v3"],
+        &[("NAM_EMBEDDING", "cohere/embed")],
+    );
+    assert!(stderr.contains("provider 'cohere'"), "{stderr}");
+}
+
+#[cfg(not(feature = "vertex"))]
+#[test]
+fn vertex_flags_reach_the_factory() {
+    let stderr = embedding_failure(
+        &[
+            "--embedding-provider",
+            "vertex-ai",
+            "--embedding-project-id",
+            "p",
+            "--embedding-location",
+            "europe-west4",
+            "--embedding-task-type",
+            "RETRIEVAL_QUERY",
+            "--embedding-output-dimensionality",
+            "256",
+            "--embedding-identity",
+            "vertex:005:v1",
+        ],
+        &[],
+    );
+    assert!(stderr.contains("`vertex` feature"), "{stderr}");
+    // Without the project id the factory names the variable first.
+    let stderr = embedding_failure(
+        &["--embedding-identity", "vertex:005:v1"],
+        &[("NAM_EMBEDDING__PROVIDER", "vertex_ai")],
+    );
+    assert!(stderr.contains("NAM_EMBEDDING__PROJECT_ID"), "{stderr}");
+}
+
+#[cfg(not(feature = "bedrock"))]
+#[test]
+fn bedrock_flags_reach_the_factory() {
+    let stderr = embedding_failure(
+        &[
+            "--embedding-provider",
+            "bedrock",
+            "--embedding-aws-region",
+            "eu-west-1",
+            "--embedding-aws-profile",
+            "memory",
+            "--embedding-batch-size",
+            "10",
+            "--embedding-identity",
+            "titan:v2",
+        ],
+        &[],
+    );
+    assert!(stderr.contains("`bedrock` feature"), "{stderr}");
+}
+
+#[cfg(not(feature = "local-bert"))]
+#[test]
+fn sentence_transformers_flags_reach_the_factory() {
+    let stderr = embedding_failure(
+        &[
+            "--embedding-provider",
+            "sentence-transformers",
+            "--embedding-model",
+            "all-MiniLM-L6-v2",
+            "--embedding-bundle-path",
+            "/synthetic/bundle",
+            "--embedding-bundle-id",
+            "synthetic",
+            "--embedding-device",
+            "cpu",
+        ],
+        &[],
+    );
+    assert!(stderr.contains("`local-bert` feature"), "{stderr}");
+    let stderr = embedding_failure(&[], &[("NAM_EMBEDDING__PROVIDER", "sentence_transformers")]);
+    assert!(stderr.contains("NAM_EMBEDDING__BUNDLE_PATH"), "{stderr}");
+}
+
+#[test]
+fn embedding_max_retries_is_capped() {
+    let stderr = embedding_failure(&["--embedding-max-retries", "11"], &[]);
+    assert!(stderr.contains("--embedding-max-retries"), "{stderr}");
+    assert!(stderr.contains("0..=10"), "{stderr}");
+}

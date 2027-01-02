@@ -29,6 +29,13 @@ Synchronous inference uses `spawn_blocking` and one execution permit per
 instance. The permit remains inside the blocking job even if the future
 waiting for its result is cancelled. Errors expose neither texts nor bundle paths.
 
+## Relation to `local-bert`
+
+The `local-bert` feature loads any BERT sentence-transformers bundle described
+by a `muninn-bundle.json` manifest (see [providers](providers.md#local-bert-bundles)).
+It does not replace this path: `minilm` keeps the pinned, receipt-verified
+MiniLM artifact and its C1 gates, and the two bundle formats are separate.
+
 ## Vector space identity
 
 Each message with a vector retains its identity and dimensions. Search requires

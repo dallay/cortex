@@ -7,6 +7,7 @@ use muninn_core::extraction::{
     ChatMessage, CompletionOptions, ExtractOptions, ExtractedEntity, ExtractedPreference,
     ExtractedRelation, ExtractionResult, MentionProvenance,
 };
+use muninn_core::llm::ChatRole;
 
 fn entity(name: &str, entity_type: &str) -> ExtractedEntity {
     ExtractedEntity {
@@ -150,8 +151,10 @@ fn mention_provenance_defaults_to_confident_single_support() {
 
 #[test]
 fn chat_messages_use_fixed_roles() {
+    assert_eq!(ChatMessage::system("be brief").role, ChatRole::System);
     assert_eq!(ChatMessage::system("be brief").role, "system");
     assert_eq!(ChatMessage::system("be brief").content, "be brief");
+    assert_eq!(ChatMessage::user("hello").role, ChatRole::User);
     assert_eq!(ChatMessage::user("hello").role, "user");
     assert_eq!(ChatMessage::user("hello").content, "hello");
 }

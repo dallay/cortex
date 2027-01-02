@@ -1,10 +1,13 @@
 //! LLM entity extractor (`extraction/llm_extractor.py`).
 //!
-//! Follows upstream's prompt-engineered JSON path: same prompt, system
-//! message, POLE+O subtypes, type mapping and payload filtering. Upstream
-//! prefers provider-native structured outputs when available; Muninn asks
-//! for a JSON object response and validates it against the same payload
-//! shape.
+//! Same prompt, system message, POLE+O subtypes, type mapping and payload
+//! filtering as upstream. When the provider has a native structured
+//! extractor ([`LlmProvider::as_structured`]), extraction runs through it
+//! with the `ExtractionPayload` schema (OpenAI strict mode, Anthropic forced
+//! tool, schema-aligned retries), or with the ontology's own labels for a
+//! custom ontology; a failure there falls back to the prompt-and-JSON path,
+//! as upstream. [`LlmEntityExtractor::from_model`] builds a default provider
+//! through [`from_provider`] like upstream's `model=`/`api_key=` arguments.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -14,9 +17,19 @@ use muninn_core::extraction::{
     ChatMessage, CompletionOptions, EntityExtractor, ExtractOptions, ExtractedEntity,
     ExtractedPreference, ExtractedRelation, ExtractionResult, LlmProvider,
 };
+use muninn_core::llm::{ResponseSchema, StructuredExtractor, StructuredOptions, StructuredRequest};
 use muninn_core::ontology::OntologyView;
 use muninn_core::{MemoryError, MemoryResult};
 use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::factory::{
+    from_provider, resolve_route, NativeProvider, ProviderKind, ProviderOptions, Resolved,
+    RouteTarget,
+};
+
+/// Model of the default provider (upstream `openai/gpt-4o-mini`).
+pub const DEFAULT_EXTRACTION_MODEL: &str = "openai/gpt-4o-mini";
 
 pub const DEFAULT_ENTITY_TYPES: [&str; 5] =
     ["PERSON", "ORGANIZATION", "LOCATION", "EVENT", "OBJECT"];
@@ -111,6 +124,32 @@ Return only valid JSON, no other text."#;
 const SYSTEM_MESSAGE: &str = "You are an expert at extracting structured information from text. \
 You follow the configured entity-type schema. Always respond with valid JSON.";
 
+/// Prompt of the labelled path: a custom ontology and a structured provider
+/// (upstream `LABELLED_EXTRACTION_PROMPT`).
+pub const LABELLED_EXTRACTION_PROMPT: &str =
+    "Extract entities, relationships, and preferences from the text below.
+
+The graph is governed by this ontology.
+
+{fragment}
+
+## Entities
+Give each entity the label of the entity type that fits it best, exactly as the
+type is named above (the part before the parentheses). Use a general type only
+when none of the more specific ones applies. Use the name as it appears in the text.
+
+## Relationships
+Use only the relationship types listed above, and only between entities you
+extracted, in the direction and for the pair of entity types the ontology declares.
+{relation_note}
+## Preferences
+The user's likes, dislikes and opinions, each with a short category.
+
+Confidence: 0.0-1.0 based on how certain the extraction is.
+
+## Text to Analyze
+{text}";
+
 #[derive(Deserialize)]
 struct Payload {
     #[serde(default)]
@@ -155,6 +194,37 @@ const fn one() -> f64 {
     1.0
 }
 
+/// Upstream's `LabelledExtraction` model: every field is required.
+#[derive(Deserialize)]
+struct LabelledPayload {
+    entities: Vec<LabelledEntity>,
+    relations: Vec<LabelledRelation>,
+    preferences: Vec<LabelledPreference>,
+}
+
+#[derive(Deserialize)]
+struct LabelledEntity {
+    name: String,
+    label: String,
+    confidence: f64,
+}
+
+#[derive(Deserialize)]
+struct LabelledRelation {
+    source: String,
+    target: String,
+    relation_type: String,
+    confidence: f64,
+}
+
+#[derive(Deserialize)]
+struct LabelledPreference {
+    category: String,
+    preference: String,
+    context: Option<String>,
+    confidence: f64,
+}
+
 /// Ontology guidance for the prompt (`LLMEntityExtractor(ontology=...)`).
 ///
 /// `muninn-ontology` depends on the persistence adapter, so this crate
@@ -167,13 +237,24 @@ pub struct LlmOntology {
     entity_types: Vec<String>,
     subtypes: HashMap<String, Vec<String>>,
     prompt_fragment: String,
+    /// `(label, POLE+O type, subtype)` in declaration order.
+    labels: Vec<(String, String, Option<String>)>,
+    relation_types: Vec<String>,
+    /// Upstream skips the labelled path for the built-in POLE+O domain.
+    poleo: bool,
 }
 
 impl LlmOntology {
     pub fn new(ontology: &dyn OntologyView, prompt_fragment: impl Into<String>) -> Self {
         let mut entity_types: Vec<String> = Vec::new();
         let mut subtypes: HashMap<String, Vec<String>> = HashMap::new();
+        let mut labels = Vec::new();
         for entity_type in ontology.entity_types() {
+            labels.push((
+                entity_type.label.clone(),
+                entity_type.pole_type.to_uppercase(),
+                entity_type.subtype.as_deref().map(str::to_uppercase),
+            ));
             let pole = entity_type.pole_type.to_uppercase();
             if !entity_types.contains(&pole) {
                 entity_types.push(pole.clone());
@@ -190,8 +271,275 @@ impl LlmOntology {
             entity_types,
             subtypes,
             prompt_fragment: prompt_fragment.into(),
+            labels,
+            relation_types: ontology.relation_types(),
+            poleo: ontology.domain_id().as_deref() == Some("poleo"),
         }
     }
+}
+
+/// The labelled path of one extractor (upstream `_labelled_payload_model`).
+struct Labelled {
+    /// Distinct labels, in declaration order.
+    labels: Vec<String>,
+    /// Lowercased label -> `(POLE+O type, subtype)`; later declarations win.
+    types: HashMap<String, (String, Option<String>)>,
+    relation_types: Vec<String>,
+    fragment: String,
+    schema: ResponseSchema,
+}
+
+impl Labelled {
+    /// `None` for the POLE+O domain and an ontology without entity types.
+    fn from_ontology(ontology: &LlmOntology) -> Option<Self> {
+        if ontology.poleo || ontology.labels.is_empty() {
+            return None;
+        }
+        let mut labels: Vec<String> = Vec::new();
+        let mut types = HashMap::new();
+        for (label, pole, subtype) in &ontology.labels {
+            if !labels.contains(label) {
+                labels.push(label.clone());
+            }
+            types.insert(label.to_lowercase(), (pole.clone(), subtype.clone()));
+        }
+        let schema = labelled_schema(&labels, &ontology.relation_types);
+        Some(Self {
+            labels,
+            types,
+            relation_types: ontology.relation_types.clone(),
+            fragment: ontology.prompt_fragment.clone(),
+            schema,
+        })
+    }
+
+    /// Pydantic's checks of the labelled model: required fields and the
+    /// `Literal` label and relation types (exact match).
+    fn validate(&self, value: &Value) -> Result<(), String> {
+        let payload: LabelledPayload =
+            serde_json::from_value(value.clone()).map_err(|error| error.to_string())?;
+        for (index, entity) in payload.entities.iter().enumerate() {
+            if !self.labels.contains(&entity.label) {
+                return Err(format!(
+                    "entities.{index}.label: Input should be one of the ontology labels"
+                ));
+            }
+        }
+        if !self.relation_types.is_empty() {
+            for (index, relation) in payload.relations.iter().enumerate() {
+                if !self.relation_types.contains(&relation.relation_type) {
+                    return Err(format!(
+                        "relations.{index}.relation_type: Input should be one of the \
+                         ontology relationship types"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn string_property(title: &str, description: &str) -> Value {
+    json!({"description": description, "title": title, "type": "string"})
+}
+
+fn confidence_property(description: &str) -> Value {
+    json!({"description": description, "title": "Confidence", "type": "number"})
+}
+
+/// The JSON schema pydantic generates for the labelled model.
+fn labelled_schema(labels: &[String], relation_types: &[String]) -> ResponseSchema {
+    let mut label = string_property("Label", "The ontology label that fits best.");
+    label["enum"] = json!(labels);
+    let mut relation_type =
+        string_property("Relation Type", "A relationship type of the ontology.");
+    if !relation_types.is_empty() {
+        relation_type["enum"] = json!(relation_types);
+    }
+    let list = |title: &str, description: &str, item: &str| {
+        json!({
+            "description": description,
+            "items": {"$ref": format!("#/$defs/{item}")},
+            "title": title,
+            "type": "array"
+        })
+    };
+    ResponseSchema::new(
+        "LabelledExtraction",
+        json!({
+            "$defs": {
+                "LabelledEntity": {
+                    "properties": {
+                        "name": string_property("Name", "Entity name, as it appears in the text."),
+                        "label": label,
+                        "confidence": confidence_property("Confidence, 0.0 to 1.0.")
+                    },
+                    "required": ["name", "label", "confidence"],
+                    "title": "LabelledEntity",
+                    "type": "object"
+                },
+                "LabelledRelation": {
+                    "properties": {
+                        "source": string_property(
+                            "Source", "Source entity name; must be an extracted entity."),
+                        "target": string_property(
+                            "Target", "Target entity name; must be an extracted entity."),
+                        "relation_type": relation_type,
+                        "confidence": confidence_property("Confidence, 0.0 to 1.0.")
+                    },
+                    "required": ["source", "target", "relation_type", "confidence"],
+                    "title": "LabelledRelation",
+                    "type": "object"
+                },
+                "LabelledPreference": {
+                    "properties": {
+                        "category": string_property("Category", "Preference category."),
+                        "preference": string_property("Preference", "The preference."),
+                        "context": {
+                            "anyOf": [{"type": "string"}, {"type": "null"}],
+                            "description": "When or where it applies, or null.",
+                            "title": "Context"
+                        },
+                        "confidence": confidence_property("Confidence, 0.0 to 1.0.")
+                    },
+                    "required": ["category", "preference", "context", "confidence"],
+                    "title": "LabelledPreference",
+                    "type": "object"
+                }
+            },
+            "properties": {
+                "entities": list("Entities", "Entities found in the text.", "LabelledEntity"),
+                "relations": list("Relations", "Relationships between them.", "LabelledRelation"),
+                "preferences": list("Preferences", "Preferences stated.", "LabelledPreference")
+            },
+            "required": ["entities", "relations", "preferences"],
+            "title": "LabelledExtraction",
+            "type": "object"
+        }),
+    )
+}
+
+/// The JSON schema pydantic generates for upstream's `ExtractionPayload`.
+pub fn extraction_payload_schema() -> ResponseSchema {
+    let confidence = |description: Option<&str>| {
+        let mut property = json!({
+            "default": 1.0, "maximum": 1.0, "minimum": 0.0, "title": "Confidence", "type": "number"
+        });
+        if let Some(description) = description {
+            property["description"] = json!(description);
+        }
+        property
+    };
+    let optional = |title: &str, description: &str| {
+        json!({
+            "anyOf": [{"type": "string"}, {"type": "null"}],
+            "default": null,
+            "description": description,
+            "title": title
+        })
+    };
+    let list = |title: &str, item: &str| json!({"items": {"$ref": format!("#/$defs/{item}")}, "title": title, "type": "array"});
+    ResponseSchema::new(
+        "ExtractionPayload",
+        json!({
+            "$defs": {
+                "EntityPayload": {
+                    "description": "An entity payload from LLM structured extraction.",
+                    "properties": {
+                        "name": string_property("Name", "Entity name, as it appears in the text."),
+                        "type": string_property(
+                            "Type",
+                            "Entity type. One of the allowed types (PERSON, OBJECT, LOCATION, \
+                             EVENT, ORGANIZATION for POLE+O, or as configured)."
+                        ),
+                        "subtype": optional(
+                            "Subtype",
+                            "Optional subtype (e.g., VEHICLE for OBJECT, ADDRESS for LOCATION). \
+                             Use null when no specific subtype applies."
+                        ),
+                        "confidence": confidence(
+                            Some("Confidence score for the extraction (0.0 to 1.0).")
+                        )
+                    },
+                    "required": ["name", "type"],
+                    "title": "EntityPayload",
+                    "type": "object"
+                },
+                "PreferencePayload": {
+                    "description": "A preference payload from LLM structured extraction.",
+                    "properties": {
+                        "category": string_property(
+                            "Category",
+                            "Preference category (food, music, communication, style, \
+                             technology, etc.)."
+                        ),
+                        "preference": string_property("Preference", "The preference statement."),
+                        "context": optional(
+                            "Context", "Optional context for when/where the preference applies."
+                        ),
+                        "confidence": confidence(None)
+                    },
+                    "required": ["category", "preference"],
+                    "title": "PreferencePayload",
+                    "type": "object"
+                },
+                "RelationPayload": {
+                    "description": "A relation payload from LLM structured extraction.",
+                    "properties": {
+                        "source": string_property(
+                            "Source", "Source entity name (must match an extracted entity)."),
+                        "target": string_property(
+                            "Target", "Target entity name (must match an extracted entity)."),
+                        "relation_type": string_property(
+                            "Relation Type",
+                            "Relationship type (WORKS_AT, LIVES_IN, OWNS, KNOWS, FOUNDED, etc.)."
+                        ),
+                        "confidence": confidence(None)
+                    },
+                    "required": ["source", "target", "relation_type"],
+                    "title": "RelationPayload",
+                    "type": "object"
+                }
+            },
+            "description": "Top-level payload for LLM structured extraction.",
+            "properties": {
+                "entities": list("Entities", "EntityPayload"),
+                "relations": list("Relations", "RelationPayload"),
+                "preferences": list("Preferences", "PreferencePayload")
+            },
+            "title": "ExtractionPayload",
+            "type": "object"
+        }),
+    )
+}
+
+/// Pydantic's checks of `ExtractionPayload`: a required entity `type` and
+/// confidences in `[0, 1]`.
+fn validate_payload(value: &Value) -> Result<(), String> {
+    let payload: Payload =
+        serde_json::from_value(value.clone()).map_err(|error| error.to_string())?;
+    let unit = |confidence: f64, path: String| {
+        if (0.0..=1.0).contains(&confidence) {
+            Ok(())
+        } else {
+            Err(format!(
+                "{path}.confidence: Input should be between 0 and 1"
+            ))
+        }
+    };
+    for (index, entity) in payload.entities.iter().enumerate() {
+        if entity.entity_type.is_none() {
+            return Err(format!("entities.{index}.type: Field required"));
+        }
+        unit(entity.confidence, format!("entities.{index}"))?;
+    }
+    for (index, relation) in payload.relations.iter().enumerate() {
+        unit(relation.confidence, format!("relations.{index}"))?;
+    }
+    for (index, preference) in payload.preferences.iter().enumerate() {
+        unit(preference.confidence, format!("preferences.{index}"))?;
+    }
+    Ok(())
 }
 
 /// Wrapper for the ontology fragment in the `{subtype_info}` slot
@@ -237,12 +585,42 @@ impl Default for LlmExtractorOptions {
     }
 }
 
+impl LlmExtractorOptions {
+    /// The POLE+O configuration of `LLMEntityExtractor.for_poleo`.
+    pub fn poleo() -> Self {
+        Self {
+            entity_types: Some(default_entity_types()),
+            subtypes: Some(poleo_subtypes()),
+            ..Self::default()
+        }
+    }
+
+    /// Custom types without subtype hints (`for_custom_types`).
+    pub fn custom_types(entity_types: Vec<String>) -> Self {
+        Self {
+            entity_types: Some(entity_types),
+            subtypes: Some(HashMap::new()),
+            ..Self::default()
+        }
+    }
+}
+
+/// The provider the extractor calls.
+#[derive(Clone)]
+enum Backend {
+    Llm(Arc<dyn LlmProvider>),
+    /// A structured-only provider (`instructor/`): no JSON-mode fallback.
+    Structured(Arc<dyn StructuredExtractor>),
+}
+
 pub struct LlmEntityExtractor {
-    provider: Arc<dyn LlmProvider>,
+    backend: Backend,
     entity_types: Vec<String>,
     subtypes: HashMap<String, Vec<String>>,
     extraction_prompt: Option<String>,
     ontology_fragment: Option<String>,
+    labelled: Option<Labelled>,
+    payload_schema: ResponseSchema,
     extract_relations: bool,
     extract_preferences: bool,
     temperature: f64,
@@ -256,13 +634,70 @@ impl LlmEntityExtractor {
     /// An invalid-input error when `extraction_prompt` is not a valid
     /// template. The message never repeats the template.
     pub fn new(provider: Arc<dyn LlmProvider>, options: LlmExtractorOptions) -> MemoryResult<Self> {
+        Self::with_backend(Backend::Llm(provider), options)
+    }
+
+    /// Build an extractor over a default provider, as upstream does when no
+    /// `provider` is passed: `model` (default `openai/gpt-4o-mini`) resolves
+    /// through [`from_provider`] with `provider_options` (key, base URL,
+    /// retries, usage ledger...).
+    ///
+    /// # Errors
+    ///
+    /// `InvalidInput` when an OpenAI or Anthropic model has neither an
+    /// `api_key` nor an `api_base` (Muninn reads no provider environment
+    /// variable), when no adapter serves `model`, or for an invalid
+    /// `extraction_prompt`.
+    pub async fn from_model(
+        model: Option<&str>,
+        provider_options: ProviderOptions,
+        options: LlmExtractorOptions,
+    ) -> MemoryResult<Self> {
+        let model = model.unwrap_or(DEFAULT_EXTRACTION_MODEL);
+        if provider_options.api_key.is_none() && provider_options.api_base.is_none() {
+            let route = resolve_route(model, ProviderKind::Llm, false);
+            if matches!(
+                route.target,
+                RouteTarget::Native(NativeProvider::OpenAi | NativeProvider::Anthropic)
+            ) {
+                return Err(MemoryError::invalid(format!(
+                    "the default extraction provider for '{model}' needs an api_key \
+                     (or an api_base for an OpenAI-compatible gateway)"
+                )));
+            }
+        }
+        let backend = match from_provider(model, ProviderKind::Llm, false, provider_options).await?
+        {
+            Resolved::Llm(provider) => Backend::Llm(provider),
+            Resolved::Structured(extractor) => Backend::Structured(extractor),
+            Resolved::Embedding(_) => {
+                return Err(MemoryError::invalid(format!(
+                    "'{model}' resolved to an embedding provider"
+                )))
+            }
+        };
+        Self::with_backend(backend, options)
+    }
+
+    fn with_backend(backend: Backend, options: LlmExtractorOptions) -> MemoryResult<Self> {
         if let Some(template) = &options.extraction_prompt {
             format_template(
                 template,
                 &[("entity_types", ""), ("subtype_info", ""), ("text", "")],
             )?;
         }
+        Ok(Self::assemble(backend, options))
+    }
+
+    /// Upstream constructor semantics; the prompt template is already valid.
+    fn assemble(backend: Backend, options: LlmExtractorOptions) -> Self {
         let explicit_types = options.entity_types.filter(|types| !types.is_empty());
+        // Upstream asks for the ontology's labels only without a custom prompt.
+        let labelled = options
+            .ontology
+            .as_ref()
+            .filter(|_| options.extraction_prompt.is_none())
+            .and_then(Labelled::from_ontology);
         let (entity_types, subtypes, ontology_fragment) = match options.ontology {
             Some(ontology) => {
                 let types = explicit_types.unwrap_or_else(|| {
@@ -284,45 +719,41 @@ impl LlmEntityExtractor {
                 None,
             ),
         };
-        Ok(Self {
-            provider,
+        Self {
+            backend,
             entity_types,
             subtypes,
             extraction_prompt: options.extraction_prompt,
             ontology_fragment,
+            labelled,
+            payload_schema: extraction_payload_schema(),
             extract_relations: options.extract_relations,
             extract_preferences: options.extract_preferences,
             temperature: options.temperature,
-        })
+        }
     }
 
     /// POLE+O configuration (`LLMEntityExtractor.for_poleo`).
     pub fn for_poleo(provider: Arc<dyn LlmProvider>) -> Self {
-        Self {
-            provider,
-            entity_types: default_entity_types(),
-            subtypes: poleo_subtypes(),
-            extraction_prompt: None,
-            ontology_fragment: None,
-            extract_relations: true,
-            extract_preferences: true,
-            temperature: 0.0,
-        }
+        Self::assemble(Backend::Llm(provider), LlmExtractorOptions::poleo())
     }
 
     /// Custom entity types without subtype hints
     /// (`LLMEntityExtractor.for_custom_types`). An empty list keeps the
     /// POLE+O defaults, as upstream.
     pub fn for_custom_types(provider: Arc<dyn LlmProvider>, entity_types: Vec<String>) -> Self {
-        let entity_types = if entity_types.is_empty() {
-            default_entity_types()
-        } else {
-            entity_types
-        };
-        Self {
-            subtypes: HashMap::new(),
-            entity_types,
-            ..Self::for_poleo(provider)
+        Self::assemble(
+            Backend::Llm(provider),
+            LlmExtractorOptions::custom_types(entity_types),
+        )
+    }
+
+    /// The provider's model label (upstream `_model_label`); `"unknown"`
+    /// for a structured-only provider.
+    pub fn model(&self) -> &str {
+        match &self.backend {
+            Backend::Llm(provider) => provider.model(),
+            Backend::Structured(_) => "unknown",
         }
     }
 
@@ -563,35 +994,195 @@ impl EntityExtractor for LlmEntityExtractor {
             .clone()
             .filter(|types| !types.is_empty())
             .unwrap_or_else(|| self.entity_types.clone());
+        let relations = options.extract_relations.unwrap_or(self.extract_relations);
+        let preferences = options
+            .extract_preferences
+            .unwrap_or(self.extract_preferences);
+        let provider = match &self.backend {
+            Backend::Llm(provider) => provider,
+            // No plain chat to fall back to.
+            Backend::Structured(extractor) => {
+                return self
+                    .extract_structured(extractor.as_ref(), text, &types, relations, preferences)
+                    .await
+                    .map_err(|error| {
+                        MemoryError::provider(format!("failed to extract entities: {error}"))
+                    });
+            }
+        };
+        if let Some(extractor) = provider.as_structured() {
+            match self
+                .extract_structured(extractor, text, &types, relations, preferences)
+                .await
+            {
+                Ok(result) => return Ok(result),
+                // The category only, as upstream logs the exception type.
+                Err(error) => tracing::warn!(
+                    error = error.category(),
+                    "structured extraction failed; falling back to plain LLM call"
+                ),
+            }
+        }
         let messages = [
             ChatMessage::system(SYSTEM_MESSAGE),
             ChatMessage::user(self.build_prompt(text, &types)),
         ];
-        let completion = self
-            .provider
+        let completion = provider
             .complete(
                 &messages,
                 &CompletionOptions {
                     temperature: self.temperature,
                     json_object: true,
+                    ..CompletionOptions::default()
                 },
             )
             .await
             .map_err(|err| MemoryError::provider(format!("failed to extract entities: {err}")))?;
-        let payload: Payload = serde_json::from_str(strip_fence(&completion)).map_err(|err| {
-            MemoryError::provider(format!(
-                "LLM response did not match extraction shape: {err}"
-            ))
+        // serde's message quotes the reply, so only the failure is reported.
+        let payload: Payload = serde_json::from_str(strip_fence(&completion))
+            .map_err(|_| MemoryError::provider("LLM response did not match extraction shape"))?;
+        Ok(self.to_result(payload, text, &types, relations, preferences))
+    }
+}
+
+impl LlmEntityExtractor {
+    /// Upstream `_extract_structured` and `_extract_labelled`.
+    async fn extract_structured(
+        &self,
+        extractor: &dyn StructuredExtractor,
+        text: &str,
+        types: &[String],
+        relations: bool,
+        preferences: bool,
+    ) -> MemoryResult<ExtractionResult> {
+        let defaults = StructuredOptions::default();
+        if let Some(labelled) = &self.labelled {
+            let prompt = LABELLED_EXTRACTION_PROMPT
+                .replace("{fragment}", &labelled.fragment)
+                .replace(
+                    "{relation_note}",
+                    if relations {
+                        ""
+                    } else {
+                        "Return no relationships.\n"
+                    },
+                )
+                .replace("{text}", text);
+            let validate = |value: &Value| labelled.validate(value);
+            let request = StructuredRequest {
+                schema: &labelled.schema,
+                validate: &validate,
+                temperature: self.temperature,
+                max_retries: defaults.max_retries,
+                timeout: defaults.timeout,
+            };
+            let value = extractor
+                .complete_structured_value(
+                    &[
+                        ChatMessage::system(SYSTEM_MESSAGE),
+                        ChatMessage::user(prompt),
+                    ],
+                    &request,
+                )
+                .await?;
+            let payload: LabelledPayload = serde_json::from_value(value).map_err(|_| {
+                MemoryError::provider("structured result does not match LabelledExtraction")
+            })?;
+            return Ok(labelled_result(
+                labelled,
+                payload,
+                text,
+                relations,
+                preferences,
+            ));
+        }
+        let validate = validate_payload;
+        let request = StructuredRequest {
+            schema: &self.payload_schema,
+            validate: &validate,
+            temperature: self.temperature,
+            max_retries: defaults.max_retries,
+            timeout: defaults.timeout,
+        };
+        let messages = [
+            ChatMessage::system(SYSTEM_MESSAGE),
+            ChatMessage::user(self.build_prompt(text, types)),
+        ];
+        let value = extractor
+            .complete_structured_value(&messages, &request)
+            .await?;
+        let payload: Payload = serde_json::from_value(value).map_err(|_| {
+            MemoryError::provider("structured result does not match ExtractionPayload")
         })?;
-        Ok(self.to_result(
-            payload,
-            text,
-            &types,
-            options.extract_relations.unwrap_or(self.extract_relations),
-            options
-                .extract_preferences
-                .unwrap_or(self.extract_preferences),
-        ))
+        Ok(self.to_result(payload, text, types, relations, preferences))
+    }
+}
+
+/// Map a labelled payload onto the ontology's POLE+O types.
+fn labelled_result(
+    labelled: &Labelled,
+    payload: LabelledPayload,
+    text: &str,
+    relations: bool,
+    preferences: bool,
+) -> ExtractionResult {
+    let entities: Vec<ExtractedEntity> = payload
+        .entities
+        .into_iter()
+        .filter(|entity| !entity.name.trim().is_empty())
+        .filter_map(|entity| {
+            let (pole, subtype) = labelled.types.get(&entity.label.to_lowercase())?;
+            Some(ExtractedEntity {
+                name: entity.name,
+                entity_type: pole.clone(),
+                subtype: subtype.clone(),
+                start_pos: None,
+                end_pos: None,
+                confidence: entity.confidence.clamp(0.0, 1.0),
+                extractor: Some("llm".to_owned()),
+                ..Default::default()
+            })
+        })
+        .collect();
+    let relations = if relations {
+        let names: HashSet<String> = entities.iter().map(|e| e.name.to_lowercase()).collect();
+        payload
+            .relations
+            .into_iter()
+            .filter(|rel| {
+                names.contains(&rel.source.to_lowercase())
+                    && names.contains(&rel.target.to_lowercase())
+            })
+            .map(|rel| ExtractedRelation {
+                source: rel.source,
+                target: rel.target,
+                relation_type: rel.relation_type.to_uppercase(),
+                confidence: rel.confidence.clamp(0.0, 1.0),
+                ..Default::default()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let preferences = if preferences {
+        payload
+            .preferences
+            .into_iter()
+            .map(|pref| ExtractedPreference {
+                category: pref.category,
+                preference: pref.preference,
+                context: pref.context,
+                confidence: pref.confidence.clamp(0.0, 1.0),
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    ExtractionResult {
+        entities,
+        relations,
+        preferences,
+        source_text: Some(text.to_owned()),
     }
 }
 
@@ -608,16 +1199,19 @@ mod tests {
 
     #[async_trait]
     impl LlmProvider for Canned {
-        async fn complete(
+        async fn chat(
             &self,
             messages: &[ChatMessage],
             _: &CompletionOptions,
-        ) -> MemoryResult<String> {
+        ) -> MemoryResult<muninn_core::llm::Completion> {
             self.prompts
                 .lock()
                 .unwrap()
                 .push(messages[1].content.clone());
-            Ok(self.reply.clone())
+            Ok(muninn_core::llm::Completion::new(
+                self.reply.clone(),
+                "canned",
+            ))
         }
     }
 
@@ -690,7 +1284,11 @@ mod tests {
 
     #[async_trait]
     impl LlmProvider for Failing {
-        async fn complete(&self, _: &[ChatMessage], _: &CompletionOptions) -> MemoryResult<String> {
+        async fn chat(
+            &self,
+            _: &[ChatMessage],
+            _: &CompletionOptions,
+        ) -> MemoryResult<muninn_core::llm::Completion> {
             Err(MemoryError::provider("provider exploded"))
         }
     }

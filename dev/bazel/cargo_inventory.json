@@ -212,10 +212,38 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/rook:alias_api",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "alias_api"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/rook:alias_routing_e2e",
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.4.0",
       "target": "alias_routing_e2e"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:api_key_routes",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "api_key_routes"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:auth_cookie_security",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "auth_cookie_security"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:auth_integration_tests",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "auth_integration_tests"
     },
     {
       "kinds": "test",
@@ -239,6 +267,13 @@
       "target": "bootstrap_banner"
     },
     {
+      "kinds": "test",
+      "label": "//apps/rook:bootstrap_routes",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "bootstrap_routes"
+    },
+    {
       "kinds": "custom-build",
       "label": "//apps/rook:build_script",
       "manifest": "apps/rook/Cargo.toml",
@@ -254,10 +289,45 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/rook:cache_routes",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "cache_routes"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:capability_contract",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "capability_contract"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/rook:cli_commands",
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.4.0",
       "target": "cli_commands"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:client_ip_rate_limit",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "client_ip_rate_limit"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:codex_routes",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "codex_routes"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:combo_routing_query_benchmark",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "combo_routing_query_benchmark"
     },
     {
       "kinds": "test",
@@ -272,6 +342,13 @@
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.4.0",
       "target": "config_tests"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:csrf_session_binding",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "csrf_session_binding"
     },
     {
       "kinds": "test",
@@ -300,6 +377,34 @@
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.4.0",
       "target": "dotenv_startup"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:format_translation_integration",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "format_translation_integration"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:gateway_e2e",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "gateway_e2e"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:gateway_perf",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "gateway_perf"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:health_circuit_visibility",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "health_circuit_visibility"
     },
     {
       "kinds": "test",
@@ -359,6 +464,34 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/rook:oauth_routes",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "oauth_routes"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:openai_tool_stream_round_trip",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "openai_tool_stream_round_trip"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:provider_quota_routes",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "provider_quota_routes"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:provider_routes",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "provider_routes"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/rook:quota_capture_tests",
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.4.0",
@@ -370,6 +503,20 @@
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.4.0",
       "target": "quota_identity_tests"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:resilience_routes",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "resilience_routes"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:responses_contract",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "responses_contract"
     },
     {
       "kinds": "bin",
@@ -401,10 +548,24 @@
     },
     {
       "kinds": "test",
+      "label": "//apps/rook:stream_encoding_regression",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "stream_encoding_regression"
+    },
+    {
+      "kinds": "test",
       "label": "//apps/rook:usage_retention_tests",
       "manifest": "apps/rook/Cargo.toml",
       "package_id": "path+file://<workspace>/apps/rook#0.4.0",
       "target": "usage_retention_tests"
+    },
+    {
+      "kinds": "test",
+      "label": "//apps/rook:usage_routes",
+      "manifest": "apps/rook/Cargo.toml",
+      "package_id": "path+file://<workspace>/apps/rook#0.4.0",
+      "target": "usage_routes"
     },
     {
       "kinds": "test",
@@ -1752,237 +1913,6 @@
     },
     {
       "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:alias_api",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "alias_api"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:api_key_handlers_test",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "api_key_handlers_test"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:api_key_routes",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "api_key_routes"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:api_models_dto",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "api_models_dto"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:auth_cookie_security",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "auth_cookie_security"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:auth_integration_tests",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "auth_integration_tests"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:bootstrap_routes",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "bootstrap_routes"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:cache_routes",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "cache_routes"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:capability_contract",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "capability_contract"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:client_ip_rate_limit",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "client_ip_rate_limit"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:codex_routes",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "codex_routes"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:csrf_session_binding",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "csrf_session_binding"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:format_translation_integration",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "format_translation_integration"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:gateway_e2e",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "gateway_e2e"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:gateway_perf",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "gateway_perf"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:health_circuit_visibility",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "health_circuit_visibility"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:logout_response",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "logout_response"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:oauth_routes",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "oauth_routes"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:openai_compatible_contract",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "openai_compatible_contract"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:openai_tool_stream_round_trip",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "openai_tool_stream_round_trip"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:provider_dto_test",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "provider_dto_test"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:provider_quota_routes",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "provider_quota_routes"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:provider_routes",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "provider_routes"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:provider_routes_test",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "provider_routes_test"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:resilience_handlers_test",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "resilience_handlers_test"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:responses_contract",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "responses_contract"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:stream_encoding_regression",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "stream_encoding_regression"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:telemetry_endpoints_test",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "telemetry_endpoints_test"
-    },
-    {
-      "kinds": "lib",
-      "label": "//crates/infrastructure/transport-axum:transport_axum",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "transport_axum"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:usage_handlers",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "usage_handlers"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:usage_query",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "usage_query"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:usage_query_validation",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "usage_query_validation"
-    },
-    {
-      "kinds": "test",
-      "label": "//crates/infrastructure/transport-axum:usage_routes",
-      "manifest": "crates/infrastructure/transport-axum/Cargo.toml",
-      "package_id": "path+file://<workspace>/crates/infrastructure/transport-axum#0.0.1",
-      "target": "usage_routes"
-    },
-    {
-      "kinds": "test",
       "label": "//crates/muninn/application:background_enrichment",
       "manifest": "crates/muninn/application/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/application#muninn-application@0.0.1",
@@ -2141,6 +2071,13 @@
       "manifest": "crates/muninn/core/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/core#muninn-core@0.0.1",
       "target": "extraction_rules"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/core:llm_contracts",
+      "manifest": "crates/muninn/core/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/core#muninn-core@0.0.1",
+      "target": "llm_contracts"
     },
     {
       "kinds": "lib",
@@ -2521,6 +2458,27 @@
       "target": "relation_validation"
     },
     {
+      "exclusion": "The test requires the non-default `bedrock` feature whose optional aws-config/aws-sdk-bedrockruntime/aws-smithy-types dependencies are not vendored by crate_universe, so the target cannot be built under Bazel.",
+      "kinds": "test",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "bedrock"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:defaults_factory",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "defaults_factory"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:embedder_contract",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "embedder_contract"
+    },
+    {
       "kinds": "test",
       "label": "//crates/muninn/providers:enrichment_fidelity",
       "manifest": "crates/muninn/providers/Cargo.toml",
@@ -2542,6 +2500,13 @@
       "target": "llm_extractor"
     },
     {
+      "exclusion": "The test requires the non-default `local-bert` feature whose optional candle-core/candle-nn/candle-transformers/safetensors/tokenizers dependencies are not vendored by crate_universe, so the target cannot be built under Bazel.",
+      "kinds": "test",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "local_bert"
+    },
+    {
       "kinds": "lib",
       "label": "//crates/muninn/providers:muninn_providers",
       "manifest": "crates/muninn/providers/Cargo.toml",
@@ -2550,10 +2515,66 @@
     },
     {
       "kinds": "test",
+      "label": "//crates/muninn/providers:openai_legacy",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "openai_legacy"
+    },
+    {
+      "kinds": "test",
       "label": "//crates/muninn/providers:spacy_fidelity",
       "manifest": "crates/muninn/providers/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
       "target": "spacy_fidelity"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:structured",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "structured"
+    },
+    {
+      "exclusion": "The test requires the non-default `vertex` feature whose optional google-cloud-auth dependency is not vendored by crate_universe, so the target cannot be built under Bazel.",
+      "kinds": "test",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "vertex"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:anthropic_provider",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "anthropic_provider"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:gateway_provider",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "gateway_provider"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:openai_embeddings",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "openai_embeddings"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:openai_provider",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "openai_provider"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/providers:provider_retry",
+      "manifest": "crates/muninn/providers/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/providers#muninn-providers@0.0.1",
+      "target": "provider_retry"
     },
     {
       "kinds": "test",
@@ -2589,6 +2610,13 @@
       "manifest": "crates/muninn/sdk/Cargo.toml",
       "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
       "target": "muninn_sdk"
+    },
+    {
+      "kinds": "test",
+      "label": "//crates/muninn/sdk:provider_settings",
+      "manifest": "crates/muninn/sdk/Cargo.toml",
+      "package_id": "path+file://<workspace>/crates/muninn/sdk#muninn-sdk@0.0.1",
+      "target": "provider_settings"
     },
     {
       "kinds": "test",

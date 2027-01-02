@@ -671,7 +671,7 @@ mod tests {
         }
         let server_task = tokio::spawn(async move {
             let (reader, writer) = tokio::io::split(server_io);
-            muninn_mcp::serve(tokio::io::BufReader::new(reader), writer, &mut server).await
+            muninn_mcp::serve(tokio::io::BufReader::new(reader), writer, &server).await
         });
         let connects = Arc::new(AtomicUsize::new(0));
         let connect_counter = connects.clone();

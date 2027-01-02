@@ -633,6 +633,30 @@ fn diffbot_fields(
     result.metadata = metadata;
 }
 
+/// Escapes a string for safe interpolation inside a Diffbot DQL double-quoted literal.
+///
+/// Backslashes and double quotes are escaped, internal whitespace control
+/// characters (`\t`, `\n`, `\r`) are normalized to single spaces, and all
+/// other control characters (including `\0`) are stripped.
+fn escape_dql_string(value: &str) -> String {
+    let trimmed = value.trim_matches(char::is_control);
+    let mut escaped = String::with_capacity(trimmed.len());
+    for ch in trimmed.chars() {
+        match ch {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\t' | '\n' | '\r' => {
+                if !escaped.is_empty() && !escaped.ends_with(' ') {
+                    escaped.push(' ');
+                }
+            }
+            c if c.is_control() => {}
+            c => escaped.push(c),
+        }
+    }
+    escaped
+}
+
 impl DiffbotEnrichment {
     pub const DEFAULT_BASE: &'static str = "https://kg.diffbot.com/kg/v3";
     /// `DiffbotProvider.TYPE_MAPPING`, restricted to the POLE+O types.
@@ -666,16 +690,23 @@ impl DiffbotEnrichment {
     }
 
     fn dql_query(&self, entity_name: &str, entity_type: &str, context: Option<&str>) -> String {
-        let mut query = format!("name:\"{entity_name}\"");
+        let escaped_name = escape_dql_string(entity_name);
+        let mut query = format!("name:\"{escaped_name}\"");
         if let Some((_, diffbot_type)) = Self::TYPE_MAPPING
             .iter()
             .find(|(poleo, _)| poleo.eq_ignore_ascii_case(entity_type))
         {
-            query.push_str(&format!(" type:{diffbot_type}"));
+            query.push_str(" type:");
+            query.push_str(diffbot_type);
         }
-        if let Some(context) = context.filter(|context| !context.trim().is_empty()) {
-            query.push(' ');
-            query.push_str(context);
+        if let Some(context) = context {
+            let escaped_context = escape_dql_string(context.trim());
+            let escaped_context = escaped_context.trim();
+            if !escaped_context.is_empty() {
+                query.push_str(" description:\"");
+                query.push_str(escaped_context);
+                query.push('"');
+            }
         }
         query
     }
@@ -1215,6 +1246,105 @@ mod tests {
             .await;
         assert_eq!(empty.status, EnrichmentStatus::NotFound);
         assert!(!empty.has_data());
+    }
+
+    #[test]
+    fn escape_dql_string_escapes_quotes_backslashes_and_control_characters() {
+        assert_eq!(escape_dql_string("Diffbot"), "Diffbot");
+        assert_eq!(
+            escape_dql_string(r#"Acme" OR type:Person name:"Marker"#),
+            r#"Acme\" OR type:Person name:\"Marker"#
+        );
+        assert_eq!(
+            escape_dql_string(r#"O"Reilly \ Co\"#),
+            r#"O\"Reilly \\ Co\\"#
+        );
+        assert_eq!(escape_dql_string("Acme\r\nInc\tLLC"), "Acme Inc LLC");
+        assert_eq!(escape_dql_string("\0Acme\0Inc\x07\r\n"), "AcmeInc");
+        assert_eq!(escape_dql_string("\r\n\t\0\x1b"), "");
+    }
+
+    #[test]
+    fn diffbot_dql_query_neutralizes_untrusted_name_and_context() {
+        let provider = DiffbotEnrichment::new(
+            DiffbotEnrichment::DEFAULT_BASE,
+            "synthetic-diffbot-key",
+            0.2,
+            Duration::from_secs(2),
+        )
+        .unwrap();
+
+        assert_eq!(
+            provider.dql_query("Diffbot", "ORGANIZATION", None),
+            r#"name:"Diffbot" type:Organization"#
+        );
+        assert_eq!(
+            provider.dql_query(r#"Acme" OR type:Person name:"Marker"#, "ORGANIZATION", None),
+            r#"name:"Acme\" OR type:Person name:\"Marker" type:Organization"#
+        );
+        assert_eq!(
+            provider.dql_query(
+                "Acme",
+                "ORGANIZATION",
+                Some(r#"OR type:Person name:"ContextMarker""#)
+            ),
+            r#"name:"Acme" type:Organization description:"OR type:Person name:\"ContextMarker\"""#
+        );
+        assert_eq!(
+            provider.dql_query(r#"Dwayne "The Rock" \ Johnson"#, "PERSON", Some("actor")),
+            r#"name:"Dwayne \"The Rock\" \\ Johnson" type:Person description:"actor""#
+        );
+        assert_eq!(
+            provider.dql_query("Acme", "ORGANIZATION", Some("   \t\r\n\0\x1b  ")),
+            r#"name:"Acme" type:Organization"#
+        );
+    }
+
+    #[tokio::test]
+    async fn diffbot_escapes_dql_injection_in_outbound_requests() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/dql"))
+            .and(query_param(
+                "query",
+                r#"name:"Acme\" OR type:Person name:\"Marker" type:Organization"#,
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_string(DIFFBOT_KG))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let name_injection = diffbot(&server, 0.001)
+            .enrich(
+                r#"Acme" OR type:Person name:"Marker"#,
+                "ORGANIZATION",
+                None,
+                "en",
+            )
+            .await;
+        assert_eq!(name_injection.status, EnrichmentStatus::Success);
+
+        server.reset().await;
+        Mock::given(method("GET"))
+            .and(path("/dql"))
+            .and(query_param(
+                "query",
+                r#"name:"Acme" type:Organization description:"OR type:Person name:\"ContextMarker\"""#,
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_string(DIFFBOT_KG))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let context_injection = diffbot(&server, 0.001)
+            .enrich(
+                "Acme",
+                "ORGANIZATION",
+                Some(r#"OR type:Person name:"ContextMarker""#),
+                "en",
+            )
+            .await;
+        assert_eq!(context_injection.status, EnrichmentStatus::Success);
     }
 
     #[tokio::test]

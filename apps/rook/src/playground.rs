@@ -95,14 +95,8 @@ async fn playground_chat(
         completion.metadata.combo_id = Some(parsed);
     } else if !completion.model.as_str().starts_with("rook/") {
         if let Some(combo_repo) = usecases.route_request.combo_repository() {
-            if let Ok(combos) = combo_repo.list().await {
-                if let Some(matched) = combos
-                    .into_iter()
-                    .find(|combo| combo.name == completion.model.as_str())
-                {
-                    completion.metadata.combo_id = Some(matched.id);
-                }
-            }
+            completion.metadata.combo_id =
+                resolve_exact_combo_id(combo_repo.as_ref(), completion.model.as_str()).await;
         }
     }
 
@@ -255,4 +249,96 @@ async fn authorize(
     }
     super::validate_csrf(request, csrf_guard, false)?;
     Ok(())
+}
+
+async fn resolve_exact_combo_id(
+    combo_repo: &dyn rook_core::ComboRepositoryPort,
+    model_name: &str,
+) -> Option<ComboId> {
+    match combo_repo.find_by_name(model_name).await {
+        Ok(Some(matched)) if matched.name == model_name => Some(matched.id),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use async_trait::async_trait;
+    use rook_core::{
+        Combo, ComboRepositoryError, ComboRepositoryPort, ComboStep, ComboStrategy, ModelId,
+        ProviderId,
+    };
+    use shared_kernel::ComboId;
+
+    use super::resolve_exact_combo_id;
+
+    struct TargetedComboRepo {
+        combo: Combo,
+        list_calls: AtomicUsize,
+        find_by_name_calls: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl ComboRepositoryPort for TargetedComboRepo {
+        async fn list(&self) -> Result<Vec<Combo>, ComboRepositoryError> {
+            self.list_calls.fetch_add(1, Ordering::SeqCst);
+            panic!("playground combo resolution must not call combo_repo.list()");
+        }
+
+        async fn find(&self, _id: &ComboId) -> Result<Option<Combo>, ComboRepositoryError> {
+            Ok(None)
+        }
+
+        async fn find_by_name(&self, name: &str) -> Result<Option<Combo>, ComboRepositoryError> {
+            self.find_by_name_calls.fetch_add(1, Ordering::SeqCst);
+            if self.combo.name.eq_ignore_ascii_case(name) {
+                Ok(Some(self.combo.clone()))
+            } else {
+                Ok(None)
+            }
+        }
+
+        async fn create(&self, _combo: &Combo) -> Result<(), ComboRepositoryError> {
+            Ok(())
+        }
+
+        async fn update(&self, _combo: &Combo) -> Result<(), ComboRepositoryError> {
+            Ok(())
+        }
+
+        async fn delete(&self, _id: &ComboId) -> Result<(), ComboRepositoryError> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn resolve_exact_combo_id_uses_find_by_name_and_enforces_exact_case() {
+        let combo = Combo::new(
+            "MyCombo".to_string(),
+            ComboStrategy::Priority,
+            vec![ComboStep {
+                provider_id: ProviderId::new("openai"),
+                model: ModelId::new("gpt-4o"),
+                connection_id: None,
+                priority: 1,
+            }],
+        );
+        let expected_id = combo.id;
+        let repo = TargetedComboRepo {
+            combo,
+            list_calls: AtomicUsize::new(0),
+            find_by_name_calls: AtomicUsize::new(0),
+        };
+
+        assert_eq!(
+            resolve_exact_combo_id(&repo, "MyCombo").await,
+            Some(expected_id)
+        );
+        assert_eq!(resolve_exact_combo_id(&repo, "mycombo").await, None);
+        assert_eq!(resolve_exact_combo_id(&repo, "other").await, None);
+        assert_eq!(repo.list_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(repo.find_by_name_calls.load(Ordering::SeqCst), 3);
+    }
 }

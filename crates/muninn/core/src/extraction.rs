@@ -436,45 +436,7 @@ impl Default for MentionProvenance {
     }
 }
 
-/// One chat message sent to an LLM.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChatMessage {
-    pub role: String,
-    pub content: String,
-}
-
-impl ChatMessage {
-    pub fn system(content: impl Into<String>) -> Self {
-        Self {
-            role: "system".to_owned(),
-            content: content.into(),
-        }
-    }
-
-    pub fn user(content: impl Into<String>) -> Self {
-        Self {
-            role: "user".to_owned(),
-            content: content.into(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct CompletionOptions {
-    pub temperature: f64,
-    /// Ask the provider for a JSON object response when it supports it.
-    pub json_object: bool,
-}
-
-/// Chat-completion provider (`LLMProvider.complete`).
-#[async_trait]
-pub trait LlmProvider: Send + Sync {
-    async fn complete(
-        &self,
-        messages: &[ChatMessage],
-        options: &CompletionOptions,
-    ) -> MemoryResult<String>;
-}
+pub use crate::llm::{ChatMessage, CompletionOptions, LlmProvider};
 
 #[cfg(test)]
 mod tests {

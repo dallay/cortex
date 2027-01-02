@@ -12,10 +12,11 @@ use muninn_application::{
 };
 use muninn_core::config::ValidationMode;
 use muninn_core::enrichment::EnrichmentProvider;
-use muninn_core::extraction::EntityExtractor;
+use muninn_core::extraction::{EntityExtractor, LlmProvider};
 use muninn_core::model::MemoryStats;
 use muninn_core::ontology::OntologyView;
 use muninn_core::ports::Embedder;
+use muninn_core::usage::UsageLedger;
 use muninn_core::MemoryError;
 use muninn_neo4j::{
     Neo4jClient, Neo4jConfig, Neo4jConsolidationStore, Neo4jCypherQuery, Neo4jLongTermStore,
@@ -26,6 +27,7 @@ use muninn_neo4j::{
 use crate::embedding::build_embedder;
 use crate::enrichment::{enrichment_provider_from_settings, geocoder_from_settings};
 use crate::extraction::{extractor_from_settings, resolve_ontology, BuiltExtractor};
+use crate::llm::extraction_llm;
 use crate::settings::{Backend, MemorySettings};
 use crate::{SdkError, SdkResult};
 
@@ -54,12 +56,32 @@ pub struct MemoryClientBuilder {
     settings: MemorySettings,
     embedder: Option<Arc<dyn Embedder>>,
     extractor: Option<Arc<dyn EntityExtractor>>,
+    llm: Option<Arc<dyn LlmProvider>>,
+    usage: Option<Arc<UsageLedger>>,
     enrichment_provider: Option<Arc<dyn EnrichmentProvider>>,
     resolver: ResolverChoice,
     schema: SchemaPolicy,
 }
 
 impl MemoryClientBuilder {
+    /// Use this LLM for the extraction stage instead of the one the `llm`
+    /// settings describe (upstream `MemorySettings(llm=<provider>)`).
+    /// `extraction.llm_model` does not apply to it.
+    #[must_use]
+    pub fn llm(mut self, provider: Arc<dyn LlmProvider>) -> Self {
+        self.llm = Some(provider);
+        self
+    }
+
+    /// Record provider usage in this ledger instead of a new one, so that
+    /// adapters the caller builds can share it. Each client otherwise gets
+    /// its own ledger.
+    #[must_use]
+    pub fn usage(mut self, ledger: Arc<UsageLedger>) -> Self {
+        self.usage = Some(ledger);
+        self
+    }
+
     /// Use this embedder instead of building one from the settings.
     #[must_use]
     pub fn embedder(mut self, embedder: Arc<dyn Embedder>) -> Self {
@@ -129,18 +151,27 @@ impl MemoryClientBuilder {
             settings,
             embedder,
             extractor,
+            llm,
+            usage,
             enrichment_provider,
             resolver,
             schema,
         } = self;
+        let usage = usage.unwrap_or_else(|| Arc::new(UsageLedger::new()));
         let resolution = match &resolver {
             ResolverChoice::Settings => settings.resolution.resolver_config()?,
             ResolverChoice::Custom(_) | ResolverChoice::Disabled => None,
         };
-        // Built before connecting, so a bad sidecar setting fails fast.
+        // Built before connecting, so a bad sidecar or LLM setting fails fast.
         let extractor = match extractor {
             Some(extractor) => Some(extractor),
-            None => extractor_from_settings(&settings.extraction)?.map(BuiltExtractor::into_arc),
+            None => {
+                let llm = match llm {
+                    Some(llm) => Some(llm),
+                    None => extraction_llm(&settings, &usage).await?,
+                };
+                extractor_from_settings(&settings.extraction, llm)?.map(BuiltExtractor::into_arc)
+            }
         };
         let enrichment_provider = match enrichment_provider {
             Some(provider) => Some(provider),
@@ -149,7 +180,7 @@ impl MemoryClientBuilder {
         let geocoding = geocoder_from_settings(&settings.geocoding)?;
         let embedder = match embedder {
             Some(embedder) => Some(embedder),
-            None => build_embedder(&settings.embedding)?,
+            None => build_embedder(&settings.embedding, &usage).await?,
         };
         let dimensions = embedder
             .as_ref()
@@ -239,6 +270,7 @@ impl MemoryClientBuilder {
             graph,
             backend: settings.backend,
             background,
+            usage,
         })
     }
 }
@@ -253,6 +285,7 @@ pub struct MemoryClient {
     graph: Neo4jClient,
     backend: Backend,
     background: Option<Arc<BackgroundEnrichmentService>>,
+    usage: Arc<UsageLedger>,
 }
 
 impl MemoryClient {
@@ -262,6 +295,8 @@ impl MemoryClient {
             settings,
             embedder: None,
             extractor: None,
+            llm: None,
+            usage: None,
             enrichment_provider: None,
             resolver: ResolverChoice::Settings,
             schema: SchemaPolicy::default(),
@@ -322,6 +357,13 @@ impl MemoryClient {
     /// one (enrichment provider and `enrichment.background_enabled`).
     pub fn background_enrichment(&self) -> Option<&BackgroundEnrichmentService> {
         self.background.as_deref()
+    }
+
+    /// This client's provider usage (upstream `usage`, per client rather
+    /// than process-wide): OpenAI adapters built from the settings record
+    /// tokens and requests per model here.
+    pub const fn usage(&self) -> &Arc<UsageLedger> {
+        &self.usage
     }
 
     /// Node counts per memory type.

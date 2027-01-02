@@ -77,12 +77,12 @@ impl OllamaChat {
 
 #[async_trait::async_trait]
 impl muninn_core::extraction::LlmProvider for OllamaChat {
-    async fn complete(
+    async fn chat(
         &self,
-        messages: &[muninn_core::extraction::ChatMessage],
-        options: &muninn_core::extraction::CompletionOptions,
-    ) -> MemoryResult<String> {
-        self.inner.complete(messages, options).await
+        messages: &[muninn_core::llm::ChatMessage],
+        options: &muninn_core::llm::CompletionOptions,
+    ) -> MemoryResult<muninn_core::llm::Completion> {
+        self.inner.chat(messages, options).await
     }
 }
 

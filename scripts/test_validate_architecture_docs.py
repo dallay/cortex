@@ -32,7 +32,7 @@ class ValidateArchitectureDocsTest(unittest.TestCase):
 
     def test_mermaid_rejects_unclosed_subgraph(self) -> None:
         bad_graph = """graph TD
-    subgraph Transport["transport-axum"]
+    subgraph Transport["rook"]
         routes[routes.rs]
 """
         errors = validator.validate_mermaid_block(bad_graph, "test.md:block#1")

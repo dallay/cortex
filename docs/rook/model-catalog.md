@@ -158,6 +158,6 @@ To test without real providers:
 cargo test -p models-catalog
 cargo test -p rook-usecases --test capability_eligibility
 cargo test -p rook-usecases --lib route_request::tests::capabilities
-cargo test -p transport-axum --test capability_contract --test gateway_e2e
+cargo test -p rook --test capability_contract --test gateway_e2e
 cargo test -p rook --test config_tests --test di_tests
 ```

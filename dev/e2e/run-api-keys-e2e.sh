@@ -289,6 +289,8 @@ if [ "$MODE" = "--test" ]; then
         e2e/api-keys.spec.ts \
         e2e/providers.spec.ts \
         e2e/login.spec.ts \
+        e2e/login-invalid-password.spec.ts \
+        e2e/login-empty-fields.spec.ts \
         e2e/vue.spec.ts \
         --output "$PLAYWRIGHT_OUTPUT_DIR"; then
         log_info "Tests passed!"

@@ -94,6 +94,13 @@ paths = ['''^apps/rook/tests/laravel_playground\.rs$''']
 regexes = ['''^.*synthetic-playground-key$''']
 
 [[rules.allowlists]]
+description = "Synthetic Azure API-key fixture in Rook provider route integration tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/tests/provider_routes\.rs$''']
+regexes = ['''(?i)^apiKey"\s*:\s*"azure-synthetic-secret$''']
+
+[[rules.allowlists]]
 description = "Synthetic provider API key used by the local gateway parity harness"
 condition = "AND"
 regexTarget = "match"
@@ -222,6 +229,13 @@ regexes = [
   '''(?i)^token\s*:\s*"oauth-access-token-123$''',
   '''(?i)^token\s*=\s*generate_setup_token$''',
 ]
+
+[[rules.allowlists]]
+description = "Pre-login token helper calls in CSRF session-binding tests"
+condition = "AND"
+regexTarget = "match"
+paths = ['''^apps/rook/tests/csrf_session_binding\.rs$''']
+regexes = ['''(?i)^token\s*=\s*fetch_pre_login_token$''']
 
 [[rules.allowlists]]
 description = "Pre-login token helper calls in CSRF session-binding tests"

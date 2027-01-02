@@ -4,7 +4,7 @@ use serde_json::json;
 
 #[tokio::test]
 async fn client_identity_is_optional_but_validated_when_present() {
-    let mut server = Server::default();
+    let server = Server::default();
     let mut request = common::request("server/discover", json!({}));
     request["params"]["_meta"]
         .as_object_mut()

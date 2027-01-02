@@ -72,12 +72,12 @@ it('fails when the domain depends on a SQLite crate discovered by suffix',
 it('fails when a use case depends on the transport', () => {
   const result = run([
     CLEAN[0],
-    pkg('rook-usecases', ['rook-core', 'transport-axum']),
+    pkg('rook-usecases', ['rook-core', 'laravel-rust']),
     ...CLEAN.slice(2),
   ]);
   assert.equal(result.status, 1);
   assert.match(result.stderr,
-      /rook-usecases: the use cases must not depend on transport-axum/);
+      /rook-usecases: the use cases must not depend on laravel-rust/);
 });
 
 it('fails when a guarded package leaves the workspace', () => {

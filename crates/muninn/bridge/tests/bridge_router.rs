@@ -10,8 +10,8 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use muninn_application::{MemoryClient, MemoryOptions, MemoryPorts};
 use muninn_bridge::{
-    BridgeAdminToken, BridgeBindError, BridgeConfigError, BridgeHttpConfig, BridgeState,
-    BridgeStaticToken,
+    BridgeAdminToken, BridgeBindError, BridgeConfigError, BridgeError, BridgeHttpConfig,
+    BridgeState, BridgeStaticToken,
 };
 use muninn_core::model::{
     Conversation, Entity, EntityGraph, EntityMention, EntityRef, Fact, Message, Metadata,
@@ -1007,18 +1007,76 @@ async fn clear_all_data_is_refused_unless_explicitly_enabled() {
         post(state(None, None), "clear_all_data", "{}").await,
         StatusCode::FORBIDDEN
     );
+    let admin_response =
+        request_with_admin_token(state(None, None), "clear_all_data", "{}", "bridge-admin").await;
+    assert_eq!(admin_response.status(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
-async fn clear_all_data_wipes_when_enabled() {
+async fn clear_all_data_rejects_an_ordinary_owner_token() {
     let maintenance = Arc::new(RecordingMaintenance::default());
-    let status = post(
+    let cypher = Arc::new(RecordingCypherQuery {
+        called: AtomicBool::new(false),
+    });
+    let state = state(Some(maintenance.clone()), Some(cypher.clone()));
+
+    for (method, body) in [
+        ("cypher_query", r#"{"cypher":"RETURN 1 AS ok","params":{}}"#),
+        ("clear_all_data", "{}"),
+    ] {
+        let config = BridgeHttpConfig {
+            bind_addr: "127.0.0.1:0".parse().unwrap(),
+            auth: Some(BridgeStaticToken::new("owner-bearer-token-12345", "tenant-a").unwrap()),
+            admin_auth: Some(
+                BridgeAdminToken::new("admin-bearer-token-67890", "tenant-a").unwrap(),
+            ),
+        };
+        let req = Request::post(format!("/{method}"))
+            .header("content-type", "application/json")
+            .header("authorization", "Bearer owner-bearer-token-12345")
+            .body(Body::from(body))
+            .unwrap();
+        let response = send_request(config, state.clone(), req).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{method}");
+        let payload: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            payload["error"],
+            format!("{method} requires bridge:admin scope")
+        );
+    }
+    assert!(!cypher.called.load(Ordering::SeqCst));
+    assert!(!maintenance.0.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn clear_all_data_fails_closed_when_admin_auth_is_unconfigured() {
+    let maintenance = Arc::new(RecordingMaintenance::default());
+    let response = request(
         state(Some(maintenance.clone()), None),
         "clear_all_data",
         "{}",
     )
     .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(!maintenance.0.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn clear_all_data_wipes_when_enabled() {
+    let maintenance = Arc::new(RecordingMaintenance::default());
+    let response = request_with_admin_token(
+        state(Some(maintenance.clone()), None),
+        "clear_all_data",
+        "{}",
+        "bridge-admin",
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
     assert!(maintenance.0.load(Ordering::SeqCst));
 }
 
@@ -4678,4 +4736,43 @@ async fn add_entity_without_resolve_skips_the_attached_resolver() {
     let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     // The bridge contract opts out of resolution unless the request asks.
     assert_eq!(value["canonical_name"], "ACME CORPORATION", "{value}");
+}
+
+#[tokio::test]
+async fn classified_provider_failures_map_to_http_statuses() {
+    use axum::response::IntoResponse;
+    use muninn_core::error::ProviderErrorKind;
+
+    let cases = [
+        (ProviderErrorKind::Service, StatusCode::BAD_GATEWAY),
+        (ProviderErrorKind::Timeout, StatusCode::BAD_GATEWAY),
+        (
+            ProviderErrorKind::RateLimit { retry_after: None },
+            StatusCode::TOO_MANY_REQUESTS,
+        ),
+        (ProviderErrorKind::Auth, StatusCode::INTERNAL_SERVER_ERROR),
+        (
+            ProviderErrorKind::InvalidRequest,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+        (
+            ProviderErrorKind::StructuredExtraction,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ),
+    ];
+    for (kind, expected) in cases {
+        let error = MemoryError::provider_failure(kind.clone(), "openai returned HTTP 500");
+        let response = BridgeError::from(error).into_response();
+        assert_eq!(response.status(), expected, "{kind}");
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        let body = String::from_utf8(body.to_vec()).expect("utf-8");
+        assert!(body.contains("openai returned HTTP 500"), "{body}");
+    }
+    let mismatch = MemoryError::dimension_mismatch(8, 16, "message_embedding_idx");
+    assert_eq!(
+        BridgeError::from(mismatch).into_response().status(),
+        StatusCode::CONFLICT
+    );
 }

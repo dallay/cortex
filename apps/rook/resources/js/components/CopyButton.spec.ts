@@ -212,4 +212,44 @@ describe("CopyButton", () => {
 			Object.defineProperty(navigator, "clipboard", desc);
 		}
 	});
+
+	// -------------------------------------------------------------------------
+	// Accessibility — persistent live region & decorative icons
+	// -------------------------------------------------------------------------
+
+	it("keeps a persistent polite live region and announces copied state for 2 seconds", async () => {
+		vi.useFakeTimers();
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", {
+			value: { writeText },
+			configurable: true,
+		});
+
+		const wrapper = mount(CopyButton, {
+			props: { value: "secret-key", copiedLabel: "API key copied" },
+		});
+
+		const liveRegion = wrapper.get('[role="status"]');
+		expect(liveRegion.attributes("aria-live")).toBe("polite");
+		expect(liveRegion.attributes("aria-atomic")).toBe("true");
+		expect(liveRegion.classes()).toContain("sr-only");
+		expect(liveRegion.text()).toBe("");
+		expect(
+			wrapper.get('[data-testid="icon-Copy"]').attributes("aria-hidden"),
+		).toBe("true");
+
+		await wrapper.find("button").trigger("click");
+		await flushPromises();
+
+		expect(liveRegion.text()).toBe("API key copied");
+		expect(
+			wrapper.get('[data-testid="icon-Check"]').attributes("aria-hidden"),
+		).toBe("true");
+
+		vi.advanceTimersByTime(2001);
+		await flushPromises();
+
+		expect(liveRegion.text()).toBe("");
+		vi.useRealTimers();
+	});
 });

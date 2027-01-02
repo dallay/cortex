@@ -3,8 +3,8 @@
 //!
 //! spaCy and GLiNER2 run in loopback sidecars, so their stages take an
 //! endpoint where upstream takes a model name; the sidecar process chooses
-//! the model. LLM settings arrive in E4, so an LLM stage takes an explicit
-//! [`LlmProvider`].
+//! the model. An LLM stage takes an [`LlmProvider`]: the one built from the
+//! `llm` settings ([`crate::llm::extraction_llm`]) or a caller's.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -373,8 +373,8 @@ pub fn resolve_ontology(
 /// # Errors
 ///
 /// [`SdkError::Configuration`] when a single spaCy or GLiNER2 stage has no
-/// endpoint or invalid sidecar settings; [`SdkError::NotImplemented`] (E4)
-/// for an LLM stage without `llm`, which settings cannot supply yet.
+/// endpoint or invalid sidecar settings, or for an `llm` extractor without
+/// `llm`.
 pub fn create_extractor(
     settings: &ExtractionSettings,
     llm: Option<Arc<dyn LlmProvider>>,
@@ -410,31 +410,35 @@ pub fn create_extractor(
     }
 }
 
-/// The extractor a memory client wires from settings alone, or `None` to
-/// keep extraction unconfigured.
+/// The extractor a memory client wires from settings, or `None` to keep
+/// extraction unconfigured.
 ///
-/// A pipeline is wired only when a spaCy or GLiNER2 stage is enabled and has
-/// an endpoint, so default settings keep the previous no-extraction
-/// behavior. An LLM stage needs a provider settings cannot supply yet (E4):
-/// pass one through `MemoryClientBuilder::extractor` instead.
+/// `llm` is the LLM of the extraction stage, when there is one. A pipeline
+/// is wired only when a spaCy or GLiNER2 stage is enabled and has an
+/// endpoint, or when the LLM fallback is on and `llm` is given, so default
+/// settings keep the previous no-extraction behavior.
 ///
 /// # Errors
 ///
-/// As [`create_extractor`]; an `llm` extractor type is
-/// [`SdkError::NotImplemented`].
-pub fn extractor_from_settings(settings: &ExtractionSettings) -> SdkResult<Option<BuiltExtractor>> {
+/// As [`create_extractor`]; an `llm` extractor type without `llm` is
+/// [`SdkError::Configuration`].
+pub fn extractor_from_settings(
+    settings: &ExtractionSettings,
+    llm: Option<Arc<dyn LlmProvider>>,
+) -> SdkResult<Option<BuiltExtractor>> {
     let config = &settings.config;
     match config.extractor_type {
         ExtractorType::None => Ok(None),
-        ExtractorType::Llm => Err(llm_not_configured()),
+        ExtractorType::Llm => create_extractor(settings, llm, None).map(Some),
         ExtractorType::Spacy | ExtractorType::Gliner => {
             create_extractor(settings, None, None).map(Some)
         }
         ExtractorType::Pipeline => {
             let sidecar = (config.enable_spacy && settings.spacy_endpoint.is_some())
                 || (config.enable_gliner && settings.gliner_endpoint.is_some());
-            if sidecar {
-                create_extractor(settings, None, None).map(Some)
+            let llm_stage = config.enable_llm_fallback && llm.is_some();
+            if sidecar || llm_stage {
+                create_extractor(settings, llm, None).map(Some)
             } else {
                 Ok(None)
             }
@@ -502,7 +506,11 @@ fn required<'a>(endpoint: Option<&'a str>, field: &str) -> SdkResult<&'a str> {
 }
 
 fn llm_not_configured() -> SdkError {
-    SdkError::not_implemented("LLM extraction provider from settings", "E4")
+    SdkError::Configuration(
+        "the llm extractor needs an LLM: set NAM_LLM or the llm section, or pass one to \
+         MemoryClientBuilder::llm"
+            .to_owned(),
+    )
 }
 
 /// A sidecar construction error: its message is static and redacted.

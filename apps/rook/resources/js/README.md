@@ -36,9 +36,9 @@ The Rook Dashboard is a **Vue 3 SPA** that provides a visual interface for manag
 │   │  • Login                  │  • ProviderCatalogCard          │      │
 │   │  • Home                   │  • ConnectionListItem           │      │
 │   │  • Providers              │  • ApiKeyForm                   │      │
-│   │  • Provider Details       │  • DataTable                    │      │
-│   │  • Provider Quota         │  • EmptyState                   │      │
-│   │  • API Keys               │  • PageHeader                   │      │
+│   │  • Provider Details       │  • EmptyState                   │      │
+│   │  • Provider Quota         │  • PageHeader                   │      │
+│   │  • API Keys               │                                 │      │
 │   │  • Combos                 │                                 │      │
 │   │  • Endpoints              │                                 │      │
 │   │  • Settings               │                                 │      │

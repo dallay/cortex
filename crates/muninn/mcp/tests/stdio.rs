@@ -24,7 +24,7 @@ async fn framing_handles_parse_errors_notifications_and_eof() {
     serve(
         tokio::io::BufReader::new(Cursor::new(input.into_bytes())),
         &mut output,
-        &mut Server::default(),
+        &Server::default(),
     )
     .await
     .unwrap();
@@ -43,7 +43,7 @@ async fn oversized_frames_stop_without_reading_the_entire_stream() {
     let input = vec![b'x'; MAX_MESSAGE_BYTES + 100];
     let mut reader = tokio::io::BufReader::new(Cursor::new(input));
     let mut output = Vec::new();
-    assert!(serve(&mut reader, &mut output, &mut Server::default())
+    assert!(serve(&mut reader, &mut output, &Server::default())
         .await
         .is_err());
     // Tokio's BufReader may read ahead by one fixed-size buffer. It must not
@@ -69,7 +69,7 @@ async fn response_envelope_over_limit_is_rejected_before_any_bytes_are_written()
     let result = serve(
         tokio::io::BufReader::new(Cursor::new(input.into_bytes())),
         &mut output,
-        &mut server,
+        &server,
     )
     .await;
 

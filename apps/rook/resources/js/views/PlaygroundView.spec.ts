@@ -259,4 +259,63 @@ describe("PlaygroundView", () => {
 			).disabled,
 		).toBe(true);
 	});
+
+	it("announces streaming status and metadata politely while setting aria-busy on output without aria-live", async () => {
+		let resolveStream:
+			| ((value: {
+					status: number;
+					latencyMs: number;
+					model: string;
+					usage: {
+						prompt_tokens: number;
+						completion_tokens: number;
+						total_tokens: number;
+					};
+			  }) => void)
+			| undefined;
+		mockPlaygroundChatStream.mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					resolveStream = resolve;
+				}),
+		);
+
+		const wrapper = mountPlayground();
+		await flushPromises();
+
+		const output = wrapper.get('[data-testid="playground-output"]');
+		const metadata = wrapper.get('[data-testid="playground-metadata"]');
+		const statusRegions = wrapper.findAll('[role="status"]');
+		const streamingStatus = statusRegions.find((node) =>
+			node.text().includes(en.playground.responseDescription),
+		);
+
+		expect(streamingStatus).toBeDefined();
+		expect(streamingStatus?.attributes("aria-live")).toBe("polite");
+		expect(output.attributes("aria-busy")).toBe("false");
+		expect(output.attributes("aria-live")).toBeUndefined();
+		expect(metadata.attributes("role")).toBe("status");
+		expect(metadata.attributes("aria-live")).toBe("polite");
+
+		await wrapper
+			.get('[data-testid="playground-prompt-input"]')
+			.setValue("Stream test");
+		await wrapper.get('[data-testid="playground-send"]').trigger("click");
+		await flushPromises();
+
+		expect(output.attributes("aria-busy")).toBe("true");
+		expect(streamingStatus?.text()).toBe(en.playground.streamingStatus);
+
+		resolveStream?.({
+			status: 200,
+			latencyMs: 55,
+			model: "gpt-4o-mini",
+			usage: { prompt_tokens: 4, completion_tokens: 6, total_tokens: 10 },
+		});
+		await flushPromises();
+
+		expect(output.attributes("aria-busy")).toBe("false");
+		expect(streamingStatus?.text()).toBe(en.playground.responseDescription);
+		expect(metadata.text()).toContain("HTTP 200");
+	});
 });

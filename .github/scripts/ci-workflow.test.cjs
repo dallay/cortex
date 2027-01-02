@@ -489,9 +489,10 @@ it('retains Rust LCOV after a failed gate and prints totals before enforcing the
       assert.doesNotMatch(generate, /continue-on-error|\|\| true|set \+e/);
       assert.equal((generate.match(/cargo llvm-cov --workspace/g) || []).length,
           1);
-      assert.equal(
-          (generate.match(/cargo llvm-cov -p muninn-providers/g) || []).length,
-          1);
+      const standardProviderRuns = generate.split('\n')
+          .filter(line => line.trim() ===
+            'cargo llvm-cov -p muninn-providers -p muninn --no-report').length;
+      assert.equal(standardProviderRuns, 1);
     });
 
 it('Gitleaks has the full history without persisting credentials', () => {
