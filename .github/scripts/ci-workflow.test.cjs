@@ -1480,3 +1480,40 @@ it('pins dtolnay/rust-toolchain to master in release.yml and matches rust-toolch
             'dtolnay/rust-toolchain step passes env.RUST_TOOLCHAIN');
       }
     });
+
+it('caches Rust artifacts in test-huginn-seatbelt and rook-source-package and installs prebuilt cargo-audit',
+    () => {
+      const rustCacheRef =
+          'Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4';
+      const installActionRef =
+          'taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39';
+
+      const seatbelt = jobBlock('test-huginn-seatbelt');
+      assert.ok(seatbelt.includes(`uses: ${rustCacheRef}`),
+          'test-huginn-seatbelt uses pinned Swatinem/rust-cache');
+      assert.ok(
+          seatbelt.indexOf('uses: dtolnay/rust-toolchain@') <
+              seatbelt.indexOf(`uses: ${rustCacheRef}`),
+          'test-huginn-seatbelt caches cargo after toolchain setup');
+
+      const rookPackage = jobBlock('rook-source-package');
+      assert.ok(rookPackage.includes(`uses: ${rustCacheRef}`),
+          'rook-source-package uses pinned Swatinem/rust-cache');
+      assert.ok(
+          rookPackage.indexOf('uses: dtolnay/rust-toolchain@') <
+              rookPackage.indexOf(`uses: ${rustCacheRef}`),
+          'rook-source-package caches cargo after toolchain setup');
+      assert.match(
+          rookPackage,
+          /verify_rook_source_package\.sh "\$RUNNER_TEMP\/rook-distribution" --fetch-registry --target-dir "\$GITHUB_WORKSPACE\/target"/);
+      assert.match(
+          rookPackage,
+          /path: target\/package\/dallay-rook-\*\.crate/);
+
+      const audit = jobBlock('audit');
+      assert.ok(audit.includes(`uses: ${installActionRef}`),
+          'audit installs cargo-audit via pinned taiki-e/install-action');
+      assert.match(audit, /tool: cargo-audit@0\.23\.0/);
+      assert.doesNotMatch(audit, /cargo install cargo-audit/);
+      assert.match(audit, /run: cargo audit\s*$/m);
+    });

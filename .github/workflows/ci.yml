@@ -140,13 +140,15 @@ jobs:
           name: dashboard-dist
           path: apps/rook/public/build
       - uses: dtolnay/rust-toolchain@dd44c20b1206a46e25fba8503d5d7c9a33bd355a
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
       - name: Verify standalone Cargo package and installed binary
-        run: bash dev/ci/verify_rook_source_package.sh "$RUNNER_TEMP/rook-distribution" --fetch-registry
+        run: bash dev/ci/verify_rook_source_package.sh "$RUNNER_TEMP/rook-distribution" --fetch-registry --target-dir "$GITHUB_WORKSPACE/target"
       - name: Upload verified source archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rook-cargo-source
-          path: ${{ runner.temp }}/rook-distribution/target/package/dallay-rook-*.crate
+          path: target/package/dallay-rook-*.crate
           if-no-files-found: error
           retention-days: 7
 
@@ -633,8 +635,9 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@dd44c20b1206a46e25fba8503d5d7c9a33bd355a
       - name: Install cargo-audit
-        # Pinned because `cargo install` ignores registry.global-min-publish-age.
-        run: cargo install cargo-audit --locked --version 0.23.0
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2
+        with:
+          tool: cargo-audit@0.23.0
       - name: Run cargo audit
         # Keep the blocking audit gate aligned with the full advisory database.
         run: cargo audit
@@ -1416,6 +1419,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@dd44c20b1206a46e25fba8503d5d7c9a33bd355a
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
       - name: Require macOS Seatbelt launcher
         shell: bash
         run: |
