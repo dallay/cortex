@@ -4,182 +4,182 @@
       "kinds": "test",
       "label": "//apps/huginn:auth_login",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "auth_login"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:banner_tests",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "banner_tests"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:cli",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "cli"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:config_compat",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "config_compat"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:config_limits",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "config_limits"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:config_resolution",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "config_resolution"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:guardrails",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "guardrails"
     },
     {
       "kinds": "bin",
       "label": "//apps/huginn:huginn_bin",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "huginn"
     },
     {
       "kinds": "lib",
       "label": "//apps/huginn:huginn",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "huginn"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:legacy_lock_interop",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "legacy_lock_interop"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:prompt_templates",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "prompt_templates"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:providers_flow",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "providers_flow"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:providers_recovery",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "providers_recovery"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:rpc",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "rpc"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:session_ownership",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "session_ownership"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:skill_completion",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "skill_completion"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:skill_invocation",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "skill_invocation"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:skills_acceptance",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "skills_acceptance"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:skills_cli",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "skills_cli"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:stream_retry_presentation",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "stream_retry_presentation"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:tui",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "tui"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:ui_settings",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "ui_settings"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:wasm_hooks",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "wasm_hooks"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:wasm_outline",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "wasm_outline"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:wasm_providers",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "wasm_providers"
     },
     {
       "kinds": "test",
       "label": "//apps/huginn:wasm_tools",
       "manifest": "apps/huginn/Cargo.toml",
-      "package_id": "path+file://<workspace>/apps/huginn#0.0.1",
+      "package_id": "path+file://<workspace>/apps/huginn#0.1.0",
       "target": "wasm_tools"
     },
     {
