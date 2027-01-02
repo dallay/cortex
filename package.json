@@ -14,11 +14,15 @@
     "agents:sync:status": "pnpm dlx --yes @dallay/agentsync@1.54.0 status",
     "agents:sync:clean": "pnpm --filter agentsync run clean",
     "release:dry-run": "release-please release-pr --dry-run",
-    "release:bootstrap": "release-please bootstrap --token=$GITHUB_TOKEN --repo-url=dallay/cortex --release-type=rust"
+    "release:bootstrap": "release-please bootstrap --token=$GITHUB_TOKEN --repo-url=dallay/cortex --release-type=rust",
+    "lint:e2e": "eslint --config eslint.playwright.config.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "21.2.4",
     "@commitlint/config-conventional": "21.2.4",
+    "@typescript-eslint/parser": "8.70.0",
+    "eslint": "10.17.0",
+    "eslint-plugin-playwright": "2.12.3",
     "lefthook": "2.2.1",
     "markdownlint-cli2": "0.24.2"
   }
