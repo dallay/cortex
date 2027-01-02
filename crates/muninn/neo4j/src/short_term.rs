@@ -5,9 +5,8 @@ use chrono::{DateTime, Utc};
 use muninn_core::codec::{deserialize_metadata, python_json_dumps, serialize_metadata};
 use muninn_core::model::{Conversation, Message, Metadata, Observation, SessionInfo};
 use muninn_core::ports::{
-    AtomicEntityResolution, AtomicEntityTarget, AtomicExtractionBatch, EmbeddingIdentity,
-    KeyedMessage, MessageRecord, OwnerScope, ScoredMessage, SessionMessage, SessionQuery,
-    ShortTermStore,
+    AtomicExtractionBatch, EmbeddingIdentity, KeyedMessage, MessageExtractionBatch, MessageRecord,
+    OwnerScope, ScoredMessage, SessionMessage, SessionQuery, ShortTermStore,
 };
 use muninn_core::{MemoryError, MemoryResult};
 use neo4rs::{BoltMap, BoltNull, BoltType, Row};
@@ -30,7 +29,6 @@ async fn exact_with_budget<T>(
 
 use crate::bolt::{column, opt_string, opt_vector, row_values, Props};
 use crate::client::{transaction_rows, Neo4jClient, Params};
-use crate::queries::long_term as lq;
 use crate::queries::short_term as q;
 
 const LEGACY_CONFLICT: &str = "
@@ -414,203 +412,25 @@ impl ShortTermStore for Neo4jShortTermStore {
             let mut stored = message_from_value(&column(row, "m")?, Some(conversation_id))?;
             stored.metadata = message.metadata.clone();
 
-            let null = BoltType::Null(BoltNull);
-            for (entity_id, provenance) in &extraction.existing_mentions {
-                let linked = transaction_rows(
-                    &mut txn,
-                    lq::LINK_MESSAGE_TO_ENTITY,
-                    vec![
-                        ("message_id", stored.id.to_string().into()),
-                        ("entity_id", entity_id.to_string().into()),
-                        ("confidence", provenance.confidence.into()),
-                        (
-                            "start_pos",
-                            provenance
-                                .start_pos
-                                .map_or_else(|| null.clone(), Into::into),
-                        ),
-                        (
-                            "end_pos",
-                            provenance.end_pos.map_or_else(|| null.clone(), Into::into),
-                        ),
-                        ("derived", provenance.derived.into()),
-                        ("extractor", opt_string(provenance.extractor.as_deref())),
-                        ("support", provenance.support.into()),
-                        ("source_message_ids", vec![stored.id.to_string()].into()),
-                        ("evidence", opt_string(provenance.evidence.as_deref())),
-                    ],
-                )
-                .await?;
-                if linked.is_empty() {
-                    return Err(MemoryError::not_found(format!(
-                        "mentioned entity {entity_id} not found during atomic ingestion"
-                    )));
+            let mut normalized = extraction.clone();
+            if stored.id != message.id {
+                for (_, provenance) in &mut normalized.existing_mentions {
+                    provenance.source_message_ids = vec![stored.id];
+                }
+                for item in &mut normalized.entities {
+                    item.provenance.source_message_ids = vec![stored.id];
                 }
             }
-
-            let mut names = std::collections::HashMap::new();
-            // The node each prepared entity landed on, by batch index, so a
-            // later in-episode resolution can point at it.
-            let mut nodes: Vec<Uuid> = Vec::with_capacity(extraction.entities.len());
-            for item in &extraction.entities {
-                let entity = &item.entity;
-                let provenance = &item.provenance;
-                let mention_params = |entity_id: Uuid| -> Params {
-                    vec![
-                        ("message_id", stored.id.to_string().into()),
-                        ("entity_id", entity_id.to_string().into()),
-                        ("confidence", provenance.confidence.into()),
-                        (
-                            "start_pos",
-                            provenance
-                                .start_pos
-                                .map_or_else(|| null.clone(), Into::into),
-                        ),
-                        (
-                            "end_pos",
-                            provenance.end_pos.map_or_else(|| null.clone(), Into::into),
-                        ),
-                        ("derived", provenance.derived.into()),
-                        ("extractor", opt_string(provenance.extractor.as_deref())),
-                        ("support", provenance.support.into()),
-                        ("source_message_ids", vec![stored.id.to_string()].into()),
-                        ("evidence", opt_string(provenance.evidence.as_deref())),
-                    ]
-                };
-                let target = match &item.resolution {
-                    AtomicEntityResolution::Merge { target, .. }
-                    | AtomicEntityResolution::Review { target, .. } => match *target {
-                        AtomicEntityTarget::Existing(id) => Some(id),
-                        AtomicEntityTarget::Earlier(index) => nodes.get(index).copied(),
-                    },
-                    AtomicEntityResolution::Create => None,
-                };
-                if let (AtomicEntityResolution::Merge { alias, .. }, Some(target)) =
-                    (&item.resolution, target)
-                {
-                    // No new node; a target deleted since planning falls
-                    // through to the create below.
-                    let linked = transaction_rows(
-                        &mut txn,
-                        lq::LINK_MESSAGE_TO_ENTITY,
-                        mention_params(target),
-                    )
-                    .await?;
-                    if !linked.is_empty() {
-                        if let Some(alias) = alias {
-                            transaction_rows(
-                                &mut txn,
-                                &lq::ADD_ENTITY_ALIAS,
-                                vec![
-                                    ("id", target.to_string().into()),
-                                    ("alias", alias.as_str().into()),
-                                ],
-                            )
-                            .await?;
-                        }
-                        nodes.push(target);
-                        names.insert(entity.name.clone(), target);
-                        continue;
-                    }
-                }
-                let entity_cypher =
-                    lq::create_entity_query(&entity.entity_type, entity.subtype.as_deref());
-                let aliases: Vec<BoltType> = entity
-                    .aliases
-                    .iter()
-                    .map(|alias| BoltType::from(alias.as_str()))
-                    .collect();
-                let entity_rows = transaction_rows(
-                    &mut txn,
-                    &entity_cypher,
-                    vec![
-                        ("id", entity.id.to_string().into()),
-                        ("name", entity.name.as_str().into()),
-                        ("type", entity.entity_type.as_str().into()),
-                        ("subtype", opt_string(entity.subtype.as_deref())),
-                        (
-                            "canonical_name",
-                            opt_string(entity.canonical_name.as_deref()),
-                        ),
-                        ("description", opt_string(entity.description.as_deref())),
-                        ("embedding", opt_vector(entity.embedding.as_deref())),
-                        ("confidence", entity.confidence.into()),
-                        ("aliases", BoltType::List(aliases.into())),
-                        (
-                            "metadata",
-                            crate::long_term::entity_metadata_param(&entity.metadata),
-                        ),
-                        ("location", null.clone()),
-                    ],
-                )
-                .await?;
-                let entity_row = entity_rows
-                    .first()
-                    .ok_or_else(|| MemoryError::storage("entity upsert returned no row"))?;
-                let stored_entity = crate::long_term::entity_from_value(&column(entity_row, "e")?)?;
-                if let (
-                    AtomicEntityResolution::Review {
-                        confidence,
-                        match_type,
-                        ..
-                    },
-                    Some(target),
-                ) = (&item.resolution, target)
-                {
-                    if target != stored_entity.id {
-                        // Same statement as `link_same_as`: an existing link
-                        // between the pair is left as it is.
-                        transaction_rows(
-                            &mut txn,
-                            lq::CREATE_SAME_AS_RELATIONSHIP,
-                            vec![
-                                ("source_id", stored_entity.id.to_string().into()),
-                                ("target_id", target.to_string().into()),
-                                ("confidence", (*confidence).into()),
-                                ("match_type", match_type.as_str().into()),
-                                ("status", "pending".into()),
-                            ],
-                        )
-                        .await?;
-                    }
-                }
-                transaction_rows(
-                    &mut txn,
-                    lq::LINK_MESSAGE_TO_ENTITY,
-                    mention_params(stored_entity.id),
-                )
-                .await?;
-                nodes.push(stored_entity.id);
-                names.insert(entity.name.clone(), stored_entity.id);
-            }
-
-            for relation in &extraction.relations {
-                if let (Some(source_id), Some(target_id)) = (
-                    names.get(&relation.source_name),
-                    names.get(&relation.target_name),
-                ) {
-                    transaction_rows(
-                        &mut txn,
-                        lq::CREATE_ENTITY_RELATIONSHIP,
-                        vec![
-                            ("id", Uuid::new_v4().to_string().into()),
-                            ("source_id", source_id.to_string().into()),
-                            ("target_id", target_id.to_string().into()),
-                            ("relation_type", relation.relation_type.as_str().into()),
-                            ("description", null.clone()),
-                            ("confidence", relation.confidence.into()),
-                            ("derived", false.into()),
-                            ("extractor", null.clone()),
-                            ("message_id", null.clone()),
-                            ("evidence", null.clone()),
-                            ("valid_from", null.clone()),
-                            ("valid_until", null.clone()),
-                            ("properties", null.clone()),
-                        ],
-                    )
-                    .await?;
-                }
-            }
+            let batch = MessageExtractionBatch {
+                message_id: stored.id,
+                extraction: normalized,
+            };
+            crate::long_term::persist_extraction_batches_in_txn(
+                &mut txn,
+                std::slice::from_ref(&batch),
+                true,
+            )
+            .await?;
             Ok(stored)
         }
         .await;

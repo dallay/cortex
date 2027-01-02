@@ -133,6 +133,42 @@ impl muninn_core::ports::Embedder for FailOnSecondEmbedder {
     }
 }
 
+struct IngestFailEmbedder {
+    single_calls: Arc<AtomicUsize>,
+    batch_calls: Arc<AtomicUsize>,
+    fail_single: bool,
+    fail_batch: bool,
+}
+
+#[async_trait]
+impl muninn_core::ports::Embedder for IngestFailEmbedder {
+    fn identity(&self) -> MemoryResult<EmbeddingIdentity> {
+        EmbeddingIdentity::new("bridge:test:fixed-vector:v1", 1)
+    }
+
+    async fn embed(&self, _: &str) -> MemoryResult<Vec<f64>> {
+        self.single_calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail_single {
+            Err(MemoryError::provider("embedding provider unavailable"))
+        } else {
+            Ok(vec![1.0])
+        }
+    }
+
+    async fn embed_batch(&self, texts: &[String]) -> MemoryResult<Vec<Vec<f64>>> {
+        self.batch_calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail_batch {
+            Err(MemoryError::provider("embedding provider unavailable"))
+        } else {
+            Ok(texts.iter().map(|_| vec![1.0]).collect())
+        }
+    }
+
+    fn dimensions(&self) -> usize {
+        1
+    }
+}
+
 struct RecordingCypherQuery {
     called: AtomicBool,
 }
@@ -2132,14 +2168,19 @@ async fn extraction_embedding_failure_precedes_conversations_nodes_edges_and_vec
         calls: AtomicUsize::new(0),
         fail: false,
     });
-    // The first call embeds the extracted entity's name and fails: extraction
-    // inference precedes every write.
-    let embedding_calls = Arc::new(AtomicUsize::new(1));
+    // Batch entity embedding fails: extraction inference precedes every write.
+    let single_calls = Arc::new(AtomicUsize::new(0));
+    let batch_calls = Arc::new(AtomicUsize::new(0));
     let state = ingest_state(
         calls.clone(),
         store.clone(),
         extractor,
-        Some(Arc::new(FailOnSecondEmbedder(embedding_calls.clone()))),
+        Some(Arc::new(IngestFailEmbedder {
+            single_calls: single_calls.clone(),
+            batch_calls: batch_calls.clone(),
+            fail_single: false,
+            fail_batch: true,
+        })),
     );
     let (status, body) = ingest_post(
         state,
@@ -2151,7 +2192,7 @@ async fn extraction_embedding_failure_precedes_conversations_nodes_edges_and_vec
         body,
         serde_json::json!({"error":"provider error: embedding provider unavailable"})
     );
-    assert_eq!(embedding_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(batch_calls.load(Ordering::SeqCst), 1);
     assert!(calls.lock().unwrap().ensured.is_empty());
     assert!(calls.lock().unwrap().appended.is_empty());
     assert!(store.entities.lock().unwrap().is_empty());
@@ -2168,14 +2209,20 @@ async fn message_embedding_failure_keeps_the_message_and_its_extraction() {
         calls: AtomicUsize::new(0),
         fail: false,
     });
-    // The entity name embeds; the message embedding then fails (0.9.0: the
+    // Entity batch embedding succeeds while message embedding fails (0.9.0: the
     // message is stored without a vector and extraction continues).
-    let embedding_calls = Arc::new(AtomicUsize::new(0));
+    let single_calls = Arc::new(AtomicUsize::new(0));
+    let batch_calls = Arc::new(AtomicUsize::new(0));
     let state = ingest_state(
         calls.clone(),
         store.clone(),
         extractor,
-        Some(Arc::new(FailOnSecondEmbedder(embedding_calls.clone()))),
+        Some(Arc::new(IngestFailEmbedder {
+            single_calls: single_calls.clone(),
+            batch_calls: batch_calls.clone(),
+            fail_single: true,
+            fail_batch: false,
+        })),
     );
     let (status, body) = ingest_post(
         state,
@@ -2184,7 +2231,8 @@ async fn message_embedding_failure_keeps_the_message_and_its_extraction() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["embedding"], serde_json::Value::Null);
-    assert_eq!(embedding_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(single_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(batch_calls.load(Ordering::SeqCst), 1);
     let calls = calls.lock().unwrap();
     assert_eq!(calls.appended.len(), 1);
     assert!(calls.appended[0].2.embedding.is_none());

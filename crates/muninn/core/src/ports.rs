@@ -754,6 +754,22 @@ impl AtomicExtractionBatch {
     }
 }
 
+/// One message's prepared extraction batch for bulk long-term persistence.
+#[derive(Debug, Clone)]
+pub struct MessageExtractionBatch {
+    pub message_id: Uuid,
+    pub extraction: AtomicExtractionBatch,
+}
+
+/// Counts of extraction writes persisted by [`LongTermStore::persist_extraction_batches`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ExtractionPersistenceCounts {
+    pub entities_extracted: usize,
+    pub entities_created: usize,
+    pub entities_merged: usize,
+    pub relations_extracted: usize,
+}
+
 /// A message hit returned by vector search.
 #[derive(Debug, Clone)]
 pub struct ScoredMessage {
@@ -1181,6 +1197,117 @@ pub trait LongTermStore: Send + Sync {
         _provenance: &crate::extraction::MentionProvenance,
     ) -> MemoryResult<bool> {
         Err(MemoryError::NotSupported("MENTIONS provenance".into()))
+    }
+
+    /// Persist one or more message extraction batches in input order.
+    ///
+    /// Production stores (e.g., Neo4j) override this with batched `UNWIND`
+    /// queries inside a single transaction. The default implementation falls
+    /// back to the existing sequential per-item methods so legacy adapters and
+    /// test doubles remain source- and behavior-compatible.
+    async fn persist_extraction_batches(
+        &self,
+        batches: &[MessageExtractionBatch],
+    ) -> MemoryResult<ExtractionPersistenceCounts> {
+        let mut counts = ExtractionPersistenceCounts::default();
+        for batch in batches {
+            let message_id = batch.message_id;
+            let extraction = &batch.extraction;
+            counts.entities_extracted += extraction.entities.len();
+            for (entity_id, provenance) in &extraction.existing_mentions {
+                self.link_message_to_entity_with_provenance(message_id, *entity_id, provenance)
+                    .await?;
+            }
+            let mut names = std::collections::HashMap::new();
+            let mut nodes: Vec<Uuid> = Vec::with_capacity(extraction.entities.len());
+            for item in &extraction.entities {
+                let target = match &item.resolution {
+                    AtomicEntityResolution::Merge { target, .. }
+                    | AtomicEntityResolution::Review { target, .. } => match *target {
+                        AtomicEntityTarget::Existing(id) => Some(id),
+                        AtomicEntityTarget::Earlier(index) => nodes.get(index).copied(),
+                    },
+                    AtomicEntityResolution::Create => None,
+                };
+                if let (AtomicEntityResolution::Merge { alias, .. }, Some(target)) =
+                    (&item.resolution, target)
+                {
+                    if self
+                        .link_message_to_entity_with_provenance(
+                            message_id,
+                            target,
+                            &item.provenance,
+                        )
+                        .await?
+                    {
+                        if let Some(alias) = alias {
+                            let trimmed = alias.trim();
+                            if !trimmed.is_empty() {
+                                self.add_entity_alias(target, trimmed).await?;
+                            }
+                        }
+                        counts.entities_merged += 1;
+                        nodes.push(target);
+                        names.insert(item.entity.name.clone(), target);
+                        continue;
+                    }
+                }
+                let stored = self.upsert_entity(&item.entity).await?;
+                counts.entities_created += 1;
+                if let (
+                    AtomicEntityResolution::Review {
+                        confidence,
+                        match_type,
+                        ..
+                    },
+                    Some(target),
+                ) = (&item.resolution, target)
+                {
+                    if target != stored.id {
+                        self.link_same_as(stored.id, target, *confidence, match_type, "pending")
+                            .await?;
+                    }
+                }
+                self.link_message_to_entity_with_provenance(
+                    message_id,
+                    stored.id,
+                    &item.provenance,
+                )
+                .await?;
+                nodes.push(stored.id);
+                names.insert(item.entity.name.clone(), stored.id);
+            }
+            for relation in &extraction.relations {
+                if let (Some(&source_id), Some(&target_id)) = (
+                    names.get(&relation.source_name),
+                    names.get(&relation.target_name),
+                ) {
+                    let relationship = Relationship {
+                        id: Uuid::new_v4(),
+                        source_id,
+                        target_id,
+                        relationship_type: relation.relation_type.clone(),
+                        description: None,
+                        confidence: relation.confidence,
+                        valid_from: None,
+                        valid_until: None,
+                        properties: Metadata::new(),
+                        created_at: Utc::now(),
+                    };
+                    self.upsert_relationship(&relationship)
+                        .await?
+                        .ok_or_else(|| {
+                            MemoryError::not_found(format!(
+                                "cannot create '{}' relationship: no entity found for \
+                             source {source_id} or target {target_id}",
+                                relation.relation_type
+                            ))
+                        })?;
+                    counts.relations_extracted += 1;
+                }
+            }
+        }
+        Ok(counts)
     }
 
     /// Every message that mentions the entity; `None` when it does not exist.
