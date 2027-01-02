@@ -5729,6 +5729,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "futures",
+ "providers-core",
  "reqwest",
  "rook-core",
  "serde",

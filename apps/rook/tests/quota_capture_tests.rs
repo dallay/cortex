@@ -1,7 +1,10 @@
 use async_trait::async_trait;
 use providers_anthropic::{AnthropicProvider, AnthropicProviderConfig};
 use providers_openai::provider::{OpenAIProvider, OpenAIProviderConfig};
-use rook::di::{build_provider_from_connection_with_recorder, is_canonical_base_url};
+use rook::di::{
+    build_provider_from_connection_with_policy, build_provider_from_connection_with_recorder,
+    is_canonical_base_url, ProviderConnectionBuildOptions,
+};
 use rook_core::{
     CompletionRequest, DecryptedCredentials, ProviderPort, QuotaObservation,
     QuotaObservationRecorderPort, Role,
@@ -217,16 +220,21 @@ async fn di_builder_filters_recorder_for_custom_urls() {
     let connection_id = ConnectionId::default();
     let server = mock_response(429, serde_json::json!({"error":{"message":"limited"}})).await;
     let custom_recorder = Arc::new(Recorder::default());
-    let custom_provider = build_provider_from_connection_with_recorder(
+    let custom_provider = build_provider_from_connection_with_policy(
         &connection_id,
         rook_core::descriptor_by_id("openai").expect("openai descriptor"),
         &credentials,
         Some(server.uri()),
         vec![],
-        Some(custom_recorder.clone()),
-        None,
+        ProviderConnectionBuildOptions {
+            quota_recorder: Some(custom_recorder.clone()),
+            oauth_token_port: None,
+            endpoint_policy: rook_core::EndpointPolicy {
+                allowed_origins: vec![server.uri()],
+            },
+        },
     )
-    .expect("DI builder constructs provider for custom URL");
+    .expect("DI builder constructs provider for granted custom URL");
 
     assert!(custom_provider.complete(&request()).await.is_err());
     assert_eq!(*custom_recorder.calls.lock().unwrap(), 0);

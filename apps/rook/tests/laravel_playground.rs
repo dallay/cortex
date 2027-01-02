@@ -30,14 +30,14 @@ async fn start_server(
     (format!("http://{address}"), server)
 }
 
-fn test_config(database_path: &std::path::Path, upstream_origin: Option<&str>) -> RookConfig {
-    let endpoint_policy = match upstream_origin {
-        Some(origin) => format!(
-            "[provider_endpoint_policy]\ngrants = [{{ connection_id = \"openai-playground\", allowed_origins = [{origin:?}] }}]"
+fn test_config(database_path: &std::path::Path, grant: Option<(&str, &str)>) -> RookConfig {
+    let endpoint_policy = match grant {
+        Some((connection_id, origin)) => format!(
+            "[provider_endpoint_policy]\ngrants = [{{ connection_id = {connection_id:?}, allowed_origins = [{origin:?}] }}]"
         ),
         None => String::new(),
     };
-    toml::from_str(&format!(
+    let config: RookConfig = toml::from_str(&format!(
         r#"
 [server]
 host = "127.0.0.1"
@@ -60,7 +60,32 @@ db_path = {:?}
 "#,
         database_path.display().to_string()
     ))
-    .expect("test config parses")
+    .expect("test config parses");
+    #[cfg(unix)]
+    let config = {
+        use std::os::unix::fs::DirBuilderExt;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let mut config = config;
+        static NEXT_CODEX_STATE_DIR: AtomicUsize = AtomicUsize::new(0);
+        let state_dir = database_path
+            .parent()
+            .expect("database path has a parent")
+            .join(format!(
+                "codex-state-test-{}",
+                NEXT_CODEX_STATE_DIR.fetch_add(1, Ordering::Relaxed)
+            ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&state_dir)
+            .expect("Codex state directory is private and unique");
+        config.server.codex_accounts = Some(rook::config::CodexAccountsConfig {
+            enabled: true,
+            client_id: rook::config::default_codex_client_id(),
+            state_dir: Some(state_dir),
+        });
+        config
+    };
+    config
 }
 
 fn with_host(request: RequestBuilder) -> RequestBuilder {
@@ -90,15 +115,7 @@ fn loopback_client() -> reqwest::Client {
         .expect("build loopback test client")
 }
 
-async fn authenticate(container: &RookContainer, password: &str) -> (String, String) {
-    container
-        .usecases
-        .set_admin_password
-        .execute(rook_usecases::SetAdminPasswordInput {
-            new_password: password.to_owned(),
-        })
-        .await
-        .expect("admin password is set");
+async fn login(container: &RookContainer, password: &str) -> (String, String) {
     let session = container
         .usecases
         .login
@@ -115,17 +132,42 @@ async fn authenticate(container: &RookContainer, password: &str) -> (String, Str
     (session.token, csrf_token)
 }
 
-async fn setup_provider(
-    client: &reqwest::Client,
-    base_url: &str,
-    session_token: &str,
-    csrf_token: &str,
+async fn authenticate(container: &RookContainer, password: &str) -> (String, String) {
+    container
+        .usecases
+        .set_admin_password
+        .execute(rook_usecases::SetAdminPasswordInput {
+            new_password: password.to_owned(),
+        })
+        .await
+        .expect("admin password is set");
+    login(container, password).await
+}
+
+async fn setup_granted_provider(
+    database_path: &std::path::Path,
     upstream_uri: &str,
+) -> (
+    RookContainer,
+    String,
+    JoinHandle<Result<(), std::io::Error>>,
+    reqwest::Client,
+    String,
+    String,
 ) {
+    let config = test_config(database_path, None);
+    let container = build_fixture_container(&config)
+        .await
+        .expect("container builds");
+    let password = fixture_password();
+    let (session_token, csrf_token) = authenticate(&container, &password).await;
+    let (base_url, server) = start_server(server::build_application(&container)).await;
+    let client = loopback_client();
+
     let response = with_session(
         with_host(client.post(format!("{base_url}/api/providers"))),
-        session_token,
-        csrf_token,
+        &session_token,
+        &csrf_token,
     )
     .json(&json!({
         "providerKind": "openai",
@@ -133,7 +175,7 @@ async fn setup_provider(
         "authType": "apiKey",
         "name": "Playground OpenAI",
         "priority": 1,
-        "isActive": true,
+        "isActive": false,
         "credentials": {"apiKey": "synthetic-playground-key"},
         "config": {
             "maxConcurrent": 4,
@@ -147,6 +189,47 @@ async fn setup_provider(
     .await
     .expect("provider creation reaches Rook");
     assert_eq!(response.status(), StatusCode::CREATED);
+    let created: Value = response.json().await.expect("created provider JSON");
+    let connection_id = created["id"].as_str().expect("connection id");
+    let updated_at = created["updatedAt"].as_str().expect("updatedAt");
+
+    server.abort();
+    let _ = server.await;
+    container
+        .shutdown()
+        .await
+        .expect("initial container shuts down");
+    drop(container);
+
+    let granted_config = test_config(database_path, Some((connection_id, upstream_uri)));
+    let container = build_fixture_container(&granted_config)
+        .await
+        .expect("granted container builds");
+    let (session_token, csrf_token) = login(&container, &password).await;
+    let (base_url, server) = start_server(server::build_application(&container)).await;
+
+    let activate = with_session(
+        with_host(client.put(format!("{base_url}/api/providers/{connection_id}"))),
+        &session_token,
+        &csrf_token,
+    )
+    .json(&json!({
+        "expectedUpdatedAt": updated_at,
+        "isActive": true
+    }))
+    .send()
+    .await
+    .expect("provider activation reaches Rook");
+    assert_eq!(activate.status(), StatusCode::OK);
+
+    (
+        container,
+        base_url,
+        server,
+        client,
+        session_token,
+        csrf_token,
+    )
 }
 
 #[tokio::test]
@@ -255,23 +338,8 @@ async fn playground_chat_routes_non_streaming_and_streaming_completions() {
         .mount(&upstream)
         .await;
 
-    let config = test_config(&data_dir.path().join("rook.db"), Some(&upstream.uri()));
-    let container = build_fixture_container(&config)
-        .await
-        .expect("container builds");
-    let password = fixture_password();
-    let (session_token, csrf_token) = authenticate(&container, &password).await;
-    let (base_url, server) = start_server(server::build_application(&container)).await;
-    let client = loopback_client();
-
-    setup_provider(
-        &client,
-        &base_url,
-        &session_token,
-        &csrf_token,
-        &upstream.uri(),
-    )
-    .await;
+    let (_container, base_url, server, client, session_token, csrf_token) =
+        setup_granted_provider(&data_dir.path().join("rook.db"), &upstream.uri()).await;
 
     // Non-streaming request
     let json_resp = with_session(
@@ -360,23 +428,8 @@ async fn playground_chat_enforces_api_key_restrictions() {
         .mount(&upstream)
         .await;
 
-    let config = test_config(&data_dir.path().join("rook.db"), Some(&upstream.uri()));
-    let container = build_fixture_container(&config)
-        .await
-        .expect("container builds");
-    let password = fixture_password();
-    let (session_token, csrf_token) = authenticate(&container, &password).await;
-    let (base_url, server) = start_server(server::build_application(&container)).await;
-    let client = loopback_client();
-
-    setup_provider(
-        &client,
-        &base_url,
-        &session_token,
-        &csrf_token,
-        &upstream.uri(),
-    )
-    .await;
+    let (_container, base_url, server, client, session_token, csrf_token) =
+        setup_granted_provider(&data_dir.path().join("rook.db"), &upstream.uri()).await;
 
     // Create a restricted API key allowing only "gpt-4o-mini"
     let key_resp = with_session(

@@ -908,7 +908,7 @@ impl ManageConnections {
             request.provider,
             &request.config,
             &rook_core::EndpointPolicy::default(),
-            false,
+            request.is_active,
         )?;
         validate_provider_auth_type(request.provider, request.auth_type)?;
         let credentials = self.encrypt_credentials(&request.credentials)?;
@@ -1117,12 +1117,18 @@ impl ManageConnections {
             }
         }
 
-        if conn.provider.endpoint_validation == EndpointValidation::OpenAiEndpointPolicy
-            && !conn.is_active
-        {
+        let uses_custom_endpoint = conn.provider.endpoint_validation
+            == EndpointValidation::OpenAiEndpointPolicy
+            || (conn.provider.endpoint_validation == EndpointValidation::None
+                && conn.provider.protocol != Protocol::OllamaNative
+                && !rook_core::is_canonical_or_default_base_url(
+                    conn.provider,
+                    conn.config.base_url.as_deref(),
+                ));
+        if uses_custom_endpoint && !conn.is_active {
             return Err(ValidationError::InvalidBaseUrl.into());
         }
-        if conn.provider.endpoint_validation == EndpointValidation::OpenAiEndpointPolicy {
+        if uses_custom_endpoint {
             validate_provider_config(
                 conn.provider,
                 &conn.config,
@@ -1158,8 +1164,17 @@ impl ManageConnections {
             req.provider,
             &req.config,
             &rook_core::EndpointPolicy::default(),
-            false,
+            true,
         )?;
+        if req.provider.endpoint_validation == EndpointValidation::None
+            && req.provider.protocol != Protocol::OllamaNative
+            && !rook_core::is_canonical_or_default_base_url(
+                req.provider,
+                req.config.base_url.as_deref(),
+            )
+        {
+            return Err(ValidationError::InvalidBaseUrl.into());
+        }
         validate_provider_auth_type(req.provider, req.auth_type)?;
         let encrypted = self.encrypt_credentials(&req.credentials)?;
         validate_credentials_not_expired(&encrypted)?;
