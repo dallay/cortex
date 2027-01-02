@@ -57,7 +57,7 @@ function evaluateRequiredChecks(input) {
     selected[key] = changes[key] === 'true';
   }
   selected.muninnC1 = selected.muninn_c1;
-  selected.sonar = (input.eventName === 'pull_request' && !selected.docs_only)
+  selected.sonar = ((input.eventName === 'pull_request' || input.eventName === 'merge_group') && !selected.docs_only)
       || selected.backend || selected.frontend || selected.github;
 
   for (const {job, when} of EXPECTED) {

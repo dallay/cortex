@@ -551,6 +551,8 @@ test('enforces single ruleset policy parity without main-ruleset.json drift',
           join(githubDir, 'workflows/ci.yml'), 'utf8');
       assert.match(ciWorkflow, /^  pull_request:\s*$/m);
       assert.doesNotMatch(ciWorkflow, /pull_request_target|sonar_exempt/);
-      assert.doesNotMatch(ciWorkflow,
+      assert.match(ciWorkflow, /^  merge_group:\n    types: \[checks_requested\]$/m);
+      assert.doesNotMatch(
+          ciWorkflow.replace(/^  merge_group:\n    types: \[checks_requested\]$/m, ''),
           /^\s+(?:paths|paths-ignore|branches-ignore|types):/m);
     });

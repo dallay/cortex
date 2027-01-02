@@ -291,6 +291,12 @@ const routeCases = [
   ['.agents/contexts/dashboard.md', ['docs']],
 ];
 
+it('classifies the exact merge-group commit range', () => {
+  const changes = jobBlock('changes');
+  assert.match(changes, /BASE: \$\{\{ github\.event\.merge_group\.base_sha \|\|/);
+  assert.match(changes, /HEAD: \$\{\{ github\.event\.merge_group\.head_sha \|\| github\.sha \}\}/);
+});
+
 it('covers the whole Rook package without listing directories', () => {
   const filters = JSON.parse(
       fs.readFileSync(path.join(__dirname, '../ci-path-filters.json'), 'utf8'));
@@ -320,12 +326,12 @@ for (const [file, expected] of routeCases) {
       }
     }
     selected.docs_only = String(file === 'docs/development.md');
-    for (const eventName of ['push', 'pull_request']) {
+    for (const eventName of ['push', 'pull_request', 'merge_group']) {
       for (const id of
           ['doctor', 'build-dashboard', 'fmt', 'markdown', 'test-labeler',
             'clippy', 'check', 'test', 'test-muninn-c1', 'test-frontend',
             'test-website', 'coverage',
-            'test-e2e', 'doc', 'audit', 'trivy-fs',
+            'test-e2e', 'build-targets', 'build-windows', 'rook-image', 'doc', 'audit', 'trivy-fs',
             'semgrep-pr', 'sonar']) {
         const applicable = condition(id, selected, eventName);
         const outcome = evaluateRequiredChecks({
@@ -499,9 +505,9 @@ it('Gitleaks has the full history without persisting credentials', () => {
   const gitleaks = jobBlock('gitleaks-pr');
   assert.match(gitleaks, /fetch-depth: 0\s*\n\s*persist-credentials: false/);
   assert.match(gitleaks,
-      /BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
+      /BASE_SHA: \$\{\{ github\.event\.merge_group\.base_sha \|\| github\.event\.pull_request\.base\.sha \}\}/);
   assert.match(gitleaks,
-      /HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
+      /HEAD_SHA: \$\{\{ github\.event\.merge_group\.head_sha \|\| github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
   assert.doesNotMatch(gitleaks, /--all -n 50|fetch-depth: 50/);
 });
 
@@ -579,6 +585,9 @@ it('Gitleaks scans the event range or all history when the boundary is unknown',
     const scheduled = run('schedule', '');
     assert.equal(scheduled.result.status, 0, scheduled.result.stderr);
     assert.ok(scheduled.args.includes(`--log-opts=${head}^..${head}`));
+    const group = run('merge_group', '', base, head);
+    assert.equal(group.result.status, 0, group.result.stderr);
+    assert.ok(group.args.includes(`--log-opts=${base}..${head}`));
     const pr = run('pull_request', base);
     assert.equal(pr.result.status, 0, pr.result.stderr);
     for (const arg of [`--log-opts=${base}..${head}`, '--redact=100',
@@ -587,6 +596,8 @@ it('Gitleaks scans the event range or all history when the boundary is unknown',
       assert.ok(pr.args.includes(arg), `missing ${arg}`);
     }
     for (const [event, before, baseSha, headSha] of [
+      ['merge_group', '', 'missing', head],
+      ['merge_group', '', base, 'missing'],
       ['pull_request', base, 'missing', head],
       ['pull_request', base, base, 'missing'],
       ['push', '1'.repeat(40), base, 'missing']
@@ -669,7 +680,7 @@ it('keeps the Semgrep interpreter aligned across the workflow, the shared ' +
   assert.equal(rule.enabled, false);
 });
 
-it('authenticates the checks and the Semgrep scan with the CI secret', () => {
+it('authenticates Semgrep except on the combined queue ref', () => {
   const scan = jobBlock('semgrep-pr');
   for (const name of ['Check exact path exceptions and scanner controls',
     'Run Semgrep SAST scan']) {
@@ -678,7 +689,7 @@ it('authenticates the checks and the Semgrep scan with the CI secret', () => {
             'm'))?.[1];
     assert.ok(step, name);
     assert.match(step,
-        /SEMGREP_APP_TOKEN: \$\{\{ secrets\.SEMGREP_APP_TOKEN \}\}/);
+        /SEMGREP_APP_TOKEN: \$\{\{ github\.event_name != 'merge_group' && secrets\.SEMGREP_APP_TOKEN \|\| '' \}\}/);
   }
 });
 
@@ -733,6 +744,7 @@ it('validates Rook release targets and both native Linux product images on pull 
 
       for (const block of [linux, windows, container]) {
         assert.match(block, /github\.event_name == 'pull_request'/);
+        assert.match(block, /github\.event_name == 'merge_group'/);
         assert.match(block, /needs\.changes\.outputs\.backend == 'true'/);
       }
       assert.match(linux, /runs-on: ubuntu-latest/);
@@ -772,7 +784,7 @@ it('runs the Rook regression tests and strict Clippy on the native Windows PR ru
       const tests = yamlBlock(windows, /^      - name: Run Rook Windows regression tests$/m);
       const clippy = yamlBlock(windows, /^      - name: Lint the Rook provider integration test on Windows$/m);
       const onlyOnNativePr =
-          /if: github\.event_name == 'pull_request' && matrix\.target == 'x86_64-pc-windows-msvc'/;
+          /if: \(github\.event_name == 'pull_request' \|\| github\.event_name == 'merge_group'\) && matrix\.target == 'x86_64-pc-windows-msvc'/;
       assert.match(tests, onlyOnNativePr);
       assert.match(clippy, onlyOnNativePr);
       assert.match(tests, /cargo test --locked -p rook --test cli_commands --test laravel_providers/);
@@ -1206,9 +1218,9 @@ it('enables Bundle Analysis only for frontend changes and scopes the token',
     () => {
       const build = namedStep('build-dashboard', 'Build dashboard');
       assert.match(build,
-          /CODECOV_BUNDLE_ANALYSIS: \$\{\{ needs\.changes\.outputs\.frontend_changed == 'true' && github\.actor != 'dependabot\[bot\]' \}\}/);
+          /CODECOV_BUNDLE_ANALYSIS: \$\{\{ needs\.changes\.outputs\.frontend_changed == 'true' && github\.actor != 'dependabot\[bot\]' && github\.event_name != 'merge_group' \}\}/);
       assert.match(build,
-          /CODECOV_TOKEN: \$\{\{ needs\.changes\.outputs\.frontend_changed == 'true' && github\.actor != 'dependabot\[bot\]' && \(github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository\) && secrets\.CODECOV_TOKEN \|\| '' \}\}/);
+          /CODECOV_TOKEN: \$\{\{ needs\.changes\.outputs\.frontend_changed == 'true' && github\.actor != 'dependabot\[bot\]' && github\.event_name != 'merge_group' && \(github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository\) && secrets\.CODECOV_TOKEN \|\| '' \}\}/);
 
       const viteConfig = fs.readFileSync(
           path.join(__dirname, '../../apps/rook/vite.config.ts'),
