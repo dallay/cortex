@@ -11,7 +11,7 @@ muninn-core = { path = "../core" }
 muninn-application = { path = "../application" }
 async-trait.workspace = true
 chrono.workspace = true
-neo4rs = "=0.8.0"
+neo4rs = "=0.8.1"
 serde_json.workspace = true
 tracing.workspace = true
 uuid.workspace = true

@@ -45,7 +45,7 @@ reqwest.workspace = true
 safetensors = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
+sha2 = "0.11"
 tokenizers = { workspace = true, optional = true }
 tracing.workspace = true
 
