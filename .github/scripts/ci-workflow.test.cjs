@@ -792,7 +792,7 @@ it('runs the Rook regression tests and strict Clippy on the native Windows PR ru
           /cargo clippy --locked -p rook --test laravel_providers --test laravel_gateway -- -D warnings/);
     });
 
-it('filters the C1 job by its own materials, uses cache and cancels stale runs',
+it('filters the C1 job by its own materials, uses cache and cancels stale PR runs only',
     () => {
       const c1 = jobBlock('test-muninn-c1');
       assert.match(c1, /^    runs-on: macos-15$/m);
@@ -800,7 +800,9 @@ it('filters the C1 job by its own materials, uses cache and cancels stale runs',
       assert.match(c1, /needs\.changes\.outputs\.muninn_c1 == 'true'/);
       assert.match(c1, /timeout-minutes: 45/);
       assert.match(c1, /concurrency:/);
-      assert.match(c1, /cancel-in-progress: true/);
+      assert.match(c1,
+          /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
+      assert.doesNotMatch(c1, /cancel-in-progress: true/);
       assert.match(c1, /Swatinem\/rust-cache@/);
       assert.match(c1,
           /cargo test --locked -p muninn-c1-exporter --features cpu-f32 --target aarch64-apple-darwin/);
@@ -874,9 +876,36 @@ it('keeps runner allocation retries out of the workflows themselves', () => {
   }
   assert.doesNotMatch(toolingWorkflow, /macos-latest/,
       'Tooling avoids the arm64 pool: it checks OS portability only');
+  assert.doesNotMatch(workflow, /macos-latest/,
+      'CI avoids macos-latest: non-ARM64 jobs use macos-15-intel and ARM64 jobs pin macos-15');
   assert.doesNotMatch(workflow, /test-huginn-seatbelt-(?:retry|result)/);
   assert.equal(workflow.match(/^    name: Test Huginn Seatbelt \(macOS\)$/gm).length, 1);
 });
+
+it('serializes push CI runs per branch and re-homes non-ARM64 macOS jobs to macos-15-intel',
+    () => {
+      const concurrency = yamlBlock(workflow, /^concurrency:$/m);
+      assert.ok(concurrency, 'workflow-level concurrency block');
+      assert.match(concurrency,
+          /group: ci-\$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.number \|\| github\.ref \}\}/);
+      assert.doesNotMatch(concurrency, /github\.run_id/);
+      assert.match(concurrency,
+          /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
+
+      const darwin = jobBlock('build-darwin');
+      assert.match(darwin, /^    runs-on: macos-15-intel$/m);
+      assert.doesNotMatch(darwin, /^    strategy:/m);
+      assert.match(darwin, /targets: x86_64-apple-darwin,aarch64-apple-darwin/);
+      assert.match(darwin, /Swatinem\/rust-cache@/);
+      assert.match(darwin,
+          /cargo build -p rook --release --target x86_64-apple-darwin/);
+      assert.match(darwin,
+          /cargo build -p rook --release --target aarch64-apple-darwin/);
+
+      const multi = jobBlock('test-multi');
+      assert.match(multi, /os: \[ macos-15-intel, windows-latest \]/);
+      assert.doesNotMatch(multi, /macos-latest/);
+    });
 
 it('runs Tooling on every platform from one matrix', () => {
   const matrix = toolingJobBlock('matrix');
